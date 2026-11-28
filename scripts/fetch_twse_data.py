@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Fetch real Taiwan stock historical K-line, institutional, margin, valuation, and
+quarterly profitability data from TWSE and MOPS public endpoints.
+
+Outputs static JSON files under `data/` for GitHub Pages and local dashboard consumption.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
+DATA_DIR = ROOT_DIR / "data"
+MOPS_CACHE_PATH = DATA_DIR / "mops_cache.json"
+
+SSL_CTX = ssl._create_unverified_context()
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+}
+
+
+def http_get_text(url: str, timeout: int = 20, retries: int = 3) -> str:
+    last_err: Exception | None = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, context=SSL_CTX, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", errors="replace")
+        except Exception as err:  # noqa: BLE001
+            last_err = err
+            time.sleep(1.0 * (attempt + 1))
+    raise RuntimeError(f"Failed GET {url}: {last_err}")
+
+
+def http_get_json(url: str, timeout: int = 20) -> Any:
+    return json.loads(http_get_text(url, timeout=timeout))
+
+
+def parse_num(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    s = str(raw).replace(",", "").replace("+", "").replace("X", "").strip()
+    if s in {"", "-", "--", "---", "N/A", "除息", "除權", "除權息"}:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def roc_date_to_west(roc_str: str) -> str:
+    parts = roc_str.strip().split("/")
+    year = int(parts[0]) + 1911
+    return f"{year:04d}/{int(parts[1]):02d}/{int(parts[2]):02d}"
+
+
+def month_range_back(months: int) -> list[dt.date]:
+    today = dt.date.today()
+    y, m = today.year, today.month
+    result: list[dt.date] = []
+    for _ in range(months):
+        result.append(dt.date(y, m, 1))
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    result.reverse()
+    return result
+
+
+def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
+    """Fetch >= 360 daily bars from TWSE STOCK_DAY."""
+    bars_by_date: dict[str, dict[str, Any]] = {}
+    for month_dt in month_range_back(months):
+        ymd = month_dt.strftime("%Y%m%d")
+        url = (
+            "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+            f"?date={ymd}&stockNo={urllib.parse.quote(code)}&response=json"
+        )
+        try:
+            payload = http_get_json(url)
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] STOCK_DAY {code} {ymd}: {err}")
+            time.sleep(0.5)
+            continue
+        if payload.get("stat") != "OK":
+            time.sleep(0.3)
+            continue
+
+        for row in payload.get("data", []):
+            if len(row) < 8:
+                continue
+            west_date = roc_date_to_west(row[0])
+            shares = parse_num(row[1])
+            amount = parse_num(row[2])
+            open_p = parse_num(row[3])
+            high_p = parse_num(row[4])
+            low_p = parse_num(row[5])
+            close_p = parse_num(row[6])
+            if None in (shares, open_p, high_p, low_p, close_p):
+                continue
+            bars_by_date[west_date] = {
+                "date": west_date,
+                "shortDate": west_date[5:],
+                "open": open_p,
+                "high": high_p,
+                "low": low_p,
+                "close": close_p,
+                "volume": int(round(shares / 1000.0)),  # 張
+                "amount": int(round(amount or 0)),
+            }
+        time.sleep(0.35)
+
+    sorted_dates = sorted(bars_by_date.keys())
+    bars = [bars_by_date[d] for d in sorted_dates][-360:]
+    for i, bar in enumerate(bars):
+        bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
+    return bars
+
+
+def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={ymd}&selectType=ALL&response=json"
+    payload = http_get_json(url)
+    if payload.get("stat") != "OK":
+        return {}
+    fields = payload.get("fields", [])
+    idx_map = {name: idx for idx, name in enumerate(fields)}
+
+    def col_val(row: list[Any], name: str) -> float:
+        idx = idx_map.get(name)
+        if idx is None or idx >= len(row):
+            return 0.0
+        return parse_num(row[idx]) or 0.0
+
+    out: dict[str, dict[str, Any]] = {}
+    for row in payload.get("data", []):
+        code = str(row[0]).strip()
+        if code not in target_codes:
+            continue
+        foreign_shares = col_val(row, "外陸資買賣超股數(不含外資自營商)") + col_val(
+            row, "外資自營商買賣超股數"
+        )
+        trust_shares = col_val(row, "投信買賣超股數")
+        dealer_shares = col_val(row, "自營商買賣超股數")
+        foreign_lots = int(round(foreign_shares / 1000.0))
+        trust_lots = int(round(trust_shares / 1000.0))
+        dealer_lots = int(round(dealer_shares / 1000.0))
+        out[code] = {
+            "foreign": foreign_lots,
+            "trust": trust_lots,
+            "dealer": dealer_lots,
+            "total": foreign_lots + trust_lots + dealer_lots,
+        }
+    return out
+
+
+def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    url = f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={ymd}&selectType=ALL&response=json"
+    payload = http_get_json(url)
+    if payload.get("stat") != "OK":
+        return {}
+    tables = payload.get("tables", [])
+    if len(tables) < 2:
+        return {}
+    rows = tables[1].get("data", [])
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if len(row) < 14:
+            continue
+        code = str(row[0]).strip()
+        if code not in target_codes:
+            continue
+        m_prev = int(round(parse_num(row[5]) or 0))
+        m_bal = int(round(parse_num(row[6]) or 0))
+        m_limit = int(round(parse_num(row[7]) or 0))
+        s_prev = int(round(parse_num(row[11]) or 0))
+        s_bal = int(round(parse_num(row[12]) or 0))
+        out[code] = {
+            "marginBal": m_bal,
+            "marginChange": m_bal - m_prev,
+            "marginLimit": m_limit,
+            "shortBal": s_bal,
+            "shortChange": s_bal - s_prev,
+        }
+    return out
+
+
+def fetch_bwibbu_latest(dates_desc: list[str], target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    for date_str in dates_desc[:5]:
+        ymd = date_str.replace("/", "")
+        url = f"https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={ymd}&selectType=ALL&response=json"
+        try:
+            payload = http_get_json(url)
+        except Exception:  # noqa: BLE001
+            time.sleep(0.4)
+            continue
+        if payload.get("stat") != "OK":
+            continue
+        fields = payload.get("fields", [])
+        idx_map = {name: i for i, name in enumerate(fields)}
+        out: dict[str, dict[str, Any]] = {}
+        for row in payload.get("data", []):
+            code = str(row[0]).strip()
+            if code not in target_codes:
+                continue
+            pe_val = parse_num(row[idx_map.get("本益比", 5)])
+            yield_val = parse_num(row[idx_map.get("殖利率(%)", 3)])
+            pb_val = parse_num(row[idx_map.get("股價淨值比", 6)])
+            out[code] = {
+                "pe": f"{pe_val:.1f}x" if pe_val is not None else "-",
+                "yieldRate": f"{yield_val:.2f}%" if yield_val is not None else "-",
+                "pb": f"{pb_val:.2f}x" if pb_val is not None else "-",
+                "date": date_str,
+            }
+        if out:
+            return out
+    return {}
+
+
+def recent_quarters_roc(count: int = 11) -> list[tuple[int, int]]:
+    """Return list of (roc_year, season) ordered oldest->newest up to current calendar quarter."""
+    today = dt.date.today()
+    cur_roc_year = today.year - 1911
+    cur_season = (today.month - 1) // 3 + 1
+    quarters: list[tuple[int, int]] = []
+    y, s = cur_roc_year, cur_season
+    for _ in range(count):
+        quarters.append((y, s))
+        s -= 1
+        if s == 0:
+            s = 4
+            y -= 1
+    quarters.reverse()
+    return quarters
+
+
+def parse_mops_t163sb06(roc_year: int, season: int, target_codes: set[str]) -> dict[str, dict[str, float]]:
+    url = (
+        "https://mopsov.twse.com.tw/mops/web/ajax_t163sb06"
+        f"?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=sii&year={roc_year}&season={season:02d}"
+    )
+    html = http_get_text(url, timeout=25)
+    if "查無" in html or "公司代號" not in html:
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
+        cells = [
+            re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", c)).strip()
+            for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S)
+        ]
+        if len(cells) < 7:
+            continue
+        code = cells[0].strip()
+        if code not in target_codes:
+            continue
+        rev = parse_num(cells[2])
+        gm = parse_num(cells[3])
+        om = parse_num(cells[4])
+        nm = parse_num(cells[6])
+        if None in (rev, gm, om, nm):
+            continue
+        out[code] = {
+            "rev": rev,
+            "grossCum": gm,
+            "opCum": om,
+            "netCum": nm,
+        }
+    return out
+
+
+def fetch_quarterly_margins(target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    """Fetch standalone quarterly gross/operating/net margins for latest 8 available quarters."""
+    cache: dict[str, Any] = {}
+    if MOPS_CACHE_PATH.exists():
+        try:
+            cache = json.loads(MOPS_CACHE_PATH.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            cache = {}
+
+    q_list = recent_quarters_roc(12)
+    latest_two = set(q_list[-2:])
+    cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
+
+    for roc_year, season in q_list:
+        q_key = f"{roc_year}Q{season}"
+        cached_q = cache.get(q_key)
+        if (
+            cached_q
+            and (roc_year, season) not in latest_two
+            and all(code in cached_q for code in target_codes)
+        ):
+            cum_by_quarter[(roc_year, season)] = cached_q
+            continue
+
+        try:
+            parsed = parse_mops_t163sb06(roc_year, season, target_codes)
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] MOPS {q_key}: {err}")
+            parsed = cached_q or {}
+
+        if parsed:
+            cache[q_key] = parsed
+            cum_by_quarter[(roc_year, season)] = parsed
+        time.sleep(0.5)
+
+    # Also merge latest snapshot from TWSE OpenAPI t187ap17_L in case it's fresher
+    try:
+        openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
+        for row in openapi_rows:
+            code = str(row.get("公司代號", "")).strip()
+            if code not in target_codes:
+                continue
+            y_val = parse_num(row.get("年度"))
+            s_val = parse_num(row.get("季別"))
+            rev = parse_num(row.get("營業收入(百萬元)"))
+            gm = parse_num(row.get("毛利率(%)(營業毛利)/(營業收入)"))
+            om = parse_num(row.get("營業利益率(%)(營業利益)/(營業收入)"))
+            nm = parse_num(row.get("稅後純益率(%)(稅後純益)/(營業收入)"))
+            if None not in (y_val, s_val, rev, gm, om, nm):
+                ry, sn = int(y_val), int(s_val)
+                q_key = f"{ry}Q{sn}"
+                cum_by_quarter.setdefault((ry, sn), {})[code] = {
+                    "rev": rev,
+                    "grossCum": gm,
+                    "opCum": om,
+                    "netCum": nm,
+                }
+                cache.setdefault(q_key, {})[code] = cum_by_quarter[(ry, sn)][code]
+    except Exception as err:  # noqa: BLE001
+        print(f"[WARN] OpenAPI t187ap17_L: {err}")
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    result: dict[str, dict[str, Any]] = {}
+    sorted_qs = sorted(cum_by_quarter.keys())
+
+    for code in target_codes:
+        quarters: list[str] = []
+        gross_list: list[float] = []
+        op_list: list[float] = []
+        net_list: list[float] = []
+
+        for ry, sn in sorted_qs:
+            cur = cum_by_quarter[(ry, sn)].get(code)
+            if not cur:
+                continue
+            west_yy = (ry + 1911) % 100
+            label = f"{west_yy:02d}Q{sn}"
+
+            if sn == 1:
+                gm, om, nm = cur["grossCum"], cur["opCum"], cur["netCum"]
+            else:
+                prev = cum_by_quarter.get((ry, sn - 1), {}).get(code)
+                if not prev:
+                    continue
+                q_rev = cur["rev"] - prev["rev"]
+                if q_rev <= 0:
+                    continue
+                gm = (cur["rev"] * cur["grossCum"] - prev["rev"] * prev["grossCum"]) / q_rev
+                om = (cur["rev"] * cur["opCum"] - prev["rev"] * prev["opCum"]) / q_rev
+                nm = (cur["rev"] * cur["netCum"] - prev["rev"] * prev["netCum"]) / q_rev
+
+            quarters.append(label)
+            gross_list.append(round(gm, 2))
+            op_list.append(round(om, 2))
+            net_list.append(round(nm, 2))
+
+        result[code] = {
+            "quarters": quarters[-8:],
+            "grossMargin": gross_list[-8:],
+            "opMargin": op_list[-8:],
+            "netMargin": net_list[-8:],
+        }
+    return result
+
+
+def load_existing_stock_data(code: str) -> dict[str, Any]:
+    path = DATA_DIR / f"{code}.json"
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def main() -> None:
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    stocks: list[dict[str, Any]] = cfg["stocks"]
+    target_codes = {s["code"] for s in stocks}
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Fetch daily K-line bars per stock
+    bars_map: dict[str, list[dict[str, Any]]] = {}
+    all_dates: set[str] = set()
+    for stock in stocks:
+        code = stock["code"]
+        print(f"Fetching STOCK_DAY for {code} ({stock['name']})...")
+        bars = fetch_stock_day_twse(code)
+        bars_map[code] = bars
+        for b in bars:
+            all_dates.add(b["date"])
+        print(f"  -> {len(bars)} bars (latest: {bars[-1]['date'] if bars else 'none'})")
+
+    sorted_dates_desc = sorted(all_dates, reverse=True)
+    recent_40_dates = sorted(sorted_dates_desc[:40])
+    recent_20_dates = sorted(sorted_dates_desc[:20])
+
+    # Load existing cached institutional/margin dates per stock to avoid redundant queries
+    existing_map = {code: load_existing_stock_data(code) for code in target_codes}
+    inst_by_code_date: dict[str, dict[str, dict[str, Any]]] = {}
+    margin_by_code_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for code in target_codes:
+        ex = existing_map[code]
+        inst_by_code_date[code] = {d["fullDate"]: d for d in ex.get("inst40Data", [])}
+        margin_by_code_date[code] = {d["fullDate"]: d for d in ex.get("margin20Data", [])}
+
+    # 2. Fetch T86 (institutional) for missing dates among recent 40 trading days
+    for d_str in recent_40_dates:
+        if all(d_str in inst_by_code_date[c] for c in target_codes):
+            continue
+        ymd = d_str.replace("/", "")
+        print(f"Fetching T86 for {d_str}...")
+        try:
+            day_res = fetch_t86_by_date(ymd, target_codes)
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] T86 {ymd}: {err}")
+            day_res = {}
+        for code, val in day_res.items():
+            inst_by_code_date[code][d_str] = {
+                "date": d_str[5:],
+                "fullDate": d_str,
+                **val,
+            }
+        time.sleep(0.35)
+
+    # 3. Fetch MI_MARGN for missing dates among recent 20 trading days
+    for d_str in recent_20_dates:
+        if all(d_str in margin_by_code_date[c] for c in target_codes):
+            continue
+        ymd = d_str.replace("/", "")
+        print(f"Fetching MI_MARGN for {d_str}...")
+        try:
+            day_res = fetch_mi_margn_by_date(ymd, target_codes)
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] MI_MARGN {ymd}: {err}")
+            day_res = {}
+        for code, val in day_res.items():
+            margin_by_code_date[code][d_str] = {
+                "date": d_str[5:],
+                "fullDate": d_str,
+                **val,
+            }
+        time.sleep(0.35)
+
+    # 4. Fetch latest PE & Dividend Yield (BWIBBU_d)
+    print("Fetching BWIBBU_d (PE & Dividend Yield)...")
+    bwibbu = fetch_bwibbu_latest(sorted_dates_desc, target_codes)
+
+    # 5. Fetch 8-quarter profitability ratios (MOPS t163sb06 + OpenAPI t187ap17_L)
+    print("Fetching MOPS quarterly profitability ratios...")
+    margins_map = fetch_quarterly_margins(target_codes)
+
+    # 6. Write JSON files
+    now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+    for stock in stocks:
+        code = stock["code"]
+        inst40 = [
+            inst_by_code_date[code][d]
+            for d in sorted(inst_by_code_date[code].keys())
+        ][-40:]
+        margin20 = [
+            margin_by_code_date[code][d]
+            for d in sorted(margin_by_code_date[code].keys())
+        ][-20:]
+        latest_m = margin20[-1] if margin20 else {}
+        val_info = bwibbu.get(code, {})
+        q_info = margins_map.get(
+            code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
+        )
+
+        payload = {
+            "meta": {
+                **stock,
+                "pe": val_info.get("pe", "-"),
+                "yieldRate": val_info.get("yieldRate", "-"),
+                "pb": val_info.get("pb", "-"),
+                "marginLimit": latest_m.get("marginLimit", 0),
+                "marginBalance": latest_m.get("marginBal", 0),
+                "marginChange": latest_m.get("marginChange", 0),
+                "shortBalance": latest_m.get("shortBal", 0),
+                "shortChange": latest_m.get("shortChange", 0),
+                **q_info,
+                "source": "TWSE / MOPS 公開資料",
+                "updatedAt": now_iso,
+            },
+            "klineData": bars_map[code],
+            "inst40Data": inst40,
+            "margin20Data": margin20,
+        }
+        (DATA_DIR / f"{code}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(
+            f"Wrote data/{code}.json: bars={len(payload['klineData'])}, "
+            f"inst={len(inst40)}, margin={len(margin20)}, quarters={len(q_info['quarters'])}"
+        )
+
+    index_payload = {
+        "updatedAt": now_iso,
+        "source": "TWSE / MOPS 公開資料",
+        "stocks": stocks,
+    }
+    (DATA_DIR / "stocks_index.json").write_text(
+        json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("Done.")
+
+
+if __name__ == "__main__":
+    main()

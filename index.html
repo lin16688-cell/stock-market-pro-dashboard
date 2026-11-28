@@ -98,11 +98,21 @@
               </select>
               <span id="stockSectorBadge" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">上市 · 半導體</span>
             </div>
-            <div class="text-[11px] text-terminal-muted mt-0.5 flex items-center gap-2">
-              <span id="stockEnName">TSMC · 台灣積體電路製造</span>
-              <span class="inline-flex items-center gap-1 text-emerald-400">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 盤中即時報價 13:30:00
+            <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-2">
+              <span id="stockEnName">載入中...</span>
+              <span id="dataSourceBadge" class="inline-flex items-center gap-1 text-slate-300">
+                <span id="dataSourceDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                <span id="dataSourceText">TWSE / MOPS 載入中</span>
               </span>
+              <button id="bridgeConfigToggle" onclick="toggleBridgeBar()" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border hover:border-terminal-accent text-[10px] text-sky-400 transition-colors">
+                XQ 即時橋接
+              </button>
+            </div>
+            <div id="bridgeConfigBar" class="hidden mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="text-terminal-muted">Bridge:</span>
+              <input id="bridgeUrlInput" type="text" value="http://127.0.0.1:8765" class="w-44 bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-mono text-[11px] text-white focus:outline-none focus:border-terminal-accent" />
+              <button onclick="saveAndReconnectBridge()" class="px-2 py-0.5 rounded bg-terminal-accent text-white text-[10px] hover:opacity-90">連線</button>
+              <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
             </div>
           </div>
         </div>
@@ -414,7 +424,7 @@
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             <h2 class="font-bold text-sm text-white tracking-wide">獲利能力三率 (近8季)</h2>
           </div>
-          <span class="text-[11px] text-terminal-muted font-mono">最新: 2026 Q3</span>
+          <span id="profitLatestQuarter" class="text-[11px] text-terminal-muted font-mono">最新: -</span>
         </div>
 
         <!-- 最新一季三率數據卡片 -->
@@ -449,69 +459,9 @@
      * ============================================================================
      */
 
-    // 1. 多檔台股擬真資料庫
-    const STOCK_DATABASE = {
-      '2330': {
-        code: '2330',
-        name: '台積電',
-        sector: '上市 · 半導體',
-        enName: 'TSMC · 台灣積體電路製造',
-        basePrice: 780,
-        endPrice: 1065,
-        pe: '24.8x',
-        yieldRate: '1.58%',
-        marginLimit: 85000,
-        marginBalance: 24860,
-        marginChange: +642,
-        shortBalance: 1701,
-        shortChange: -85,
-        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
-        grossMargin: [53.1, 53.8, 55.2, 56.8, 57.5, 58.1, 58.6, 59.2],
-        opMargin:    [41.6, 42.3, 44.1, 45.9, 46.8, 47.5, 48.1, 48.8],
-        netMargin:   [38.2, 38.9, 40.5, 41.8, 42.6, 43.2, 43.9, 44.5],
-        seed: 2330
-      },
-      '2317': {
-        code: '2317',
-        name: '鴻海',
-        sector: '上市 · 其他電子',
-        enName: 'HON HAI · 鴻海精密工業',
-        basePrice: 148,
-        endPrice: 214.5,
-        pe: '16.4x',
-        yieldRate: '2.72%',
-        marginLimit: 180000,
-        marginBalance: 76420,
-        marginChange: -1240,
-        shortBalance: 4910,
-        shortChange: +215,
-        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
-        grossMargin: [6.12, 6.32, 6.42, 6.28, 6.45, 6.58, 6.72, 6.89],
-        opMargin:    [2.78, 2.85, 2.96, 2.91, 3.05, 3.18, 3.29, 3.42],
-        netMargin:   [2.35, 2.41, 2.55, 2.48, 2.62, 2.74, 2.86, 2.98],
-        seed: 2317
-      },
-      '2454': {
-        code: '2454',
-        name: '聯發科',
-        sector: '上市 · 半導體',
-        enName: 'MediaTek · 聯發科技',
-        basePrice: 1120,
-        endPrice: 1385,
-        pe: '21.2x',
-        yieldRate: '3.15%',
-        marginLimit: 45000,
-        marginBalance: 11250,
-        marginChange: +318,
-        shortBalance: 642,
-        shortChange: -34,
-        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
-        grossMargin: [48.3, 48.8, 49.1, 48.9, 49.4, 49.8, 50.1, 50.4],
-        opMargin:    [20.4, 21.1, 21.8, 21.5, 22.3, 22.9, 23.4, 24.1],
-        netMargin:   [18.9, 19.5, 20.1, 19.8, 20.6, 21.2, 21.8, 22.4],
-        seed: 2454
-      }
-    };
+    // 1. 股票中繼與即時連線設定 (嚴禁模擬假資料；歷史來自 TWSE/MOPS JSON，盤中來自本機 XQ Bridge / TWSE MIS)
+    const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:8765';
+    let bridgeEventSource = null;
 
     // 預設技術指標參數常數 (供一鍵重置使用)
     const DEFAULT_PARAMS = {
@@ -537,6 +487,10 @@
     // 全局應用程式狀態
     const state = {
       currentStockId: '2330',
+      stockMeta: null,
+      liveQuote: null,
+      bridgeStatus: null,
+      bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
       chartMode: 'kline',       // 'kline' | 'intraday'
       paramDrawerOpen: true,
       // 深拷貝可自訂指標參數
@@ -570,17 +524,8 @@
       hoverIndex: null,
     };
 
-    // 偽隨機數產生器
-    function createRNG(seed) {
-      let s = seed % 2147483647;
-      if (s <= 0) s += 2147483646;
-      return function() {
-        s = (s * 16807) % 2147483647;
-        return (s - 1) / 2147483646;
-      };
-    }
-
     function fmtNum(num, decimals = 0) {
+      if (num === null || num === undefined || isNaN(num)) return '-';
       return Number(num).toLocaleString('en-US', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals
@@ -588,8 +533,48 @@
     }
 
     function fmtSigned(num) {
+      if (num === null || num === undefined || isNaN(num)) return '-';
       const n = Math.round(num);
       return (n > 0 ? '+' : '') + n.toLocaleString('en-US');
+    }
+
+    function toggleBridgeBar() {
+      document.getElementById('bridgeConfigBar').classList.toggle('hidden');
+    }
+
+    function saveAndReconnectBridge() {
+      const val = document.getElementById('bridgeUrlInput').value.trim().replace(/\/+$/, '');
+      if (val) {
+        state.bridgeUrl = val;
+        localStorage.setItem('xq_bridge_url', val);
+      }
+      connectLiveBridge();
+    }
+
+    function updateDataSourceBadge() {
+      const dot = document.getElementById('dataSourceDot');
+      const txt = document.getElementById('dataSourceText');
+      const detail = document.getElementById('bridgeStatusDetail');
+      const bs = state.bridgeStatus;
+
+      if (bs && bs.activeSource === 'xq_dde') {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+        txt.className = 'text-emerald-400 font-medium';
+        txt.textContent = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) ${state.liveQuote?.time || ''}`;
+        detail.textContent = '已連線 XQ 全球贏家 DDE';
+      } else if (bs && bs.activeSource === 'twse_mis') {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse';
+        txt.className = 'text-sky-400 font-medium';
+        txt.textContent = `TWSE MIS 官方即時 ${state.liveQuote?.time || ''}`;
+        detail.textContent = bs.lastError || '使用 TWSE MIS 官方即時備援';
+      } else {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+        txt.className = 'text-slate-300';
+        const latestBar = state.klineData[state.klineData.length - 1];
+        const dateTag = latestBar ? latestBar.date : '無資料';
+        txt.textContent = `TWSE/MOPS 盤後真實資料 (${dateTag}) · 未連本機即時橋接`;
+        detail.textContent = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
+      }
     }
 
     /**
@@ -689,152 +674,145 @@
 
     /**
      * ============================================================================
-     * 3. 生成個股原始數據 & 動態重算所有自訂技術指標 (MA, VMA, MACD, RSI)
+     * 3. 載入真實 TWSE/MOPS 歷史資料 + 本機 XQ Bridge 即時串流
      * ============================================================================
      */
-    function generateStockDataset(stockId) {
-      const cfg = STOCK_DATABASE[stockId];
-      const rng = createRNG(cfg.seed);
-
-      // 生成 360 個交易日 (前120日為長週期均線如 MA120 暖身，後240日為完整1年)
-      const totalDays = 360;
-      const rawBars = [];
-      let currentPrice = cfg.basePrice * 0.92;
-      const startDate = new Date(2025, 5, 20);
-      const targetDrift = (cfg.endPrice - currentPrice) / totalDays;
-
-      let dCursor = new Date(startDate);
-      for (let i = 0; i < totalDays; i++) {
-        while (dCursor.getDay() === 0 || dCursor.getDay() === 6) {
-          dCursor.setDate(dCursor.getDate() + 1);
-        }
-        const dateStr = `${dCursor.getFullYear()}/${String(dCursor.getMonth() + 1).padStart(2, '0')}/${String(dCursor.getDate()).padStart(2, '0')}`;
-        const shortDate = `${String(dCursor.getMonth() + 1).padStart(2, '0')}/${String(dCursor.getDate()).padStart(2, '0')}`;
-
-        const isLast = (i === totalDays - 1);
-        const wave = Math.sin(i / 15) * (cfg.basePrice * 0.013);
-        const shock = (rng() - 0.48) * (currentPrice * 0.025);
-
-        const open = i === 0 ? currentPrice : rawBars[i - 1].close * (1 + (rng() - 0.49) * 0.012);
-        let close = isLast ? cfg.endPrice : Math.max(10, open + targetDrift + wave * 0.14 + shock);
-
-        const tick = close >= 1000 ? 5 : (close >= 500 ? 1 : 0.5);
-        const roundTick = (v) => Math.round(v / tick) * tick;
-
-        const rOpen = roundTick(open);
-        const rClose = isLast ? cfg.endPrice : roundTick(close);
-        const highSpread = Math.abs(rClose - rOpen) + rng() * (rClose * 0.016);
-        const lowSpread = Math.abs(rClose - rOpen) + rng() * (rClose * 0.015);
-        const rHigh = roundTick(Math.max(rOpen, rClose) + highSpread * 0.6);
-        const rLow = roundTick(Math.min(rOpen, rClose) - lowSpread * 0.6);
-
-        const volatility = Math.abs(rClose - rOpen) / rOpen;
-        const baseVol = stockId === '2317' ? 68000 : (stockId === '2330' ? 31000 : 8500);
-        const volume = Math.round(baseVol * (0.65 + rng() * 0.85 + volatility * 18));
-
-        rawBars.push({
-          date: dateStr,
-          shortDate,
-          open: rOpen,
-          high: Math.max(rHigh, rOpen, rClose),
-          low: Math.min(rLow, rOpen, rClose),
-          close: rClose,
-          volume,
-          prevClose: i > 0 ? rawBars[i - 1].close : rOpen,
-          maValues: [null, null, null, null]
-        });
-
-        currentPrice = rClose;
-        dCursor.setDate(dCursor.getDate() + 1);
-      }
-
-      state.klineData = rawBars;
-      state.visibleCount = 240;
-      state.viewEndIndex = rawBars.length;
-
-      // 生成當日即時分時走勢 (09:00 ~ 13:30 共 271 分鐘)
-      const lastBar = rawBars[rawBars.length - 1];
-      const prevClose = lastBar.prevClose;
-      const intraday = [];
-      let p = lastBar.open;
-      let cumPV = 0;
-      let cumV = 0;
-
-      for (let m = 0; m <= 270; m++) {
-        const totalMins = 9 * 60 + m;
-        const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
-        const mm = String(totalMins % 60).padStart(2, '0');
-        const progress = m / 270;
-
-        const driftToClose = (lastBar.close - p) / Math.max(1, (270 - m));
-        const noise = (rng() - 0.49) * (prevClose * 0.0022);
-        p = m === 270 ? lastBar.close : p + driftToClose * 0.18 + noise;
-        p = Math.max(lastBar.low, Math.min(lastBar.high, p));
-
-        const uFactor = 1.6 - Math.sin(progress * Math.PI) * 0.9;
-        const minVol = Math.max(15, Math.round((lastBar.volume / 270) * uFactor * (0.5 + rng())));
-
-        cumPV += p * minVol;
-        cumV += minVol;
-
-        intraday.push({
-          time: `${hh}:${mm}`,
-          close: Number(p.toFixed(1)), // 統一欄位供指標重算
-          price: Number(p.toFixed(1)),
-          avgPrice: Number((cumPV / cumV).toFixed(2)),
-          volume: minVol,
-          prevClose
-        });
-      }
-      state.intradayData = intraday;
-
-      // 計算所有自訂技術指標
-      recalculateIndicators();
-
-      // 生成近 40 日三大法人買賣超 (供精準計算 5/10/20 日均線並顯示近 20 日)
-      const recent40 = rawBars.slice(-40);
-      const inst40 = [];
-      const margin20 = [];
-      let mBal = cfg.marginBalance - cfg.marginChange * 6;
-      let sBal = cfg.shortBalance - cfg.shortChange * 4;
-
-      recent40.forEach((bar, idx) => {
-        const isUp = bar.close >= bar.prevClose;
-        const scale = stockId === '2317' ? 1.8 : (stockId === '2330' ? 1.0 : 0.35);
-        const foreign = Math.round(((isUp ? 1 : -1) * (2000 + rng() * 6800) + (rng() - 0.45) * 2800) * scale);
-        const trust = Math.round(((isUp ? 1 : -0.35) * (550 + rng() * 1900)) * scale);
-        const dealer = Math.round(((rng() - 0.47) * 1600) * scale);
-        const total = foreign + trust + dealer;
-
-        inst40.push({
-          date: bar.shortDate,
-          fullDate: bar.date,
-          foreign,
-          trust,
-          dealer,
-          total
-        });
-
-        if (idx >= 20) {
-          const mIdx = idx - 20;
-          if (mIdx === 19) {
-            mBal = cfg.marginBalance;
-            sBal = cfg.shortBalance;
+    async function loadStocksIndex() {
+      try {
+        const resp = await fetch('./data/stocks_index.json', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const idx = await resp.json();
+        if (Array.isArray(idx.stocks) && idx.stocks.length) {
+          const sel = document.getElementById('stockSelector');
+          sel.innerHTML = idx.stocks.map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`).join('');
+          if (idx.stocks.some(s => s.code === state.currentStockId)) {
+            sel.value = state.currentStockId;
           } else {
-            mBal = Math.max(1000, Math.round(mBal + (isUp ? 1 : -1) * rng() * 480 * scale));
-            sBal = Math.max(100, Math.round(sBal + (isUp ? -1 : 1) * rng() * 65 * scale));
+            state.currentStockId = idx.stocks[0].code;
           }
-          margin20.push({
-            date: bar.shortDate,
-            fullDate: bar.date,
-            marginBal: mBal,
-            shortBal: sBal
-          });
         }
-      });
+      } catch (err) {
+        console.warn('無法載入 ./data/stocks_index.json:', err);
+      }
+    }
 
-      state.inst40Data = inst40;
-      state.margin20Data = margin20;
+    async function loadStockData(stockId) {
+      let payload = null;
+      const urls = [`./data/${stockId}.json`, `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}`];
+      for (const u of urls) {
+        try {
+          const resp = await fetch(u, { cache: 'no-store' });
+          if (resp.ok) {
+            payload = await resp.json();
+            break;
+          }
+        } catch (_e) {
+          // 嘗試下一個來源
+        }
+      }
+
+      if (!payload || !payload.klineData) {
+        state.stockMeta = { code: stockId, name: stockId, sector: '無資料', enName: '請執行 fetch_twse_data.py 或透過 HTTP 伺服器開啟', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+        state.klineData = [];
+        state.intradayData = [];
+        state.inst40Data = [];
+        state.margin20Data = [];
+        updateDataSourceBadge();
+        return;
+      }
+
+      state.stockMeta = payload.meta;
+      state.klineData = payload.klineData.map(b => ({ ...b, maValues: [null, null, null, null] }));
+      state.inst40Data = payload.inst40Data || [];
+      state.margin20Data = payload.margin20Data || [];
+      state.intradayData = [];
+      state.liveQuote = null;
+
+      state.visibleCount = Math.min(240, state.klineData.length || 240);
+      state.viewEndIndex = state.klineData.length;
+
+      recalculateIndicators();
+      await refreshIntradayFromBridge(stockId);
+      updateDataSourceBadge();
+    }
+
+    async function refreshIntradayFromBridge(stockId) {
+      try {
+        const resp = await fetch(`${state.bridgeUrl}/api/intraday?code=${encodeURIComponent(stockId)}`, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (Array.isArray(data.intraday)) {
+          state.intradayData = data.intraday;
+          recalculateIndicators();
+        }
+      } catch (_e) {
+        // 本機 Bridge 未啟動時保持空陣列，不產生假分時資料
+      }
+    }
+
+    function applyLiveQuote(quote) {
+      if (!quote || quote.code !== state.currentStockId) return;
+      state.liveQuote = quote;
+
+      // 同步更新今日 K 棒 (若為新交易日則新增一根即時 K 棒)
+      if (state.klineData.length && quote.date && quote.price !== null) {
+        const last = state.klineData[state.klineData.length - 1];
+        if (quote.date === last.date) {
+          last.close = quote.price;
+          last.high = Math.max(last.high, quote.high || quote.price);
+          last.low = Math.min(last.low, quote.low || quote.price);
+          if (quote.volume) last.volume = quote.volume;
+        } else if (quote.date > last.date) {
+          state.klineData.push({
+            date: quote.date,
+            shortDate: quote.date.slice(5),
+            open: quote.open || quote.price,
+            high: quote.high || quote.price,
+            low: quote.low || quote.price,
+            close: quote.price,
+            volume: quote.volume || 0,
+            prevClose: quote.prevClose || last.close,
+            maValues: [null, null, null, null]
+          });
+          state.viewEndIndex = state.klineData.length;
+        }
+        recalculateIndicators();
+      }
+      refreshIntradayFromBridge(state.currentStockId).then(() => {
+        updateHeaderAndSidePanels();
+        renderMainFinancialChart();
+      });
+    }
+
+    function connectLiveBridge() {
+      if (bridgeEventSource) {
+        bridgeEventSource.close();
+        bridgeEventSource = null;
+      }
+      document.getElementById('bridgeUrlInput').value = state.bridgeUrl;
+
+      try {
+        bridgeEventSource = new EventSource(`${state.bridgeUrl}/api/stream`);
+        bridgeEventSource.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            state.bridgeStatus = payload.status || null;
+            const q = payload.quotes ? payload.quotes[state.currentStockId] : null;
+            if (q) {
+              applyLiveQuote(q);
+            } else {
+              updateDataSourceBadge();
+            }
+          } catch (_e) {}
+        };
+        bridgeEventSource.onerror = () => {
+          state.bridgeStatus = { activeSource: 'none', lastError: '本機 XQ Bridge 未連線' };
+          updateDataSourceBadge();
+        };
+      } catch (_e) {
+        state.bridgeStatus = { activeSource: 'none', lastError: '無法建立本機 SSE 連線' };
+        updateDataSourceBadge();
+      }
     }
 
     // 動態重算 K 線與即時走勢的所有自訂參數指標 (MA1~4, VMA1~2, MACD, RSI1~2)
@@ -919,94 +897,119 @@
      * ============================================================================
      */
     function updateHeaderAndSidePanels() {
-      const cfg = STOCK_DATABASE[state.currentStockId];
+      const cfg = state.stockMeta || { code: state.currentStockId, name: state.currentStockId, sector: '-', enName: '-', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
       const lastBar = state.klineData[state.klineData.length - 1];
-      const change = lastBar.close - lastBar.prevClose;
-      const changePct = (change / lastBar.prevClose) * 100;
-      const isUp = change > 0;
-      const isDown = change < 0;
-      const colorClass = isUp ? 'text-terminal-up' : (isDown ? 'text-terminal-down' : 'text-slate-200');
-      const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
+      const q = state.liveQuote;
 
-      document.getElementById('stockSectorBadge').textContent = cfg.sector;
-      document.getElementById('stockEnName').textContent = cfg.enName;
+      const curPrice = q ? q.price : (lastBar ? lastBar.close : null);
+      const curPrevClose = q ? q.prevClose : (lastBar ? lastBar.prevClose : null);
+      const curOpen = q ? q.open : (lastBar ? lastBar.open : null);
+      const curHigh = q ? q.high : (lastBar ? lastBar.high : null);
+      const curLow = q ? q.low : (lastBar ? lastBar.low : null);
+      const curVol = q ? q.volume : (lastBar ? lastBar.volume : null);
+
+      document.getElementById('stockSectorBadge').textContent = cfg.sector || '-';
+      document.getElementById('stockEnName').textContent = cfg.enName || '-';
+      updateDataSourceBadge();
 
       const hdrPrice = document.getElementById('hdrPrice');
-      hdrPrice.textContent = fmtNum(lastBar.close, 1);
-      hdrPrice.className = `font-mono text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${colorClass}`;
-
       const hdrChange = document.getElementById('hdrChange');
-      hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, 1)}`;
-      hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
-
       const hdrChangePct = document.getElementById('hdrChangePct');
-      hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
-      hdrChangePct.className = colorClass;
 
-      const getPriceColor = (val) => val > lastBar.prevClose ? 'text-terminal-up' : (val < lastBar.prevClose ? 'text-terminal-down' : 'text-slate-200');
+      if (curPrice !== null && curPrevClose) {
+        const change = curPrice - curPrevClose;
+        const changePct = (change / curPrevClose) * 100;
+        const isUp = change > 0;
+        const isDown = change < 0;
+        const colorClass = isUp ? 'text-terminal-up' : (isDown ? 'text-terminal-down' : 'text-slate-200');
+        const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
+
+        hdrPrice.textContent = fmtNum(curPrice, 1);
+        hdrPrice.className = `font-mono text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${colorClass}`;
+        hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, 1)}`;
+        hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
+        hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
+        hdrChangePct.className = colorClass;
+      } else {
+        hdrPrice.textContent = '-';
+        hdrChange.textContent = '-';
+        hdrChangePct.textContent = '(-)';
+      }
+
+      const getPriceColor = (val) => (val !== null && curPrevClose)
+        ? (val > curPrevClose ? 'text-terminal-up' : (val < curPrevClose ? 'text-terminal-down' : 'text-slate-200'))
+        : 'text-slate-200';
       const elOpen = document.getElementById('hdrOpen');
-      elOpen.textContent = fmtNum(lastBar.open, 1);
-      elOpen.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.open)}`;
+      elOpen.textContent = fmtNum(curOpen, 1);
+      elOpen.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curOpen)}`;
 
       const elHigh = document.getElementById('hdrHigh');
-      elHigh.textContent = fmtNum(lastBar.high, 1);
-      elHigh.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.high)}`;
+      elHigh.textContent = fmtNum(curHigh, 1);
+      elHigh.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curHigh)}`;
 
       const elLow = document.getElementById('hdrLow');
-      elLow.textContent = fmtNum(lastBar.low, 1);
-      elLow.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.low)}`;
+      elLow.textContent = fmtNum(curLow, 1);
+      elLow.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
 
-      document.getElementById('hdrPrevClose').textContent = fmtNum(lastBar.prevClose, 1);
-      document.getElementById('hdrVolume').textContent = fmtNum(lastBar.volume);
-      document.getElementById('hdrAmount').textContent = fmtNum((lastBar.volume * lastBar.close) / 100000, 1);
-      document.getElementById('hdrPE').textContent = cfg.pe;
-      document.getElementById('hdrYield').textContent = cfg.yieldRate;
+      document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, 1);
+      document.getElementById('hdrVolume').textContent = fmtNum(curVol);
+      const estAmt = (q || !lastBar?.amount)
+        ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
+        : lastBar.amount / 100000000;
+      document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
+      document.getElementById('hdrPE').textContent = cfg.pe || '-';
+      document.getElementById('hdrYield').textContent = cfg.yieldRate || '-';
 
       // --- 渲染三大法人並列摘要卡片 ---
       const recent20Inst = state.inst40Data.slice(-20);
-      const latestInst = recent20Inst[recent20Inst.length - 1];
-      const cum20Total = recent20Inst.reduce((acc, d) => acc + d.total, 0);
+      if (recent20Inst.length) {
+        const latestInst = recent20Inst[recent20Inst.length - 1];
+        const cum20Total = recent20Inst.reduce((acc, d) => acc + d.total, 0);
 
-      const cumBadge = document.getElementById('instCumTotalBadge');
-      cumBadge.textContent = `20日合計: ${fmtSigned(cum20Total)}`;
-      cumBadge.className = `text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
+        const cumBadge = document.getElementById('instCumTotalBadge');
+        cumBadge.textContent = `20日合計: ${fmtSigned(cum20Total)}`;
+        cumBadge.className = `text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
 
-      const calcStreak = (key) => {
-        let count = 0;
-        const sign = latestInst[key] >= 0 ? 1 : -1;
-        for (let i = recent20Inst.length - 1; i >= 0; i--) {
-          if ((recent20Inst[i][key] >= 0 ? 1 : -1) === sign) count++;
-          else break;
-        }
-        return sign > 0 ? `連${count}買` : `連${count}賣`;
-      };
+        const calcStreak = (key) => {
+          let count = 0;
+          const sign = latestInst[key] >= 0 ? 1 : -1;
+          for (let i = recent20Inst.length - 1; i >= 0; i--) {
+            if ((recent20Inst[i][key] >= 0 ? 1 : -1) === sign) count++;
+            else break;
+          }
+          return sign > 0 ? `連${count}買` : `連${count}賣`;
+        };
 
-      const instMeta = [
-        { key: 'foreign', label: '外資買賣', val: latestInst.foreign, streak: calcStreak('foreign'), dot: '#ef4444' },
-        { key: 'trust',   label: '投信買賣', val: latestInst.trust,   streak: calcStreak('trust'),   dot: '#f59e0b' },
-        { key: 'dealer',  label: '自營商買賣', val: latestInst.dealer, streak: calcStreak('dealer'), dot: '#38bdf8' },
-      ];
+        const instMeta = [
+          { key: 'foreign', label: '外資買賣', val: latestInst.foreign, streak: calcStreak('foreign'), dot: '#ef4444' },
+          { key: 'trust',   label: '投信買賣', val: latestInst.trust,   streak: calcStreak('trust'),   dot: '#f59e0b' },
+          { key: 'dealer',  label: '自營商買賣', val: latestInst.dealer, streak: calcStreak('dealer'), dot: '#38bdf8' },
+        ];
 
-      document.getElementById('institutionalCards').innerHTML = instMeta.map(item => {
-        const up = item.val >= 0;
-        return `
-          <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2">
-            <div class="text-[11px] text-terminal-muted flex items-center justify-between">
-              <span class="flex items-center gap-1"><i class="w-1.5 h-1.5 rounded-full" style="background:${item.dot}"></i>${item.label}</span>
+        document.getElementById('institutionalCards').innerHTML = instMeta.map(item => {
+          const up = item.val >= 0;
+          return `
+            <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2">
+              <div class="text-[11px] text-terminal-muted flex items-center justify-between">
+                <span class="flex items-center gap-1"><i class="w-1.5 h-1.5 rounded-full" style="background:${item.dot}"></i>${item.label}</span>
+              </div>
+              <div class="font-mono font-bold text-sm mt-1 ${up ? 'text-terminal-up' : 'text-terminal-down'}">
+                ${fmtSigned(item.val)}
+              </div>
+              <div class="mt-1 inline-block text-[10px] px-1.5 py-0.2 rounded ${up ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}">
+                ${item.streak}
+              </div>
             </div>
-            <div class="font-mono font-bold text-sm mt-1 ${up ? 'text-terminal-up' : 'text-terminal-down'}">
-              ${fmtSigned(item.val)}
-            </div>
-            <div class="mt-1 inline-block text-[10px] px-1.5 py-0.2 rounded ${up ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}">
-              ${item.streak}
-            </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('');
+      } else {
+        document.getElementById('instCumTotalBadge').textContent = '無資料';
+        document.getElementById('institutionalCards').innerHTML = '<div class="col-span-3 text-xs text-terminal-muted py-2">尚無三大法人資料</div>';
+      }
 
       // --- 渲染信用交易 (融資 / 融券) 卡片 ---
-      const marginUsage = ((cfg.marginBalance / cfg.marginLimit) * 100).toFixed(1);
-      const shortRatio = ((cfg.shortBalance / cfg.marginBalance) * 100).toFixed(2);
+      const marginUsage = cfg.marginLimit > 0 ? ((cfg.marginBalance / cfg.marginLimit) * 100).toFixed(2) : '0.0';
+      const shortRatio = cfg.marginBalance > 0 ? ((cfg.shortBalance / cfg.marginBalance) * 100).toFixed(2) : '0.00';
       document.getElementById('marginRatioBadge').textContent = `券資比 ${shortRatio}%`;
 
       document.getElementById('marginCards').innerHTML = `
@@ -1046,25 +1049,32 @@
       `;
 
       // --- 渲染獲利能力三率卡片 ---
-      const idxLast = cfg.quarters.length - 1;
-      const rateItems = [
-        { name: '毛利率', val: cfg.grossMargin[idxLast], diff: cfg.grossMargin[idxLast] - cfg.grossMargin[idxLast - 1], color: 'text-rose-400', border: 'border-rose-500/30' },
-        { name: '營業利益率', val: cfg.opMargin[idxLast], diff: cfg.opMargin[idxLast] - cfg.opMargin[idxLast - 1], color: 'text-amber-400', border: 'border-amber-500/30' },
-        { name: '稅後淨利率', val: cfg.netMargin[idxLast], diff: cfg.netMargin[idxLast] - cfg.netMargin[idxLast - 1], color: 'text-emerald-400', border: 'border-emerald-500/30' }
-      ];
+      const qLen = cfg.quarters ? cfg.quarters.length : 0;
+      document.getElementById('profitLatestQuarter').textContent = qLen ? `最新: ${cfg.quarters[qLen - 1]}` : '最新: -';
+      if (qLen >= 1) {
+        const idxLast = qLen - 1;
+        const diffOf = (arr) => (qLen >= 2 ? arr[idxLast] - arr[idxLast - 1] : 0);
+        const rateItems = [
+          { name: '毛利率', val: cfg.grossMargin[idxLast], diff: diffOf(cfg.grossMargin), color: 'text-rose-400', border: 'border-rose-500/30' },
+          { name: '營業利益率', val: cfg.opMargin[idxLast], diff: diffOf(cfg.opMargin), color: 'text-amber-400', border: 'border-amber-500/30' },
+          { name: '稅後淨利率', val: cfg.netMargin[idxLast], diff: diffOf(cfg.netMargin), color: 'text-emerald-400', border: 'border-emerald-500/30' }
+        ];
 
-      document.getElementById('marginRateCards').innerHTML = rateItems.map(r => {
-        const qoqUp = r.diff >= 0;
-        return `
-          <div class="bg-terminal-bg/85 border ${r.border} rounded-lg p-2">
-            <div class="text-[11px] text-terminal-muted">${r.name}</div>
-            <div class="font-mono font-bold text-sm sm:text-base ${r.color} mt-0.5">${r.val.toFixed(1)}%</div>
-            <div class="text-[10px] font-mono mt-0.5 ${qoqUp ? 'text-terminal-up' : 'text-terminal-down'}">
-              季增 ${qoqUp ? '+' : ''}${r.diff.toFixed(2)}%
+        document.getElementById('marginRateCards').innerHTML = rateItems.map(r => {
+          const qoqUp = r.diff >= 0;
+          return `
+            <div class="bg-terminal-bg/85 border ${r.border} rounded-lg p-2">
+              <div class="text-[11px] text-terminal-muted">${r.name}</div>
+              <div class="font-mono font-bold text-sm sm:text-base ${r.color} mt-0.5">${r.val.toFixed(1)}%</div>
+              <div class="text-[10px] font-mono mt-0.5 ${qoqUp ? 'text-terminal-up' : 'text-terminal-down'}">
+                季增 ${qoqUp ? '+' : ''}${r.diff.toFixed(2)}%
+              </div>
             </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('');
+      } else {
+        document.getElementById('marginRateCards').innerHTML = '<div class="col-span-3 text-xs text-terminal-muted py-2">尚無季報三率資料</div>';
+      }
     }
 
     /**
@@ -1098,7 +1108,16 @@
       } else {
         data = state.intradayData;
       }
-      if (!data.length) return;
+      if (!data.length) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '13px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        const msg = state.chartMode === 'intraday'
+          ? '尚未收到盤中即時分時明細（請執行本機 bridge/start_xq_bridge.bat 並開啟 XQ 全球贏家，或於盤中連線）'
+          : '尚無日K線資料（請先執行 python scripts/fetch_twse_data.py 或透過 HTTP 伺服器開啟）';
+        ctx.fillText(msg, W / 2, H / 2);
+        return;
+      }
 
       // X 軸嚴格對齊配置
       const padLeft = 12;
@@ -1655,6 +1674,7 @@
       const H = rect.height;
 
       const data = state.margin20Data;
+      if (!data || !data.length) return;
       const padL = 6, padR = 46, padT = 10, padB = 14;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
@@ -1721,7 +1741,8 @@
       const W = rect.width;
       const H = rect.height;
 
-      const cfg = STOCK_DATABASE[state.currentStockId];
+      const cfg = state.stockMeta;
+      if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
       const allRates = [...cfg.grossMargin, ...cfg.opMargin, ...cfg.netMargin];
       const minR = Math.max(0, Math.floor(Math.min(...allRates) * 0.85));
       const maxR = Math.ceil(Math.max(...allRates) * 1.08);
@@ -1857,9 +1878,9 @@
 
     function bindEvents() {
       // 個股切換
-      document.getElementById('stockSelector').addEventListener('change', (e) => {
+      document.getElementById('stockSelector').addEventListener('change', async (e) => {
         state.currentStockId = e.target.value;
-        generateStockDataset(state.currentStockId);
+        await loadStockData(state.currentStockId);
         document.getElementById('timeSlider').value = 100;
         updateHeaderAndSidePanels();
         renderAllCharts();
@@ -2010,7 +2031,8 @@
       const profitCanvas = document.getElementById('profitCanvas');
       profitCanvas.addEventListener('mousemove', (e) => {
         const rect = profitCanvas.getBoundingClientRect();
-        const cfg = STOCK_DATABASE[state.currentStockId];
+        const cfg = state.stockMeta;
+        if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
         const padL = 10, padR = 38;
         const plotW = rect.width - padL - padR;
         const relX = e.clientX - rect.left - padL;
@@ -2036,12 +2058,14 @@
       renderProfitabilityChart();
     }
 
-    window.onload = function() {
+    window.onload = async function() {
       renderMAControlsUI();
-      generateStockDataset(state.currentStockId);
-      updateHeaderAndSidePanels();
       bindEvents();
+      await loadStocksIndex();
+      await loadStockData(state.currentStockId);
+      updateHeaderAndSidePanels();
       renderAllCharts();
+      connectLiveBridge();
     };
   </script>
 </body>

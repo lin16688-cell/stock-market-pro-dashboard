@@ -1,0 +1,579 @@
+#!/usr/bin/env python3
+"""Local Windows XQ Direct DDE + TWSE MIS real-time bridge server.
+
+Reads live quotes directly from XQ 全球贏家 via Windows DDEML (`XQLite|Quote` / `XQ|Quote`)
+without needing Excel, and optionally falls back to TWSE MIS official real-time quotes
+when XQ DDE is not running locally.
+
+Exposes CORS + Private-Network-Access enabled HTTP & SSE endpoints on 127.0.0.1:8765
+so both local files and GitHub Pages HTTPS dashboards can consume live data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+from ctypes import wintypes
+import datetime as dt
+import json
+import ssl
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
+SSL_CTX = ssl._create_unverified_context()
+
+# ---------------------------------------------------------------------------
+# Windows Native DDEML Client (works on 32-bit and 64-bit Windows Python)
+# ---------------------------------------------------------------------------
+APPCMD_CLIENTONLY = 0x00000010
+CP_WINUNICODE = 1200
+CF_TEXT = 1
+CF_UNICODETEXT = 13
+XTYP_REQUEST = 0x20B0
+DMLERR_NO_ERROR = 0
+
+
+class Win32DDEClient:
+    """Minimal native Windows DDEML client using user32.dll via ctypes."""
+
+    def __init__(self) -> None:
+        if sys.platform != "win32":
+            raise RuntimeError("Windows DDE is only supported on Windows.")
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self._setup_signatures()
+        self.id_inst = wintypes.DWORD(0)
+        self._cb_type = ctypes.WINFUNCTYPE(
+            ctypes.c_void_p,
+            wintypes.UINT,
+            wintypes.UINT,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        )
+        self._cb = self._cb_type(self._dde_callback)
+        res = self.user32.DdeInitializeW(
+            ctypes.byref(self.id_inst),
+            self._cb,
+            APPCMD_CLIENTONLY,
+            0,
+        )
+        if res != DMLERR_NO_ERROR:
+            raise RuntimeError(f"DdeInitializeW failed with code {res}")
+
+        self.hconv: ctypes.c_void_p | None = None
+        self.service_name: str | None = None
+
+    @staticmethod
+    def _dde_callback(*_args: Any) -> int:
+        return 0
+
+    def _setup_signatures(self) -> None:
+        u = self.user32
+        u.DdeInitializeW.argtypes = [
+            ctypes.POINTER(wintypes.DWORD),
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        u.DdeInitializeW.restype = wintypes.UINT
+        u.DdeUninitialize.argtypes = [wintypes.DWORD]
+        u.DdeUninitialize.restype = wintypes.BOOL
+        u.DdeCreateStringHandleW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, ctypes.c_int]
+        u.DdeCreateStringHandleW.restype = ctypes.c_void_p
+        u.DdeFreeStringHandle.argtypes = [wintypes.DWORD, ctypes.c_void_p]
+        u.DdeFreeStringHandle.restype = wintypes.BOOL
+        u.DdeConnect.argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        u.DdeConnect.restype = ctypes.c_void_p
+        u.DdeDisconnect.argtypes = [ctypes.c_void_p]
+        u.DdeDisconnect.restype = wintypes.BOOL
+        u.DdeClientTransaction.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.UINT,
+            wintypes.UINT,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        u.DdeClientTransaction.restype = ctypes.c_void_p
+        u.DdeGetData.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        u.DdeGetData.restype = wintypes.DWORD
+        u.DdeFreeDataHandle.argtypes = [ctypes.c_void_p]
+        u.DdeFreeDataHandle.restype = wintypes.BOOL
+
+    def connect(self, services: list[str], topic: str = "Quote") -> bool:
+        self.disconnect()
+        h_topic = self.user32.DdeCreateStringHandleW(self.id_inst, topic, CP_WINUNICODE)
+        try:
+            for svc in services:
+                h_svc = self.user32.DdeCreateStringHandleW(self.id_inst, svc, CP_WINUNICODE)
+                try:
+                    hconv = self.user32.DdeConnect(self.id_inst, h_svc, h_topic, None)
+                    if hconv:
+                        self.hconv = hconv
+                        self.service_name = svc
+                        return True
+                finally:
+                    self.user32.DdeFreeStringHandle(self.id_inst, h_svc)
+        finally:
+            self.user32.DdeFreeStringHandle(self.id_inst, h_topic)
+        return False
+
+    def request_item(self, item: str, timeout_ms: int = 800) -> str | None:
+        if not self.hconv:
+            return None
+        h_item = self.user32.DdeCreateStringHandleW(self.id_inst, item, CP_WINUNICODE)
+        if not h_item:
+            return None
+        try:
+            for fmt in (CF_UNICODETEXT, CF_TEXT):
+                result_code = wintypes.DWORD(0)
+                h_data = self.user32.DdeClientTransaction(
+                    None,
+                    0,
+                    self.hconv,
+                    h_item,
+                    fmt,
+                    XTYP_REQUEST,
+                    timeout_ms,
+                    ctypes.byref(result_code),
+                )
+                if not h_data:
+                    continue
+                try:
+                    size = self.user32.DdeGetData(h_data, None, 0, 0)
+                    if size <= 0:
+                        continue
+                    buf = ctypes.create_string_buffer(size)
+                    self.user32.DdeGetData(h_data, buf, size, 0)
+                    raw_bytes = buf.raw
+                    if fmt == CF_UNICODETEXT:
+                        text = raw_bytes.decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
+                    else:
+                        text = raw_bytes.split(b"\x00", 1)[0].decode("cp950", errors="replace").strip()
+                    if text:
+                        return text
+                finally:
+                    self.user32.DdeFreeDataHandle(h_data)
+            return None
+        finally:
+            self.user32.DdeFreeStringHandle(self.id_inst, h_item)
+
+    def disconnect(self) -> None:
+        if self.hconv:
+            self.user32.DdeDisconnect(self.hconv)
+            self.hconv = None
+            self.service_name = None
+
+    def close(self) -> None:
+        self.disconnect()
+        if self.id_inst.value:
+            self.user32.DdeUninitialize(self.id_inst)
+            self.id_inst = wintypes.DWORD(0)
+
+
+# ---------------------------------------------------------------------------
+# Quote State & Pollers (XQ Direct DDE + TWSE MIS Fallback)
+# ---------------------------------------------------------------------------
+def parse_float(val: Any) -> float | None:
+    if val is None:
+        return None
+    s = str(val).replace(",", "").strip()
+    if s in {"", "-", "--", "N/A"}:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+class LiveQuoteStore:
+    def __init__(
+        self,
+        stocks: list[dict[str, Any]],
+        dde_services: list[str],
+        dde_topic: str,
+        enable_mis_fallback: bool,
+    ) -> None:
+        self.stocks = stocks
+        self.dde_services = dde_services
+        self.dde_topic = dde_topic
+        self.enable_mis_fallback = enable_mis_fallback
+
+        self.lock = threading.Lock()
+        self.quotes: dict[str, dict[str, Any]] = {}
+        self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in stocks}
+        self.cum_pv: dict[str, float] = {}
+        self.last_total_vol: dict[str, float] = {}
+        self.status: dict[str, Any] = {
+            "ddeConnected": False,
+            "ddeService": None,
+            "ddeTopic": dde_topic,
+            "activeSource": "none",
+            "misFallbackEnabled": enable_mis_fallback,
+            "lastError": None,
+            "updatedAt": None,
+        }
+        self.subscribers: set[threading.Condition] = set()
+
+    def notify(self) -> None:
+        with self.lock:
+            subs = list(self.subscribers)
+        for cond in subs:
+            with cond:
+                cond.notify_all()
+
+    def record_tick(self, code: str, quote: dict[str, Any]) -> None:
+        price = quote.get("price")
+        prev_close = quote.get("prevClose")
+        total_vol = quote.get("volume") or 0
+        if price is None or prev_close is None:
+            return
+        now_hhmm = quote.get("time", "")[:5] or dt.datetime.now().strftime("%H:%M")
+
+        prev_tot = self.last_total_vol.get(code, total_vol)
+        delta_vol = max(0.0, float(total_vol) - float(prev_tot))
+        self.last_total_vol[code] = float(total_vol)
+
+        series = self.intraday[code]
+        if series and series[-1]["time"] == now_hhmm:
+            bar = series[-1]
+            bar["price"] = price
+            bar["close"] = price
+            bar["volume"] = int(round(bar["volume"] + delta_vol))
+            self.cum_pv[code] = self.cum_pv.get(code, 0.0) + price * delta_vol
+            cum_v = sum(b["volume"] for b in series) or 1
+            bar["avgPrice"] = round(self.cum_pv[code] / cum_v, 2) if self.cum_pv[code] > 0 else price
+        else:
+            init_vol = delta_vol if series else float(total_vol)
+            self.cum_pv[code] = self.cum_pv.get(code, 0.0) + price * init_vol
+            cum_v = sum(b["volume"] for b in series) + init_vol
+            avg_p = round(self.cum_pv[code] / cum_v, 2) if cum_v > 0 else price
+            series.append(
+                {
+                    "time": now_hhmm,
+                    "price": price,
+                    "close": price,
+                    "avgPrice": avg_p,
+                    "volume": int(round(delta_vol if series else min(init_vol, total_vol))),
+                    "prevClose": prev_close,
+                }
+            )
+            if len(series) > 300:
+                del series[0]
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                "status": dict(self.status),
+                "quotes": dict(self.quotes),
+            }
+
+    def intraday_for(self, code: str) -> list[dict[str, Any]]:
+        with self.lock:
+            return list(self.intraday.get(code, []))
+
+
+def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interval_sec: float) -> None:
+    dde_client: Win32DDEClient | None = None
+    if sys.platform == "win32":
+        try:
+            dde_client = Win32DDEClient()
+        except Exception as err:  # noqa: BLE001
+            with store.lock:
+                store.status["lastError"] = f"DDEML init failed: {err}"
+
+    last_mis_ts = 0.0
+    try:
+        while not stop_event.is_set():
+            now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+            dde_ok = False
+
+            if dde_client is not None:
+                if not dde_client.hconv:
+                    dde_client.connect(store.dde_services, store.dde_topic)
+
+                if dde_client.hconv:
+                    fetched_any = False
+                    for stock in store.stocks:
+                        code = stock["code"]
+                        suffix = "TWO" if stock.get("market") == "otc" else "TW"
+                        prefix = f"{code}.{suffix}"
+                        p_val = parse_float(dde_client.request_item(f"{prefix}-Price"))
+                        if p_val is None:
+                            continue
+                        fetched_any = True
+                        o_val = parse_float(dde_client.request_item(f"{prefix}-Open")) or p_val
+                        h_val = parse_float(dde_client.request_item(f"{prefix}-High")) or p_val
+                        l_val = parse_float(dde_client.request_item(f"{prefix}-Low")) or p_val
+                        y_val = parse_float(dde_client.request_item(f"{prefix}-PreClose")) or o_val
+                        v_val = parse_float(dde_client.request_item(f"{prefix}-TotalVolume")) or 0
+                        bid_val = parse_float(dde_client.request_item(f"{prefix}-Bid"))
+                        ask_val = parse_float(dde_client.request_item(f"{prefix}-Ask"))
+                        t_str = dt.datetime.now().strftime("%H:%M:%S")
+
+                        q = {
+                            "code": code,
+                            "name": stock["name"],
+                            "price": p_val,
+                            "open": o_val,
+                            "high": h_val,
+                            "low": l_val,
+                            "prevClose": y_val,
+                            "volume": int(round(v_val)),
+                            "bid": bid_val,
+                            "ask": ask_val,
+                            "time": t_str,
+                            "date": dt.date.today().strftime("%Y/%m/%d"),
+                            "source": "xq_dde",
+                        }
+                        with store.lock:
+                            store.quotes[code] = q
+                            store.record_tick(code, q)
+
+                    if fetched_any:
+                        dde_ok = True
+                        with store.lock:
+                            store.status.update(
+                                {
+                                    "ddeConnected": True,
+                                    "ddeService": dde_client.service_name,
+                                    "activeSource": "xq_dde",
+                                    "lastError": None,
+                                    "updatedAt": now_iso,
+                                }
+                            )
+                        store.notify()
+                    else:
+                        dde_client.disconnect()
+
+            if not dde_ok:
+                with store.lock:
+                    store.status["ddeConnected"] = False
+                    store.status["ddeService"] = None
+
+                # Optional official TWSE MIS fallback (rate-limited to >= 5s)
+                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= 5.0):
+                    last_mis_ts = time.monotonic()
+                    try:
+                        ex_list = "|".join(
+                            f"{'otc' if s.get('market') == 'otc' else 'tse'}_{s['code']}.tw"
+                            for s in store.stocks
+                        )
+                        url = (
+                            "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+                            f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
+                        )
+                        req = urllib.request.Request(
+                            url,
+                            headers={"User-Agent": "Mozilla/5.0"},
+                        )
+                        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=8).read().decode("utf-8")
+                        payload = json.loads(raw)
+                        if payload.get("rtcode") == "0000":
+                            updated = False
+                            for item in payload.get("msgArray", []):
+                                code = str(item.get("c", "")).strip()
+                                price = parse_float(item.get("z")) or parse_float(item.get("pz"))
+                                y_val = parse_float(item.get("y"))
+                                if not code or price is None or y_val is None:
+                                    continue
+                                o_val = parse_float(item.get("o")) or price
+                                h_val = parse_float(item.get("h")) or price
+                                l_val = parse_float(item.get("l")) or price
+                                v_val = parse_float(item.get("v")) or 0
+                                bids = str(item.get("b", "")).split("_")
+                                asks = str(item.get("a", "")).split("_")
+                                d_raw = str(item.get("d", ""))
+                                d_fmt = (
+                                    f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
+                                    if len(d_raw) == 8
+                                    else dt.date.today().strftime("%Y/%m/%d")
+                                )
+                                q = {
+                                    "code": code,
+                                    "name": item.get("n", code),
+                                    "price": price,
+                                    "open": o_val,
+                                    "high": h_val,
+                                    "low": l_val,
+                                    "prevClose": y_val,
+                                    "volume": int(round(v_val)),
+                                    "bid": parse_float(bids[0]) if bids else None,
+                                    "ask": parse_float(asks[0]) if asks else None,
+                                    "time": item.get("t", ""),
+                                    "date": d_fmt,
+                                    "source": "twse_mis",
+                                }
+                                with store.lock:
+                                    store.quotes[code] = q
+                                    store.record_tick(code, q)
+                                updated = True
+                            if updated:
+                                with store.lock:
+                                    store.status.update(
+                                        {
+                                            "activeSource": "twse_mis",
+                                            "lastError": (
+                                                "尚未偵測到 XQ DDE (XQLite|Quote)，"
+                                                "目前使用 TWSE MIS 官方即時備援"
+                                            ),
+                                            "updatedAt": now_iso,
+                                        }
+                                    )
+                                store.notify()
+                    except Exception as err:  # noqa: BLE001
+                        with store.lock:
+                            store.status["activeSource"] = "none"
+                            store.status["lastError"] = f"XQ DDE 未連線；TWSE MIS 讀取失敗: {err}"
+                            store.status["updatedAt"] = now_iso
+
+            stop_event.wait(interval_sec)
+    finally:
+        if dde_client is not None:
+            dde_client.close()
+
+
+# ---------------------------------------------------------------------------
+# HTTP + SSE Server with CORS & Private Network Access headers
+# ---------------------------------------------------------------------------
+class BridgeHandler(BaseHTTPRequestHandler):
+    store: LiveQuoteStore
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _send_cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self._send_cors_headers()
+        self.end_headers()
+
+    def _send_json(self, obj: Any, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in {"/", "/api/status", "/api/quotes"}:
+            self._send_json(self.store.snapshot())
+            return
+
+        if parsed.path == "/api/intraday":
+            qs = urllib.parse.parse_qs(parsed.query)
+            code = qs.get("code", [""])[0].strip()
+            self._send_json({"code": code, "intraday": self.store.intraday_for(code)})
+            return
+
+        if parsed.path == "/api/historical":
+            qs = urllib.parse.parse_qs(parsed.query)
+            code = qs.get("code", [""])[0].strip()
+            if not code or not code.isalnum():
+                self._send_json({"error": "Invalid stock code"}, status=400)
+                return
+            data_file = ROOT_DIR / "data" / f"{code}.json"
+            if not data_file.exists():
+                self._send_json({"error": f"No historical data for {code}"}, status=404)
+                return
+            self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
+            return
+
+        if parsed.path == "/api/stream":
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            cond = threading.Condition()
+            with self.store.lock:
+                self.store.subscribers.add(cond)
+            try:
+                while True:
+                    payload = json.dumps(self.store.snapshot(), ensure_ascii=False)
+                    self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    with cond:
+                        cond.wait(timeout=5.0)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                with self.store.lock:
+                    self.store.subscribers.discard(cond)
+            return
+
+        self._send_json({"error": "Not found"}, status=404)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="XQ Direct DDE + TWSE MIS Local Bridge")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--services", default="XQLite,XQ", help="Comma-separated DDE service names")
+    parser.add_argument("--topic", default="Quote")
+    parser.add_argument("--interval", type=float, default=1.0, help="Polling interval in seconds")
+    parser.add_argument("--no-mis-fallback", action="store_true", help="Disable TWSE MIS fallback")
+    args = parser.parse_args()
+
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    stocks = cfg["stocks"]
+    services = [s.strip() for s in args.services.split(",") if s.strip()]
+
+    store = LiveQuoteStore(
+        stocks=stocks,
+        dde_services=services,
+        dde_topic=args.topic,
+        enable_mis_fallback=not args.no_mis_fallback,
+    )
+    stop_event = threading.Event()
+    poller = threading.Thread(
+        target=poll_dde_and_mis,
+        args=(store, stop_event, args.interval),
+        daemon=True,
+    )
+    poller.start()
+
+    BridgeHandler.store = store
+    server = ThreadingHTTPServer((args.host, args.port), BridgeHandler)
+    print(f"XQ Bridge listening on http://{args.host}:{args.port}")
+    print(f"DDE targets: services={services}, topic={args.topic}, MIS fallback={not args.no_mis_fallback}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping XQ Bridge...")
+    finally:
+        stop_event.set()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
