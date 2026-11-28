@@ -1,0 +1,2048 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台股專業金融看盤儀表板 · Taiwan Stock Market Pro Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            terminal: {
+              bg: '#0b0e14',
+              panel: '#131722',
+              panelHover: '#1a202e',
+              border: '#232936',
+              text: '#d1d4dc',
+              muted: '#787b86',
+              up: '#ef4444',      // 台股紅漲
+              upBg: 'rgba(239, 68, 68, 0.14)',
+              down: '#10b981',    // 台股綠跌
+              downBg: 'rgba(16, 185, 129, 0.14)',
+              accent: '#2962ff',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #0b0e14;
+      color: #d1d4dc;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0e14; }
+    ::-webkit-scrollbar-thumb { background: #2a3246; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4661; }
+
+    /* 數字輸入框去除預設上下箭頭並美化 */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      opacity: 0.7;
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      background: #2962ff;
+      cursor: pointer;
+      margin-top: -5px;
+      border: 2px solid #fff;
+      box-shadow: 0 0 6px rgba(41, 98, 255, 0.6);
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 4px;
+      cursor: pointer;
+      background: #232936;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-500/30">
+
+  <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
+  <header class="bg-terminal-panel border-b border-terminal-border px-3 py-2.5 lg:px-5 sticky top-0 z-30 shadow-lg">
+    <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+      
+      <!-- 左側：個股選單、即時報價與模式切換 -->
+      <div class="flex flex-wrap items-center gap-3 sm:gap-5">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-sm">
+            TW
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <select id="stockSelector" class="bg-terminal-bg border border-terminal-border text-white font-bold text-base sm:text-lg rounded-md px-2 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer">
+                <option value="2330">2330 台積電</option>
+                <option value="2317">2317 鴻海</option>
+                <option value="2454">2454 聯發科</option>
+              </select>
+              <span id="stockSectorBadge" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">上市 · 半導體</span>
+            </div>
+            <div class="text-[11px] text-terminal-muted mt-0.5 flex items-center gap-2">
+              <span id="stockEnName">TSMC · 台灣積體電路製造</span>
+              <span class="inline-flex items-center gap-1 text-emerald-400">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 盤中即時報價 13:30:00
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hidden sm:block h-8 w-px bg-terminal-border"></div>
+
+        <!-- 即時成交價與漲跌幅 (台股紅漲綠跌) -->
+        <div class="flex items-baseline gap-3">
+          <span id="hdrPrice" class="font-mono text-2xl sm:text-3xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
+          <div class="flex flex-col font-mono text-xs sm:text-sm font-semibold tabular-nums">
+            <span id="hdrChange" class="text-terminal-up flex items-center gap-0.5">▲ +25.0</span>
+            <span id="hdrChangePct" class="text-terminal-up">(+2.40%)</span>
+          </div>
+        </div>
+
+        <!-- 圖表模式切換按鈕 (即時走勢 vs 1年日K線) -->
+        <div class="flex items-center bg-terminal-bg p-1 rounded-lg border border-terminal-border ml-auto sm:ml-2">
+          <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white">
+            即時走勢圖
+          </button>
+          <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow">
+            日K線圖 (1年)
+          </button>
+        </div>
+      </div>
+
+      <!-- 右側：開高低收、成交量、本益比、殖利率 -->
+      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-4 bg-terminal-bg/70 px-3 py-2 rounded-lg border border-terminal-border/80 text-xs tabular-nums">
+        <div>
+          <div class="text-terminal-muted text-[11px]">開盤</div>
+          <div id="hdrOpen" class="font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">最高</div>
+          <div id="hdrHigh" class="font-mono font-semibold text-terminal-up mt-0.5">1,070.0</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">最低</div>
+          <div id="hdrLow" class="font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">昨收</div>
+          <div id="hdrPrevClose" class="font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">總量(張)</div>
+          <div id="hdrVolume" class="font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">成交值(億)</div>
+          <div id="hdrAmount" class="font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">本益比(PE)</div>
+          <div id="hdrPE" class="font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
+        </div>
+        <div>
+          <div class="text-terminal-muted text-[11px]">殖利率</div>
+          <div id="hdrYield" class="font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
+        </div>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ==================== 2. 主視覺網格佈局 (左側 66% / 右側 34%) ==================== -->
+  <main class="flex-1 max-w-[1920px] w-full mx-auto p-2.5 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+    
+    <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 (8/12 ≈ 66.7%) ==================== -->
+    <section class="lg:col-span-8 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-hidden shadow-xl">
+      
+      <!-- 頂部圖表工具列 -->
+      <div class="px-3.5 py-2 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28]">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span id="chartTitleBadge" class="font-semibold text-white flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-terminal-accent"></span>
+            日K線圖 · 近1年 (240交易日)
+          </span>
+          <span class="text-terminal-border">|</span>
+          <!-- 區間快捷鍵 -->
+          <div id="klineRangeControls" class="flex items-center gap-1">
+            <button onclick="setVisibleBars(60)" class="range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60">3個月</button>
+            <button onclick="setVisibleBars(120)" class="range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">6個月</button>
+            <button onclick="setVisibleBars(240)" class="range-btn px-2 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240">1年全覽</button>
+          </div>
+        </div>
+
+        <!-- 右上角：均線與副圖參數設定按鈕 + 重置按鈕 -->
+        <div class="flex items-center gap-2">
+          <button id="toggleParamPanelBtn" onclick="toggleParamDrawer()" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+            <span>均線與副圖參數設定</span>
+            <span id="paramDrawerArrow" class="text-[10px]">▲</span>
+          </button>
+          <button onclick="resetAllIndicatorParams()" class="px-2 py-1 rounded-md text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all" title="還原所有均線與副圖預設參數">
+            恢復預設參數
+          </button>
+        </div>
+      </div>
+
+      <!-- 可摺疊式「K線均線 & 副圖指標參數自訂面板」 -->
+      <div id="indicatorParamDrawer" class="bg-[#0f131d] border-b border-terminal-border px-3.5 py-2.5 text-xs">
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
+          
+          <!-- 1. 主圖 4 條 K 線均線 (MA) 開關與週期設定 -->
+          <div class="xl:col-span-6 bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="font-semibold text-slate-200 text-[11px] flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                主圖 K 線均線設定 (MA1 ~ MA4)
+              </span>
+              <span class="text-[10px] text-terminal-muted">勾選啟用 / 輸入日數即時更新</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="maControlsContainer">
+              <!-- 由 JS 動態生成 4 組 MA Checkbox + 數字輸入框 -->
+            </div>
+          </div>
+
+          <!-- 2. 副圖指標參數設定 (成交量 VMA / MACD / RSI) -->
+          <div class="xl:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            
+            <!-- 成交量均線設定 -->
+            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
+                <span>成交量均線</span>
+                <span class="text-[10px] text-terminal-muted font-mono">VMA</span>
+              </div>
+              <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                <label class="flex items-center gap-1 cursor-pointer text-amber-400">
+                  <input type="checkbox" id="vma1Enabled" checked onchange="onIndicatorParamChange()" class="accent-amber-400 rounded cursor-pointer">
+                  <span>短</span>
+                </label>
+                <input type="number" id="vma1Period" value="5" min="1" max="240" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                
+                <label class="flex items-center gap-1 cursor-pointer text-sky-400 ml-1">
+                  <input type="checkbox" id="vma2Enabled" checked onchange="onIndicatorParamChange()" class="accent-sky-400 rounded cursor-pointer">
+                  <span>長</span>
+                </label>
+                <input type="number" id="vma2Period" value="10" min="1" max="240" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+              </div>
+            </div>
+
+            <!-- MACD 參數設定 (Fast, Slow, Signal) -->
+            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
+                <span>MACD 參數</span>
+                <span class="text-[10px] text-sky-400 font-mono">快/慢/訊號</span>
+              </div>
+              <div class="flex items-center gap-1 font-mono text-[11px]">
+                <input type="number" id="macdFast" value="12" min="2" max="120" title="快線 Fast EMA" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
+                <span class="text-terminal-muted">/</span>
+                <input type="number" id="macdSlow" value="26" min="3" max="200" title="慢線 Slow EMA" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
+                <span class="text-terminal-muted">/</span>
+                <input type="number" id="macdSignal" value="9" min="2" max="60" title="訊號線 Signal DEA" onchange="onIndicatorParamChange()" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
+              </div>
+            </div>
+
+            <!-- RSI 參數設定 (RSI1, RSI2 + 開關) -->
+            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
+                <span>RSI 參數</span>
+                <span class="text-[10px] text-fuchsia-400 font-mono">短/長週期</span>
+              </div>
+              <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                <label class="flex items-center gap-1 cursor-pointer text-fuchsia-400">
+                  <input type="checkbox" id="rsi1Enabled" checked onchange="onIndicatorParamChange()" class="accent-fuchsia-400 rounded cursor-pointer">
+                  <span>R1</span>
+                </label>
+                <input type="number" id="rsi1Period" value="6" min="2" max="100" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                
+                <label class="flex items-center gap-1 cursor-pointer text-sky-400 ml-0.5">
+                  <input type="checkbox" id="rsi2Enabled" checked onchange="onIndicatorParamChange()" class="accent-sky-400 rounded cursor-pointer">
+                  <span>R2</span>
+                </label>
+                <input type="number" id="rsi2Period" value="12" min="2" max="120" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- 即時 OHLCV 與均線動態數值圖例列 -->
+      <div id="mainLegend" class="px-3.5 py-1.5 bg-terminal-bg/60 border-b border-terminal-border/70 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-mono tabular-nums">
+        <!-- 動態填入滑鼠懸停 OHLCV 與自訂均線即時值 -->
+      </div>
+
+      <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
+      <div id="chartContainer" class="relative w-full flex-1 min-h-[580px] sm:min-h-[630px] select-none cursor-crosshair bg-terminal-panel">
+        <canvas id="financialCanvas" class="block w-full h-full"></canvas>
+        
+        <!-- 浮動十字準線即時數據面板 (Tooltip) -->
+        <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-3 left-3 z-20 bg-[#0b0e14]/92 backdrop-blur-md border border-terminal-border rounded-lg p-2.5 text-xs font-mono shadow-2xl space-y-1 min-w-[225px]">
+          <div id="ttDate" class="text-slate-200 font-bold border-b border-terminal-border pb-1 mb-1">2026/11/24</div>
+          <div id="ttBody" class="space-y-0.5 tabular-nums"></div>
+        </div>
+      </div>
+
+      <!-- 底部時間軸縮放/平移控制列 -->
+      <div id="scrollControlBar" class="px-4 py-2 bg-[#111520] border-t border-terminal-border flex items-center justify-between gap-4 text-xs text-terminal-muted">
+        <span class="whitespace-nowrap text-[11px]">時間軸捲動 / 縮放：</span>
+        <input id="timeSlider" type="range" min="0" max="100" value="100" class="w-full max-w-md" title="拖曳檢視歷史區間" />
+        <div class="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
+          <button onclick="zoomChart(-20)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="放大 K 棒">＋ 放大</button>
+          <button onclick="zoomChart(20)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="縮小檢視更多天數">－ 縮小</button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==================== 右側：籌碼面與基本面三率分析區 (4/12 ≈ 33.3%) ==================== -->
+    <aside class="lg:col-span-4 flex flex-col gap-3.5">
+
+      <!-- 3.1 三大法人買賣超 (三大法人同時顯示 + 買賣超均線) -->
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            <h2 class="font-bold text-sm text-white tracking-wide">三大法人買賣超 (張)</h2>
+          </div>
+          <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold">
+            20日合計: +54,280
+          </span>
+        </div>
+
+        <!-- 頂部 3 欄摘要卡片：同時並列顯示外資、投信、自營商 -->
+        <div class="grid grid-cols-3 gap-2 mb-2.5 tabular-nums" id="institutionalCards">
+          <!-- 由 JS 動態生成 -->
+        </div>
+
+        <!-- 整合式三大法人同框圖表 + 買賣超移動均線 -->
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+          <!-- 圖例開關與買賣超均線週期選擇 -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2 text-[11px]">
+            <!-- 三大法人獨立開關圖例 -->
+            <div class="flex items-center gap-1.5">
+              <button onclick="toggleInstSeries('foreign')" id="leg-inst-foreign" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-rose-500/40 text-slate-200 transition-opacity">
+                <span class="w-2 h-2 rounded-xs bg-[#ef4444]"></span>外資
+              </button>
+              <button onclick="toggleInstSeries('trust')" id="leg-inst-trust" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-amber-500/40 text-slate-200 transition-opacity">
+                <span class="w-2 h-2 rounded-xs bg-[#f59e0b]"></span>投信
+              </button>
+              <button onclick="toggleInstSeries('dealer')" id="leg-inst-dealer" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-sky-500/40 text-slate-200 transition-opacity">
+                <span class="w-2 h-2 rounded-xs bg-[#38bdf8]"></span>自營
+              </button>
+            </div>
+
+            <!-- 買賣超均線開關與週期切換 (5日 / 10日 / 20日) -->
+            <div class="flex items-center gap-1 font-mono text-[10px]">
+              <label class="flex items-center gap-1 text-fuchsia-400 cursor-pointer">
+                <input type="checkbox" id="instMaEnabled" checked onchange="renderInstitutionalChart()" class="accent-fuchsia-400 rounded cursor-pointer">
+                <span>合計均線</span>
+              </label>
+              <select id="instMaPeriod" onchange="renderInstitutionalChart()" class="bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-fuchsia-300 focus:outline-none cursor-pointer">
+                <option value="5" selected>5日</option>
+                <option value="10">10日</option>
+                <option value="20">20日</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 懸停即時數據列 -->
+          <div id="instHoverBar" class="text-[10px] font-mono text-slate-400 mb-1 h-4 flex items-center justify-between tabular-nums">
+            <span>近20日三大法人買賣超同框對比 (柱狀:各法人 / 折線:合計均線)</span>
+          </div>
+
+          <div class="relative h-[155px] w-full cursor-crosshair">
+            <canvas id="institutionalCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3.2 信用交易指標 (融資 / 融券) -->
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <h2 class="font-bold text-sm text-white tracking-wide">信用交易 (融資 / 融券)</h2>
+          </div>
+          <span id="marginRatioBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            券資比 6.84%
+          </span>
+        </div>
+
+        <!-- 融資與融券雙欄獨立模組 -->
+        <div class="grid grid-cols-2 gap-2.5 mb-2.5 tabular-nums" id="marginCards">
+          <!-- 由 JS 動態生成 -->
+        </div>
+
+        <!-- 近20日融資/融券餘額雙軸趨勢圖 -->
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+          <div class="flex items-center justify-between text-[11px] mb-1">
+            <span id="marginHoverInfo" class="text-terminal-muted font-mono text-[10px]">近20日餘額變化 (懸停檢視)</span>
+            <div class="flex items-center gap-2.5 font-mono text-[10px]">
+              <span class="flex items-center gap-1 text-amber-400"><i class="w-2.5 h-0.5 inline-block bg-amber-400"></i>融資餘額</span>
+              <span class="flex items-center gap-1 text-sky-400"><i class="w-2 h-2 inline-block bg-sky-400/70 rounded-xs"></i>融券餘額</span>
+            </div>
+          </div>
+          <div class="relative h-[120px] w-full cursor-crosshair">
+            <canvas id="marginCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) -->
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl flex-1 flex flex-col">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <h2 class="font-bold text-sm text-white tracking-wide">獲利能力三率 (近8季)</h2>
+          </div>
+          <span class="text-[11px] text-terminal-muted font-mono">最新: 2026 Q3</span>
+        </div>
+
+        <!-- 最新一季三率數據卡片 -->
+        <div class="grid grid-cols-3 gap-2 mb-2.5 tabular-nums" id="marginRateCards">
+          <!-- 由 JS 動態生成 -->
+        </div>
+
+        <!-- 三率走勢對比折線圖 -->
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5 flex-1 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[11px] mb-1">
+            <div class="flex items-center gap-2.5 font-mono text-[10px]">
+              <span class="flex items-center gap-1 text-rose-400"><span class="w-2 h-2 rounded-full bg-rose-400"></span>毛利率</span>
+              <span class="flex items-center gap-1 text-amber-400"><span class="w-2 h-2 rounded-full bg-amber-400"></span>營業利益率</span>
+              <span class="flex items-center gap-1 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>稅後淨利率</span>
+            </div>
+            <span id="profitHoverInfo" class="text-[10px] font-mono text-slate-300">懸停查看各季</span>
+          </div>
+          <div class="relative h-[135px] w-full cursor-crosshair">
+            <canvas id="profitCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * 台股專業金融看盤儀表板 (Taiwan Stock Market Pro Dashboard)
+     * 核心數據引擎、自訂技術指標重算模組與原生 HTML5 Canvas 高幀率繪圖引擎
+     * ============================================================================
+     */
+
+    // 1. 多檔台股擬真資料庫
+    const STOCK_DATABASE = {
+      '2330': {
+        code: '2330',
+        name: '台積電',
+        sector: '上市 · 半導體',
+        enName: 'TSMC · 台灣積體電路製造',
+        basePrice: 780,
+        endPrice: 1065,
+        pe: '24.8x',
+        yieldRate: '1.58%',
+        marginLimit: 85000,
+        marginBalance: 24860,
+        marginChange: +642,
+        shortBalance: 1701,
+        shortChange: -85,
+        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
+        grossMargin: [53.1, 53.8, 55.2, 56.8, 57.5, 58.1, 58.6, 59.2],
+        opMargin:    [41.6, 42.3, 44.1, 45.9, 46.8, 47.5, 48.1, 48.8],
+        netMargin:   [38.2, 38.9, 40.5, 41.8, 42.6, 43.2, 43.9, 44.5],
+        seed: 2330
+      },
+      '2317': {
+        code: '2317',
+        name: '鴻海',
+        sector: '上市 · 其他電子',
+        enName: 'HON HAI · 鴻海精密工業',
+        basePrice: 148,
+        endPrice: 214.5,
+        pe: '16.4x',
+        yieldRate: '2.72%',
+        marginLimit: 180000,
+        marginBalance: 76420,
+        marginChange: -1240,
+        shortBalance: 4910,
+        shortChange: +215,
+        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
+        grossMargin: [6.12, 6.32, 6.42, 6.28, 6.45, 6.58, 6.72, 6.89],
+        opMargin:    [2.78, 2.85, 2.96, 2.91, 3.05, 3.18, 3.29, 3.42],
+        netMargin:   [2.35, 2.41, 2.55, 2.48, 2.62, 2.74, 2.86, 2.98],
+        seed: 2317
+      },
+      '2454': {
+        code: '2454',
+        name: '聯發科',
+        sector: '上市 · 半導體',
+        enName: 'MediaTek · 聯發科技',
+        basePrice: 1120,
+        endPrice: 1385,
+        pe: '21.2x',
+        yieldRate: '3.15%',
+        marginLimit: 45000,
+        marginBalance: 11250,
+        marginChange: +318,
+        shortBalance: 642,
+        shortChange: -34,
+        quarters: ['24Q4', '25Q1', '25Q2', '25Q3', '25Q4', '26Q1', '26Q2', '26Q3'],
+        grossMargin: [48.3, 48.8, 49.1, 48.9, 49.4, 49.8, 50.1, 50.4],
+        opMargin:    [20.4, 21.1, 21.8, 21.5, 22.3, 22.9, 23.4, 24.1],
+        netMargin:   [18.9, 19.5, 20.1, 19.8, 20.6, 21.2, 21.8, 22.4],
+        seed: 2454
+      }
+    };
+
+    // 預設技術指標參數常數 (供一鍵重置使用)
+    const DEFAULT_PARAMS = {
+      maConfigs: [
+        { id: 'ma1', period: 5,  enabled: true, color: '#f59e0b' }, // 琥珀黃
+        { id: 'ma2', period: 10, enabled: true, color: '#38bdf8' }, // 天空藍
+        { id: 'ma3', period: 20, enabled: true, color: '#ec4899' }, // 桃紅
+        { id: 'ma4', period: 60, enabled: true, color: '#a855f7' }, // 紫羅蘭
+      ],
+      vma1Period: 5,
+      vma1Enabled: true,
+      vma2Period: 10,
+      vma2Enabled: true,
+      macdFast: 12,
+      macdSlow: 26,
+      macdSignal: 9,
+      rsi1Period: 6,
+      rsi1Enabled: true,
+      rsi2Period: 12,
+      rsi2Enabled: true,
+    };
+
+    // 全局應用程式狀態
+    const state = {
+      currentStockId: '2330',
+      chartMode: 'kline',       // 'kline' | 'intraday'
+      paramDrawerOpen: true,
+      // 深拷貝可自訂指標參數
+      maConfigs: JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs)),
+      vma1Period: DEFAULT_PARAMS.vma1Period,
+      vma1Enabled: DEFAULT_PARAMS.vma1Enabled,
+      vma2Period: DEFAULT_PARAMS.vma2Period,
+      vma2Enabled: DEFAULT_PARAMS.vma2Enabled,
+      macdFast: DEFAULT_PARAMS.macdFast,
+      macdSlow: DEFAULT_PARAMS.macdSlow,
+      macdSignal: DEFAULT_PARAMS.macdSignal,
+      rsi1Period: DEFAULT_PARAMS.rsi1Period,
+      rsi1Enabled: DEFAULT_PARAMS.rsi1Enabled,
+      rsi2Period: DEFAULT_PARAMS.rsi2Period,
+      rsi2Enabled: DEFAULT_PARAMS.rsi2Enabled,
+
+      // 三大法人顯示開關與懸停索引
+      instVisible: { foreign: true, trust: true, dealer: true },
+      instHoverIdx: null,
+      marginHoverIdx: null,
+      profitHoverIdx: null,
+
+      // 數據陣列
+      klineData: [],            // 360 筆日K資料（前120日暖身計算均線與指標，後240日為1年全覽）
+      intradayData: [],         // 271 筆分時資料
+      inst40Data: [],           // 40 日三大法人買賣超（用於精準計算 5/10/20 日買賣超均線並展示近 20 日）
+      margin20Data: [],         // 近 20 日融資融券餘額
+
+      visibleCount: 240,
+      viewEndIndex: 360,
+      hoverIndex: null,
+    };
+
+    // 偽隨機數產生器
+    function createRNG(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return function() {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function fmtNum(num, decimals = 0) {
+      return Number(num).toLocaleString('en-US', {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      });
+    }
+
+    function fmtSigned(num) {
+      const n = Math.round(num);
+      return (n > 0 ? '+' : '') + n.toLocaleString('en-US');
+    }
+
+    /**
+     * ============================================================================
+     * 2. 渲染自訂 MA 控制項 DOM
+     * ============================================================================
+     */
+    function renderMAControlsUI() {
+      const container = document.getElementById('maControlsContainer');
+      container.innerHTML = state.maConfigs.map((ma, idx) => `
+        <div class="flex items-center justify-between bg-terminal-bg border border-terminal-border rounded px-2 py-1">
+          <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-mono select-none">
+            <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
+            <span class="w-2 h-2 rounded-full" style="background-color: ${ma.color}"></span>
+            <span class="text-slate-300">MA</span>
+          </label>
+          <input type="number" value="${ma.period}" min="1" max="240" onchange="updateMAConfig(${idx}, 'period', this.value)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center font-mono text-[11px] text-white focus:border-terminal-accent focus:outline-none">
+        </div>
+      `).join('');
+    }
+
+    function updateMAConfig(idx, field, val) {
+      if (field === 'enabled') {
+        state.maConfigs[idx].enabled = Boolean(val);
+      } else if (field === 'period') {
+        const parsed = Math.max(1, Math.min(240, parseInt(val, 10) || 1));
+        state.maConfigs[idx].period = parsed;
+      }
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    function onIndicatorParamChange() {
+      state.vma1Enabled = document.getElementById('vma1Enabled').checked;
+      state.vma1Period = Math.max(1, Math.min(240, parseInt(document.getElementById('vma1Period').value, 10) || 5));
+      state.vma2Enabled = document.getElementById('vma2Enabled').checked;
+      state.vma2Period = Math.max(1, Math.min(240, parseInt(document.getElementById('vma2Period').value, 10) || 10));
+
+      state.macdFast = Math.max(2, Math.min(120, parseInt(document.getElementById('macdFast').value, 10) || 12));
+      state.macdSlow = Math.max(3, Math.min(200, parseInt(document.getElementById('macdSlow').value, 10) || 26));
+      state.macdSignal = Math.max(2, Math.min(60, parseInt(document.getElementById('macdSignal').value, 10) || 9));
+
+      state.rsi1Enabled = document.getElementById('rsi1Enabled').checked;
+      state.rsi1Period = Math.max(2, Math.min(100, parseInt(document.getElementById('rsi1Period').value, 10) || 6));
+      state.rsi2Enabled = document.getElementById('rsi2Enabled').checked;
+      state.rsi2Period = Math.max(2, Math.min(120, parseInt(document.getElementById('rsi2Period').value, 10) || 12));
+
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    function resetAllIndicatorParams() {
+      state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+      state.vma1Period = DEFAULT_PARAMS.vma1Period;
+      state.vma1Enabled = DEFAULT_PARAMS.vma1Enabled;
+      state.vma2Period = DEFAULT_PARAMS.vma2Period;
+      state.vma2Enabled = DEFAULT_PARAMS.vma2Enabled;
+      state.macdFast = DEFAULT_PARAMS.macdFast;
+      state.macdSlow = DEFAULT_PARAMS.macdSlow;
+      state.macdSignal = DEFAULT_PARAMS.macdSignal;
+      state.rsi1Period = DEFAULT_PARAMS.rsi1Period;
+      state.rsi1Enabled = DEFAULT_PARAMS.rsi1Enabled;
+      state.rsi2Period = DEFAULT_PARAMS.rsi2Period;
+      state.rsi2Enabled = DEFAULT_PARAMS.rsi2Enabled;
+
+      // 同步輸入框 DOM 值
+      document.getElementById('vma1Enabled').checked = state.vma1Enabled;
+      document.getElementById('vma1Period').value = state.vma1Period;
+      document.getElementById('vma2Enabled').checked = state.vma2Enabled;
+      document.getElementById('vma2Period').value = state.vma2Period;
+      document.getElementById('macdFast').value = state.macdFast;
+      document.getElementById('macdSlow').value = state.macdSlow;
+      document.getElementById('macdSignal').value = state.macdSignal;
+      document.getElementById('rsi1Enabled').checked = state.rsi1Enabled;
+      document.getElementById('rsi1Period').value = state.rsi1Period;
+      document.getElementById('rsi2Enabled').checked = state.rsi2Enabled;
+      document.getElementById('rsi2Period').value = state.rsi2Period;
+
+      renderMAControlsUI();
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    function toggleParamDrawer() {
+      state.paramDrawerOpen = !state.paramDrawerOpen;
+      const drawer = document.getElementById('indicatorParamDrawer');
+      const arrow = document.getElementById('paramDrawerArrow');
+      if (state.paramDrawerOpen) {
+        drawer.classList.remove('hidden');
+        arrow.textContent = '▲';
+      } else {
+        drawer.classList.add('hidden');
+        arrow.textContent = '▼';
+      }
+      renderMainFinancialChart();
+    }
+
+    /**
+     * ============================================================================
+     * 3. 生成個股原始數據 & 動態重算所有自訂技術指標 (MA, VMA, MACD, RSI)
+     * ============================================================================
+     */
+    function generateStockDataset(stockId) {
+      const cfg = STOCK_DATABASE[stockId];
+      const rng = createRNG(cfg.seed);
+
+      // 生成 360 個交易日 (前120日為長週期均線如 MA120 暖身，後240日為完整1年)
+      const totalDays = 360;
+      const rawBars = [];
+      let currentPrice = cfg.basePrice * 0.92;
+      const startDate = new Date(2025, 5, 20);
+      const targetDrift = (cfg.endPrice - currentPrice) / totalDays;
+
+      let dCursor = new Date(startDate);
+      for (let i = 0; i < totalDays; i++) {
+        while (dCursor.getDay() === 0 || dCursor.getDay() === 6) {
+          dCursor.setDate(dCursor.getDate() + 1);
+        }
+        const dateStr = `${dCursor.getFullYear()}/${String(dCursor.getMonth() + 1).padStart(2, '0')}/${String(dCursor.getDate()).padStart(2, '0')}`;
+        const shortDate = `${String(dCursor.getMonth() + 1).padStart(2, '0')}/${String(dCursor.getDate()).padStart(2, '0')}`;
+
+        const isLast = (i === totalDays - 1);
+        const wave = Math.sin(i / 15) * (cfg.basePrice * 0.013);
+        const shock = (rng() - 0.48) * (currentPrice * 0.025);
+
+        const open = i === 0 ? currentPrice : rawBars[i - 1].close * (1 + (rng() - 0.49) * 0.012);
+        let close = isLast ? cfg.endPrice : Math.max(10, open + targetDrift + wave * 0.14 + shock);
+
+        const tick = close >= 1000 ? 5 : (close >= 500 ? 1 : 0.5);
+        const roundTick = (v) => Math.round(v / tick) * tick;
+
+        const rOpen = roundTick(open);
+        const rClose = isLast ? cfg.endPrice : roundTick(close);
+        const highSpread = Math.abs(rClose - rOpen) + rng() * (rClose * 0.016);
+        const lowSpread = Math.abs(rClose - rOpen) + rng() * (rClose * 0.015);
+        const rHigh = roundTick(Math.max(rOpen, rClose) + highSpread * 0.6);
+        const rLow = roundTick(Math.min(rOpen, rClose) - lowSpread * 0.6);
+
+        const volatility = Math.abs(rClose - rOpen) / rOpen;
+        const baseVol = stockId === '2317' ? 68000 : (stockId === '2330' ? 31000 : 8500);
+        const volume = Math.round(baseVol * (0.65 + rng() * 0.85 + volatility * 18));
+
+        rawBars.push({
+          date: dateStr,
+          shortDate,
+          open: rOpen,
+          high: Math.max(rHigh, rOpen, rClose),
+          low: Math.min(rLow, rOpen, rClose),
+          close: rClose,
+          volume,
+          prevClose: i > 0 ? rawBars[i - 1].close : rOpen,
+          maValues: [null, null, null, null]
+        });
+
+        currentPrice = rClose;
+        dCursor.setDate(dCursor.getDate() + 1);
+      }
+
+      state.klineData = rawBars;
+      state.visibleCount = 240;
+      state.viewEndIndex = rawBars.length;
+
+      // 生成當日即時分時走勢 (09:00 ~ 13:30 共 271 分鐘)
+      const lastBar = rawBars[rawBars.length - 1];
+      const prevClose = lastBar.prevClose;
+      const intraday = [];
+      let p = lastBar.open;
+      let cumPV = 0;
+      let cumV = 0;
+
+      for (let m = 0; m <= 270; m++) {
+        const totalMins = 9 * 60 + m;
+        const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+        const mm = String(totalMins % 60).padStart(2, '0');
+        const progress = m / 270;
+
+        const driftToClose = (lastBar.close - p) / Math.max(1, (270 - m));
+        const noise = (rng() - 0.49) * (prevClose * 0.0022);
+        p = m === 270 ? lastBar.close : p + driftToClose * 0.18 + noise;
+        p = Math.max(lastBar.low, Math.min(lastBar.high, p));
+
+        const uFactor = 1.6 - Math.sin(progress * Math.PI) * 0.9;
+        const minVol = Math.max(15, Math.round((lastBar.volume / 270) * uFactor * (0.5 + rng())));
+
+        cumPV += p * minVol;
+        cumV += minVol;
+
+        intraday.push({
+          time: `${hh}:${mm}`,
+          close: Number(p.toFixed(1)), // 統一欄位供指標重算
+          price: Number(p.toFixed(1)),
+          avgPrice: Number((cumPV / cumV).toFixed(2)),
+          volume: minVol,
+          prevClose
+        });
+      }
+      state.intradayData = intraday;
+
+      // 計算所有自訂技術指標
+      recalculateIndicators();
+
+      // 生成近 40 日三大法人買賣超 (供精準計算 5/10/20 日均線並顯示近 20 日)
+      const recent40 = rawBars.slice(-40);
+      const inst40 = [];
+      const margin20 = [];
+      let mBal = cfg.marginBalance - cfg.marginChange * 6;
+      let sBal = cfg.shortBalance - cfg.shortChange * 4;
+
+      recent40.forEach((bar, idx) => {
+        const isUp = bar.close >= bar.prevClose;
+        const scale = stockId === '2317' ? 1.8 : (stockId === '2330' ? 1.0 : 0.35);
+        const foreign = Math.round(((isUp ? 1 : -1) * (2000 + rng() * 6800) + (rng() - 0.45) * 2800) * scale);
+        const trust = Math.round(((isUp ? 1 : -0.35) * (550 + rng() * 1900)) * scale);
+        const dealer = Math.round(((rng() - 0.47) * 1600) * scale);
+        const total = foreign + trust + dealer;
+
+        inst40.push({
+          date: bar.shortDate,
+          fullDate: bar.date,
+          foreign,
+          trust,
+          dealer,
+          total
+        });
+
+        if (idx >= 20) {
+          const mIdx = idx - 20;
+          if (mIdx === 19) {
+            mBal = cfg.marginBalance;
+            sBal = cfg.shortBalance;
+          } else {
+            mBal = Math.max(1000, Math.round(mBal + (isUp ? 1 : -1) * rng() * 480 * scale));
+            sBal = Math.max(100, Math.round(sBal + (isUp ? -1 : 1) * rng() * 65 * scale));
+          }
+          margin20.push({
+            date: bar.shortDate,
+            fullDate: bar.date,
+            marginBal: mBal,
+            shortBal: sBal
+          });
+        }
+      });
+
+      state.inst40Data = inst40;
+      state.margin20Data = margin20;
+    }
+
+    // 動態重算 K 線與即時走勢的所有自訂參數指標 (MA1~4, VMA1~2, MACD, RSI1~2)
+    function recalculateIndicators() {
+      computeSeriesIndicators(state.klineData);
+      computeSeriesIndicators(state.intradayData);
+    }
+
+    function computeSeriesIndicators(arr) {
+      if (!arr || !arr.length) return;
+
+      // 1. 4 條自訂均線 (MA1 ~ MA4) 與 2 條成交量均線 (VMA1, VMA2)
+      for (let i = 0; i < arr.length; i++) {
+        arr[i].maValues = state.maConfigs.map(cfg =>
+          cfg.enabled ? calcSMA(arr, i, cfg.period, 'close') : null
+        );
+        arr[i].vma1 = state.vma1Enabled ? calcSMA(arr, i, state.vma1Period, 'volume') : null;
+        arr[i].vma2 = state.vma2Enabled ? calcSMA(arr, i, state.vma2Period, 'volume') : null;
+      }
+
+      // 2. 自訂參數 MACD (macdFast, macdSlow, macdSignal)
+      const kFast = 2 / (state.macdFast + 1);
+      const kSlow = 2 / (state.macdSlow + 1);
+      const kSig = 2 / (state.macdSignal + 1);
+      let emaFast = arr[0].close;
+      let emaSlow = arr[0].close;
+      let dea = 0;
+
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i].close;
+        emaFast = c * kFast + emaFast * (1 - kFast);
+        emaSlow = c * kSlow + emaSlow * (1 - kSlow);
+        const dif = emaFast - emaSlow;
+        dea = dif * kSig + dea * (1 - kSig);
+        const osc = (dif - dea) * 2;
+        arr[i].dif = dif;
+        arr[i].dea = dea;
+        arr[i].osc = osc;
+      }
+
+      // 3. 自訂參數 RSI (rsi1Period, rsi2Period)
+      calcRSI(arr, state.rsi1Period, 'rsi1');
+      calcRSI(arr, state.rsi2Period, 'rsi2');
+    }
+
+    function calcSMA(arr, idx, period, key) {
+      if (idx < period - 1) return null;
+      let sum = 0;
+      for (let j = 0; j < period; j++) sum += arr[idx - j][key];
+      return sum / period;
+    }
+
+    function calcRSI(arr, period, targetKey) {
+      let avgGain = 0;
+      let avgLoss = 0;
+      arr[0][targetKey] = 50;
+      for (let i = 1; i < arr.length; i++) {
+        const diff = arr[i].close - arr[i - 1].close;
+        const gain = diff > 0 ? diff : 0;
+        const loss = diff < 0 ? -diff : 0;
+        if (i <= period) {
+          avgGain += gain / period;
+          avgLoss += loss / period;
+          if (i === period) {
+            const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+            arr[i][targetKey] = 100 - 100 / (1 + rs);
+          } else {
+            arr[i][targetKey] = 50;
+          }
+        } else {
+          avgGain = (avgGain * (period - 1) + gain) / period;
+          avgLoss = (avgLoss * (period - 1) + loss) / period;
+          const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+          arr[i][targetKey] = 100 - 100 / (1 + rs);
+        }
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. 更新頂部個股摘要列與右側籌碼/三率 DOM 卡片
+     * ============================================================================
+     */
+    function updateHeaderAndSidePanels() {
+      const cfg = STOCK_DATABASE[state.currentStockId];
+      const lastBar = state.klineData[state.klineData.length - 1];
+      const change = lastBar.close - lastBar.prevClose;
+      const changePct = (change / lastBar.prevClose) * 100;
+      const isUp = change > 0;
+      const isDown = change < 0;
+      const colorClass = isUp ? 'text-terminal-up' : (isDown ? 'text-terminal-down' : 'text-slate-200');
+      const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
+
+      document.getElementById('stockSectorBadge').textContent = cfg.sector;
+      document.getElementById('stockEnName').textContent = cfg.enName;
+
+      const hdrPrice = document.getElementById('hdrPrice');
+      hdrPrice.textContent = fmtNum(lastBar.close, 1);
+      hdrPrice.className = `font-mono text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${colorClass}`;
+
+      const hdrChange = document.getElementById('hdrChange');
+      hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, 1)}`;
+      hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
+
+      const hdrChangePct = document.getElementById('hdrChangePct');
+      hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
+      hdrChangePct.className = colorClass;
+
+      const getPriceColor = (val) => val > lastBar.prevClose ? 'text-terminal-up' : (val < lastBar.prevClose ? 'text-terminal-down' : 'text-slate-200');
+      const elOpen = document.getElementById('hdrOpen');
+      elOpen.textContent = fmtNum(lastBar.open, 1);
+      elOpen.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.open)}`;
+
+      const elHigh = document.getElementById('hdrHigh');
+      elHigh.textContent = fmtNum(lastBar.high, 1);
+      elHigh.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.high)}`;
+
+      const elLow = document.getElementById('hdrLow');
+      elLow.textContent = fmtNum(lastBar.low, 1);
+      elLow.className = `font-mono font-semibold mt-0.5 ${getPriceColor(lastBar.low)}`;
+
+      document.getElementById('hdrPrevClose').textContent = fmtNum(lastBar.prevClose, 1);
+      document.getElementById('hdrVolume').textContent = fmtNum(lastBar.volume);
+      document.getElementById('hdrAmount').textContent = fmtNum((lastBar.volume * lastBar.close) / 100000, 1);
+      document.getElementById('hdrPE').textContent = cfg.pe;
+      document.getElementById('hdrYield').textContent = cfg.yieldRate;
+
+      // --- 渲染三大法人並列摘要卡片 ---
+      const recent20Inst = state.inst40Data.slice(-20);
+      const latestInst = recent20Inst[recent20Inst.length - 1];
+      const cum20Total = recent20Inst.reduce((acc, d) => acc + d.total, 0);
+
+      const cumBadge = document.getElementById('instCumTotalBadge');
+      cumBadge.textContent = `20日合計: ${fmtSigned(cum20Total)}`;
+      cumBadge.className = `text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
+
+      const calcStreak = (key) => {
+        let count = 0;
+        const sign = latestInst[key] >= 0 ? 1 : -1;
+        for (let i = recent20Inst.length - 1; i >= 0; i--) {
+          if ((recent20Inst[i][key] >= 0 ? 1 : -1) === sign) count++;
+          else break;
+        }
+        return sign > 0 ? `連${count}買` : `連${count}賣`;
+      };
+
+      const instMeta = [
+        { key: 'foreign', label: '外資買賣', val: latestInst.foreign, streak: calcStreak('foreign'), dot: '#ef4444' },
+        { key: 'trust',   label: '投信買賣', val: latestInst.trust,   streak: calcStreak('trust'),   dot: '#f59e0b' },
+        { key: 'dealer',  label: '自營商買賣', val: latestInst.dealer, streak: calcStreak('dealer'), dot: '#38bdf8' },
+      ];
+
+      document.getElementById('institutionalCards').innerHTML = instMeta.map(item => {
+        const up = item.val >= 0;
+        return `
+          <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2">
+            <div class="text-[11px] text-terminal-muted flex items-center justify-between">
+              <span class="flex items-center gap-1"><i class="w-1.5 h-1.5 rounded-full" style="background:${item.dot}"></i>${item.label}</span>
+            </div>
+            <div class="font-mono font-bold text-sm mt-1 ${up ? 'text-terminal-up' : 'text-terminal-down'}">
+              ${fmtSigned(item.val)}
+            </div>
+            <div class="mt-1 inline-block text-[10px] px-1.5 py-0.2 rounded ${up ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}">
+              ${item.streak}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // --- 渲染信用交易 (融資 / 融券) 卡片 ---
+      const marginUsage = ((cfg.marginBalance / cfg.marginLimit) * 100).toFixed(1);
+      const shortRatio = ((cfg.shortBalance / cfg.marginBalance) * 100).toFixed(2);
+      document.getElementById('marginRatioBadge').textContent = `券資比 ${shortRatio}%`;
+
+      document.getElementById('marginCards').innerHTML = `
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+          <div class="flex items-center justify-between text-[11px] text-terminal-muted">
+            <span>融資 (張)</span>
+            <span class="font-mono font-semibold ${cfg.marginChange >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(cfg.marginChange)}</span>
+          </div>
+          <div class="font-mono font-bold text-base text-white mt-0.5">${fmtNum(cfg.marginBalance)}</div>
+          <div class="mt-1.5">
+            <div class="flex justify-between text-[10px] text-terminal-muted mb-0.5">
+              <span>使用率</span>
+              <span class="font-mono text-amber-400">${marginUsage}%</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-amber-400 rounded-full" style="width: ${Math.min(100, marginUsage)}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+          <div class="flex items-center justify-between text-[11px] text-terminal-muted">
+            <span>融券 (張)</span>
+            <span class="font-mono font-semibold ${cfg.shortChange >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(cfg.shortChange)}</span>
+          </div>
+          <div class="font-mono font-bold text-base text-white mt-0.5">${fmtNum(cfg.shortBalance)}</div>
+          <div class="mt-1.5">
+            <div class="flex justify-between text-[10px] text-terminal-muted mb-0.5">
+              <span>券資比佔比</span>
+              <span class="font-mono text-sky-400">${shortRatio}%</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-sky-400 rounded-full" style="width: ${Math.min(100, shortRatio * 4)}%"></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // --- 渲染獲利能力三率卡片 ---
+      const idxLast = cfg.quarters.length - 1;
+      const rateItems = [
+        { name: '毛利率', val: cfg.grossMargin[idxLast], diff: cfg.grossMargin[idxLast] - cfg.grossMargin[idxLast - 1], color: 'text-rose-400', border: 'border-rose-500/30' },
+        { name: '營業利益率', val: cfg.opMargin[idxLast], diff: cfg.opMargin[idxLast] - cfg.opMargin[idxLast - 1], color: 'text-amber-400', border: 'border-amber-500/30' },
+        { name: '稅後淨利率', val: cfg.netMargin[idxLast], diff: cfg.netMargin[idxLast] - cfg.netMargin[idxLast - 1], color: 'text-emerald-400', border: 'border-emerald-500/30' }
+      ];
+
+      document.getElementById('marginRateCards').innerHTML = rateItems.map(r => {
+        const qoqUp = r.diff >= 0;
+        return `
+          <div class="bg-terminal-bg/85 border ${r.border} rounded-lg p-2">
+            <div class="text-[11px] text-terminal-muted">${r.name}</div>
+            <div class="font-mono font-bold text-sm sm:text-base ${r.color} mt-0.5">${r.val.toFixed(1)}%</div>
+            <div class="text-[10px] font-mono mt-0.5 ${qoqUp ? 'text-terminal-up' : 'text-terminal-down'}">
+              季增 ${qoqUp ? '+' : ''}${r.diff.toFixed(2)}%
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /**
+     * ============================================================================
+     * 5. 左側主圖 + 成交量 + MACD + RSI 同步 Canvas 繪製引擎
+     * ============================================================================
+     */
+    function renderMainFinancialChart() {
+      const canvas = document.getElementById('financialCanvas');
+      const container = document.getElementById('chartContainer');
+      const dpr = window.devicePixelRatio || 1;
+      const rect = container.getBoundingClientRect();
+
+      if (rect.width === 0 || rect.height === 0) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+
+      ctx.fillStyle = '#131722';
+      ctx.fillRect(0, 0, W, H);
+
+      let data = [];
+      if (state.chartMode === 'kline') {
+        const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+        data = state.klineData.slice(startIdx, state.viewEndIndex);
+      } else {
+        data = state.intradayData;
+      }
+      if (!data.length) return;
+
+      // X 軸嚴格對齊配置
+      const padLeft = 12;
+      const padRight = W < 640 ? 54 : 68;
+      const plotW = W - padLeft - padRight;
+      const bottomAxisH = 22;
+      const usableH = H - bottomAxisH;
+
+      const gap = 4;
+      const mainTop = 8;
+      const mainH = Math.floor(usableH * 0.50) - mainTop;
+
+      const volTop = mainTop + mainH + gap;
+      const volH = Math.floor(usableH * 0.16) - gap;
+
+      const macdTop = volTop + volH + gap;
+      const macdH = Math.floor(usableH * 0.17) - gap;
+
+      const rsiTop = macdTop + macdH + gap;
+      const rsiH = usableH - rsiTop - 2;
+
+      const stepX = plotW / data.length;
+      const getX = (i) => padLeft + (i + 0.5) * stepX;
+
+      // 繪製四區外框
+      ctx.strokeStyle = '#232936';
+      ctx.lineWidth = 1;
+      [
+        { top: mainTop, h: mainH },
+        { top: volTop, h: volH },
+        { top: macdTop, h: macdH },
+        { top: rsiTop, h: rsiH }
+      ].forEach(sec => ctx.strokeRect(padLeft, sec.top, plotW, sec.h));
+
+      // 垂直時間網格與 X 軸日期標籤
+      const tickCount = W < 640 ? 4 : 7;
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#787b86';
+      ctx.textAlign = 'center';
+
+      for (let t = 0; t < tickCount; t++) {
+        const idx = Math.min(data.length - 1, Math.floor((t / (tickCount - 1)) * (data.length - 1)));
+        const x = getX(idx);
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(35, 41, 54, 0.65)';
+        ctx.moveTo(x, mainTop);
+        ctx.lineTo(x, usableH);
+        ctx.stroke();
+
+        const labelText = state.chartMode === 'kline' ? data[idx].shortDate : data[idx].time;
+        ctx.fillText(labelText, x, H - 7);
+      }
+
+      // -------------------- 區塊 1: 主圖 --------------------
+      let getMainY;
+      if (state.chartMode === 'kline') {
+        let minP = Infinity, maxP = -Infinity;
+        data.forEach(d => {
+          minP = Math.min(minP, d.low);
+          maxP = Math.max(maxP, d.high);
+          d.maValues.forEach(mv => {
+            if (mv !== null) {
+              minP = Math.min(minP, mv);
+              maxP = Math.max(maxP, mv);
+            }
+          });
+        });
+        const padP = (maxP - minP) * 0.06 || 1;
+        minP -= padP;
+        maxP += padP;
+        getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
+
+        drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+
+        // 繪製 K 棒
+        const candleW = Math.max(1.5, Math.min(12, stepX * 0.68));
+        data.forEach((d, i) => {
+          const x = getX(i);
+          const isUp = d.close >= d.prevClose;
+          const color = isUp ? '#ef4444' : '#10b981';
+
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+          ctx.lineWidth = 1;
+
+          ctx.beginPath();
+          ctx.moveTo(x, getMainY(d.high));
+          ctx.lineTo(x, getMainY(d.low));
+          ctx.stroke();
+
+          const yOpen = getMainY(d.open);
+          const yClose = getMainY(d.close);
+          const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
+          ctx.fillRect(x - candleW / 2, Math.min(yOpen, yClose), candleW, bodyH);
+        });
+
+        // 繪製 4 條可自訂 MA 均線
+        state.maConfigs.forEach((maCfg, mIdx) => {
+          if (!maCfg.enabled) return;
+          drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
+        });
+
+      } else {
+        // 即時走勢圖模式
+        const prevClose = data[0].prevClose;
+        let maxDiff = 0;
+        data.forEach(d => {
+          maxDiff = Math.max(maxDiff, Math.abs(d.price - prevClose), Math.abs(d.avgPrice - prevClose));
+        });
+        maxDiff = Math.max(maxDiff * 1.15, prevClose * 0.012);
+        const minP = prevClose - maxDiff;
+        const maxP = prevClose + maxDiff;
+        getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
+
+        drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+
+        // 昨收虛線
+        const yRef = getMainY(prevClose);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yRef);
+        ctx.lineTo(padLeft + plotW, yRef);
+        ctx.stroke();
+        ctx.restore();
+
+        // 面積漸層
+        const grad = ctx.createLinearGradient(0, mainTop, 0, mainTop + mainH);
+        grad.addColorStop(0, 'rgba(41, 98, 255, 0.28)');
+        grad.addColorStop(1, 'rgba(41, 98, 255, 0.01)');
+
+        ctx.beginPath();
+        data.forEach((d, i) => {
+          const x = getX(i);
+          const y = getMainY(d.price);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.lineTo(getX(data.length - 1), mainTop + mainH);
+        ctx.lineTo(getX(0), mainTop + mainH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        drawSmoothLineFn(ctx, data, getX, getMainY, d => d.price, '#60a5fa', 1.8);
+        drawSmoothLineFn(ctx, data, getX, getMainY, d => d.avgPrice, '#f59e0b', 1.3);
+      }
+
+      // -------------------- 區塊 2: 成交量副圖 (VOL + 自訂 VMA1/VMA2) --------------------
+      let maxVol = 0;
+      data.forEach(d => {
+        maxVol = Math.max(maxVol, d.volume, d.vma1 || 0, d.vma2 || 0);
+      });
+      maxVol = maxVol * 1.15 || 1;
+      const getVolY = (v) => volTop + volH - (v / maxVol) * volH;
+
+      const volTitle = `成交量(VOL)` +
+        (state.vma1Enabled ? ` · VMA${state.vma1Period}` : '') +
+        (state.vma2Enabled ? ` · VMA${state.vma2Period}` : '');
+      drawSubLabel(ctx, padLeft + 6, volTop + 12, volTitle, '#94a3b8');
+      drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
+      drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
+
+      const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
+      data.forEach((d, i) => {
+        const x = getX(i);
+        const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
+        ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
+        const y = getVolY(d.volume);
+        ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
+      });
+
+      if (state.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma1, '#f59e0b', 1.15);
+      if (state.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma2, '#38bdf8', 1.15);
+
+      // -------------------- 區塊 3: MACD 副圖 (自訂 Fast, Slow, Signal) --------------------
+      let maxMacd = 0.01;
+      data.forEach(d => {
+        maxMacd = Math.max(maxMacd, Math.abs(d.dif), Math.abs(d.dea), Math.abs(d.osc));
+      });
+      maxMacd *= 1.18;
+      const macdMidY = macdTop + macdH / 2;
+      const getMacdY = (v) => macdMidY - (v / maxMacd) * (macdH / 2);
+
+      ctx.strokeStyle = '#2a3246';
+      ctx.beginPath();
+      ctx.moveTo(padLeft, macdMidY);
+      ctx.lineTo(padLeft + plotW, macdMidY);
+      ctx.stroke();
+
+      drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${state.macdFast},${state.macdSlow},${state.macdSignal})`, '#94a3b8');
+      drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
+      drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
+
+      data.forEach((d, i) => {
+        const x = getX(i);
+        const y = getMacdY(d.osc);
+        ctx.fillStyle = d.osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
+        const h = Math.abs(y - macdMidY);
+        ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
+      });
+
+      drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dif, '#38bdf8', 1.25);
+      drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dea, '#f59e0b', 1.25);
+
+      // -------------------- 區塊 4: RSI 副圖 (自訂 RSI1, RSI2) --------------------
+      const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
+      const y70 = getRsiY(70);
+      const y30 = getRsiY(30);
+
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
+      ctx.fillRect(padLeft, rsiTop, plotW, y70 - rsiTop);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+      ctx.fillRect(padLeft, y30, plotW, rsiTop + rsiH - y30);
+
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+      ctx.beginPath(); ctx.moveTo(padLeft, y70); ctx.lineTo(padLeft + plotW, y70); ctx.stroke();
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+      ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
+      ctx.restore();
+
+      const rsiParts = [];
+      if (state.rsi1Enabled) rsiParts.push(`RSI${state.rsi1Period}`);
+      if (state.rsi2Enabled) rsiParts.push(`RSI${state.rsi2Period}`);
+      drawSubLabel(ctx, padLeft + 6, rsiTop + 12, `RSI(${rsiParts.join(', ') || '關閉'})`, '#94a3b8');
+      drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
+      drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
+
+      if (state.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi1, '#e879f9', 1.3);
+      if (state.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi2, '#38bdf8', 1.2);
+
+      // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
+      const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
+        ? state.hoverIndex
+        : data.length - 1;
+      const activeItem = data[activeIdx];
+      updateMainLegend(activeItem);
+
+      if (state.hoverIndex !== null && state.hoverIndex < data.length) {
+        const cx = getX(state.hoverIndex);
+        const cy = state.chartMode === 'kline' ? getMainY(activeItem.close) : getMainY(activeItem.price);
+
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(209, 212, 220, 0.65)';
+        ctx.lineWidth = 1;
+        // 垂直十字線貫穿四圖
+        ctx.beginPath();
+        ctx.moveTo(cx, mainTop);
+        ctx.lineTo(cx, usableH);
+        ctx.stroke();
+        // 主圖水平十字線
+        ctx.beginPath();
+        ctx.moveTo(padLeft, cy);
+        ctx.lineTo(padLeft + plotW, cy);
+        ctx.stroke();
+        ctx.restore();
+
+        // 右側價格高亮框
+        const priceVal = state.chartMode === 'kline' ? activeItem.close : activeItem.price;
+        ctx.fillStyle = '#2962ff';
+        ctx.fillRect(padLeft + plotW + 2, cy - 8, padRight - 4, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(fmtNum(priceVal, 1), padLeft + plotW + 6, cy + 3);
+
+        // 底部時間高亮框
+        const lbl = state.chartMode === 'kline' ? activeItem.date : activeItem.time;
+        ctx.fillStyle = '#2962ff';
+        ctx.fillRect(cx - 34, usableH + 2, 68, 17);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, cx, usableH + 14);
+      }
+    }
+
+    function drawSmoothLineFn(ctx, data, getX, getY, valueGetter, color, width) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      let started = false;
+      for (let i = 0; i < data.length; i++) {
+        const val = valueGetter(data[i]);
+        if (val === null || val === undefined || isNaN(val)) continue;
+        const x = getX(i);
+        const y = getY(val);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    function drawHorizontalGrid(ctx, padLeft, plotW, top, h, minVal, maxVal, steps, formatter) {
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      for (let s = 0; s <= steps; s++) {
+        const ratio = s / steps;
+        const y = top + h - ratio * h;
+        const val = minVal + ratio * (maxVal - minVal);
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(35, 41, 54, 0.65)';
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(padLeft + plotW, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#8b92a5';
+        ctx.fillText(formatter(val), padLeft + plotW + 6, y + 3);
+      }
+    }
+
+    function drawSubLabel(ctx, x, y, text, color) {
+      ctx.font = '600 10px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.fillText(text, x, y);
+    }
+
+    function drawRightAxisText(ctx, x, y, text) {
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#787b86';
+      ctx.textAlign = 'left';
+      ctx.fillText(text, x, y);
+    }
+
+    function updateMainLegend(item) {
+      const legendEl = document.getElementById('mainLegend');
+      if (!item) return;
+
+      if (state.chartMode === 'kline') {
+        const isUp = item.close >= item.prevClose;
+        const cCls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+        const maSpans = state.maConfigs.map((cfg, idx) => {
+          if (!cfg.enabled) return '';
+          const v = item.maValues[idx];
+          return `<span style="color:${cfg.color}">MA${cfg.period}:${v !== null ? v.toFixed(1) : '-'}</span>`;
+        }).join('');
+
+        legendEl.innerHTML = `
+          <span class="text-slate-400">${item.date}</span>
+          <span>開:<b class="${cCls} ml-0.5">${fmtNum(item.open, 1)}</b></span>
+          <span>高:<b class="${cCls} ml-0.5">${fmtNum(item.high, 1)}</b></span>
+          <span>低:<b class="${cCls} ml-0.5">${fmtNum(item.low, 1)}</b></span>
+          <span>收:<b class="${cCls} ml-0.5">${fmtNum(item.close, 1)}</b></span>
+          <span class="text-terminal-border">|</span>
+          ${maSpans}
+        `;
+      } else {
+        const isUp = item.price >= item.prevClose;
+        const cCls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+        legendEl.innerHTML = `
+          <span class="text-slate-400">${item.time}</span>
+          <span>成交:<b class="${cCls} ml-0.5">${fmtNum(item.price, 1)}</b></span>
+          <span class="text-amber-400">均價:<b>${fmtNum(item.avgPrice, 1)}</b></span>
+          <span class="text-slate-300">單量:<b>${fmtNum(item.volume)}張</b></span>
+          <span class="text-sky-400">DIF:${item.dif.toFixed(2)}</span>
+          <span class="text-fuchsia-400">RSI${state.rsi1Period}:${item.rsi1.toFixed(1)}</span>
+        `;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 6. 右側三大法人買賣超同框圖 + 買賣超移動均線 (Canvas 繪製)
+     * ============================================================================
+     */
+    function toggleInstSeries(seriesKey) {
+      state.instVisible[seriesKey] = !state.instVisible[seriesKey];
+      const btn = document.getElementById(`leg-inst-${seriesKey}`);
+      if (state.instVisible[seriesKey]) {
+        btn.classList.remove('opacity-40');
+      } else {
+        btn.classList.add('opacity-40');
+      }
+      renderInstitutionalChart();
+    }
+
+    function renderInstitutionalChart() {
+      const canvas = document.getElementById('institutionalCanvas');
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+
+      const maEnabled = document.getElementById('instMaEnabled').checked;
+      const maPeriod = parseInt(document.getElementById('instMaPeriod').value, 10) || 5;
+
+      // 計算 40 日資料中的「已啟用法人合計」與其移動均線，再切片近 20 日顯示
+      const fullData = state.inst40Data.map(d => {
+        const activeSum =
+          (state.instVisible.foreign ? d.foreign : 0) +
+          (state.instVisible.trust ? d.trust : 0) +
+          (state.instVisible.dealer ? d.dealer : 0);
+        return { ...d, activeSum };
+      });
+
+      for (let i = 0; i < fullData.length; i++) {
+        if (i >= maPeriod - 1) {
+          let s = 0;
+          for (let j = 0; j < maPeriod; j++) s += fullData[i - j].activeSum;
+          fullData[i].maVal = s / maPeriod;
+        } else {
+          fullData[i].maVal = null;
+        }
+      }
+
+      const data = fullData.slice(-20);
+
+      // 計算垂直刻度最大值 (涵蓋個別法人柱高與合計均線高度)
+      let maxAbs = 200;
+      data.forEach(d => {
+        if (state.instVisible.foreign) maxAbs = Math.max(maxAbs, Math.abs(d.foreign));
+        if (state.instVisible.trust) maxAbs = Math.max(maxAbs, Math.abs(d.trust));
+        if (state.instVisible.dealer) maxAbs = Math.max(maxAbs, Math.abs(d.dealer));
+        if (maEnabled && d.maVal !== null) maxAbs = Math.max(maxAbs, Math.abs(d.maVal));
+      });
+      maxAbs *= 1.15;
+
+      const padL = 6, padR = 46, padT = 8, padB = 16;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const midY = padT + plotH * 0.5;
+      const getY = (val) => midY - (val / maxAbs) * (plotH * 0.5);
+
+      // 零軸線與上下網格
+      ctx.strokeStyle = '#2a3246';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, midY);
+      ctx.lineTo(padL + plotW, midY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#787b86';
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtSigned(maxAbs), padL + plotW + 4, padT + 6);
+      ctx.fillText('0', padL + plotW + 4, midY + 3);
+      ctx.fillText(fmtSigned(-maxAbs), padL + plotW + 4, padT + plotH);
+
+      const step = plotW / data.length;
+      const activeKeys = ['foreign', 'trust', 'dealer'].filter(k => state.instVisible[k]);
+      const seriesColors = { foreign: '#ef4444', trust: '#f59e0b', dealer: '#38bdf8' };
+
+      // 繪製分組柱狀圖 (三者同時並列顯示)
+      const groupW = step * 0.78;
+      const subBarW = activeKeys.length > 0 ? Math.max(2, groupW / activeKeys.length) : 0;
+
+      data.forEach((d, i) => {
+        const groupStartX = padL + i * step + (step - groupW) / 2;
+
+        // 懸停背景高亮條
+        if (state.instHoverIdx === i) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+          ctx.fillRect(padL + i * step, padT, step, plotH);
+        }
+
+        activeKeys.forEach((key, kIdx) => {
+          const val = d[key];
+          const x = groupStartX + kIdx * subBarW;
+          const y = getY(val);
+          ctx.fillStyle = seriesColors[key];
+          if (val >= 0) {
+            ctx.fillRect(x, y, subBarW - 0.6, Math.max(1.2, midY - y));
+          } else {
+            ctx.fillRect(x, midY, subBarW - 0.6, Math.max(1.2, y - midY));
+          }
+        });
+
+        // 底部日期每隔 4 天標註
+        if (i % 4 === 0 || i === data.length - 1) {
+          ctx.fillStyle = '#787b86';
+          ctx.font = '9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(d.date, padL + (i + 0.5) * step, H - 3);
+        }
+      });
+
+      // 疊加繪製「三大法人買賣超移動均線」
+      if (maEnabled) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2;
+        let started = false;
+        data.forEach((d, i) => {
+          if (d.maVal === null) return;
+          const x = padL + (i + 0.5) * step;
+          const y = getY(d.maVal);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke();
+
+        // 均線節點圓點
+        data.forEach((d, i) => {
+          if (d.maVal === null) return;
+          const x = padL + (i + 0.5) * step;
+          const y = getY(d.maVal);
+          ctx.beginPath();
+          ctx.fillStyle = '#e879f9';
+          ctx.arc(x, y, state.instHoverIdx === i ? 3.5 : 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      // 更新頂部懸停明細列
+      const hoverBar = document.getElementById('instHoverBar');
+      const targetIdx = state.instHoverIdx !== null ? state.instHoverIdx : data.length - 1;
+      const item = data[targetIdx];
+      if (item) {
+        hoverBar.innerHTML = `
+          <span class="text-slate-300 font-semibold">${item.date}</span>
+          <span>外:<b class="${item.foreign >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.foreign)}</b></span>
+          <span>投:<b class="${item.trust >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.trust)}</b></span>
+          <span>自:<b class="${item.dealer >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.dealer)}</b></span>
+          <span class="text-fuchsia-400">MA${maPeriod}:<b>${item.maVal !== null ? fmtSigned(item.maVal) : '-'}</b></span>
+        `;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 7. 信用交易 (融資/融券) 與 獲利三率 圖表繪製
+     * ============================================================================
+     */
+    function renderMarginChart() {
+      const canvas = document.getElementById('marginCanvas');
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+
+      const data = state.margin20Data;
+      const padL = 6, padR = 46, padT = 10, padB = 14;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const mVals = data.map(d => d.marginBal);
+      const sVals = data.map(d => d.shortBal);
+      const minM = Math.min(...mVals) * 0.96;
+      const maxM = Math.max(...mVals) * 1.03;
+      const minS = Math.min(...sVals) * 0.90;
+      const maxS = Math.max(...sVals) * 1.08;
+
+      const step = plotW / data.length;
+      const barW = Math.max(4, step * 0.55);
+
+      // 融券餘額柱狀圖
+      data.forEach((d, i) => {
+        const x = padL + (i + 0.5) * step;
+        if (state.marginHoverIdx === i) {
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.fillRect(padL + i * step, padT, step, plotH);
+        }
+        const ratio = (d.shortBal - minS) / (maxS - minS || 1);
+        const h = Math.max(4, ratio * plotH);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.fillRect(x - barW / 2, padT + plotH - h, barW, h);
+      });
+
+      // 融資餘額折線
+      ctx.beginPath();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      data.forEach((d, i) => {
+        const x = padL + (i + 0.5) * step;
+        const ratio = (d.marginBal - minM) / (maxM - minM || 1);
+        const y = padT + plotH - ratio * plotH;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = '#787b86';
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtNum(maxM), padL + plotW + 4, padT + 4);
+      ctx.fillText(fmtNum(minM), padL + plotW + 4, padT + plotH);
+
+      if (state.marginHoverIdx !== null && data[state.marginHoverIdx]) {
+        const item = data[state.marginHoverIdx];
+        document.getElementById('marginHoverInfo').innerHTML =
+          `<span class="text-white">${item.date}</span> 資:<b class="text-amber-400">${fmtNum(item.marginBal)}</b> 券:<b class="text-sky-400">${fmtNum(item.shortBal)}</b>`;
+      }
+    }
+
+    function renderProfitabilityChart() {
+      const canvas = document.getElementById('profitCanvas');
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+
+      const cfg = STOCK_DATABASE[state.currentStockId];
+      const allRates = [...cfg.grossMargin, ...cfg.opMargin, ...cfg.netMargin];
+      const minR = Math.max(0, Math.floor(Math.min(...allRates) * 0.85));
+      const maxR = Math.ceil(Math.max(...allRates) * 1.08);
+
+      const padL = 10, padR = 38, padT = 12, padB = 18;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      ctx.strokeStyle = 'rgba(35, 41, 54, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#787b86';
+      ctx.textAlign = 'left';
+
+      for (let g = 0; g <= 2; g++) {
+        const ratio = g / 2;
+        const y = padT + plotH - ratio * plotH;
+        const val = minR + ratio * (maxR - minR);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.fillText(`${val.toFixed(0)}%`, padL + plotW + 4, y + 3);
+      }
+
+      const step = plotW / (cfg.quarters.length - 1);
+      const getX = (i) => padL + i * step;
+      const getY = (v) => padT + plotH - ((v - minR) / (maxR - minR || 1)) * plotH;
+
+      ctx.textAlign = 'center';
+      cfg.quarters.forEach((q, i) => {
+        ctx.fillStyle = state.profitHoverIdx === i ? '#ffffff' : '#787b86';
+        ctx.fillText(q, getX(i), H - 4);
+      });
+
+      const lines = [
+        { data: cfg.grossMargin, color: '#fb7185' },
+        { data: cfg.opMargin,    color: '#fbbf24' },
+        { data: cfg.netMargin,   color: '#34d399' }
+      ];
+
+      lines.forEach(line => {
+        ctx.beginPath();
+        ctx.strokeStyle = line.color;
+        ctx.lineWidth = 2;
+        line.data.forEach((v, i) => {
+          const x = getX(i);
+          const y = getY(v);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        line.data.forEach((v, i) => {
+          const x = getX(i);
+          const y = getY(v);
+          ctx.beginPath();
+          ctx.fillStyle = '#131722';
+          ctx.strokeStyle = line.color;
+          ctx.lineWidth = 2;
+          ctx.arc(x, y, state.profitHoverIdx === i ? 4 : 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+      });
+
+      if (state.profitHoverIdx !== null) {
+        const hx = getX(state.profitHoverIdx);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.moveTo(hx, padT);
+        ctx.lineTo(hx, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 8. 互動控制與事件監聽器
+     * ============================================================================
+     */
+    function switchChartMode(mode) {
+      state.chartMode = mode;
+      state.hoverIndex = null;
+      document.getElementById('crosshairTooltip').classList.add('hidden');
+
+      const btnIntraday = document.getElementById('btnModeIntraday');
+      const btnKline = document.getElementById('btnModeKline');
+      const badge = document.getElementById('chartTitleBadge');
+      const rangeControls = document.getElementById('klineRangeControls');
+      const scrollBar = document.getElementById('scrollControlBar');
+
+      if (mode === 'kline') {
+        btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
+        btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>日K線圖 · 近1年 (${state.visibleCount}交易日)`;
+        rangeControls.classList.remove('opacity-40', 'pointer-events-none');
+        scrollBar.classList.remove('opacity-40', 'pointer-events-none');
+      } else {
+        btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
+        btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>即時走勢圖 · 盤中分時明細 (09:00-13:30)`;
+        rangeControls.classList.add('opacity-40', 'pointer-events-none');
+        scrollBar.classList.add('opacity-40', 'pointer-events-none');
+      }
+      renderMainFinancialChart();
+    }
+
+    function setVisibleBars(bars) {
+      if (state.chartMode !== 'kline') return;
+      state.visibleCount = Math.min(state.klineData.length, Math.max(30, bars));
+      document.getElementById('chartTitleBadge').innerHTML =
+        `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>日K線圖 · 檢視區間 (${state.visibleCount}交易日)`;
+
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const b = Number(btn.dataset.bars);
+        if (b === bars) {
+          btn.className = 'range-btn px-2 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium';
+        } else {
+          btn.className = 'range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
+        }
+      });
+      renderMainFinancialChart();
+    }
+
+    function zoomChart(delta) {
+      if (state.chartMode !== 'kline') return;
+      setVisibleBars(state.visibleCount + delta);
+    }
+
+    function bindEvents() {
+      // 個股切換
+      document.getElementById('stockSelector').addEventListener('change', (e) => {
+        state.currentStockId = e.target.value;
+        generateStockDataset(state.currentStockId);
+        document.getElementById('timeSlider').value = 100;
+        updateHeaderAndSidePanels();
+        renderAllCharts();
+      });
+
+      // 時間軸滑桿
+      document.getElementById('timeSlider').addEventListener('input', (e) => {
+        if (state.chartMode !== 'kline') return;
+        const pct = Number(e.target.value) / 100;
+        const minEnd = state.visibleCount;
+        const maxEnd = state.klineData.length;
+        state.viewEndIndex = Math.round(minEnd + pct * (maxEnd - minEnd));
+        renderMainFinancialChart();
+      });
+
+      // 主圖滑鼠與觸控十字準線
+      const mainCanvas = document.getElementById('financialCanvas');
+      const tooltip = document.getElementById('crosshairTooltip');
+
+      const handlePointerMove = (clientX) => {
+        const rect = mainCanvas.getBoundingClientRect();
+        const padLeft = 12;
+        const padRight = rect.width < 640 ? 54 : 68;
+        const plotW = rect.width - padLeft - padRight;
+        const relX = clientX - rect.left - padLeft;
+
+        if (relX < 0 || relX > plotW) {
+          state.hoverIndex = null;
+          tooltip.classList.add('hidden');
+          renderMainFinancialChart();
+          return;
+        }
+
+        const dataLen = state.chartMode === 'kline'
+          ? Math.min(state.visibleCount, state.viewEndIndex)
+          : state.intradayData.length;
+
+        const idx = Math.min(dataLen - 1, Math.max(0, Math.floor((relX / plotW) * dataLen)));
+        state.hoverIndex = idx;
+
+        let item;
+        if (state.chartMode === 'kline') {
+          const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+          item = state.klineData[startIdx + idx];
+        } else {
+          item = state.intradayData[idx];
+        }
+
+        if (item) {
+          tooltip.classList.remove('hidden');
+          if (relX < plotW * 0.45) {
+            tooltip.style.left = 'auto';
+            tooltip.style.right = `${padRight + 12}px`;
+          } else {
+            tooltip.style.right = 'auto';
+            tooltip.style.left = '16px';
+          }
+
+          if (state.chartMode === 'kline') {
+            const chg = item.close - item.prevClose;
+            const chgPct = (chg / item.prevClose) * 100;
+            const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+            document.getElementById('ttDate').textContent = `${item.date} (日K)`;
+            document.getElementById('ttBody').innerHTML = `
+              <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, 1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, 1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)} 張</span></div>
+              <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
+                <span class="text-sky-400">DIF:${item.dif.toFixed(1)}</span>
+                <span class="text-amber-400">DEM:${item.dea.toFixed(1)}</span>
+                <span class="text-fuchsia-400">RSI${state.rsi1Period}:${item.rsi1.toFixed(1)}</span>
+              </div>
+            `;
+          } else {
+            const chg = item.price - item.prevClose;
+            const chgPct = (chg / item.prevClose) * 100;
+            const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+            document.getElementById('ttDate').textContent = `盤中 ${item.time}`;
+            document.getElementById('ttBody').innerHTML = `
+              <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${state.rsi1Period})</span><span class="text-fuchsia-400">${item.rsi1.toFixed(1)}</span></div>
+            `;
+          }
+        }
+        renderMainFinancialChart();
+      };
+
+      mainCanvas.addEventListener('mousemove', (e) => handlePointerMove(e.clientX));
+      mainCanvas.addEventListener('mouseleave', () => {
+        state.hoverIndex = null;
+        tooltip.classList.add('hidden');
+        renderMainFinancialChart();
+      });
+      mainCanvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) handlePointerMove(e.touches[0].clientX);
+      }, { passive: true });
+      mainCanvas.addEventListener('touchend', () => {
+        state.hoverIndex = null;
+        tooltip.classList.add('hidden');
+        renderMainFinancialChart();
+      });
+
+      // 三大法人圖表懸停
+      const instCanvas = document.getElementById('institutionalCanvas');
+      instCanvas.addEventListener('mousemove', (e) => {
+        const rect = instCanvas.getBoundingClientRect();
+        const padL = 6, padR = 46;
+        const plotW = rect.width - padL - padR;
+        const relX = e.clientX - rect.left - padL;
+        if (relX < 0 || relX > plotW) {
+          state.instHoverIdx = null;
+        } else {
+          state.instHoverIdx = Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+        }
+        renderInstitutionalChart();
+      });
+      instCanvas.addEventListener('mouseleave', () => {
+        state.instHoverIdx = null;
+        renderInstitutionalChart();
+      });
+
+      // 融資融券圖表懸停
+      const marginCanvas = document.getElementById('marginCanvas');
+      marginCanvas.addEventListener('mousemove', (e) => {
+        const rect = marginCanvas.getBoundingClientRect();
+        const padL = 6, padR = 46;
+        const plotW = rect.width - padL - padR;
+        const relX = e.clientX - rect.left - padL;
+        if (relX < 0 || relX > plotW) {
+          state.marginHoverIdx = null;
+          document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+        } else {
+          state.marginHoverIdx = Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+        }
+        renderMarginChart();
+      });
+      marginCanvas.addEventListener('mouseleave', () => {
+        state.marginHoverIdx = null;
+        document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+        renderMarginChart();
+      });
+
+      // 三率圖表懸停
+      const profitCanvas = document.getElementById('profitCanvas');
+      profitCanvas.addEventListener('mousemove', (e) => {
+        const rect = profitCanvas.getBoundingClientRect();
+        const cfg = STOCK_DATABASE[state.currentStockId];
+        const padL = 10, padR = 38;
+        const plotW = rect.width - padL - padR;
+        const relX = e.clientX - rect.left - padL;
+        const idx = Math.min(cfg.quarters.length - 1, Math.max(0, Math.round((relX / plotW) * (cfg.quarters.length - 1))));
+        state.profitHoverIdx = idx;
+        document.getElementById('profitHoverInfo').innerHTML =
+          `<span class="text-white font-bold">${cfg.quarters[idx]}</span> 毛:${cfg.grossMargin[idx]}% 營:${cfg.opMargin[idx]}% 淨:${cfg.netMargin[idx]}%`;
+        renderProfitabilityChart();
+      });
+      profitCanvas.addEventListener('mouseleave', () => {
+        state.profitHoverIdx = null;
+        document.getElementById('profitHoverInfo').textContent = '懸停查看各季';
+        renderProfitabilityChart();
+      });
+
+      window.addEventListener('resize', () => renderAllCharts());
+    }
+
+    function renderAllCharts() {
+      renderMainFinancialChart();
+      renderInstitutionalChart();
+      renderMarginChart();
+      renderProfitabilityChart();
+    }
+
+    window.onload = function() {
+      renderMAControlsUI();
+      generateStockDataset(state.currentStockId);
+      updateHeaderAndSidePanels();
+      bindEvents();
+      renderAllCharts();
+    };
+  </script>
+</body>
+</html>
