@@ -291,6 +291,14 @@ class LiveQuoteStore:
             return list(self.intraday.get(code, []))
 
 
+def request_first_float(dde_client: Win32DDEClient, prefix: str, fields: list[str]) -> float | None:
+    for field in fields:
+        val = parse_float(dde_client.request_item(f"{prefix}-{field}"))
+        if val is not None:
+            return val
+    return None
+
+
 def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interval_sec: float) -> None:
     dde_client: Win32DDEClient | None = None
     if sys.platform == "win32":
@@ -301,6 +309,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 store.status["lastError"] = f"DDEML init failed: {err}"
 
     last_mis_ts = 0.0
+    was_dde_connected = False
     try:
         while not stop_event.is_set():
             now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
@@ -308,7 +317,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 
             if dde_client is not None:
                 if not dde_client.hconv:
-                    dde_client.connect(store.dde_services, store.dde_topic)
+                    if dde_client.connect(store.dde_services, store.dde_topic):
+                        print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}")
 
                 if dde_client.hconv:
                     fetched_any = False
@@ -316,17 +326,17 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                         code = stock["code"]
                         suffix = "TWO" if stock.get("market") == "otc" else "TW"
                         prefix = f"{code}.{suffix}"
-                        p_val = parse_float(dde_client.request_item(f"{prefix}-Price"))
+                        p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
                         if p_val is None:
                             continue
                         fetched_any = True
-                        o_val = parse_float(dde_client.request_item(f"{prefix}-Open")) or p_val
-                        h_val = parse_float(dde_client.request_item(f"{prefix}-High")) or p_val
-                        l_val = parse_float(dde_client.request_item(f"{prefix}-Low")) or p_val
-                        y_val = parse_float(dde_client.request_item(f"{prefix}-PreClose")) or o_val
-                        v_val = parse_float(dde_client.request_item(f"{prefix}-TotalVolume")) or 0
-                        bid_val = parse_float(dde_client.request_item(f"{prefix}-Bid"))
-                        ask_val = parse_float(dde_client.request_item(f"{prefix}-Ask"))
+                        o_val = request_first_float(dde_client, prefix, ["Open", "DailyOpen", "開盤"]) or p_val
+                        h_val = request_first_float(dde_client, prefix, ["High", "DailyHigh", "最高"]) or p_val
+                        l_val = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"]) or p_val
+                        y_val = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"]) or o_val
+                        v_val = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"]) or 0
+                        bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
+                        ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
                         t_str = dt.datetime.now().strftime("%H:%M:%S")
 
                         q = {
@@ -350,6 +360,9 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 
                     if fetched_any:
                         dde_ok = True
+                        if not was_dde_connected:
+                            print(f"[DDE] Streaming live XQ quotes from {dde_client.service_name}|{store.dde_topic}")
+                            was_dde_connected = True
                         with store.lock:
                             store.status.update(
                                 {
@@ -362,6 +375,9 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                             )
                         store.notify()
                     else:
+                        if was_dde_connected:
+                            print("[DDE] Connected but no quote fields returned; disconnecting")
+                            was_dde_connected = False
                         dde_client.disconnect()
 
             if not dde_ok:
