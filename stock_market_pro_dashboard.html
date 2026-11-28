@@ -754,15 +754,17 @@
       if (!quote || quote.code !== state.currentStockId) return;
       state.liveQuote = quote;
 
-      // 同步更新今日 K 棒 (若為新交易日則新增一根即時 K 棒)
+      // 同步更新今日 K 棒 (週一至週五新交易日才新增 K 棒；假日僅更新最近一根)
       if (state.klineData.length && quote.date && quote.price !== null) {
         const last = state.klineData[state.klineData.length - 1];
-        if (quote.date === last.date) {
+        const qDateObj = new Date(quote.date.replace(/\//g, '-') + 'T00:00:00');
+        const isWeekday = qDateObj.getDay() >= 1 && qDateObj.getDay() <= 5;
+        if (quote.date === last.date || !isWeekday) {
           last.close = quote.price;
           last.high = Math.max(last.high, quote.high || quote.price);
           last.low = Math.min(last.low, quote.low || quote.price);
           if (quote.volume) last.volume = quote.volume;
-        } else if (quote.date > last.date) {
+        } else if (quote.date > last.date && isWeekday) {
           state.klineData.push({
             date: quote.date,
             shortDate: quote.date.slice(5),

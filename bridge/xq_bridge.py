@@ -339,6 +339,12 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                         ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
                         t_str = dt.datetime.now().strftime("%H:%M:%S")
 
+                        today_d = dt.date.today()
+                        if today_d.weekday() == 5:
+                            today_d -= dt.timedelta(days=1)
+                        elif today_d.weekday() == 6:
+                            today_d -= dt.timedelta(days=2)
+
                         q = {
                             "code": code,
                             "name": stock["name"],
@@ -351,7 +357,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                             "bid": bid_val,
                             "ask": ask_val,
                             "time": t_str,
-                            "date": dt.date.today().strftime("%Y/%m/%d"),
+                            "date": today_d.strftime("%Y/%m/%d"),
                             "source": "xq_dde",
                         }
                         with store.lock:
