@@ -492,6 +492,8 @@
     const state = {
       currentStockId: '2330',
       stockMeta: null,
+      isLoadingStock: false,
+      loadSeq: 0,
       marketDirectory: [],
       marketByCode: {},
       liveQuote: null,
@@ -741,6 +743,17 @@
       const info = state.marketByCode[stockId] || {};
       const market = marketHint || info.market || 'tse';
       const name = nameHint || info.name || stockId;
+      const reqSeq = ++state.loadSeq;
+
+      state.isLoadingStock = true;
+      state.stockMeta = { code: stockId, name, sector: market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE', enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+      state.klineData = [];
+      state.inst40Data = [];
+      state.margin20Data = [];
+      state.intradayData = [];
+      state.liveQuote = null;
+      updateHeaderAndSidePanels();
+      renderAllCharts();
 
       document.getElementById('dataSourceText').textContent = `載入 ${stockId} ${name} 真實資料中...`;
       fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
@@ -762,12 +775,11 @@
         }
       }
 
+      if (reqSeq !== state.loadSeq) return;
+      state.isLoadingStock = false;
+
       if (!payload || !payload.klineData) {
-        state.stockMeta = { code: stockId, name: stockId, sector: '無資料', enName: '請執行 fetch_twse_data.py 或透過 HTTP 伺服器開啟', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
-        state.klineData = [];
-        state.intradayData = [];
-        state.inst40Data = [];
-        state.margin20Data = [];
+        state.stockMeta = { code: stockId, name, sector: '無資料', enName: '請確認本機 Bridge 已啟動', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
         updateDataSourceBadge();
         return;
       }
@@ -802,7 +814,8 @@
     }
 
     function applyLiveQuote(quote) {
-      if (!quote || quote.code !== state.currentStockId) return;
+      if (!quote || quote.code !== state.currentStockId || state.isLoadingStock) return;
+      if (!state.stockMeta || state.stockMeta.code !== quote.code) return;
       state.liveQuote = quote;
 
       // 同步更新今日 K 棒 (週一至週五新交易日才新增 K 棒；假日僅更新最近一根)
