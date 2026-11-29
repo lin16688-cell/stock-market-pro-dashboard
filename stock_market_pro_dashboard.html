@@ -91,19 +91,39 @@
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <select id="stockSelector" class="bg-terminal-bg border border-terminal-border text-white font-bold text-base sm:text-lg rounded-md px-2 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer">
+              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-base sm:text-lg rounded-md px-2 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[180px]">
                 <option value="2330">2330 台積電</option>
                 <option value="2317">2317 鴻海</option>
                 <option value="2454">2454 聯發科</option>
               </select>
               <div class="relative">
-                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-48 sm:w-56 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
-                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
+                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-44 sm:w-52 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
+                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
               </div>
-              <span id="stockSectorBadge" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">上市 · 半導體</span>
+              <!-- 我的關注擴充卡片 -->
+              <div id="watchlistCardWrap" class="relative">
+                <button id="watchlistToggleBtn" type="button" onclick="toggleWatchlistPanel()" title="展開/收合「我的關注」清單（在股號/名稱按滑鼠右鍵可加入）" class="flex items-center gap-1.5 bg-terminal-bg/95 hover:bg-slate-800/90 border border-amber-500/40 rounded-md px-2.5 py-1 text-xs transition-colors cursor-pointer">
+                  <span class="text-amber-400">★</span>
+                  <span class="font-semibold text-slate-200">我的關注</span>
+                  <span id="watchlistCountBadge" class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
+                  <span class="text-[10px] text-terminal-muted">▼</span>
+                </button>
+                <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
+                  <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2">
+                    <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                      <span>★ 我的關注清單</span>
+                      <span id="watchlistPanelCount" class="text-[10px] font-mono text-terminal-muted"></span>
+                    </div>
+                    <span class="text-[10px] text-terminal-muted">股號/名稱按右鍵加入</span>
+                  </div>
+                  <div id="watchlistItemsContainer" class="max-h-64 overflow-y-auto space-y-1"></div>
+                </div>
+              </div>
+              <span id="stockSectorBadge" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu">上市 · 半導體</span>
             </div>
             <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-2">
-              <span id="stockEnName">載入中...</span>
+              <span id="stockEnName" title="右鍵點擊可加入「我的關注」" class="cursor-context-menu">載入中...</span>
+              <span id="queryCacheBadge" class="text-[10px] font-mono text-slate-400 bg-slate-800/70 px-1.5 py-0.2 rounded">暫存 0/150</span>
               <span id="dataSourceBadge" class="inline-flex items-center gap-1 text-slate-300">
                 <span id="dataSourceDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                 <span id="dataSourceText">TWSE / MOPS 載入中</span>
@@ -462,6 +482,21 @@
       chartMode: 'kline',       // 'kline' | 'intraday'
       paramDrawerOpen: false,
       crosshairEnabled: true,
+      queryHistoryLimit: 150,
+      queryHistory: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('stock_query_history_v1') || 'null');
+          if (Array.isArray(saved)) return saved.slice(0, 150);
+        } catch (_e) {}
+        return [];
+      })(),
+      watchlist: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('stock_watchlist_v1') || 'null');
+          if (Array.isArray(saved)) return saved;
+        } catch (_e) {}
+        return [];
+      })(),
       subSlots: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem('subchart_slots_v2') || 'null');
@@ -733,19 +768,125 @@
      * 3. 載入真實 TWSE/MOPS 歷史資料 + 本機 XQ Bridge 即時串流
      * ============================================================================
      */
+    function showActionToast(msg) {
+      let el = document.getElementById('actionToast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'actionToast';
+        el.className = 'fixed top-14 right-4 z-[90] px-3 py-2 rounded-lg bg-[#0f172a] border border-amber-400/50 text-amber-200 text-xs font-medium shadow-2xl transition-opacity duration-200 pointer-events-none';
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.classList.remove('hidden', 'opacity-0');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => {
+        el.classList.add('opacity-0');
+        setTimeout(() => el.classList.add('hidden'), 200);
+      }, 2200);
+    }
+
+    function pushQueryHistory(code, market = '', name = '') {
+      if (!code) return;
+      const info = state.marketByCode[code] || {};
+      const item = {
+        code,
+        market: market || info.market || 'tse',
+        name: name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code,
+      };
+      state.queryHistory = [item, ...state.queryHistory.filter(x => x.code !== code)].slice(0, state.queryHistoryLimit);
+      localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
+      renderQueryHistorySelector();
+    }
+
+    function renderQueryHistorySelector() {
+      const sel = document.getElementById('stockSelector');
+      if (!sel) return;
+      if (state.queryHistory.length) {
+        sel.innerHTML = state.queryHistory.map(s => `<option value="${s.code}">${s.code} ${s.name || s.code}</option>`).join('');
+        if (state.queryHistory.some(s => s.code === state.currentStockId)) {
+          sel.value = state.currentStockId;
+        }
+      }
+      const cacheBadge = document.getElementById('queryCacheBadge');
+      if (cacheBadge) {
+        cacheBadge.textContent = `暫存 ${state.queryHistory.length}/${state.queryHistoryLimit}`;
+      }
+    }
+
+    function toggleWatchlistPanel(forceState = null) {
+      const panel = document.getElementById('watchlistPanel');
+      if (!panel) return;
+      if (forceState === true) panel.classList.remove('hidden');
+      else if (forceState === false) panel.classList.add('hidden');
+      else panel.classList.toggle('hidden');
+    }
+
+    function addToWatchlist(code, market = '', name = '') {
+      if (!code) return;
+      const info = state.marketByCode[code] || {};
+      const resolvedName = name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code;
+      const resolvedMarket = market || info.market || 'tse';
+      const exists = state.watchlist.some(x => x.code === code);
+      if (exists) {
+        showActionToast(`★ 已在「我的關注」：${code} ${resolvedName}`);
+        return;
+      }
+      state.watchlist.unshift({ code, market: resolvedMarket, name: resolvedName });
+      localStorage.setItem('stock_watchlist_v1', JSON.stringify(state.watchlist));
+      renderWatchlistCard();
+      showActionToast(`★ 已加入「我的關注」：${code} ${resolvedName}`);
+    }
+
+    function removeFromWatchlist(code, evt = null) {
+      if (evt) evt.stopPropagation();
+      state.watchlist = state.watchlist.filter(x => x.code !== code);
+      localStorage.setItem('stock_watchlist_v1', JSON.stringify(state.watchlist));
+      renderWatchlistCard();
+    }
+
+    function renderWatchlistCard() {
+      const countBadge = document.getElementById('watchlistCountBadge');
+      const panelCount = document.getElementById('watchlistPanelCount');
+      const container = document.getElementById('watchlistItemsContainer');
+      if (countBadge) countBadge.textContent = state.watchlist.length;
+      if (panelCount) panelCount.textContent = `(${state.watchlist.length} 檔)`;
+      if (!container) return;
+
+      if (!state.watchlist.length) {
+        container.innerHTML = '<div class="text-[11px] text-terminal-muted py-4 text-center">尚無關注個股<br/>於股號或名稱上按滑鼠右鍵即可加入</div>';
+        return;
+      }
+      container.innerHTML = state.watchlist.map(s => `
+        <div onclick="selectMarketStock('${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}'); toggleWatchlistPanel(false);" class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-terminal-panel/80 hover:bg-slate-800 border border-terminal-border/70 cursor-pointer transition-colors group">
+          <div class="flex items-center gap-1.5 text-xs truncate">
+            <span class="text-amber-400 text-[11px]">★</span>
+            <span class="font-mono font-bold text-white">${s.code}</span>
+            <span class="text-slate-300 truncate">${s.name || s.code}</span>
+            <span class="text-[9px] px-1 py-0.2 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '櫃' : '市'}</span>
+          </div>
+          <button type="button" onclick="removeFromWatchlist('${s.code}', event)" title="從我的關注移除" class="text-slate-500 hover:text-red-400 px-1 text-xs font-bold">×</button>
+        </div>
+      `).join('');
+    }
+
     async function loadStocksIndex() {
       try {
         const resp = await fetch('./data/stocks_index.json', { cache: 'no-store' });
         if (resp.ok) {
           const idx = await resp.json();
           if (Array.isArray(idx.stocks) && idx.stocks.length) {
-            const sel = document.getElementById('stockSelector');
-            sel.innerHTML = idx.stocks.map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`).join('');
-            if (idx.stocks.some(s => s.code === state.currentStockId)) {
-              sel.value = state.currentStockId;
-            } else {
-              state.currentStockId = idx.stocks[0].code;
+            if (!state.queryHistory.length) {
+              state.queryHistory = idx.stocks.slice(0, state.queryHistoryLimit).map(s => ({
+                code: s.code,
+                name: s.name,
+                market: s.market || 'tse'
+              }));
+              localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
             }
+            if (!state.queryHistory.some(s => s.code === state.currentStockId)) {
+              state.currentStockId = state.queryHistory[0]?.code || idx.stocks[0].code;
+            }
+            renderQueryHistorySelector();
           }
         }
       } catch (err) {
@@ -770,15 +911,8 @@
     }
 
     async function selectMarketStock(code, market, name) {
-      const sel = document.getElementById('stockSelector');
-      if (![...sel.options].some(o => o.value === code)) {
-        const opt = document.createElement('option');
-        opt.value = code;
-        opt.textContent = `${code} ${name || code}`;
-        sel.appendChild(opt);
-      }
-      sel.value = code;
       state.currentStockId = code;
+      pushQueryHistory(code, market, name);
       document.getElementById('marketSearchResults').classList.add('hidden');
       document.getElementById('marketSearchInput').value = '';
       await loadStockData(code, market, name);
@@ -2399,12 +2533,17 @@
           searchBox.classList.remove('hidden');
           return;
         }
-        searchBox.innerHTML = matches.map(s => `
-          <button type="button" onclick="selectMarketStock('${s.code}', '${s.market}', '${s.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 text-left hover:bg-slate-800/80 flex items-center justify-between text-xs transition-colors">
+        searchBox.innerHTML = matches.map(s => {
+          const safeName = (s.name || s.code).replace(/'/g, "\\'");
+          return `
+          <button type="button" onclick="selectMarketStock('${s.code}', '${s.market}', '${safeName}')" oncontextmenu="event.preventDefault(); event.stopPropagation(); addToWatchlist('${s.code}', '${s.market}', '${safeName}');" title="左鍵切換 / 右鍵加入「我的關注」" class="w-full px-3 py-2 text-left hover:bg-slate-800/80 flex items-center justify-between text-xs transition-colors">
             <span><b class="font-mono text-white">${s.code}</b> <span class="text-slate-300 ml-1">${s.name}</span></span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '上櫃' : '上市'}</span>
-          </button>
-        `).join('');
+            <span class="flex items-center gap-1.5">
+              <span class="text-[9px] text-amber-400/70">右鍵★</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '上櫃' : '上市'}</span>
+            </span>
+          </button>`;
+        }).join('');
         searchBox.classList.remove('hidden');
       };
       searchInput.addEventListener('input', (e) => renderSearchMatches(e.target.value));
@@ -2421,11 +2560,26 @@
         if (!searchInput.contains(e.target) && !searchBox.contains(e.target)) {
           searchBox.classList.add('hidden');
         }
+        const watchWrap = document.getElementById('watchlistCardWrap');
+        if (watchWrap && !watchWrap.contains(e.target)) {
+          toggleWatchlistPanel(false);
+        }
       });
 
-      // 個股切換
+      // 右鍵將股號/名稱加入「我的關注」
+      ['stockSelector', 'stockSectorBadge', 'stockEnName'].forEach(elId => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          addToWatchlist(state.currentStockId, '', state.stockMeta?.name || '');
+        });
+      });
+
+      // 個股切換（同步更新查詢暫存排序）
       document.getElementById('stockSelector').addEventListener('change', async (e) => {
         state.currentStockId = e.target.value;
+        pushQueryHistory(state.currentStockId);
         await loadStockData(state.currentStockId);
         document.getElementById('timeSlider').value = 100;
         updateHeaderAndSidePanels();
@@ -2620,6 +2774,8 @@
     window.onload = async function() {
       renderMAControlsUI();
       renderSubSlotsUI();
+      renderQueryHistorySelector();
+      renderWatchlistCard();
       bindEvents();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
