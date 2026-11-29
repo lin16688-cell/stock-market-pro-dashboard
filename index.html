@@ -318,62 +318,91 @@
     <!-- ==================== 右側：籌碼面與基本面三率分析區 (4/12 ≈ 33.3%) ==================== -->
     <aside class="lg:col-span-4 min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2">
 
-      <!-- 3.1 三大法人買賣超 (三大法人同時顯示 + 買賣超均線) -->
+      <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
       <div class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl flex-1 min-h-0 flex flex-col">
-        <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
-          <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
-            <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide">三大法人買賣超 (張)</h2>
+        <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
+            <select id="instCardModeSelect" onchange="switchInstCardMode(this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-white focus:outline-none focus:border-terminal-accent cursor-pointer">
+              <option value="institutional">三大法人買賣超 (張)</option>
+              <option value="special">台股特別報價</option>
+              <option value="watchlist">我的關注</option>
+            </select>
           </div>
-          <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold">
+          <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold shrink-0">
             20日合計: +54,280
           </span>
         </div>
 
-        <!-- 頂部 3 欄摘要卡片：同時並列顯示外資、投信、自營商 -->
-        <div class="grid grid-cols-3 gap-1.5 mb-1.5 tabular-nums shrink-0" id="institutionalCards">
-          <!-- 由 JS 動態生成 -->
+        <!-- 模式 A：三大法人買賣超 -->
+        <div id="instModeBody" class="flex-1 min-h-0 flex flex-col">
+          <!-- 頂部 3 欄摘要卡片：同時並列顯示外資、投信、自營商 -->
+          <div class="grid grid-cols-3 gap-1.5 mb-1.5 tabular-nums shrink-0" id="institutionalCards">
+            <!-- 由 JS 動態生成 -->
+          </div>
+
+          <!-- 整合式三大法人同框圖表 + 買賣超移動均線 -->
+          <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-1.5 flex-1 min-h-0 flex flex-col">
+            <!-- 圖例開關與買賣超均線週期選擇 -->
+            <div class="flex flex-wrap items-center justify-between gap-1 mb-1 text-[10px] shrink-0">
+              <!-- 三大法人獨立開關圖例 -->
+              <div class="flex items-center gap-1">
+                <button onclick="toggleInstSeries('foreign')" id="leg-inst-foreign" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-rose-500/40 text-slate-200 transition-opacity">
+                  <span class="w-2 h-2 rounded-xs bg-[#ef4444]"></span>外資
+                </button>
+                <button onclick="toggleInstSeries('trust')" id="leg-inst-trust" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-amber-500/40 text-slate-200 transition-opacity">
+                  <span class="w-2 h-2 rounded-xs bg-[#f59e0b]"></span>投信
+                </button>
+                <button onclick="toggleInstSeries('dealer')" id="leg-inst-dealer" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-sky-500/40 text-slate-200 transition-opacity">
+                  <span class="w-2 h-2 rounded-xs bg-[#38bdf8]"></span>自營
+                </button>
+              </div>
+
+              <!-- 買賣超均線開關與週期切換 (5日 / 10日 / 20日) -->
+              <div class="flex items-center gap-1 font-mono text-[10px]">
+                <label class="flex items-center gap-1 text-fuchsia-400 cursor-pointer">
+                  <input type="checkbox" id="instMaEnabled" checked onchange="renderInstitutionalChart()" class="accent-fuchsia-400 rounded cursor-pointer">
+                  <span>合計均線</span>
+                </label>
+                <select id="instMaPeriod" onchange="renderInstitutionalChart()" class="bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-fuchsia-300 focus:outline-none cursor-pointer">
+                  <option value="5" selected>5日</option>
+                  <option value="10">10日</option>
+                  <option value="20">20日</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 懸停即時數據列 -->
+            <div id="instHoverBar" class="text-[10px] font-mono text-slate-400 mb-0.5 h-3.5 flex items-center justify-between tabular-nums shrink-0">
+              <span>近20日三大法人買賣超同框對比 (柱狀:各法人 / 折線:合計均線)</span>
+            </div>
+
+            <div class="relative flex-1 min-h-[70px] w-full cursor-crosshair">
+              <canvas id="institutionalCanvas" class="w-full h-full block"></canvas>
+            </div>
+          </div>
         </div>
 
-        <!-- 整合式三大法人同框圖表 + 買賣超移動均線 -->
-        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-1.5 flex-1 min-h-0 flex flex-col">
-          <!-- 圖例開關與買賣超均線週期選擇 -->
-          <div class="flex flex-wrap items-center justify-between gap-1 mb-1 text-[10px] shrink-0">
-            <!-- 三大法人獨立開關圖例 -->
+        <!-- 模式 B：台股特別報價 -->
+        <div id="specialQuoteBody" class="hidden flex-1 min-h-0 flex flex-col">
+          <div class="flex items-center justify-between gap-1 mb-1.5 shrink-0 text-[10px]">
             <div class="flex items-center gap-1">
-              <button onclick="toggleInstSeries('foreign')" id="leg-inst-foreign" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-rose-500/40 text-slate-200 transition-opacity">
-                <span class="w-2 h-2 rounded-xs bg-[#ef4444]"></span>外資
-              </button>
-              <button onclick="toggleInstSeries('trust')" id="leg-inst-trust" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-amber-500/40 text-slate-200 transition-opacity">
-                <span class="w-2 h-2 rounded-xs bg-[#f59e0b]"></span>投信
-              </button>
-              <button onclick="toggleInstSeries('dealer')" id="leg-inst-dealer" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-sky-500/40 text-slate-200 transition-opacity">
-                <span class="w-2 h-2 rounded-xs bg-[#38bdf8]"></span>自營
-              </button>
+              <button onclick="setSpecialQuoteTab('byVol')" class="sq-tab px-2 py-0.5 rounded bg-terminal-accent text-white font-medium" data-tab="byVol">成交量排行</button>
+              <button onclick="setSpecialQuoteTab('byGain')" class="sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white" data-tab="byGain">漲幅排行</button>
+              <button onclick="setSpecialQuoteTab('byLoss')" class="sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white" data-tab="byLoss">跌幅排行</button>
             </div>
-
-            <!-- 買賣超均線開關與週期切換 (5日 / 10日 / 20日) -->
-            <div class="flex items-center gap-1 font-mono text-[10px]">
-              <label class="flex items-center gap-1 text-fuchsia-400 cursor-pointer">
-                <input type="checkbox" id="instMaEnabled" checked onchange="renderInstitutionalChart()" class="accent-fuchsia-400 rounded cursor-pointer">
-                <span>合計均線</span>
-              </label>
-              <select id="instMaPeriod" onchange="renderInstitutionalChart()" class="bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-fuchsia-300 focus:outline-none cursor-pointer">
-                <option value="5" selected>5日</option>
-                <option value="10">10日</option>
-                <option value="20">20日</option>
-              </select>
-            </div>
+            <button onclick="loadSpecialQuotes(true)" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400">重整</button>
           </div>
+          <div id="specialQuoteList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/50 bg-terminal-bg/70 border border-terminal-border rounded-lg px-2 py-1 text-xs"></div>
+        </div>
 
-          <!-- 懸停即時數據列 -->
-          <div id="instHoverBar" class="text-[10px] font-mono text-slate-400 mb-0.5 h-3.5 flex items-center justify-between tabular-nums shrink-0">
-            <span>近20日三大法人買賣超同框對比 (柱狀:各法人 / 折線:合計均線)</span>
+        <!-- 模式 C：我的關注 -->
+        <div id="watchlistCardBody" class="hidden flex-1 min-h-0 flex flex-col">
+          <div class="flex items-center justify-between text-[10px] text-terminal-muted mb-1 shrink-0">
+            <span>點選個股切換主圖（股號/名稱按右鍵可增減）</span>
+            <span id="instWatchlistCount" class="font-mono text-amber-300">0 檔</span>
           </div>
-
-          <div class="relative flex-1 min-h-[70px] w-full cursor-crosshair">
-            <canvas id="institutionalCanvas" class="w-full h-full block"></canvas>
-          </div>
+          <div id="instWatchlistContainer" class="flex-1 min-h-0 overflow-y-auto space-y-1 bg-terminal-bg/70 border border-terminal-border rounded-lg p-1.5"></div>
         </div>
       </div>
 
@@ -569,7 +598,10 @@
         return JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
       })(),
 
-      // 三大法人顯示開關與懸停索引
+      // 三大法人 / 特別報價 / 我的關注切換與懸停索引
+      instCardMode: 'institutional',
+      specialQuoteTab: 'byVol',
+      specialQuotesData: null,
       instVisible: { foreign: true, trust: true, dealer: true },
       instHoverIdx: null,
       marginHoverIdx: null,
@@ -1028,6 +1060,112 @@
           <button type="button" onclick="removeFromWatchlist('${s.code}', event)" title="從我的關注移除" class="text-slate-500 hover:text-red-400 px-1 text-xs font-bold">×</button>
         </div>
       `).join('');
+      renderInstCardWatchlist();
+    }
+
+    function renderInstCardWatchlist() {
+      const cnt = document.getElementById('instWatchlistCount');
+      const box = document.getElementById('instWatchlistContainer');
+      if (cnt) cnt.textContent = `${state.watchlist.length} 檔`;
+      if (!box) return;
+      if (!state.watchlist.length) {
+        box.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無關注個股<br/>於股號或名稱上按滑鼠右鍵即可加入</div>';
+        return;
+      }
+      box.innerHTML = state.watchlist.map(s => `
+        <div onclick="selectMarketStock('${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}')" oncontextmenu="openStockContextMenu(event, '${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}');" class="flex items-center justify-between px-2 py-1.5 rounded bg-terminal-panel/80 hover:bg-slate-800 border border-terminal-border/60 cursor-pointer transition-colors">
+          <div class="flex items-center gap-1.5 text-xs truncate">
+            <span class="text-amber-400 text-[11px]">★</span>
+            <span class="font-mono font-bold text-white">${s.code}</span>
+            <span class="text-slate-300 truncate">${s.name || s.code}</span>
+            <span class="text-[9px] px-1 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '櫃' : '市'}</span>
+          </div>
+          <button type="button" onclick="removeFromWatchlist('${s.code}', event)" title="移除" class="text-slate-500 hover:text-red-400 px-1 text-xs font-bold">×</button>
+        </div>
+      `).join('');
+    }
+
+    async function switchInstCardMode(mode) {
+      state.instCardMode = mode;
+      const instBody = document.getElementById('instModeBody');
+      const sqBody = document.getElementById('specialQuoteBody');
+      const wlBody = document.getElementById('watchlistCardBody');
+      const badge = document.getElementById('instCumTotalBadge');
+
+      instBody.classList.toggle('hidden', mode !== 'institutional');
+      sqBody.classList.toggle('hidden', mode !== 'special');
+      wlBody.classList.toggle('hidden', mode !== 'watchlist');
+
+      if (mode === 'institutional') {
+        badge.classList.remove('hidden');
+        renderInstitutionalChart();
+      } else if (mode === 'special') {
+        badge.classList.add('hidden');
+        await loadSpecialQuotes();
+      } else {
+        badge.classList.add('hidden');
+        renderInstCardWatchlist();
+      }
+    }
+
+    async function loadSpecialQuotes(forceRefresh = false) {
+      const listEl = document.getElementById('specialQuoteList');
+      if (!listEl) return;
+      if (state.specialQuotesData && !forceRefresh) {
+        renderSpecialQuotesBody();
+        return;
+      }
+      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">載入台股真實特別報價中...</div>';
+      try {
+        const resp = await fetch(`${state.bridgeUrl}/api/special_quotes`, { cache: 'no-store' });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.ok) {
+            state.specialQuotesData = data;
+            renderSpecialQuotesBody();
+            return;
+          }
+        }
+      } catch (_e) {}
+      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">無法連線本機 Bridge (/api/special_quotes)<br/>請確認 bridge/xq_bridge.py 已啟動</div>';
+    }
+
+    function setSpecialQuoteTab(tab) {
+      state.specialQuoteTab = tab;
+      document.querySelectorAll('#specialQuoteBody .sq-tab').forEach(btn => {
+        btn.className = btn.dataset.tab === tab
+          ? 'sq-tab px-2 py-0.5 rounded bg-terminal-accent text-white font-medium'
+          : 'sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white';
+      });
+      renderSpecialQuotesBody();
+    }
+
+    function renderSpecialQuotesBody() {
+      const listEl = document.getElementById('specialQuoteList');
+      const data = state.specialQuotesData;
+      if (!listEl || !data) return;
+      const rows = data[state.specialQuoteTab] || [];
+      if (!rows.length) {
+        listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無特別報價資料</div>';
+        return;
+      }
+      listEl.innerHTML = rows.map(r => {
+        const isUp = r.change >= 0;
+        const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+        const safeName = (r.name || r.code).replace(/'/g, "\\'");
+        return `
+          <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 hover:bg-slate-800/70 rounded cursor-pointer tabular-nums">
+            <div class="flex items-center gap-1.5 truncate">
+              <span class="font-mono font-bold text-white">${r.code}</span>
+              <span class="text-slate-300 truncate">${r.name}</span>
+            </div>
+            <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
+              <span class="text-slate-400">${fmtNum(r.volume)}張</span>
+              <span class="${cls} font-semibold w-14 text-right">${fmtNum(r.price, 2)}</span>
+              <span class="${cls} w-14 text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
+            </div>
+          </div>`;
+      }).join('');
     }
 
     async function loadStocksIndex() {

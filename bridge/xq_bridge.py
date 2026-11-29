@@ -576,6 +576,55 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"count": 0, "stocks": []})
             return
 
+        if parsed.path == "/api/special_quotes":
+            try:
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from fetch_twse_data import http_get_json, parse_num
+
+                now_ts = time.monotonic()
+                cache = getattr(BridgeHandler, "_special_quotes_cache", None)
+                if cache and (now_ts - cache[0]) < 300:
+                    self._send_json(cache[1])
+                    return
+
+                rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=10)
+                parsed_rows = []
+                for r in rows:
+                    code = str(r.get("Code", "")).strip()
+                    name = str(r.get("Name", "")).strip()
+                    close_p = parse_num(r.get("ClosingPrice"))
+                    chg = parse_num(r.get("Change"))
+                    vol_shares = parse_num(r.get("TradeVolume")) or 0.0
+                    if not code or not name or close_p is None or close_p <= 0:
+                        continue
+                    prev_p = close_p - (chg or 0.0)
+                    chg_pct = ((chg or 0.0) / prev_p * 100.0) if prev_p > 0 else 0.0
+                    parsed_rows.append({
+                        "code": code,
+                        "name": name,
+                        "market": "tse",
+                        "price": round(close_p, 2),
+                        "change": round(chg or 0.0, 2),
+                        "changePct": round(chg_pct, 2),
+                        "volume": int(round(vol_shares / 1000.0)),
+                    })
+
+                by_vol = sorted(parsed_rows, key=lambda x: x["volume"], reverse=True)[:20]
+                by_gain = sorted(parsed_rows, key=lambda x: x["changePct"], reverse=True)[:20]
+                by_loss = sorted(parsed_rows, key=lambda x: x["changePct"])[:20]
+                out = {
+                    "ok": True,
+                    "source": "TWSE STOCK_DAY_ALL 官方即時/盤後",
+                    "byVol": by_vol,
+                    "byGain": by_gain,
+                    "byLoss": by_loss,
+                }
+                BridgeHandler._special_quotes_cache = (now_ts, out)
+                self._send_json(out)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "byVol": [], "byGain": [], "byLoss": []})
+            return
+
         if parsed.path == "/api/subscribe":
             qs = urllib.parse.parse_qs(parsed.query)
             code = qs.get("code", [""])[0].strip()
