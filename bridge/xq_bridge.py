@@ -318,6 +318,157 @@ def request_first_float(dde_client: Win32DDEClient, prefix: str, fields: list[st
     return None
 
 
+def _last_trading_date_str() -> str:
+    d = dt.date.today()
+    if d.weekday() == 5:
+        d -= dt.timedelta(days=1)
+    elif d.weekday() == 6:
+        d -= dt.timedelta(days=2)
+    return d.strftime("%Y/%m/%d")
+
+
+def _poll_dde_once(
+    dde_client: Win32DDEClient,
+    store: LiveQuoteStore,
+    now_iso: str,
+    was_dde_connected: bool,
+) -> tuple[bool, bool]:
+    if not dde_client.hconv and dde_client.connect(store.dde_services, store.dde_topic):
+        print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}")
+
+    if not dde_client.hconv:
+        return False, was_dde_connected
+
+    fetched_any = False
+    trade_date = _last_trading_date_str()
+    for stock in store.get_stocks():
+        code = stock["code"]
+        suffix = "TWO" if stock.get("market") == "otc" else "TW"
+        prefix = f"{code}.{suffix}"
+        p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
+        if p_val is None:
+            continue
+        fetched_any = True
+        o_val = request_first_float(dde_client, prefix, ["Open", "DailyOpen", "開盤"]) or p_val
+        h_val = request_first_float(dde_client, prefix, ["High", "DailyHigh", "最高"]) or p_val
+        l_val = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"]) or p_val
+        y_val = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"]) or o_val
+        v_val = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"]) or 0
+        bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
+        ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
+
+        q = {
+            "code": code,
+            "name": stock["name"],
+            "price": p_val,
+            "open": o_val,
+            "high": h_val,
+            "low": l_val,
+            "prevClose": y_val,
+            "volume": int(round(v_val)),
+            "bid": bid_val,
+            "ask": ask_val,
+            "time": dt.datetime.now().strftime("%H:%M:%S"),
+            "date": trade_date,
+            "source": "xq_dde",
+        }
+        with store.lock:
+            store.quotes[code] = q
+            store.record_tick(code, q)
+
+    if fetched_any:
+        if not was_dde_connected:
+            print(f"[DDE] Streaming live XQ quotes from {dde_client.service_name}|{store.dde_topic}")
+        with store.lock:
+            store.status.update(
+                {
+                    "ddeConnected": True,
+                    "ddeService": dde_client.service_name,
+                    "activeSource": "xq_dde",
+                    "lastError": None,
+                    "updatedAt": now_iso,
+                }
+            )
+        store.notify()
+        return True, True
+
+    if was_dde_connected:
+        print("[DDE] Connected but no quote fields returned; disconnecting")
+    dde_client.disconnect()
+    return False, False
+
+
+def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
+    try:
+        ex_list = "|".join(
+            f"{'otc' if s.get('market') == 'otc' else 'tse'}_{s['code']}.tw"
+            for s in store.get_stocks()
+        )
+        url = (
+            "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+            f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=8).read().decode("utf-8")
+        payload = json.loads(raw)
+        if payload.get("rtcode") != "0000":
+            return
+
+        updated = False
+        for item in payload.get("msgArray", []):
+            code = str(item.get("c", "")).strip()
+            price = parse_float(item.get("z")) or parse_float(item.get("pz"))
+            y_val = parse_float(item.get("y"))
+            if not code or price is None or y_val is None:
+                continue
+            bids = str(item.get("b", "")).split("_")
+            asks = str(item.get("a", "")).split("_")
+            d_raw = str(item.get("d", ""))
+            d_fmt = (
+                f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
+                if len(d_raw) == 8
+                else _last_trading_date_str()
+            )
+            q = {
+                "code": code,
+                "name": item.get("n", code),
+                "price": price,
+                "open": parse_float(item.get("o")) or price,
+                "high": parse_float(item.get("h")) or price,
+                "low": parse_float(item.get("l")) or price,
+                "prevClose": y_val,
+                "volume": int(round(parse_float(item.get("v")) or 0)),
+                "bid": parse_float(bids[0]) if bids else None,
+                "ask": parse_float(asks[0]) if asks else None,
+                "time": item.get("t", ""),
+                "date": d_fmt,
+                "source": "twse_mis",
+            }
+            with store.lock:
+                store.quotes[code] = q
+                store.record_tick(code, q)
+            updated = True
+
+        if updated:
+            with store.lock:
+                store.status.update(
+                    {
+                        "activeSource": "twse_mis",
+                        "lastError": (
+                            "尚未偵測到 XQ DDE (XQLite|Quote)，"
+                            "目前使用 TWSE MIS 官方即時備援"
+                        ),
+                        "updatedAt": now_iso,
+                    }
+                )
+            store.notify()
+    except Exception as err:  # noqa: BLE001
+        with store.lock:
+            store.status["activeSource"] = "none"
+            store.status["lastError"] = f"XQ DDE 未連線；TWSE MIS 讀取失敗: {err}"
+            store.status["updatedAt"] = now_iso
+
+
 def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interval_sec: float) -> None:
     dde_client: Win32DDEClient | None = None
     if sys.platform == "win32":
@@ -333,158 +484,16 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
         while not stop_event.is_set():
             now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
             dde_ok = False
-
             if dde_client is not None:
-                if not dde_client.hconv:
-                    if dde_client.connect(store.dde_services, store.dde_topic):
-                        print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}")
-
-                if dde_client.hconv:
-                    fetched_any = False
-                    for stock in store.get_stocks():
-                        code = stock["code"]
-                        suffix = "TWO" if stock.get("market") == "otc" else "TW"
-                        prefix = f"{code}.{suffix}"
-                        p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
-                        if p_val is None:
-                            continue
-                        fetched_any = True
-                        o_val = request_first_float(dde_client, prefix, ["Open", "DailyOpen", "開盤"]) or p_val
-                        h_val = request_first_float(dde_client, prefix, ["High", "DailyHigh", "最高"]) or p_val
-                        l_val = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"]) or p_val
-                        y_val = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"]) or o_val
-                        v_val = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"]) or 0
-                        bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
-                        ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
-                        t_str = dt.datetime.now().strftime("%H:%M:%S")
-
-                        today_d = dt.date.today()
-                        if today_d.weekday() == 5:
-                            today_d -= dt.timedelta(days=1)
-                        elif today_d.weekday() == 6:
-                            today_d -= dt.timedelta(days=2)
-
-                        q = {
-                            "code": code,
-                            "name": stock["name"],
-                            "price": p_val,
-                            "open": o_val,
-                            "high": h_val,
-                            "low": l_val,
-                            "prevClose": y_val,
-                            "volume": int(round(v_val)),
-                            "bid": bid_val,
-                            "ask": ask_val,
-                            "time": t_str,
-                            "date": today_d.strftime("%Y/%m/%d"),
-                            "source": "xq_dde",
-                        }
-                        with store.lock:
-                            store.quotes[code] = q
-                            store.record_tick(code, q)
-
-                    if fetched_any:
-                        dde_ok = True
-                        if not was_dde_connected:
-                            print(f"[DDE] Streaming live XQ quotes from {dde_client.service_name}|{store.dde_topic}")
-                            was_dde_connected = True
-                        with store.lock:
-                            store.status.update(
-                                {
-                                    "ddeConnected": True,
-                                    "ddeService": dde_client.service_name,
-                                    "activeSource": "xq_dde",
-                                    "lastError": None,
-                                    "updatedAt": now_iso,
-                                }
-                            )
-                        store.notify()
-                    else:
-                        if was_dde_connected:
-                            print("[DDE] Connected but no quote fields returned; disconnecting")
-                            was_dde_connected = False
-                        dde_client.disconnect()
+                dde_ok, was_dde_connected = _poll_dde_once(dde_client, store, now_iso, was_dde_connected)
 
             if not dde_ok:
                 with store.lock:
                     store.status["ddeConnected"] = False
                     store.status["ddeService"] = None
-
-                # Optional official TWSE MIS fallback (rate-limited to >= 5s)
                 if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= 5.0):
                     last_mis_ts = time.monotonic()
-                    try:
-                        ex_list = "|".join(
-                            f"{'otc' if s.get('market') == 'otc' else 'tse'}_{s['code']}.tw"
-                            for s in store.get_stocks()
-                        )
-                        url = (
-                            "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
-                            f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
-                        )
-                        req = urllib.request.Request(
-                            url,
-                            headers={"User-Agent": "Mozilla/5.0"},
-                        )
-                        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=8).read().decode("utf-8")
-                        payload = json.loads(raw)
-                        if payload.get("rtcode") == "0000":
-                            updated = False
-                            for item in payload.get("msgArray", []):
-                                code = str(item.get("c", "")).strip()
-                                price = parse_float(item.get("z")) or parse_float(item.get("pz"))
-                                y_val = parse_float(item.get("y"))
-                                if not code or price is None or y_val is None:
-                                    continue
-                                o_val = parse_float(item.get("o")) or price
-                                h_val = parse_float(item.get("h")) or price
-                                l_val = parse_float(item.get("l")) or price
-                                v_val = parse_float(item.get("v")) or 0
-                                bids = str(item.get("b", "")).split("_")
-                                asks = str(item.get("a", "")).split("_")
-                                d_raw = str(item.get("d", ""))
-                                d_fmt = (
-                                    f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
-                                    if len(d_raw) == 8
-                                    else dt.date.today().strftime("%Y/%m/%d")
-                                )
-                                q = {
-                                    "code": code,
-                                    "name": item.get("n", code),
-                                    "price": price,
-                                    "open": o_val,
-                                    "high": h_val,
-                                    "low": l_val,
-                                    "prevClose": y_val,
-                                    "volume": int(round(v_val)),
-                                    "bid": parse_float(bids[0]) if bids else None,
-                                    "ask": parse_float(asks[0]) if asks else None,
-                                    "time": item.get("t", ""),
-                                    "date": d_fmt,
-                                    "source": "twse_mis",
-                                }
-                                with store.lock:
-                                    store.quotes[code] = q
-                                    store.record_tick(code, q)
-                                updated = True
-                            if updated:
-                                with store.lock:
-                                    store.status.update(
-                                        {
-                                            "activeSource": "twse_mis",
-                                            "lastError": (
-                                                "尚未偵測到 XQ DDE (XQLite|Quote)，"
-                                                "目前使用 TWSE MIS 官方即時備援"
-                                            ),
-                                            "updatedAt": now_iso,
-                                        }
-                                    )
-                                store.notify()
-                    except Exception as err:  # noqa: BLE001
-                        with store.lock:
-                            store.status["activeSource"] = "none"
-                            store.status["lastError"] = f"XQ DDE 未連線；TWSE MIS 讀取失敗: {err}"
-                            store.status["updatedAt"] = now_iso
+                    _poll_mis_once(store, now_iso)
 
             stop_event.wait(interval_sec)
     finally:
@@ -497,6 +506,13 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 # ---------------------------------------------------------------------------
 class BridgeHandler(BaseHTTPRequestHandler):
     store: LiveQuoteStore
+    fetch_locks_guard = threading.Lock()
+    fetch_locks: dict[str, threading.Lock] = {}
+
+    @classmethod
+    def _get_fetch_lock(cls, code: str) -> threading.Lock:
+        with cls.fetch_locks_guard:
+            return cls.fetch_locks.setdefault(code, threading.Lock())
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -566,26 +582,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
             data_file = ROOT_DIR / "data" / f"{code}.json"
             cache_file = ON_DEMAND_CACHE_DIR / f"{code}.json"
-            if data_file.exists():
-                self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
-                return
-            if cache_file.exists():
-                self._send_json(json.loads(cache_file.read_text(encoding="utf-8")))
-                return
+            with self._get_fetch_lock(code):
+                if data_file.exists():
+                    self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
+                    return
+                if cache_file.exists():
+                    self._send_json(json.loads(cache_file.read_text(encoding="utf-8")))
+                    return
 
-            try:
-                sys.path.insert(0, str(ROOT_DIR / "scripts"))
-                from fetch_twse_data import fetch_single_stock
+                try:
+                    sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                    from fetch_twse_data import fetch_single_stock
 
-                payload = fetch_single_stock(
-                    code=code,
-                    market=market,
-                    name=name,
-                    cache_dir=ON_DEMAND_CACHE_DIR,
-                )
-                self._send_json(payload)
-            except Exception as err:  # noqa: BLE001
-                self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
+                    payload = fetch_single_stock(
+                        code=code,
+                        market=market,
+                        name=name,
+                        cache_dir=ON_DEMAND_CACHE_DIR,
+                    )
+                    self._send_json(payload)
+                except Exception as err:  # noqa: BLE001
+                    self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
             return
 
         if parsed.path == "/api/stream":

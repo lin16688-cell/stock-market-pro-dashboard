@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import re
 import ssl
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -471,66 +472,73 @@ def parse_mops_t163sb06(
     return out
 
 
+_MOPS_LOCK = threading.Lock()
+_VALUATION_LOCK = threading.Lock()
+_VALUATION_CACHE: dict[str, tuple[float, dict[str, dict[str, str]]]] = {}
+_VALUATION_TTL_SEC = 3600.0
+
+
 def fetch_quarterly_margins(
     target_codes: set[str], market: str = "tse"
 ) -> dict[str, dict[str, Any]]:
     typek = "otc" if market == "otc" else "sii"
-    cache: dict[str, Any] = {}
-    if MOPS_CACHE_PATH.exists():
-        try:
-            cache = json.loads(MOPS_CACHE_PATH.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            cache = {}
+    with _MOPS_LOCK:
+        cache: dict[str, Any] = {}
+        if MOPS_CACHE_PATH.exists():
+            try:
+                cache = json.loads(MOPS_CACHE_PATH.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                cache = {}
 
-    q_list = recent_quarters_roc(12)
-    latest_two = set(q_list[-2:])
-    cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
+        q_list = recent_quarters_roc(12)
+        latest_two = set(q_list[-2:])
+        cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
 
-    for roc_year, season in q_list:
-        q_key = f"{typek}_{roc_year}Q{season}"
-        legacy_key = f"{roc_year}Q{season}"
-        cached_q = cache.get(q_key) or (cache.get(legacy_key) if typek == "sii" else None)
-        if cached_q is not None and cached_q.get("_full") and (roc_year, season) not in latest_two:
-            cum_by_quarter[(roc_year, season)] = cached_q
-            continue
+        for roc_year, season in q_list:
+            q_key = f"{typek}_{roc_year}Q{season}"
+            legacy_key = f"{roc_year}Q{season}"
+            cached_q = cache.get(q_key) or (cache.get(legacy_key) if typek == "sii" else None)
+            if cached_q is not None and cached_q.get("_full") and (roc_year, season) not in latest_two:
+                cum_by_quarter[(roc_year, season)] = cached_q
+                continue
 
-        try:
-            parsed = parse_mops_t163sb06(roc_year, season, typek)
-        except Exception as err:  # noqa: BLE001
-            print(f"[WARN] MOPS {q_key}: {err}")
-            parsed = cached_q or {}
+            try:
+                parsed = parse_mops_t163sb06(roc_year, season, typek)
+            except Exception as err:  # noqa: BLE001
+                print(f"[WARN] MOPS {q_key}: {err}")
+                parsed = cached_q or {}
 
-        if parsed:
-            merged = dict(cached_q or {})
-            merged.update(parsed)
-            cache[q_key] = merged
-            cum_by_quarter[(roc_year, season)] = merged
-        time.sleep(0.4)
+            if parsed:
+                merged = dict(cached_q or {})
+                merged.update(parsed)
+                cache[q_key] = merged
+                cum_by_quarter[(roc_year, season)] = merged
+            time.sleep(0.4)
 
-    if typek == "sii":
-        try:
-            openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
-            for row in openapi_rows:
-                code = str(row.get("公司代號", "")).strip()
-                if not code:
-                    continue
-                y_val = parse_num(row.get("年度"))
-                s_val = parse_num(row.get("季別"))
-                rev = parse_num(row.get("營業收入(百萬元)"))
-                gm = parse_num(row.get("毛利率(%)(營業毛利)/(營業收入)"))
-                om = parse_num(row.get("營業利益率(%)(營業利益)/(營業收入)"))
-                nm = parse_num(row.get("稅後純益率(%)(稅後純益)/(營業收入)"))
-                if None not in (y_val, s_val, rev, gm, om, nm):
-                    ry, sn = int(y_val), int(s_val)
-                    q_key = f"sii_{ry}Q{sn}"
-                    entry = {"rev": rev, "grossCum": gm, "opCum": om, "netCum": nm}
-                    cum_by_quarter.setdefault((ry, sn), {})[code] = entry
-                    cache.setdefault(q_key, {})[code] = entry
-        except Exception as err:  # noqa: BLE001
-            print(f"[WARN] OpenAPI t187ap17_L: {err}")
+        if typek == "sii":
+            try:
+                openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
+                for row in openapi_rows:
+                    code = str(row.get("公司代號", "")).strip()
+                    if not code:
+                        continue
+                    y_val = parse_num(row.get("年度"))
+                    s_val = parse_num(row.get("季別"))
+                    rev = parse_num(row.get("營業收入(百萬元)"))
+                    gm = parse_num(row.get("毛利率(%)(營業毛利)/(營業收入)"))
+                    om = parse_num(row.get("營業利益率(%)(營業利益)/(營業收入)"))
+                    nm = parse_num(row.get("稅後純益率(%)(稅後純益)/(營業收入)"))
+                    if None not in (y_val, s_val, rev, gm, om, nm):
+                        ry, sn = int(y_val), int(s_val)
+                        q_key = f"sii_{ry}Q{sn}"
+                        entry = {"rev": rev, "grossCum": gm, "opCum": om, "netCum": nm}
+                        cum_by_quarter.setdefault((ry, sn), {})[code] = entry
+                        cache.setdefault(q_key, {})[code] = entry
+            except Exception as err:  # noqa: BLE001
+                print(f"[WARN] OpenAPI t187ap17_L: {err}")
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
 
     result: dict[str, dict[str, Any]] = {}
     sorted_qs = sorted(cum_by_quarter.keys())
@@ -686,22 +694,51 @@ def fetch_finmind_margin20(code: str) -> list[dict[str, Any]]:
     return out
 
 
-def fetch_bwibbu_openapi(code: str) -> dict[str, str]:
+def fetch_valuation_cached(code: str, market: str = "tse") -> dict[str, str]:
+    """Fetch PE, dividend yield, and PB with a 1-hour in-memory cache."""
+    now = time.monotonic()
+    with _VALUATION_LOCK:
+        cached = _VALUATION_CACHE.get(market)
+        if cached and (now - cached[0]) < _VALUATION_TTL_SEC:
+            return cached[1].get(code, {})
+
+    table: dict[str, dict[str, str]] = {}
     try:
-        rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL", timeout=10)
-        for row in rows:
-            if str(row.get("Code", "")).strip() == code:
+        if market == "otc":
+            rows = http_get_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis", timeout=10)
+            for row in rows:
+                c = str(row.get("SecuritiesCompanyCode", "")).strip()
+                if not c:
+                    continue
+                pe = parse_num(row.get("PriceEarningRatio"))
+                yr = parse_num(row.get("YieldRatio"))
+                pb = parse_num(row.get("PriceBookRatio"))
+                table[c] = {
+                    "pe": f"{pe:.1f}x" if pe is not None and pe > 0 else "-",
+                    "yieldRate": f"{yr:.2f}%" if yr is not None else "-",
+                    "pb": f"{pb:.2f}x" if pb is not None else "-",
+                }
+        else:
+            rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL", timeout=10)
+            for row in rows:
+                c = str(row.get("Code", "")).strip()
+                if not c:
+                    continue
                 pe = parse_num(row.get("PEratio"))
                 yr = parse_num(row.get("DividendYield"))
                 pb = parse_num(row.get("PBratio"))
-                return {
+                table[c] = {
                     "pe": f"{pe:.1f}x" if pe is not None and pe > 0 else "-",
                     "yieldRate": f"{yr:.2f}%" if yr is not None else "-",
                     "pb": f"{pb:.2f}x" if pb is not None else "-",
                 }
     except Exception:  # noqa: BLE001
         pass
-    return {}
+
+    if table:
+        with _VALUATION_LOCK:
+            _VALUATION_CACHE[market] = (now, table)
+    return table.get(code, {})
 
 
 def fetch_single_stock(
@@ -710,7 +747,7 @@ def fetch_single_stock(
     name: str = "",
     cache_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Fetch complete real historical, institutional, margin, and quarterly data for one stock in ~1-2s."""
+    """Fetch complete real historical, institutional, margin, and quarterly data for one stock."""
     market = "otc" if market == "otc" else "tse"
     target_codes = {code}
 
@@ -718,16 +755,11 @@ def fetch_single_stock(
         f_bars = pool.submit(fetch_yahoo_kline, code, market)
         f_inst = pool.submit(fetch_finmind_inst40, code)
         f_marg = pool.submit(fetch_finmind_margin20, code)
-        f_val = pool.submit(
-            fetch_tpex_peratio if market == "otc" else fetch_bwibbu_openapi,
-            target_codes if market == "otc" else code,
-        )
+        f_val = pool.submit(fetch_valuation_cached, code, market)
         bars = f_bars.result()
         inst40 = f_inst.result()
         margin20 = f_marg.result()
-        val_res = f_val.result()
-
-    val_info = val_res.get(code, {}) if market == "otc" else val_res
+        val_info = f_val.result()
     q_info = fetch_quarterly_margins(target_codes, market=market).get(
         code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
     )

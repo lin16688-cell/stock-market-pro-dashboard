@@ -1148,21 +1148,23 @@
      * 5. 左側主圖 + 成交量 + MACD + RSI 同步 Canvas 繪製引擎
      * ============================================================================
      */
+    function initCanvas(canvas, boxEl = canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = boxEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      return { ctx, W: rect.width, H: rect.height };
+    }
+
     function renderMainFinancialChart() {
       const canvas = document.getElementById('financialCanvas');
       const container = document.getElementById('chartContainer');
-      const dpr = window.devicePixelRatio || 1;
-      const rect = container.getBoundingClientRect();
-
-      if (rect.width === 0 || rect.height === 0) return;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-
-      const W = rect.width;
-      const H = rect.height;
+      const surface = initCanvas(canvas, container);
+      if (!surface) return;
+      const { ctx, W, H } = surface;
 
       ctx.fillStyle = '#131722';
       ctx.fillRect(0, 0, W, H);
@@ -1571,20 +1573,17 @@
     }
 
     function renderInstitutionalChart() {
-      const canvas = document.getElementById('institutionalCanvas');
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-      const W = rect.width;
-      const H = rect.height;
+      const surface = initCanvas(document.getElementById('institutionalCanvas'));
+      if (!surface) return;
+      const { ctx, W, H } = surface;
 
       const maEnabled = document.getElementById('instMaEnabled').checked;
       const maPeriod = parseInt(document.getElementById('instMaPeriod').value, 10) || 5;
+
+      if (!state.inst40Data || !state.inst40Data.length) {
+        document.getElementById('instHoverBar').innerHTML = '<span class="text-terminal-muted">尚無三大法人買賣超資料</span>';
+        return;
+      }
 
       // 計算 40 日資料中的「已啟用法人合計」與其移動均線，再切片近 20 日顯示
       const fullData = state.inst40Data.map(d => {
@@ -1728,17 +1727,9 @@
      * ============================================================================
      */
     function renderMarginChart() {
-      const canvas = document.getElementById('marginCanvas');
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-      const W = rect.width;
-      const H = rect.height;
+      const surface = initCanvas(document.getElementById('marginCanvas'));
+      if (!surface) return;
+      const { ctx, W, H } = surface;
 
       const data = state.margin20Data;
       if (!data || !data.length) return;
@@ -1796,17 +1787,9 @@
     }
 
     function renderProfitabilityChart() {
-      const canvas = document.getElementById('profitCanvas');
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-      const W = rect.width;
-      const H = rect.height;
+      const surface = initCanvas(document.getElementById('profitCanvas'));
+      if (!surface) return;
+      const { ctx, W, H } = surface;
 
       const cfg = state.stockMeta;
       if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
