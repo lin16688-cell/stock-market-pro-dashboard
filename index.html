@@ -239,98 +239,10 @@
             </div>
           </div>
 
-          <!-- 2. 副圖指標參數設定 (成交量 VMA / MACD / RSI) -->
-          <div class="xl:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            
-            <!-- 成交量均線設定 -->
-            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
-              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
-                <span>成交量均線</span>
-                <span class="text-[10px] text-terminal-muted font-mono">VMA</span>
-              </div>
-              <div class="flex items-center gap-1.5 font-mono text-[11px]">
-                <label class="flex items-center gap-1 cursor-pointer text-amber-400">
-                  <input type="checkbox" id="vma1Enabled" checked onchange="onIndicatorParamChange()" class="accent-amber-400 rounded cursor-pointer">
-                  <span>短</span>
-                </label>
-                <input type="number" id="vma1Period" value="5" min="1" max="240" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-                
-                <label class="flex items-center gap-1 cursor-pointer text-sky-400 ml-1">
-                  <input type="checkbox" id="vma2Enabled" checked onchange="onIndicatorParamChange()" class="accent-sky-400 rounded cursor-pointer">
-                  <span>長</span>
-                </label>
-                <input type="number" id="vma2Period" value="10" min="1" max="240" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-              </div>
-            </div>
-
-            <!-- MACD 參數設定 (Fast, Slow, Signal) -->
-            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
-              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
-                <span>MACD 參數</span>
-                <span class="text-[10px] text-sky-400 font-mono">快/慢/訊號</span>
-              </div>
-              <div class="flex items-center gap-1 font-mono text-[11px]">
-                <input type="number" id="macdFast" value="12" min="2" max="120" title="快線 Fast EMA" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
-                <span class="text-terminal-muted">/</span>
-                <input type="number" id="macdSlow" value="26" min="3" max="200" title="慢線 Slow EMA" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
-                <span class="text-terminal-muted">/</span>
-                <input type="number" id="macdSignal" value="9" min="2" max="60" title="訊號線 Signal DEA" onchange="onIndicatorParamChange()" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
-              </div>
-            </div>
-
-            <!-- RSI 參數設定 (RSI1, RSI2 + 開關) -->
-            <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
-              <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between">
-                <span>RSI 參數</span>
-                <span class="text-[10px] text-fuchsia-400 font-mono">短/長週期</span>
-              </div>
-              <div class="flex items-center gap-1.5 font-mono text-[11px]">
-                <label class="flex items-center gap-1 cursor-pointer text-fuchsia-400">
-                  <input type="checkbox" id="rsi1Enabled" checked onchange="onIndicatorParamChange()" class="accent-fuchsia-400 rounded cursor-pointer">
-                  <span>R1</span>
-                </label>
-                <input type="number" id="rsi1Period" value="6" min="2" max="100" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-                
-                <label class="flex items-center gap-1 cursor-pointer text-sky-400 ml-0.5">
-                  <input type="checkbox" id="rsi2Enabled" checked onchange="onIndicatorParamChange()" class="accent-sky-400 rounded cursor-pointer">
-                  <span>R2</span>
-                </label>
-                <input type="number" id="rsi2Period" value="12" min="2" max="120" onchange="onIndicatorParamChange()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-              </div>
-            </div>
-
+          <!-- 2. 副圖一 / 副圖二 / 副圖三 動態指標選擇與獨立參數設定 -->
+          <div class="xl:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-2" id="subSlotsContainer">
+            <!-- 由 JS 動態生成 副圖一 / 副圖二 / 副圖三 -->
           </div>
-        </div>
-        <!-- 副圖排列順序設定 (第一副圖 / 第二副圖 / 第三副圖) -->
-        <div class="mt-2 pt-2 border-t border-terminal-border/70 flex flex-wrap items-center gap-3 text-[11px]">
-          <span class="font-semibold text-slate-200 flex items-center gap-1.5">
-            <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
-            副圖排列順序：
-          </span>
-          <label class="flex items-center gap-1.5 text-slate-300">
-            <span>第一副圖</span>
-            <select id="subSlot0" onchange="onSubchartSlotChange(0, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
-              <option value="vol">成交量 (VOL)</option>
-              <option value="macd">MACD</option>
-              <option value="rsi">RSI</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-1.5 text-slate-300">
-            <span>第二副圖</span>
-            <select id="subSlot1" onchange="onSubchartSlotChange(1, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
-              <option value="vol">成交量 (VOL)</option>
-              <option value="macd">MACD</option>
-              <option value="rsi">RSI</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-1.5 text-slate-300">
-            <span>第三副圖</span>
-            <select id="subSlot2" onchange="onSubchartSlotChange(2, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
-              <option value="vol">成交量 (VOL)</option>
-              <option value="macd">MACD</option>
-              <option value="rsi">RSI</option>
-            </select>
-          </label>
         </div>
       </div>
 
@@ -503,6 +415,15 @@
     let bridgeEventSource = null;
 
     // 預設技術指標參數常數 (供一鍵重置使用)
+    const DEFAULT_SUB_SLOT = () => ({
+      type: 'vol',
+      vma1Enabled: true, vma1Period: 5,
+      vma2Enabled: true, vma2Period: 10,
+      macdFast: 12, macdSlow: 26, macdSignal: 9,
+      rsi1Enabled: true, rsi1Period: 6,
+      rsi2Enabled: true, rsi2Period: 12,
+    });
+
     const DEFAULT_PARAMS = {
       maConfigs: [
         { id: 'ma1', period: 5,  enabled: true, color: '#f59e0b' }, // 琥珀黃
@@ -510,17 +431,11 @@
         { id: 'ma3', period: 20, enabled: true, color: '#ec4899' }, // 桃紅
         { id: 'ma4', period: 60, enabled: true, color: '#a855f7' }, // 紫羅蘭
       ],
-      vma1Period: 5,
-      vma1Enabled: true,
-      vma2Period: 10,
-      vma2Enabled: true,
-      macdFast: 12,
-      macdSlow: 26,
-      macdSignal: 9,
-      rsi1Period: 6,
-      rsi1Enabled: true,
-      rsi2Period: 12,
-      rsi2Enabled: true,
+      subSlots: [
+        { ...DEFAULT_SUB_SLOT(), type: 'vol' },
+        { ...DEFAULT_SUB_SLOT(), type: 'macd' },
+        { ...DEFAULT_SUB_SLOT(), type: 'rsi' },
+      ],
     };
 
     // 全局應用程式狀態
@@ -537,28 +452,25 @@
       chartMode: 'kline',       // 'kline' | 'intraday'
       paramDrawerOpen: false,
       crosshairEnabled: true,
-      subchartOrder: (() => {
+      subSlots: (() => {
         try {
-          const saved = JSON.parse(localStorage.getItem('subchart_order') || 'null');
-          if (Array.isArray(saved) && saved.length === 3 && ['vol', 'macd', 'rsi'].every(k => saved.includes(k))) {
-            return saved;
+          const saved = JSON.parse(localStorage.getItem('subchart_slots_v2') || 'null');
+          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi'].includes(s.type))) {
+            return saved.map((s, i) => ({ ...DEFAULT_PARAMS.subSlots[i], ...s }));
           }
         } catch (_e) {}
-        return ['vol', 'macd', 'rsi'];
+        return JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
       })(),
-      // 深拷貝可自訂指標參數
-      maConfigs: JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs)),
-      vma1Period: DEFAULT_PARAMS.vma1Period,
-      vma1Enabled: DEFAULT_PARAMS.vma1Enabled,
-      vma2Period: DEFAULT_PARAMS.vma2Period,
-      vma2Enabled: DEFAULT_PARAMS.vma2Enabled,
-      macdFast: DEFAULT_PARAMS.macdFast,
-      macdSlow: DEFAULT_PARAMS.macdSlow,
-      macdSignal: DEFAULT_PARAMS.macdSignal,
-      rsi1Period: DEFAULT_PARAMS.rsi1Period,
-      rsi1Enabled: DEFAULT_PARAMS.rsi1Enabled,
-      rsi2Period: DEFAULT_PARAMS.rsi2Period,
-      rsi2Enabled: DEFAULT_PARAMS.rsi2Enabled,
+      // 深拷貝可自訂 MA 參數與顏色
+      maConfigs: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('ma_configs_v1') || 'null');
+          if (Array.isArray(saved) && saved.length === 4) {
+            return saved.map((m, i) => ({ ...DEFAULT_PARAMS.maConfigs[i], ...m }));
+          }
+        } catch (_e) {}
+        return JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+      })(),
 
       // 三大法人顯示開關與懸停索引
       instVisible: { foreign: true, trust: true, dealer: true },
@@ -638,12 +550,12 @@
     function renderMAControlsUI() {
       const container = document.getElementById('maControlsContainer');
       container.innerHTML = state.maConfigs.map((ma, idx) => `
-        <div class="flex items-center justify-between bg-terminal-bg border border-terminal-border rounded px-2 py-1">
-          <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-mono select-none">
+        <div class="flex items-center justify-between bg-terminal-bg border border-terminal-border rounded px-2 py-1 gap-1">
+          <div class="flex items-center gap-1.5 text-[11px] font-mono select-none">
             <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
-            <span class="w-2 h-2 rounded-full" style="background-color: ${ma.color}"></span>
+            <input type="color" value="${ma.color}" onchange="updateMAConfig(${idx}, 'color', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" title="點擊修改均線顏色">
             <span class="text-slate-300">MA</span>
-          </label>
+          </div>
           <input type="number" value="${ma.period}" min="1" max="240" onchange="updateMAConfig(${idx}, 'period', this.value)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center font-mono text-[11px] text-white focus:border-terminal-accent focus:outline-none">
         </div>
       `).join('');
@@ -653,63 +565,107 @@
       if (field === 'enabled') {
         state.maConfigs[idx].enabled = Boolean(val);
       } else if (field === 'period') {
-        const parsed = Math.max(1, Math.min(240, parseInt(val, 10) || 1));
-        state.maConfigs[idx].period = parsed;
+        state.maConfigs[idx].period = Math.max(1, Math.min(240, parseInt(val, 10) || 1));
+      } else if (field === 'color') {
+        state.maConfigs[idx].color = String(val);
+        renderMAControlsUI();
       }
+      localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
       recalculateIndicators();
       renderMainFinancialChart();
     }
 
-    function onIndicatorParamChange() {
-      state.vma1Enabled = document.getElementById('vma1Enabled').checked;
-      state.vma1Period = Math.max(1, Math.min(240, parseInt(document.getElementById('vma1Period').value, 10) || 5));
-      state.vma2Enabled = document.getElementById('vma2Enabled').checked;
-      state.vma2Period = Math.max(1, Math.min(240, parseInt(document.getElementById('vma2Period').value, 10) || 10));
+    function renderSubSlotsUI() {
+      const container = document.getElementById('subSlotsContainer');
+      const slotTitles = ['副圖一', '副圖二', '副圖三'];
+      container.innerHTML = state.subSlots.map((slot, idx) => {
+        let paramsHtml = '';
+        if (slot.type === 'vol') {
+          paramsHtml = `
+            <div class="flex items-center gap-1 font-mono text-[11px]">
+              <label class="flex items-center gap-0.5 cursor-pointer text-amber-400">
+                <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+                <span>短</span>
+              </label>
+              <input type="number" value="${slot.vma1Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+              <label class="flex items-center gap-0.5 cursor-pointer text-sky-400 ml-0.5">
+                <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+                <span>長</span>
+              </label>
+              <input type="number" value="${slot.vma2Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            </div>`;
+        } else if (slot.type === 'macd') {
+          paramsHtml = `
+            <div class="flex items-center gap-1 font-mono text-[11px]">
+              <input type="number" value="${slot.macdFast}" min="2" max="120" title="快線 Fast EMA" onchange="onSubSlotParamChange(${idx}, 'macdFast', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
+              <span class="text-terminal-muted">/</span>
+              <input type="number" value="${slot.macdSlow}" min="3" max="200" title="慢線 Slow EMA" onchange="onSubSlotParamChange(${idx}, 'macdSlow', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
+              <span class="text-terminal-muted">/</span>
+              <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
+            </div>`;
+        } else {
+          paramsHtml = `
+            <div class="flex items-center gap-1 font-mono text-[11px]">
+              <label class="flex items-center gap-0.5 cursor-pointer text-fuchsia-400">
+                <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="accent-fuchsia-400 rounded cursor-pointer">
+                <span>R1</span>
+              </label>
+              <input type="number" value="${slot.rsi1Period}" min="2" max="100" onchange="onSubSlotParamChange(${idx}, 'rsi1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+              <label class="flex items-center gap-0.5 cursor-pointer text-sky-400 ml-0.5">
+                <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+                <span>R2</span>
+              </label>
+              <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            </div>`;
+        }
+        return `
+          <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+            <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between gap-1">
+              <span>${slotTitles[idx]}</span>
+              <select onchange="onSubSlotTypeChange(${idx}, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10px] text-sky-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
+                <option value="vol" ${slot.type === 'vol' ? 'selected' : ''}>成交量(VOL)</option>
+                <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
+                <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
+              </select>
+            </div>
+            ${paramsHtml}
+          </div>`;
+      }).join('');
+    }
 
-      state.macdFast = Math.max(2, Math.min(120, parseInt(document.getElementById('macdFast').value, 10) || 12));
-      state.macdSlow = Math.max(3, Math.min(200, parseInt(document.getElementById('macdSlow').value, 10) || 26));
-      state.macdSignal = Math.max(2, Math.min(60, parseInt(document.getElementById('macdSignal').value, 10) || 9));
+    function onSubSlotTypeChange(slotIdx, newType) {
+      state.subSlots[slotIdx].type = newType;
+      localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
+      renderSubSlotsUI();
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
 
-      state.rsi1Enabled = document.getElementById('rsi1Enabled').checked;
-      state.rsi1Period = Math.max(2, Math.min(100, parseInt(document.getElementById('rsi1Period').value, 10) || 6));
-      state.rsi2Enabled = document.getElementById('rsi2Enabled').checked;
-      state.rsi2Period = Math.max(2, Math.min(120, parseInt(document.getElementById('rsi2Period').value, 10) || 12));
-
+    function onSubSlotParamChange(slotIdx, field, val) {
+      const slot = state.subSlots[slotIdx];
+      if (field.endsWith('Enabled')) {
+        slot[field] = Boolean(val);
+      } else {
+        const bounds = {
+          vma1Period: [1, 240, 5], vma2Period: [1, 240, 10],
+          macdFast: [2, 120, 12], macdSlow: [3, 200, 26], macdSignal: [2, 60, 9],
+          rsi1Period: [2, 100, 6], rsi2Period: [2, 120, 12],
+        }[field] || [1, 240, 5];
+        slot[field] = Math.max(bounds[0], Math.min(bounds[1], parseInt(val, 10) || bounds[2]));
+      }
+      localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
       recalculateIndicators();
       renderMainFinancialChart();
     }
 
     function resetAllIndicatorParams() {
       state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
-      state.vma1Period = DEFAULT_PARAMS.vma1Period;
-      state.vma1Enabled = DEFAULT_PARAMS.vma1Enabled;
-      state.vma2Period = DEFAULT_PARAMS.vma2Period;
-      state.vma2Enabled = DEFAULT_PARAMS.vma2Enabled;
-      state.macdFast = DEFAULT_PARAMS.macdFast;
-      state.macdSlow = DEFAULT_PARAMS.macdSlow;
-      state.macdSignal = DEFAULT_PARAMS.macdSignal;
-      state.rsi1Period = DEFAULT_PARAMS.rsi1Period;
-      state.rsi1Enabled = DEFAULT_PARAMS.rsi1Enabled;
-      state.rsi2Period = DEFAULT_PARAMS.rsi2Period;
-      state.rsi2Enabled = DEFAULT_PARAMS.rsi2Enabled;
-      state.subchartOrder = ['vol', 'macd', 'rsi'];
-      localStorage.setItem('subchart_order', JSON.stringify(state.subchartOrder));
-      syncSubchartDropdowns();
-
-      // 同步輸入框 DOM 值
-      document.getElementById('vma1Enabled').checked = state.vma1Enabled;
-      document.getElementById('vma1Period').value = state.vma1Period;
-      document.getElementById('vma2Enabled').checked = state.vma2Enabled;
-      document.getElementById('vma2Period').value = state.vma2Period;
-      document.getElementById('macdFast').value = state.macdFast;
-      document.getElementById('macdSlow').value = state.macdSlow;
-      document.getElementById('macdSignal').value = state.macdSignal;
-      document.getElementById('rsi1Enabled').checked = state.rsi1Enabled;
-      document.getElementById('rsi1Period').value = state.rsi1Period;
-      document.getElementById('rsi2Enabled').checked = state.rsi2Enabled;
-      document.getElementById('rsi2Period').value = state.rsi2Period;
+      state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+      localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
+      localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
 
       renderMAControlsUI();
+      renderSubSlotsUI();
       recalculateIndicators();
       renderMainFinancialChart();
     }
@@ -938,38 +894,64 @@
     function computeSeriesIndicators(arr) {
       if (!arr || !arr.length) return;
 
-      // 1. 4 條自訂均線 (MA1 ~ MA4) 與 2 條成交量均線 (VMA1, VMA2)
       for (let i = 0; i < arr.length; i++) {
         arr[i].maValues = state.maConfigs.map(cfg =>
           cfg.enabled ? calcSMA(arr, i, cfg.period, 'close') : null
         );
-        arr[i].vma1 = state.vma1Enabled ? calcSMA(arr, i, state.vma1Period, 'volume') : null;
-        arr[i].vma2 = state.vma2Enabled ? calcSMA(arr, i, state.vma2Period, 'volume') : null;
+        arr[i].subData = [{}, {}, {}];
       }
 
-      // 2. 自訂參數 MACD (macdFast, macdSlow, macdSignal)
-      const kFast = 2 / (state.macdFast + 1);
-      const kSlow = 2 / (state.macdSlow + 1);
-      const kSig = 2 / (state.macdSignal + 1);
-      let emaFast = arr[0].close;
-      let emaSlow = arr[0].close;
-      let dea = 0;
+      state.subSlots.forEach((slot, sIdx) => {
+        if (slot.type === 'vol') {
+          for (let i = 0; i < arr.length; i++) {
+            arr[i].subData[sIdx] = {
+              vma1: slot.vma1Enabled ? calcSMA(arr, i, slot.vma1Period, 'volume') : null,
+              vma2: slot.vma2Enabled ? calcSMA(arr, i, slot.vma2Period, 'volume') : null,
+            };
+          }
+        } else if (slot.type === 'macd') {
+          const kFast = 2 / (slot.macdFast + 1);
+          const kSlow = 2 / (slot.macdSlow + 1);
+          const kSig = 2 / (slot.macdSignal + 1);
+          let emaFast = arr[0].close;
+          let emaSlow = arr[0].close;
+          let dea = 0;
+          for (let i = 0; i < arr.length; i++) {
+            const c = arr[i].close;
+            emaFast = c * kFast + emaFast * (1 - kFast);
+            emaSlow = c * kSlow + emaSlow * (1 - kSlow);
+            const dif = emaFast - emaSlow;
+            dea = dif * kSig + dea * (1 - kSig);
+            const osc = (dif - dea) * 2;
+            arr[i].subData[sIdx] = { dif, dea, osc };
+            arr[i].dif = dif;
+            arr[i].dea = dea;
+          }
+        } else {
+          const tmp = arr.map(d => ({ close: d.close }));
+          calcRSI(tmp, slot.rsi1Period, 'r1');
+          calcRSI(tmp, slot.rsi2Period, 'r2');
+          for (let i = 0; i < arr.length; i++) {
+            arr[i].subData[sIdx] = { rsi1: tmp[i].r1, rsi2: tmp[i].r2 };
+            arr[i].rsi1 = tmp[i].r1;
+          }
+        }
+      });
 
-      for (let i = 0; i < arr.length; i++) {
-        const c = arr[i].close;
-        emaFast = c * kFast + emaFast * (1 - kFast);
-        emaSlow = c * kSlow + emaSlow * (1 - kSlow);
-        const dif = emaFast - emaSlow;
-        dea = dif * kSig + dea * (1 - kSig);
-        const osc = (dif - dea) * 2;
-        arr[i].dif = dif;
-        arr[i].dea = dea;
-        arr[i].osc = osc;
+      // 確保 Tooltip 即使在未選 MACD/RSI 副圖時仍有預設數值
+      if (arr[0].dif === undefined || arr[0].rsi1 === undefined) {
+        const tmpRsi = arr.map(d => ({ close: d.close }));
+        calcRSI(tmpRsi, 6, 'r1');
+        let ef = arr[0].close, es = arr[0].close, dea = 0;
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i].rsi1 === undefined) arr[i].rsi1 = tmpRsi[i].r1;
+          ef = arr[i].close * (2 / 13) + ef * (1 - 2 / 13);
+          es = arr[i].close * (2 / 27) + es * (1 - 2 / 27);
+          const dif = ef - es;
+          dea = dif * 0.2 + dea * 0.8;
+          if (arr[i].dif === undefined) { arr[i].dif = dif; arr[i].dea = dea; }
+        }
       }
-
-      // 3. 自訂參數 RSI (rsi1Period, rsi2Period)
-      calcRSI(arr, state.rsi1Period, 'rsi1');
-      calcRSI(arr, state.rsi2Period, 'rsi2');
     }
 
     function calcSMA(arr, idx, period, key) {
@@ -1391,17 +1373,18 @@
 
       const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
 
-      const drawVolSubchart = (volTop, volH) => {
+      const drawVolSubchart = (volTop, volH, slot, sIdx) => {
         let maxVol = 0;
         data.forEach(d => {
-          maxVol = Math.max(maxVol, d.volume, d.vma1 || 0, d.vma2 || 0);
+          const sd = d.subData?.[sIdx] || {};
+          maxVol = Math.max(maxVol, d.volume, sd.vma1 || 0, sd.vma2 || 0);
         });
         maxVol = maxVol * 1.15 || 1;
         const getVolY = (v) => volTop + volH - (v / maxVol) * volH;
 
         const volTitle = `成交量(VOL)` +
-          (state.vma1Enabled ? ` · VMA${state.vma1Period}` : '') +
-          (state.vma2Enabled ? ` · VMA${state.vma2Period}` : '');
+          (slot.vma1Enabled ? ` · VMA${slot.vma1Period}` : '') +
+          (slot.vma2Enabled ? ` · VMA${slot.vma2Period}` : '');
         drawSubLabel(ctx, padLeft + 6, volTop + 12, volTitle, '#94a3b8');
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
@@ -1414,14 +1397,15 @@
           ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
         });
 
-        if (state.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma1, '#f59e0b', 1.15);
-        if (state.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma2, '#38bdf8', 1.15);
+        if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, '#f59e0b', 1.15);
+        if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, '#38bdf8', 1.15);
       };
 
-      const drawMacdSubchart = (macdTop, macdH) => {
+      const drawMacdSubchart = (macdTop, macdH, slot, sIdx) => {
         let maxMacd = 0.01;
         data.forEach(d => {
-          maxMacd = Math.max(maxMacd, Math.abs(d.dif), Math.abs(d.dea), Math.abs(d.osc));
+          const sd = d.subData?.[sIdx] || {};
+          maxMacd = Math.max(maxMacd, Math.abs(sd.dif || 0), Math.abs(sd.dea || 0), Math.abs(sd.osc || 0));
         });
         maxMacd *= 1.18;
         const macdMidY = macdTop + macdH / 2;
@@ -1433,23 +1417,24 @@
         ctx.lineTo(padLeft + plotW, macdMidY);
         ctx.stroke();
 
-        drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${state.macdFast},${state.macdSlow},${state.macdSignal})`, '#94a3b8');
+        drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, '#94a3b8');
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
 
         data.forEach((d, i) => {
+          const osc = d.subData?.[sIdx]?.osc || 0;
           const x = getX(i);
-          const y = getMacdY(d.osc);
-          ctx.fillStyle = d.osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
+          const y = getMacdY(osc);
+          ctx.fillStyle = osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
           const h = Math.abs(y - macdMidY);
           ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
         });
 
-        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dif, '#38bdf8', 1.25);
-        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dea, '#f59e0b', 1.25);
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dif ?? null, '#38bdf8', 1.25);
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dea ?? null, '#f59e0b', 1.25);
       };
 
-      const drawRsiSubchart = (rsiTop, rsiH) => {
+      const drawRsiSubchart = (rsiTop, rsiH, slot, sIdx) => {
         const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
         const y70 = getRsiY(70);
         const y30 = getRsiY(30);
@@ -1468,14 +1453,14 @@
         ctx.restore();
 
         const rsiParts = [];
-        if (state.rsi1Enabled) rsiParts.push(`RSI${state.rsi1Period}`);
-        if (state.rsi2Enabled) rsiParts.push(`RSI${state.rsi2Period}`);
+        if (slot.rsi1Enabled) rsiParts.push(`RSI${slot.rsi1Period}`);
+        if (slot.rsi2Enabled) rsiParts.push(`RSI${slot.rsi2Period}`);
         drawSubLabel(ctx, padLeft + 6, rsiTop + 12, `RSI(${rsiParts.join(', ') || '關閉'})`, '#94a3b8');
         drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
         drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
 
-        if (state.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi1, '#e879f9', 1.3);
-        if (state.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi2, '#38bdf8', 1.2);
+        if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, '#e879f9', 1.3);
+        if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, '#38bdf8', 1.2);
       };
 
       const subchartRenderers = {
@@ -1483,10 +1468,10 @@
         macd: drawMacdSubchart,
         rsi: drawRsiSubchart
       };
-      state.subchartOrder.forEach((subKey, idx) => {
-        const slot = subSlots[idx];
-        const fn = subchartRenderers[subKey];
-        if (slot && fn) fn(slot.top, slot.h);
+      state.subSlots.forEach((slotCfg, idx) => {
+        const rectSlot = subSlots[idx];
+        const fn = subchartRenderers[slotCfg.type];
+        if (rectSlot && fn) fn(rectSlot.top, rectSlot.h, slotCfg, idx);
       });
 
       // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
@@ -1618,7 +1603,7 @@
           <span class="text-amber-400">均價:<b>${fmtNum(item.avgPrice, 1)}</b></span>
           <span class="text-slate-300">單量:<b>${fmtNum(item.volume)}張</b></span>
           <span class="text-sky-400">DIF:${item.dif.toFixed(2)}</span>
-          <span class="text-fuchsia-400">RSI${state.rsi1Period}:${item.rsi1.toFixed(1)}</span>
+          <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1.toFixed(1)}</span>
         `;
       }
     }
@@ -2135,7 +2120,7 @@
               <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
                 <span class="text-sky-400">DIF:${item.dif.toFixed(1)}</span>
                 <span class="text-amber-400">DEM:${item.dea.toFixed(1)}</span>
-                <span class="text-fuchsia-400">RSI${state.rsi1Period}:${item.rsi1.toFixed(1)}</span>
+                <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1.toFixed(1)}</span>
               </div>
             `;
           } else {
@@ -2147,7 +2132,7 @@
               <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>
-              <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${state.rsi1Period})</span><span class="text-fuchsia-400">${item.rsi1.toFixed(1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1.toFixed(1)}</span></div>
             `;
           }
         }
@@ -2252,29 +2237,9 @@
       renderProfitabilityChart();
     }
 
-    function syncSubchartDropdowns() {
-      state.subchartOrder.forEach((val, idx) => {
-        const el = document.getElementById(`subSlot${idx}`);
-        if (el) el.value = val;
-      });
-    }
-
-    function onSubchartSlotChange(slotIdx, newVal) {
-      const oldVal = state.subchartOrder[slotIdx];
-      if (oldVal === newVal) return;
-      const otherIdx = state.subchartOrder.indexOf(newVal);
-      if (otherIdx !== -1) {
-        state.subchartOrder[otherIdx] = oldVal;
-      }
-      state.subchartOrder[slotIdx] = newVal;
-      localStorage.setItem('subchart_order', JSON.stringify(state.subchartOrder));
-      syncSubchartDropdowns();
-      renderMainFinancialChart();
-    }
-
     window.onload = async function() {
       renderMAControlsUI();
-      syncSubchartDropdowns();
+      renderSubSlotsUI();
       bindEvents();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
