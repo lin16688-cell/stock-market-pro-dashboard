@@ -586,9 +586,10 @@ def fetch_quarterly_margins(
 # On-demand single-stock fetch (used by Bridge for ANY stock in Taiwan)
 # ---------------------------------------------------------------------------
 def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
-    """Fetch full multi-year real OHLCV in 1 request via Yahoo Finance."""
+    """Fetch full multi-year real daily OHLCV in 1 request via Yahoo Finance."""
     suffix = "TWO" if market == "otc" else "TW"
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range=5y&interval=1d"
+    now_ts = int(time.time()) + 86400
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?period1=631152000&period2={now_ts}&interval=1d"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -887,6 +888,7 @@ def fetch_single_stock(
             "shortChange": latest_m.get("shortChange", 0),
             **q_info,
             "source": "Yahoo / FinMind / MOPS 真實資料",
+            "historyVersion": "max_v1",
             "updatedAt": now_iso,
         },
         "klineData": bars,

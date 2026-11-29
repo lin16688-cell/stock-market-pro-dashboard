@@ -1096,20 +1096,27 @@
       fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
 
       let payload = null;
-      const urls = [
-        `./data/${stockId}.json`,
-        `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`
-      ];
-      for (const u of urls) {
-        try {
-          const resp = await fetch(u, { cache: 'no-store' });
-          if (resp.ok) {
-            payload = await resp.json();
-            break;
-          }
-        } catch (_e) {
-          // 嘗試下一個來源
+      const staticUrl = `./data/${stockId}.json`;
+      const bridgeHistUrl = `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`;
+
+      try {
+        const resp = await fetch(staticUrl, { cache: 'no-store' });
+        if (resp.ok) {
+          payload = await resp.json();
         }
+      } catch (_e) {}
+
+      // 若靜態 JSON 不存在或仍為舊版 360 根截斷資料，向本機 Bridge 取得完整全歷史資料庫
+      if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_v1') {
+        try {
+          const resp = await fetch(bridgeHistUrl, { cache: 'no-store' });
+          if (resp.ok) {
+            const bridgePayload = await resp.json();
+            if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
+              payload = bridgePayload;
+            }
+          }
+        } catch (_e) {}
       }
 
       if (reqSeq !== state.loadSeq) return;

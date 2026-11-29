@@ -602,13 +602,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
             cache_file = ON_DEMAND_CACHE_DIR / f"{code}.json"
             with self._get_fetch_lock(code):
                 if data_file.exists():
-                    self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
-                    return
+                    try:
+                        data_payload = json.loads(data_file.read_text(encoding="utf-8"))
+                        if data_payload.get("meta", {}).get("historyVersion") == "max_v1" and len(data_payload.get("klineData", [])) > 0:
+                            self._send_json(data_payload)
+                            return
+                    except Exception:  # noqa: BLE001
+                        pass
                 if cache_file.exists():
                     try:
                         cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
-                        has_yahoo = "Yahoo" in str(cached_payload.get("meta", {}).get("source", ""))
-                        if has_yahoo and len(cached_payload.get("klineData", [])) > 0:
+                        is_max = cached_payload.get("meta", {}).get("historyVersion") == "max_v1"
+                        if is_max and len(cached_payload.get("klineData", [])) > 0:
                             self._send_json(cached_payload)
                             return
                     except Exception:  # noqa: BLE001
