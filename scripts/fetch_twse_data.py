@@ -180,7 +180,7 @@ def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
         time.sleep(0.3)
 
     sorted_dates = sorted(bars_by_date.keys())
-    bars = [bars_by_date[d] for d in sorted_dates][-360:]
+    bars = [bars_by_date[d] for d in sorted_dates]
     for i, bar in enumerate(bars):
         bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
     return bars
@@ -231,7 +231,7 @@ def fetch_stock_day_tpex(code: str, months: int = 19) -> list[dict[str, Any]]:
         time.sleep(0.3)
 
     sorted_dates = sorted(bars_by_date.keys())
-    bars = [bars_by_date[d] for d in sorted_dates][-360:]
+    bars = [bars_by_date[d] for d in sorted_dates]
     for i, bar in enumerate(bars):
         bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
     return bars
@@ -586,9 +586,9 @@ def fetch_quarterly_margins(
 # On-demand single-stock fetch (used by Bridge for ANY stock in Taiwan)
 # ---------------------------------------------------------------------------
 def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
-    """Fetch 360+ trading days of real OHLCV in 1 request via Yahoo Finance."""
+    """Fetch full multi-year real OHLCV in 1 request via Yahoo Finance."""
     suffix = "TWO" if market == "otc" else "TW"
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range=2y&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range=5y&interval=1d"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -623,10 +623,112 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
             "amount": int(round(float(v or 0) * float(c))),
         }
 
-    bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())][-360:]
+    bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())]
     for i, bar in enumerate(bars):
         bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
     return bars
+
+
+def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int = 5) -> list[dict[str, Any]]:
+    """Fetch real intraday K-line bars from Yahoo Finance and aggregate if needed."""
+    suffix = "TWO" if market == "otc" else "TW"
+    interval_min = max(1, int(interval_min))
+    if interval_min in {5, 15, 30, 60}:
+        y_int = f"{interval_min}m"
+        y_range = "1y" if interval_min == 60 else "60d"
+        agg_min = None
+    elif interval_min % 5 == 0:
+        y_int = "5m"
+        y_range = "60d"
+        agg_min = interval_min
+    else:
+        y_int = "1m"
+        y_range = "7d"
+        agg_min = interval_min
+
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range={y_range}&interval={y_int}"
+    payload = http_get_json(url, timeout=12)
+    result = (payload.get("chart", {}).get("result") or [None])[0]
+    if not result:
+        return []
+    timestamps = result.get("timestamp") or []
+    quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+    opens = quote.get("open") or []
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    closes = quote.get("close") or []
+    volumes = quote.get("volume") or []
+
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    raw_bars: list[dict[str, Any]] = []
+    for i, ts in enumerate(timestamps):
+        o = opens[i] if i < len(opens) else None
+        h = highs[i] if i < len(highs) else None
+        l = lows[i] if i < len(lows) else None
+        c = closes[i] if i < len(closes) else None
+        v = volumes[i] if i < len(volumes) else 0
+        if None in (ts, o, h, l, c):
+            continue
+        dt_tw = dt.datetime.fromtimestamp(ts, tz_tw)
+        raw_bars.append({
+            "dt": dt_tw,
+            "open": round(float(o), 2),
+            "high": round(float(h), 2),
+            "low": round(float(l), 2),
+            "close": round(float(c), 2),
+            "volume": int(round(float(v or 0) / 1000.0)),
+        })
+
+    if not raw_bars:
+        return []
+
+    if agg_min is None:
+        out = []
+        for idx, b in enumerate(raw_bars):
+            d_str = b["dt"].strftime("%Y/%m/%d %H:%M")
+            out.append({
+                "date": d_str,
+                "shortDate": b["dt"].strftime("%m/%d %H:%M"),
+                "open": b["open"],
+                "high": b["high"],
+                "low": b["low"],
+                "close": b["close"],
+                "volume": b["volume"],
+                "prevClose": raw_bars[idx - 1]["close"] if idx > 0 else b["open"],
+            })
+        return out
+
+    buckets: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for b in raw_bars:
+        dt_tw = b["dt"]
+        total_min = dt_tw.hour * 60 + dt_tw.minute
+        market_open = 9 * 60
+        slot_start = market_open + ((max(0, total_min - market_open)) // agg_min) * agg_min
+        hh, mm = divmod(slot_start, 60)
+        key = f"{dt_tw.strftime('%Y/%m/%d')} {hh:02d}:{mm:02d}"
+        if key not in buckets:
+            order.append(key)
+            buckets[key] = {
+                "date": key,
+                "shortDate": f"{dt_tw.strftime('%m/%d')} {hh:02d}:{mm:02d}",
+                "open": b["open"],
+                "high": b["high"],
+                "low": b["low"],
+                "close": b["close"],
+                "volume": b["volume"],
+            }
+        else:
+            bk = buckets[key]
+            bk["high"] = max(bk["high"], b["high"])
+            bk["low"] = min(bk["low"], b["low"])
+            bk["close"] = b["close"]
+            bk["volume"] += b["volume"]
+
+    out = [buckets[k] for k in order]
+    for idx, b in enumerate(out):
+        b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
+    return out
 
 
 def fetch_finmind_inst40(code: str) -> list[dict[str, Any]]:

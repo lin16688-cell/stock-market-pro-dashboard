@@ -210,17 +210,31 @@
       
       <!-- 頂部圖表工具列 -->
       <div class="px-3 py-1.5 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] rounded-t-xl shrink-0">
-        <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
           <span id="chartTitleBadge" class="font-semibold text-white flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-terminal-accent"></span>
-            日K線圖 · 近1年 (240交易日)
+            日線圖 · 全部資料
           </span>
+          <span class="text-terminal-border">|</span>
+          <!-- 週期切換列 -->
+          <div id="klineTimeframeControls" class="flex flex-wrap items-center gap-0.5 bg-terminal-bg/80 p-0.5 rounded border border-terminal-border">
+            <button onclick="setKlineTimeframe('1M')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="1M">月線</button>
+            <button onclick="setKlineTimeframe('1W')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="1W">周線</button>
+            <button onclick="setKlineTimeframe('1D')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium" data-tf="1D">日線</button>
+            <button onclick="setKlineTimeframe('60m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="60m">60分</button>
+            <button onclick="setKlineTimeframe('30m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="30m">30分</button>
+            <button onclick="setKlineTimeframe('15m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="15m">15分</button>
+            <button onclick="setKlineTimeframe('10m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="10m">10分</button>
+            <button onclick="setKlineTimeframe('5m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="5m">5分</button>
+            <button onclick="setKlineTimeframe('3m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="3m">3分</button>
+          </div>
           <span class="text-terminal-border">|</span>
           <!-- 區間快捷鍵 -->
           <div id="klineRangeControls" class="flex items-center gap-1">
-            <button onclick="setVisibleBars(60)" class="range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60">3個月</button>
-            <button onclick="setVisibleBars(120)" class="range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">6個月</button>
-            <button onclick="setVisibleBars(240)" class="range-btn px-2 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240">1年全覽</button>
+            <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60">60根</button>
+            <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">120根</button>
+            <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="240">240根</button>
+            <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="0">全部</button>
           </div>
           <span class="text-terminal-border hidden sm:inline">|</span>
           <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none" title="在 K 線圖上左鍵連點兩下也可切換">
@@ -242,28 +256,30 @@
       </div>
 
       <!-- 可摺疊式「K線均線 & 副圖指標參數自訂面板」 -->
-      <div id="indicatorParamDrawer" class="hidden bg-[#0f131d] border-b border-terminal-border px-3 py-2 text-xs shrink-0">
+      <div id="indicatorParamDrawer" class="hidden bg-[#0f131d] border-b border-terminal-border px-3 py-2 text-xs shrink-0 space-y-2">
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
           
           <!-- 1. 主圖 4 條 K 線均線 (MA) 開關與週期設定 -->
-          <div class="xl:col-span-6 bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+          <div class="xl:col-span-5 bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
             <div class="flex items-center justify-between mb-1.5">
               <span class="font-semibold text-slate-200 text-[11px] flex items-center gap-1.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                 主圖 K 線均線設定 (MA1 ~ MA4)
               </span>
-              <span class="text-[10px] text-terminal-muted">勾選啟用 / 輸入日數即時更新</span>
+              <span class="text-[10px] text-terminal-muted">勾選/調色/日數即時更新</span>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="maControlsContainer">
               <!-- 由 JS 動態生成 4 組 MA Checkbox + 數字輸入框 -->
             </div>
           </div>
 
-          <!-- 2. 副圖一 / 副圖二 / 副圖三 動態指標選擇與獨立參數設定 -->
-          <div class="xl:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-2" id="subSlotsContainer">
+          <!-- 2. 副圖一 / 副圖二 / 副圖三 動態指標選擇與獨立參數/顏色設定 -->
+          <div class="xl:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2" id="subSlotsContainer">
             <!-- 由 JS 動態生成 副圖一 / 副圖二 / 副圖三 -->
           </div>
         </div>
+        <!-- 3. K線週期與分線參數設定 -->
+        <div id="timeframeConfigContainer" class="bg-terminal-panel/80 border border-terminal-border rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-3 text-[11px]"></div>
       </div>
 
       <!-- 即時 OHLCV 與均線動態數值圖例列 -->
@@ -437,15 +453,17 @@
     // 預設技術指標參數常數 (供一鍵重置使用)
     const DEFAULT_SUB_SLOT = () => ({
       type: 'vol',
-      vma1Enabled: true, vma1Period: 5,
-      vma2Enabled: true, vma2Period: 10,
+      vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b',
+      vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8',
       macdFast: 12, macdSlow: 26, macdSignal: 9,
-      rsi1Enabled: true, rsi1Period: 6,
-      rsi2Enabled: true, rsi2Period: 12,
+      difColor: '#38bdf8', deaColor: '#f59e0b',
+      rsi1Enabled: true, rsi1Period: 6, rsi1Color: '#e879f9',
+      rsi2Enabled: true, rsi2Period: 12, rsi2Color: '#38bdf8',
       towerLen: 3,
       towerMode: 1,
-      towerShowMA: true, towerMALen: 5,
-      towerShowTrendMA: true, towerTrendMALen: 20,
+      towerShowMA: true, towerMALen: 5, towerMAColor: '#f59e0b',
+      towerShowTrendMA: true, towerTrendMALen: 20, towerTrendMAColor: '#e879f9',
+      towerUpColor: '#ef4444', towerDownColor: '#10b981',
       towerShowSignal: true,
       towerShowPullback: true,
       towerShowRebound: true,
@@ -453,6 +471,18 @@
       towerShowBestMarks: true,
       towerFloorLen: 30,
     });
+
+    const DEFAULT_TF_CONFIGS = {
+      '1M':  { label: '月線',   minutes: 0,  defaultBars: 0 },
+      '1W':  { label: '周線',   minutes: 0,  defaultBars: 0 },
+      '1D':  { label: '日線',   minutes: 0,  defaultBars: 0 },
+      '60m': { label: '60分線', minutes: 60, defaultBars: 120 },
+      '30m': { label: '30分線', minutes: 30, defaultBars: 120 },
+      '15m': { label: '15分線', minutes: 15, defaultBars: 120 },
+      '10m': { label: '10分線', minutes: 10, defaultBars: 120 },
+      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 120 },
+      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 120 },
+    };
 
     const DEFAULT_PARAMS = {
       maConfigs: [
@@ -480,6 +510,22 @@
       bridgeStatus: null,
       bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
       chartMode: 'kline',       // 'kline' | 'intraday'
+      klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
+      tfConfigs: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v1') || 'null');
+          if (saved && typeof saved === 'object') {
+            const merged = {};
+            Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
+              merged[k] = { ...DEFAULT_TF_CONFIGS[k], ...(saved[k] || {}) };
+            });
+            return merged;
+          }
+        } catch (_e) {}
+        return JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+      })(),
+      rawDailyKlineData: [],
+      intradayKlineCache: {},
       paramDrawerOpen: false,
       crosshairEnabled: true,
       queryHistoryLimit: 150,
@@ -627,37 +673,47 @@
         let paramsHtml = '';
         if (slot.type === 'vol') {
           paramsHtml = `
-            <div class="flex items-center gap-1 font-mono text-[11px]">
-              <label class="flex items-center gap-0.5 cursor-pointer text-amber-400">
-                <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+            <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
+              <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.vma1Color}">
+                <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma1Color}">
+                <input type="color" value="${slot.vma1Color}" onchange="onSubSlotParamChange(${idx}, 'vma1Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA短線顏色">
                 <span>短</span>
               </label>
               <input type="number" value="${slot.vma1Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-              <label class="flex items-center gap-0.5 cursor-pointer text-sky-400 ml-0.5">
-                <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+              <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.vma2Color}">
+                <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma2Color}">
+                <input type="color" value="${slot.vma2Color}" onchange="onSubSlotParamChange(${idx}, 'vma2Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA長線顏色">
                 <span>長</span>
               </label>
               <input type="number" value="${slot.vma2Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
             </div>`;
         } else if (slot.type === 'macd') {
           paramsHtml = `
-            <div class="flex items-center gap-1 font-mono text-[11px]">
-              <input type="number" value="${slot.macdFast}" min="2" max="120" title="快線 Fast EMA" onchange="onSubSlotParamChange(${idx}, 'macdFast', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
-              <span class="text-terminal-muted">/</span>
-              <input type="number" value="${slot.macdSlow}" min="3" max="200" title="慢線 Slow EMA" onchange="onSubSlotParamChange(${idx}, 'macdSlow', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
-              <span class="text-terminal-muted">/</span>
-              <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
+            <div class="space-y-1 font-mono text-[10px]">
+              <div class="flex items-center gap-1 text-[11px]">
+                <input type="number" value="${slot.macdFast}" min="2" max="120" title="快線 Fast EMA" onchange="onSubSlotParamChange(${idx}, 'macdFast', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
+                <span class="text-terminal-muted">/</span>
+                <input type="number" value="${slot.macdSlow}" min="3" max="200" title="慢線 Slow EMA" onchange="onSubSlotParamChange(${idx}, 'macdSlow', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
+                <span class="text-terminal-muted">/</span>
+                <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
+              </div>
+              <div class="flex items-center gap-2 text-[10px]">
+                <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.difColor}"><input type="color" value="${slot.difColor}" onchange="onSubSlotParamChange(${idx}, 'difColor', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DIF</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.deaColor}"><input type="color" value="${slot.deaColor}" onchange="onSubSlotParamChange(${idx}, 'deaColor', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DEA</span></label>
+              </div>
             </div>`;
         } else if (slot.type === 'rsi') {
           paramsHtml = `
-            <div class="flex items-center gap-1 font-mono text-[11px]">
-              <label class="flex items-center gap-0.5 cursor-pointer text-fuchsia-400">
-                <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="accent-fuchsia-400 rounded cursor-pointer">
+            <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
+              <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.rsi1Color}">
+                <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi1Color}">
+                <input type="color" value="${slot.rsi1Color}" onchange="onSubSlotParamChange(${idx}, 'rsi1Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI1顏色">
                 <span>R1</span>
               </label>
               <input type="number" value="${slot.rsi1Period}" min="2" max="100" onchange="onSubSlotParamChange(${idx}, 'rsi1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-              <label class="flex items-center gap-0.5 cursor-pointer text-sky-400 ml-0.5">
-                <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+              <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.rsi2Color}">
+                <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi2Color}">
+                <input type="color" value="${slot.rsi2Color}" onchange="onSubSlotParamChange(${idx}, 'rsi2Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI2顏色">
                 <span>R2</span>
               </label>
               <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
@@ -673,23 +729,27 @@
                   <option value="2" ${Number(slot.towerMode) === 2 ? 'selected' : ''}>K線高低</option>
                   <option value="3" ${Number(slot.towerMode) === 3 ? 'selected' : ''}>寶塔高低</option>
                 </select>
-                <label class="flex items-center gap-0.5 cursor-pointer text-amber-400 ml-0.5" title="顯示寶塔線均線">
-                  <input type="checkbox" ${slot.towerShowMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowMA', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+                <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.towerMAColor}" title="顯示寶塔線均線">
+                  <input type="checkbox" ${slot.towerShowMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowMA', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.towerMAColor}">
+                  <input type="color" value="${slot.towerMAColor}" onchange="onSubSlotParamChange(${idx}, 'towerMAColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer">
                   <span>均</span>
                 </label>
-                <input type="number" value="${slot.towerMALen}" min="1" max="120" title="寶塔線均線期數" onchange="onSubSlotParamChange(${idx}, 'towerMALen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-                <label class="flex items-center gap-0.5 cursor-pointer text-fuchsia-400" title="顯示寶塔線趨勢均線">
-                  <input type="checkbox" ${slot.towerShowTrendMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowTrendMA', this.checked)" class="accent-fuchsia-400 rounded cursor-pointer">
+                <input type="number" value="${slot.towerMALen}" min="1" max="120" title="寶塔線均線期數" onchange="onSubSlotParamChange(${idx}, 'towerMALen', this.value)" class="w-8 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.towerTrendMAColor}" title="顯示寶塔線趨勢均線">
+                  <input type="checkbox" ${slot.towerShowTrendMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowTrendMA', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.towerTrendMAColor}">
+                  <input type="color" value="${slot.towerTrendMAColor}" onchange="onSubSlotParamChange(${idx}, 'towerTrendMAColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer">
                   <span>趨</span>
                 </label>
-                <input type="number" value="${slot.towerTrendMALen}" min="1" max="240" title="寶塔線趨勢均線期數" onchange="onSubSlotParamChange(${idx}, 'towerTrendMALen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                <input type="number" value="${slot.towerTrendMALen}" min="1" max="240" title="寶塔線趨勢均線期數" onchange="onSubSlotParamChange(${idx}, 'towerTrendMALen', this.value)" class="w-8 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
               </div>
-              <div class="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-300">
+              <div class="flex items-center gap-1 flex-wrap text-[10px] text-slate-300">
+                <label class="flex items-center gap-0.5 cursor-pointer" title="多頭磚顏色"><input type="color" value="${slot.towerUpColor}" onchange="onSubSlotParamChange(${idx}, 'towerUpColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>紅</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer" title="空頭磚顏色"><input type="color" value="${slot.towerDownColor}" onchange="onSubSlotParamChange(${idx}, 'towerDownColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>綠</span></label>
                 <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowSignal ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowSignal', this.checked)" class="accent-red-400 rounded cursor-pointer"><span>買賣</span></label>
                 <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowPullback ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowPullback', this.checked)" class="accent-amber-400 rounded cursor-pointer"><span>回檔</span></label>
                 <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowRebound ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowRebound', this.checked)" class="accent-sky-400 rounded cursor-pointer"><span>反彈</span></label>
                 <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowOtherStates ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowOtherStates', this.checked)" class="accent-teal-400 rounded cursor-pointer"><span>狀態</span></label>
-                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowBestMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowBestMarks', this.checked)" class="accent-yellow-400 rounded cursor-pointer"><span>最佳點</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowBestMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowBestMarks', this.checked)" class="accent-yellow-400 rounded cursor-pointer"><span>最佳</span></label>
               </div>
             </div>`;
         }
@@ -721,6 +781,9 @@
       const slot = state.subSlots[slotIdx];
       if (field.endsWith('Enabled') || field.startsWith('towerShow')) {
         slot[field] = Boolean(val);
+      } else if (field.endsWith('Color')) {
+        slot[field] = String(val);
+        renderSubSlotsUI();
       } else {
         const bounds = {
           vma1Period: [1, 240, 5], vma2Period: [1, 240, 10],
@@ -737,16 +800,62 @@
       renderMainFinancialChart();
     }
 
+    function renderTimeframeConfigUI() {
+      const box = document.getElementById('timeframeConfigContainer');
+      if (!box) return;
+      const tf = state.klineTimeframe;
+      const cfg = state.tfConfigs[tf] || { label: tf, minutes: 0, defaultBars: 0 };
+      const isMinute = tf.endsWith('m');
+      box.innerHTML = `
+        <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+          K線週期與分線參數設定
+        </span>
+        <span class="text-terminal-muted">目前週期：<b class="text-sky-300">${cfg.label}</b></span>
+        ${isMinute ? `
+          <label class="flex items-center gap-1 font-mono text-slate-300">
+            <span>分線週期(分)</span>
+            <input type="number" value="${cfg.minutes}" min="1" max="240" onchange="updateTimeframeConfig('${tf}', 'minutes', this.value)" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          </label>
+        ` : ''}
+        <label class="flex items-center gap-1 font-mono text-slate-300">
+          <span>預設顯示K棒數 (0=全部資料)</span>
+          <input type="number" value="${cfg.defaultBars}" min="0" max="5000" onchange="updateTimeframeConfig('${tf}', 'defaultBars', this.value)" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        </label>
+        <span class="text-[10px] text-terminal-muted">日/周/月線以原始資料庫完整長度聚合顯示，分線由本機 Bridge / 即時分時聚合</span>
+      `;
+    }
+
+    async function updateTimeframeConfig(tf, field, val) {
+      const cfg = state.tfConfigs[tf];
+      if (!cfg) return;
+      if (field === 'minutes') {
+        cfg.minutes = Math.max(1, Math.min(240, parseInt(val, 10) || 5));
+        cfg.label = `${cfg.minutes}分線`;
+        const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
+        if (btn) btn.textContent = `${cfg.minutes}分`;
+        delete state.intradayKlineCache[`${state.currentStockId}_${tf}`];
+      } else if (field === 'defaultBars') {
+        cfg.defaultBars = Math.max(0, Math.min(5000, parseInt(val, 10) || 0));
+      }
+      localStorage.setItem('kline_tf_configs_v1', JSON.stringify(state.tfConfigs));
+      renderTimeframeConfigUI();
+      await applyKlineTimeframe();
+      renderMainFinancialChart();
+    }
+
     function resetAllIndicatorParams() {
       state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
       state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+      state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
       localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
       localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
+      localStorage.setItem('kline_tf_configs_v1', JSON.stringify(state.tfConfigs));
 
       renderMAControlsUI();
       renderSubSlotsUI();
-      recalculateIndicators();
-      renderMainFinancialChart();
+      renderTimeframeConfigUI();
+      applyKlineTimeframe().then(() => renderMainFinancialChart());
     }
 
     function toggleParamDrawer() {
@@ -1013,18 +1122,202 @@
       }
 
       state.stockMeta = payload.meta;
-      state.klineData = payload.klineData.map(b => ({ ...b, maValues: [null, null, null, null] }));
+      state.rawDailyKlineData = payload.klineData.map(b => ({ ...b, maValues: [null, null, null, null] }));
       state.inst40Data = payload.inst40Data || [];
       state.margin20Data = payload.margin20Data || [];
       state.intradayData = [];
       state.liveQuote = null;
 
-      state.visibleCount = Math.min(240, state.klineData.length || 240);
-      state.viewEndIndex = state.klineData.length;
-
-      recalculateIndicators();
       await refreshIntradayFromBridge(stockId);
+      await applyKlineTimeframe();
       updateDataSourceBadge();
+    }
+
+    function aggregateDailyToWeekly(daily) {
+      if (!daily || !daily.length) return [];
+      const groups = [];
+      let curKey = null;
+      let cur = null;
+      for (const b of daily) {
+        const dtObj = new Date(b.date.replace(/\//g, '-') + 'T00:00:00');
+        const day = dtObj.getDay() || 7;
+        const mon = new Date(dtObj);
+        mon.setDate(dtObj.getDate() - day + 1);
+        const wkKey = `${mon.getFullYear()}/${String(mon.getMonth() + 1).padStart(2, '0')}/${String(mon.getDate()).padStart(2, '0')}`;
+        if (wkKey !== curKey) {
+          if (cur) groups.push(cur);
+          curKey = wkKey;
+          cur = {
+            date: b.date,
+            shortDate: b.date.slice(5),
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            volume: b.volume || 0,
+            maValues: [null, null, null, null],
+          };
+        } else {
+          cur.date = b.date;
+          cur.shortDate = b.date.slice(5);
+          cur.high = Math.max(cur.high, b.high);
+          cur.low = Math.min(cur.low, b.low);
+          cur.close = b.close;
+          cur.volume += (b.volume || 0);
+        }
+      }
+      if (cur) groups.push(cur);
+      for (let i = 0; i < groups.length; i++) {
+        groups[i].prevClose = i > 0 ? groups[i - 1].close : groups[i].open;
+      }
+      return groups;
+    }
+
+    function aggregateDailyToMonthly(daily) {
+      if (!daily || !daily.length) return [];
+      const groups = [];
+      let curKey = null;
+      let cur = null;
+      for (const b of daily) {
+        const mKey = b.date.slice(0, 7);
+        if (mKey !== curKey) {
+          if (cur) groups.push(cur);
+          curKey = mKey;
+          cur = {
+            date: mKey,
+            shortDate: mKey.slice(2),
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            volume: b.volume || 0,
+            maValues: [null, null, null, null],
+          };
+        } else {
+          cur.high = Math.max(cur.high, b.high);
+          cur.low = Math.min(cur.low, b.low);
+          cur.close = b.close;
+          cur.volume += (b.volume || 0);
+        }
+      }
+      if (cur) groups.push(cur);
+      for (let i = 0; i < groups.length; i++) {
+        groups[i].prevClose = i > 0 ? groups[i - 1].close : groups[i].open;
+      }
+      return groups;
+    }
+
+    function aggregateIntradayTicksToBars(intraday, minutes) {
+      if (!intraday || !intraday.length) return [];
+      const mStep = Math.max(1, Number(minutes) || 5);
+      const buckets = new Map();
+      for (const tick of intraday) {
+        const parts = String(tick.time || '09:00').split(':');
+        const totalMin = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0);
+        const slotMin = 540 + Math.floor(Math.max(0, totalMin - 540) / mStep) * mStep;
+        const hh = String(Math.floor(slotMin / 60)).padStart(2, '0');
+        const mm = String(slotMin % 60).padStart(2, '0');
+        const key = `${hh}:${mm}`;
+        const price = tick.price ?? tick.close;
+        if (!buckets.has(key)) {
+          buckets.set(key, {
+            date: `今日 ${key}`,
+            shortDate: key,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volume: tick.volume || 0,
+            maValues: [null, null, null, null],
+          });
+        } else {
+          const bk = buckets.get(key);
+          bk.high = Math.max(bk.high, price);
+          bk.low = Math.min(bk.low, price);
+          bk.close = price;
+          bk.volume += (tick.volume || 0);
+        }
+      }
+      const out = Array.from(buckets.values());
+      for (let i = 0; i < out.length; i++) {
+        out[i].prevClose = i > 0 ? out[i - 1].close : (intraday[0].prevClose || out[0].open);
+      }
+      return out;
+    }
+
+    async function setKlineTimeframe(tf) {
+      state.klineTimeframe = tf;
+      localStorage.setItem('kline_tf_v1', tf);
+      if (state.chartMode !== 'kline') {
+        switchChartMode('kline');
+      }
+      document.querySelectorAll('#klineTimeframeControls .tf-btn').forEach(btn => {
+        const active = btn.dataset.tf === tf;
+        btn.className = active
+          ? 'tf-btn px-1.5 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
+          : 'tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
+      });
+      renderTimeframeConfigUI();
+      await applyKlineTimeframe();
+      renderMainFinancialChart();
+    }
+
+    async function applyKlineTimeframe() {
+      const tf = state.klineTimeframe || '1D';
+      const cfg = state.tfConfigs[tf] || { label: tf, minutes: 0, defaultBars: 0 };
+      const daily = state.rawDailyKlineData || [];
+      let series = [];
+
+      if (tf === '1D') {
+        series = daily.map(b => ({ ...b, maValues: [null, null, null, null] }));
+      } else if (tf === '1W') {
+        series = aggregateDailyToWeekly(daily);
+      } else if (tf === '1M') {
+        series = aggregateDailyToMonthly(daily);
+      } else {
+        const mins = Math.max(1, Number(cfg.minutes) || 5);
+        const cacheKey = `${state.currentStockId}_${tf}_${mins}`;
+        if (state.intradayKlineCache[cacheKey]) {
+          series = state.intradayKlineCache[cacheKey].map(b => ({ ...b, maValues: [null, null, null, null] }));
+        } else {
+          const info = state.marketByCode[state.currentStockId] || {};
+          const market = info.market || 'tse';
+          try {
+            const resp = await fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(state.currentStockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store' });
+            if (resp.ok) {
+              const payload = await resp.json();
+              if (Array.isArray(payload.bars) && payload.bars.length) {
+                state.intradayKlineCache[cacheKey] = payload.bars;
+                series = payload.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
+              }
+            }
+          } catch (_e) {}
+          if (!series.length && state.intradayData.length) {
+            series = aggregateIntradayTicksToBars(state.intradayData, mins);
+          }
+        }
+      }
+
+      state.klineData = series;
+      const total = series.length;
+      const targetBars = cfg.defaultBars > 0 ? Math.min(total, cfg.defaultBars) : total;
+      state.visibleCount = Math.max(1, targetBars);
+      state.viewEndIndex = total;
+      recalculateIndicators();
+      updateChartTitleBadge();
+    }
+
+    function updateChartTitleBadge() {
+      const badge = document.getElementById('chartTitleBadge');
+      if (!badge) return;
+      if (state.chartMode === 'kline') {
+        const tf = state.klineTimeframe || '1D';
+        const label = state.tfConfigs[tf]?.label || tf;
+        const total = state.klineData.length;
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>${label} · 顯示 ${state.visibleCount} / 共 ${total} 筆`;
+      } else {
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>即時走勢圖 · 盤中分時明細 (09:00-13:30)`;
+      }
     }
 
     async function refreshIntradayFromBridge(stockId) {
@@ -1750,8 +2043,8 @@
         const volSegs = [
           { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399' },
         ];
-        if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: '#f59e0b' });
-        if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: '#38bdf8' });
+        if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color });
+        if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color });
         drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, '成交量(VOL)', volSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
@@ -1764,8 +2057,8 @@
           ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
         });
 
-        if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, '#f59e0b', 1.15);
-        if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, '#38bdf8', 1.15);
+        if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, slot.vma1Color, 1.15);
+        if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, slot.vma2Color, 1.15);
       };
 
       const drawMacdSubchart = (macdTop, macdH, slot, sIdx) => {
@@ -1787,8 +2080,8 @@
         const actSd = activeItem?.subData?.[sIdx] || {};
         const oscVal = actSd.osc ?? 0;
         drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
-          { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: '#38bdf8' },
-          { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: '#f59e0b' },
+          { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor },
+          { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor },
           { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399' },
         ], padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
@@ -1803,8 +2096,8 @@
           ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
         });
 
-        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dif ?? null, '#38bdf8', 1.25);
-        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dea ?? null, '#f59e0b', 1.25);
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dif ?? null, slot.difColor, 1.25);
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dea ?? null, slot.deaColor, 1.25);
       };
 
       const drawRsiSubchart = (rsiTop, rsiH, slot, sIdx) => {
@@ -1830,18 +2123,18 @@
         const rsiSegs = [];
         if (slot.rsi1Enabled) {
           rsiParts.push(`RSI${slot.rsi1Period}`);
-          rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: '#e879f9' });
+          rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: slot.rsi1Color });
         }
         if (slot.rsi2Enabled) {
           rsiParts.push(`RSI${slot.rsi2Period}`);
-          rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: '#38bdf8' });
+          rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color });
         }
         drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
         drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
 
-        if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, '#e879f9', 1.3);
-        if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, '#38bdf8', 1.2);
+        if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, slot.rsi1Color, 1.3);
+        if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, slot.rsi2Color, 1.2);
       };
 
       const drawTowerSubchart = (tTop, tH, slot, sIdx) => {
@@ -1874,7 +2167,7 @@
         drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 6, fmtNum(maxVal, 1));
         drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + innerH, fmtNum(minVal, 1));
 
-        // 繪製寶塔磚塊（紅/綠無影線）
+        // 繪製寶塔磚塊（紅/綠無影線，可自訂顏色）
         data.forEach((d, i) => {
           const sd = d.subData?.[sIdx];
           if (!sd) return;
@@ -1882,16 +2175,16 @@
           const yTop = getTY(sd.barTop);
           const yBot = getTY(sd.barBot);
           const bh = Math.max(1.5, yBot - yTop);
-          ctx.fillStyle = sd.trend === 1 ? 'rgba(239, 68, 68, 0.88)' : 'rgba(16, 185, 129, 0.88)';
+          ctx.fillStyle = sd.trend === 1 ? (slot.towerUpColor || '#ef4444') : (slot.towerDownColor || '#10b981');
           ctx.fillRect(x - barW / 2, yTop, barW, bh);
         });
 
         // 寶塔線均線 & 趨勢均線
         if (slot.towerShowMA) {
-          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tMA ?? null, '#f59e0b', 1.2);
+          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tMA ?? null, slot.towerMAColor || '#f59e0b', 1.2);
         }
         if (slot.towerShowTrendMA) {
-          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tTrendMA ?? null, '#e879f9', 1.2);
+          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tTrendMA ?? null, slot.towerTrendMAColor || '#e879f9', 1.2);
         }
 
         // 狀態標記與轉折／最佳買賣點
@@ -2503,13 +2796,13 @@
       if (mode === 'kline') {
         btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
         btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>日K線圖 · 近1年 (${state.visibleCount}交易日)`;
+        updateChartTitleBadge();
         rangeControls.classList.remove('opacity-40', 'pointer-events-none');
         scrollBar.classList.remove('opacity-40', 'pointer-events-none');
       } else {
         btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
         btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>即時走勢圖 · 盤中分時明細 (09:00-13:30)`;
+        updateChartTitleBadge();
         rangeControls.classList.add('opacity-40', 'pointer-events-none');
         scrollBar.classList.add('opacity-40', 'pointer-events-none');
       }
@@ -2518,19 +2811,21 @@
 
     function setVisibleBars(bars) {
       if (state.chartMode !== 'kline') return;
-      state.visibleCount = Math.min(state.klineData.length || 360, Math.max(20, bars));
+      const total = state.klineData.length || 1;
+      const reqBars = bars <= 0 ? total : bars;
+      state.visibleCount = Math.min(total, Math.max(Math.min(20, total), reqBars));
       if (state.viewEndIndex < state.visibleCount) {
         state.viewEndIndex = state.visibleCount;
       }
-      document.getElementById('chartTitleBadge').innerHTML =
-        `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>日K線圖 · 檢視區間 (${state.visibleCount}交易日)`;
+      updateChartTitleBadge();
 
       document.querySelectorAll('.range-btn').forEach(btn => {
         const b = Number(btn.dataset.bars);
-        if (b === bars) {
-          btn.className = 'range-btn px-2 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium';
+        const isMatch = (bars <= 0 && b === 0) || (bars > 0 && b === bars);
+        if (isMatch) {
+          btn.className = 'range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium';
         } else {
-          btn.className = 'range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
+          btn.className = 'range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
         }
       });
       renderMainFinancialChart();
@@ -2826,6 +3121,16 @@
     window.onload = async function() {
       renderMAControlsUI();
       renderSubSlotsUI();
+      renderTimeframeConfigUI();
+      Object.keys(state.tfConfigs).forEach(tf => {
+        const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
+        if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}分`;
+        if (btn) {
+          btn.className = tf === state.klineTimeframe
+            ? 'tf-btn px-1.5 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
+            : 'tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
+        }
+      });
       renderQueryHistorySelector();
       renderWatchlistCard();
       bindEvents();
