@@ -324,7 +324,7 @@
     <aside id="rightCardsAside" class="flex-1 min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" style="flex: 34 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
+      <div id="rightCard0" style="flex: 34 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
@@ -382,7 +382,7 @@
               <span>近20日三大法人買賣超同框對比 (柱狀:各法人 / 折線:合計均線)</span>
             </div>
 
-            <div class="relative flex-1 min-h-[70px] w-full cursor-crosshair">
+            <div class="relative flex-1 min-h-0 w-full cursor-crosshair">
               <canvas id="institutionalCanvas" class="w-full h-full block"></canvas>
             </div>
           </div>
@@ -437,7 +437,7 @@
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) -->
-      <div id="rightCard1" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
+      <div id="rightCard1" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-amber-400"></span>
@@ -462,7 +462,7 @@
               <span class="flex items-center gap-1 text-sky-400"><i class="w-2 h-2 inline-block bg-sky-400/70 rounded-xs"></i>融券餘額</span>
             </div>
           </div>
-          <div class="relative flex-1 min-h-[65px] w-full cursor-crosshair">
+          <div class="relative flex-1 min-h-0 w-full cursor-crosshair">
             <canvas id="marginCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
@@ -474,7 +474,7 @@
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) -->
-      <div id="rightCard2" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
+      <div id="rightCard2" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -498,7 +498,7 @@
             </div>
             <span id="profitHoverInfo" class="text-[10px] font-mono text-slate-300">懸停查看各季</span>
           </div>
-          <div class="relative flex-1 min-h-[70px] w-full cursor-crosshair">
+          <div class="relative flex-1 min-h-0 w-full cursor-crosshair">
             <canvas id="profitCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
@@ -2122,17 +2122,19 @@
 
       const gap = 4;
       const mainTop = 8;
-      const [rMain, rSub1, rSub2] = state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17];
-      const mainH = Math.max(60, Math.floor(usableH * rMain) - mainTop);
+      const rawRatios = state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17];
+      const rSum = rawRatios.reduce((a, b) => a + b, 0) || 1;
+      const totalPlotH = Math.max(80, usableH - mainTop - gap * 3 - 2);
+      const mainH = Math.max(24, Math.floor(totalPlotH * (rawRatios[0] / rSum)));
 
       const sub1Top = mainTop + mainH + gap;
-      const sub1H = Math.max(36, Math.floor(usableH * rSub1) - gap);
+      const sub1H = Math.max(16, Math.floor(totalPlotH * (rawRatios[1] / rSum)));
 
       const sub2Top = sub1Top + sub1H + gap;
-      const sub2H = Math.max(36, Math.floor(usableH * rSub2) - gap);
+      const sub2H = Math.max(16, Math.floor(totalPlotH * (rawRatios[2] / rSum)));
 
       const sub3Top = sub2Top + sub2H + gap;
-      const sub3H = Math.max(36, usableH - sub3Top - 2);
+      const sub3H = Math.max(16, usableH - sub3Top - 2);
 
       state.chartSplitYs = [sub1Top - gap / 2, sub2Top - gap / 2, sub3Top - gap / 2];
 
@@ -2187,6 +2189,10 @@
       }
 
       // -------------------- 區塊 1: 主圖 --------------------
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, mainTop, W, mainH);
+      ctx.clip();
       let getMainY;
       if (state.chartMode === 'kline') {
         let minP = Infinity, maxP = -Infinity;
@@ -2282,6 +2288,7 @@
         drawSmoothLineFn(ctx, data, getX, getMainY, d => d.price, '#60a5fa', 1.8);
         drawSmoothLineFn(ctx, data, getX, getMainY, d => d.avgPrice, '#f59e0b', 1.3);
       }
+      ctx.restore();
 
       const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
       const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
@@ -2572,7 +2579,14 @@
       state.subSlots.forEach((slotCfg, idx) => {
         const rectSlot = subSlots[idx];
         const fn = subchartRenderers[slotCfg.type];
-        if (rectSlot && fn) fn(rectSlot.top, rectSlot.h, slotCfg, idx);
+        if (rectSlot && fn && rectSlot.h >= 12) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, rectSlot.top, W, rectSlot.h);
+          ctx.clip();
+          fn(rectSlot.top, rectSlot.h, slotCfg, idx);
+          ctx.restore();
+        }
       });
 
       // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
@@ -2786,6 +2800,7 @@
       const padL = 6, padR = 46, padT = 8, padB = 16;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
+      if (plotW < 20 || plotH < 10) return;
       const midY = padT + plotH * 0.5;
       const getY = (val) => midY - (val / maxAbs) * (plotH * 0.5);
 
@@ -2912,7 +2927,8 @@
       const maxS = Math.max(...sVals) * 1.08;
 
       const step = plotW / data.length;
-      const barW = Math.max(4, step * 0.55);
+      if (plotW < 20 || plotH < 10) return;
+      const barW = Math.max(2, step * 0.55);
 
       // 融券餘額柱狀圖
       data.forEach((d, i) => {
@@ -2985,6 +3001,7 @@
         ctx.fillText(`${val.toFixed(0)}%`, padL + plotW + 4, y + 3);
       }
 
+      if (plotW < 20 || plotH < 10) return;
       const step = plotW / (cfg.quarters.length - 1);
       const getX = (i) => padL + i * step;
       const getY = (v) => padT + plotH - ((v - minR) / (maxR - minR || 1)) * plotH;
