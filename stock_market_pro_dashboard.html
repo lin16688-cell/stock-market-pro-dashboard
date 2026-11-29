@@ -77,10 +77,10 @@
     }
   </style>
 </head>
-<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-blue-500/30">
+<body class="min-h-screen w-full overflow-x-hidden flex flex-col selection:bg-blue-500/30">
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
-  <header class="bg-terminal-panel border-b border-terminal-border px-3 py-2 lg:px-4 sticky top-0 z-30 shadow-lg shrink-0">
+  <header class="bg-terminal-panel border-b border-terminal-border px-3 py-2 lg:px-4 z-30 shadow-lg shrink-0">
     <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
       
       <!-- 左側：個股選單、即時報價與模式切換 -->
@@ -183,10 +183,10 @@
   </header>
 
   <!-- ==================== 2. 主視覺網格佈局 (左側 66% / 右側 34%) ==================== -->
-  <main class="flex-1 lg:min-h-0 max-w-[1920px] w-full mx-auto p-2 lg:p-2.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:overflow-hidden">
+  <main class="flex-1 max-w-[1920px] w-full mx-auto p-2 lg:p-2.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5">
     
     <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 (8/12 ≈ 66.7%) ==================== -->
-    <section class="lg:col-span-8 lg:h-full lg:min-h-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+    <section class="lg:col-span-8 min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部圖表工具列 -->
       <div class="px-3.5 py-2 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] rounded-t-xl">
@@ -305,7 +305,7 @@
       </div>
 
       <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
-      <div id="chartContainer" class="relative w-full flex-1 min-h-[480px] lg:min-h-0 select-none cursor-crosshair bg-terminal-panel">
+      <div id="chartContainer" class="relative w-full flex-1 min-h-[500px] lg:h-[calc(100vh-225px)] lg:max-h-[720px] select-none cursor-crosshair bg-terminal-panel">
         <canvas id="financialCanvas" class="block w-full h-full"></canvas>
         
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
@@ -328,7 +328,7 @@
     </section>
 
     <!-- ==================== 右側：籌碼面與基本面三率分析區 (4/12 ≈ 33.3%) ==================== -->
-    <aside class="lg:col-span-4 lg:h-full lg:min-h-0 flex flex-col gap-2.5">
+    <aside class="lg:col-span-4 min-w-0 flex flex-col gap-2.5">
 
       <!-- 3.1 三大法人買賣超 (三大法人同時顯示 + 買賣超均線) -->
       <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3 shadow-xl flex-1 min-h-0 flex flex-col">
