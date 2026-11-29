@@ -186,10 +186,10 @@
   <main class="flex-1 max-w-[1920px] w-full mx-auto p-2.5 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
     
     <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 (8/12 ≈ 66.7%) ==================== -->
-    <section class="lg:col-span-8 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-hidden shadow-xl">
+    <section class="lg:col-span-8 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部圖表工具列 -->
-      <div class="px-3.5 py-2 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28]">
+      <div class="px-3.5 py-2 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] rounded-t-xl">
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <span id="chartTitleBadge" class="font-semibold text-white flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-terminal-accent"></span>
@@ -316,7 +316,7 @@
       </div>
 
       <!-- 底部時間軸縮放/平移控制列 -->
-      <div id="scrollControlBar" class="px-4 py-2 bg-[#111520] border-t border-terminal-border flex items-center justify-between gap-4 text-xs text-terminal-muted">
+      <div id="scrollControlBar" class="sticky bottom-0 z-30 px-4 py-2 bg-[#111520]/95 backdrop-blur-md border-t border-terminal-border rounded-b-xl shadow-[0_-4px_16px_rgba(0,0,0,0.45)] flex items-center justify-between gap-4 text-xs text-terminal-muted">
         <span class="whitespace-nowrap text-[11px]">時間軸捲動 / 縮放：</span>
         <input id="timeSlider" type="range" min="0" max="100" value="100" class="w-full max-w-md" title="拖曳檢視歷史區間" />
         <div class="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
