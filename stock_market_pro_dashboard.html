@@ -390,14 +390,34 @@
 
         <!-- 模式 B：台股特別報價 -->
         <div id="specialQuoteBody" class="hidden flex-1 min-h-0 flex flex-col">
-          <div class="flex items-center justify-between gap-1 mb-1.5 shrink-0 text-[10px]">
-            <div class="flex items-center gap-1">
-              <button onclick="setSpecialQuoteTab('byVol')" class="sq-tab px-2 py-0.5 rounded bg-terminal-accent text-white font-medium" data-tab="byVol">成交量排行</button>
-              <button onclick="setSpecialQuoteTab('byGain')" class="sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white" data-tab="byGain">漲幅排行</button>
-              <button onclick="setSpecialQuoteTab('byLoss')" class="sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white" data-tab="byLoss">跌幅排行</button>
-            </div>
-            <button onclick="loadSpecialQuotes(true)" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400">重整</button>
+          <div class="flex items-center justify-between gap-1.5 mb-1.5 shrink-0 text-[10px]">
+            <select id="specialQuoteSelect" onchange="setSpecialQuoteTab(this.value)" class="flex-1 min-w-0 bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-[11px] font-medium text-sky-300 focus:outline-none focus:border-terminal-accent cursor-pointer">
+              <optgroup label="行情排行">
+                <option value="byVol">行情 · 成交量排行</option>
+                <option value="byGain">行情 · 漲幅排行</option>
+                <option value="byLoss">行情 · 跌幅排行</option>
+              </optgroup>
+              <optgroup label="技術面選股">
+                <option value="byStrongBull">技術面 · 強勢紅K實體</option>
+                <option value="byAmplitude">技術面 · 高振幅波動</option>
+                <option value="byLowerShadow">技術面 · 長下影線止穩</option>
+              </optgroup>
+              <optgroup label="財務面選股">
+                <option value="byYield">財務面 · 高殖利率排行</option>
+                <option value="byLowPE">財務面 · 低本益比 (PE)</option>
+                <option value="byLowPB">財務面 · 低股價淨值比 (PB)</option>
+              </optgroup>
+              <optgroup label="籌碼面選股">
+                <option value="byForeignBuy">籌碼面 · 外資買超排行</option>
+                <option value="byTrustBuy">籌碼面 · 投信買超排行</option>
+                <option value="byInstTotalBuy">籌碼面 · 三大法人合計買超</option>
+                <option value="byMarginInc">籌碼面 · 融資大增排行</option>
+                <option value="byShortRatio">籌碼面 · 高券資比 (軋空潛力)</option>
+              </optgroup>
+            </select>
+            <button onclick="loadSpecialQuotes(true)" class="px-2 py-1 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0">重整</button>
           </div>
+          <div id="specialQuoteSourceBar" class="text-[9px] text-terminal-muted mb-1 truncate shrink-0"></div>
           <div id="specialQuoteList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/50 bg-terminal-bg/70 border border-terminal-border rounded-lg px-2 py-1 text-xs"></div>
         </div>
 
@@ -1165,27 +1185,27 @@
 
     function setSpecialQuoteTab(tab) {
       state.specialQuoteTab = tab;
-      document.querySelectorAll('#specialQuoteBody .sq-tab').forEach(btn => {
-        btn.className = btn.dataset.tab === tab
-          ? 'sq-tab px-2 py-0.5 rounded bg-terminal-accent text-white font-medium'
-          : 'sq-tab px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white';
-      });
+      const sel = document.getElementById('specialQuoteSelect');
+      if (sel && sel.value !== tab) sel.value = tab;
       renderSpecialQuotesBody();
     }
 
     function renderSpecialQuotesBody() {
       const listEl = document.getElementById('specialQuoteList');
+      const srcEl = document.getElementById('specialQuoteSourceBar');
       const data = state.specialQuotesData;
       if (!listEl || !data) return;
+      if (srcEl) srcEl.textContent = data.source || '';
       const rows = data[state.specialQuoteTab] || [];
       if (!rows.length) {
-        listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無特別報價資料</div>';
+        listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無符合此條件之排行資料</div>';
         return;
       }
       listEl.innerHTML = rows.map(r => {
         const isUp = r.change >= 0;
         const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
         const safeName = (r.name || r.code).replace(/'/g, "\\'");
+        const metricText = r.metricLabel || `${fmtNum(r.volume)}張`;
         return `
           <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 hover:bg-slate-800/70 rounded cursor-pointer tabular-nums">
             <div class="flex items-center gap-1.5 truncate">
@@ -1193,7 +1213,7 @@
               <span class="text-slate-300 truncate">${r.name}</span>
             </div>
             <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
-              <span class="text-slate-400">${fmtNum(r.volume)}張</span>
+              <span class="text-sky-300">${metricText}</span>
               <span class="${cls} font-semibold w-14 text-right">${fmtNum(r.price, 2)}</span>
               <span class="${cls} w-14 text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
             </div>

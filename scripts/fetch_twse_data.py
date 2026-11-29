@@ -1041,5 +1041,135 @@ def main() -> None:
     print("Done.")
 
 
+def fetch_special_market_quotes() -> dict[str, Any]:
+    """Fetch real full-market TWSE rankings across price/technical/fundamental/chip dimensions."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        f_day = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 10)
+        f_bw = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL", 10)
+        day_rows = f_day.result()
+        bw_rows = f_bw.result()
+
+    bw_map: dict[str, dict[str, float | None]] = {}
+    for row in bw_rows:
+        c = str(row.get("Code", "")).strip()
+        if not c:
+            continue
+        bw_map[c] = {
+            "pe": parse_num(row.get("PEratio")),
+            "yield": parse_num(row.get("DividendYield")),
+            "pb": parse_num(row.get("PBratio")),
+        }
+
+    # Find latest available T86 & MI_MARGN trading day
+    t86_map: dict[str, dict[str, Any]] = {}
+    margn_map: dict[str, dict[str, Any]] = {}
+    chip_date = ""
+    today = dt.date.today()
+    for offset in range(7):
+        d_obj = today - dt.timedelta(days=offset)
+        if d_obj.weekday() >= 5:
+            continue
+        ymd = d_obj.strftime("%Y%m%d")
+        try:
+            t_res = fetch_t86_by_date(ymd, None)
+            if t_res:
+                t86_map = t_res
+                chip_date = d_obj.strftime("%Y/%m/%d")
+                try:
+                    margn_map = fetch_mi_margn_by_date(ymd, None)
+                except Exception:  # noqa: BLE001
+                    margn_map = {}
+                break
+        except Exception:  # noqa: BLE001
+            continue
+
+    items: list[dict[str, Any]] = []
+    for r in day_rows:
+        code = str(r.get("Code", "")).strip()
+        name = str(r.get("Name", "")).strip()
+        open_p = parse_num(r.get("OpeningPrice"))
+        high_p = parse_num(r.get("HighestPrice"))
+        low_p = parse_num(r.get("LowestPrice"))
+        close_p = parse_num(r.get("ClosingPrice"))
+        chg = parse_num(r.get("Change"))
+        vol_shares = parse_num(r.get("TradeVolume")) or 0.0
+        if not code or not name or close_p is None or close_p <= 0:
+            continue
+        vol_lots = int(round(vol_shares / 1000.0))
+        prev_p = close_p - (chg or 0.0)
+        chg_pct = ((chg or 0.0) / prev_p * 100.0) if prev_p > 0 else 0.0
+
+        op = open_p if (open_p and open_p > 0) else prev_p
+        hi = high_p if (high_p and high_p > 0) else close_p
+        lo = low_p if (low_p and low_p > 0) else close_p
+        amp_pct = ((hi - lo) / prev_p * 100.0) if prev_p > 0 else 0.0
+        bull_body_pct = ((close_p - op) / op * 100.0) if op > 0 else 0.0
+        lower_shadow_pct = ((min(op, close_p) - lo) / close_p * 100.0) if close_p > 0 else 0.0
+
+        bw = bw_map.get(code, {})
+        t86 = t86_map.get(code, {})
+        mg = margn_map.get(code, {})
+        m_bal = mg.get("marginBal", 0)
+        s_bal = mg.get("shortBal", 0)
+        short_ratio = (s_bal / m_bal * 100.0) if (m_bal >= 100 and s_bal >= 30) else None
+
+        items.append({
+            "code": code,
+            "name": name,
+            "market": "tse",
+            "price": round(close_p, 2),
+            "change": round(chg or 0.0, 2),
+            "changePct": round(chg_pct, 2),
+            "volume": vol_lots,
+            "ampPct": round(amp_pct, 2),
+            "bullBodyPct": round(bull_body_pct, 2),
+            "lowerShadowPct": round(lower_shadow_pct, 2),
+            "pe": bw.get("pe"),
+            "yield": bw.get("yield"),
+            "pb": bw.get("pb"),
+            "foreign": t86.get("foreign", 0),
+            "trust": t86.get("trust", 0),
+            "instTotal": t86.get("total", 0),
+            "marginChange": mg.get("marginChange", 0),
+            "shortRatio": round(short_ratio, 2) if short_ratio is not None else None,
+        })
+
+    def top_list(filtered: list[dict[str, Any]], key_fn: Any, reverse: bool, label_fn: Any) -> list[dict[str, Any]]:
+        ranked = sorted(filtered, key=key_fn, reverse=reverse)[:20]
+        return [{
+            "code": x["code"],
+            "name": x["name"],
+            "market": x["market"],
+            "price": x["price"],
+            "change": x["change"],
+            "changePct": x["changePct"],
+            "volume": x["volume"],
+            "metricLabel": label_fn(x),
+        } for x in ranked]
+
+    active = [x for x in items if x["volume"] >= 100]
+    return {
+        "ok": True,
+        "source": f"TWSE 全市場公開資料 (籌碼日:{chip_date or '-'})",
+        "byVol": top_list(items, lambda x: x["volume"], True, lambda x: f"{x['volume']:,}張"),
+        "byGain": top_list(active, lambda x: x["changePct"], True, lambda x: f"{x['volume']:,}張"),
+        "byLoss": top_list(active, lambda x: x["changePct"], False, lambda x: f"{x['volume']:,}張"),
+        # 技術面
+        "byStrongBull": top_list([x for x in active if x["bullBodyPct"] > 0], lambda x: x["bullBodyPct"], True, lambda x: f"實體+{x['bullBodyPct']:.1f}%"),
+        "byAmplitude": top_list(active, lambda x: x["ampPct"], True, lambda x: f"震幅{x['ampPct']:.1f}%"),
+        "byLowerShadow": top_list([x for x in active if x["lowerShadowPct"] > 0.5], lambda x: x["lowerShadowPct"], True, lambda x: f"下影{x['lowerShadowPct']:.1f}%"),
+        # 財務面
+        "byYield": top_list([x for x in active if x["yield"] is not None and x["yield"] > 0], lambda x: x["yield"], True, lambda x: f"殖利{x['yield']:.2f}%"),
+        "byLowPE": top_list([x for x in active if x["pe"] is not None and 0 < x["pe"] < 120], lambda x: x["pe"], False, lambda x: f"PE {x['pe']:.1f}x"),
+        "byLowPB": top_list([x for x in active if x["pb"] is not None and x["pb"] > 0], lambda x: x["pb"], False, lambda x: f"PB {x['pb']:.2f}x"),
+        # 籌碼面
+        "byForeignBuy": top_list([x for x in items if x["foreign"] > 0], lambda x: x["foreign"], True, lambda x: f"外資+{x['foreign']:,}"),
+        "byTrustBuy": top_list([x for x in items if x["trust"] > 0], lambda x: x["trust"], True, lambda x: f"投信+{x['trust']:,}"),
+        "byInstTotalBuy": top_list([x for x in items if x["instTotal"] > 0], lambda x: x["instTotal"], True, lambda x: f"法人+{x['instTotal']:,}"),
+        "byMarginInc": top_list([x for x in items if x["marginChange"] > 0], lambda x: x["marginChange"], True, lambda x: f"資+{x['marginChange']:,}"),
+        "byShortRatio": top_list([x for x in items if x["shortRatio"] is not None], lambda x: x["shortRatio"], True, lambda x: f"券資{x['shortRatio']:.1f}%"),
+    }
+
+
 if __name__ == "__main__":
     main()
