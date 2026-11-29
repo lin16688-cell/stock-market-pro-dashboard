@@ -587,8 +587,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
                     return
                 if cache_file.exists():
-                    self._send_json(json.loads(cache_file.read_text(encoding="utf-8")))
-                    return
+                    try:
+                        cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
+                        has_yahoo = "Yahoo" in str(cached_payload.get("meta", {}).get("source", ""))
+                        if has_yahoo and len(cached_payload.get("klineData", [])) > 0:
+                            self._send_json(cached_payload)
+                            return
+                    except Exception:  # noqa: BLE001
+                        pass
 
                 try:
                     sys.path.insert(0, str(ROOT_DIR / "scripts"))
