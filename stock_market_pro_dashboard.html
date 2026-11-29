@@ -839,9 +839,55 @@
 
     function removeFromWatchlist(code, evt = null) {
       if (evt) evt.stopPropagation();
+      const target = state.watchlist.find(x => x.code === code);
       state.watchlist = state.watchlist.filter(x => x.code !== code);
       localStorage.setItem('stock_watchlist_v1', JSON.stringify(state.watchlist));
       renderWatchlistCard();
+      if (target) {
+        showActionToast(`已取消「我的關注」：${code} ${target.name || ''}`);
+      } else {
+        showActionToast(`此個股尚未加入「我的關注」：${code}`);
+      }
+    }
+
+    function openStockContextMenu(e, code, market = '', name = '') {
+      e.preventDefault();
+      e.stopPropagation();
+      const info = state.marketByCode[code] || {};
+      const resolvedName = name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code;
+      const resolvedMarket = market || info.market || 'tse';
+      const inWatchlist = state.watchlist.some(x => x.code === code);
+
+      let menu = document.getElementById('stockContextMenu');
+      if (!menu) {
+        menu = document.createElement('div');
+        menu.id = 'stockContextMenu';
+        menu.className = 'hidden fixed z-[95] w-44 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl py-1 text-xs select-none';
+        document.body.appendChild(menu);
+      }
+
+      const safeName = resolvedName.replace(/'/g, "\\'");
+      menu.innerHTML = `
+        <div class="px-3 py-1 text-[10px] font-mono text-terminal-muted border-b border-terminal-border/70 truncate">${code} ${resolvedName}</div>
+        <button type="button" onclick="addToWatchlist('${code}', '${resolvedMarket}', '${safeName}'); closeStockContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between transition-colors ${inWatchlist ? 'text-slate-400' : 'text-amber-300 font-medium'}">
+          <span>★ 加入我的關注</span>
+          ${inWatchlist ? '<span class="text-[10px] text-amber-400">已關注</span>' : ''}
+        </button>
+        <button type="button" onclick="removeFromWatchlist('${code}'); closeStockContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between transition-colors ${inWatchlist ? 'text-red-300 font-medium' : 'text-slate-500'}">
+          <span>✕ 取消我的關注</span>
+        </button>
+      `;
+
+      menu.classList.remove('hidden');
+      const maxX = window.innerWidth - 184;
+      const maxY = window.innerHeight - 100;
+      menu.style.left = `${Math.max(8, Math.min(maxX, e.clientX))}px`;
+      menu.style.top = `${Math.max(8, Math.min(maxY, e.clientY))}px`;
+    }
+
+    function closeStockContextMenu() {
+      const menu = document.getElementById('stockContextMenu');
+      if (menu) menu.classList.add('hidden');
     }
 
     function renderWatchlistCard() {
@@ -2536,7 +2582,7 @@
         searchBox.innerHTML = matches.map(s => {
           const safeName = (s.name || s.code).replace(/'/g, "\\'");
           return `
-          <button type="button" onclick="selectMarketStock('${s.code}', '${s.market}', '${safeName}')" oncontextmenu="event.preventDefault(); event.stopPropagation(); addToWatchlist('${s.code}', '${s.market}', '${safeName}');" title="左鍵切換 / 右鍵加入「我的關注」" class="w-full px-3 py-2 text-left hover:bg-slate-800/80 flex items-center justify-between text-xs transition-colors">
+          <button type="button" onclick="selectMarketStock('${s.code}', '${s.market}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${s.code}', '${s.market}', '${safeName}');" title="左鍵切換 / 右鍵開啟關注選單" class="w-full px-3 py-2 text-left hover:bg-slate-800/80 flex items-center justify-between text-xs transition-colors">
             <span><b class="font-mono text-white">${s.code}</b> <span class="text-slate-300 ml-1">${s.name}</span></span>
             <span class="flex items-center gap-1.5">
               <span class="text-[9px] text-amber-400/70">右鍵★</span>
@@ -2564,15 +2610,21 @@
         if (watchWrap && !watchWrap.contains(e.target)) {
           toggleWatchlistPanel(false);
         }
+        const ctxMenu = document.getElementById('stockContextMenu');
+        if (ctxMenu && !ctxMenu.contains(e.target)) {
+          closeStockContextMenu();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeStockContextMenu();
       });
 
-      // 右鍵將股號/名稱加入「我的關注」
+      // 右鍵開啟「加入我的關注 / 取消我的關注」下拉選單
       ['stockSelector', 'stockSectorBadge', 'stockEnName'].forEach(elId => {
         const el = document.getElementById(elId);
         if (!el) return;
         el.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          addToWatchlist(state.currentStockId, '', state.stockMeta?.name || '');
+          openStockContextMenu(e, state.currentStockId, '', state.stockMeta?.name || '');
         });
       });
 
