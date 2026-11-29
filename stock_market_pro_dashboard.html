@@ -301,6 +301,37 @@
 
           </div>
         </div>
+        <!-- 副圖排列順序設定 (第一副圖 / 第二副圖 / 第三副圖) -->
+        <div class="mt-2 pt-2 border-t border-terminal-border/70 flex flex-wrap items-center gap-3 text-[11px]">
+          <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+            副圖排列順序：
+          </span>
+          <label class="flex items-center gap-1.5 text-slate-300">
+            <span>第一副圖</span>
+            <select id="subSlot0" onchange="onSubchartSlotChange(0, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <option value="vol">成交量 (VOL)</option>
+              <option value="macd">MACD</option>
+              <option value="rsi">RSI</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5 text-slate-300">
+            <span>第二副圖</span>
+            <select id="subSlot1" onchange="onSubchartSlotChange(1, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <option value="vol">成交量 (VOL)</option>
+              <option value="macd">MACD</option>
+              <option value="rsi">RSI</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5 text-slate-300">
+            <span>第三副圖</span>
+            <select id="subSlot2" onchange="onSubchartSlotChange(2, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-2 py-0.5 text-white focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <option value="vol">成交量 (VOL)</option>
+              <option value="macd">MACD</option>
+              <option value="rsi">RSI</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       <!-- 即時 OHLCV 與均線動態數值圖例列 -->
@@ -506,6 +537,15 @@
       chartMode: 'kline',       // 'kline' | 'intraday'
       paramDrawerOpen: false,
       crosshairEnabled: true,
+      subchartOrder: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('subchart_order') || 'null');
+          if (Array.isArray(saved) && saved.length === 3 && ['vol', 'macd', 'rsi'].every(k => saved.includes(k))) {
+            return saved;
+          }
+        } catch (_e) {}
+        return ['vol', 'macd', 'rsi'];
+      })(),
       // 深拷貝可自訂指標參數
       maConfigs: JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs)),
       vma1Period: DEFAULT_PARAMS.vma1Period,
@@ -652,6 +692,9 @@
       state.rsi1Enabled = DEFAULT_PARAMS.rsi1Enabled;
       state.rsi2Period = DEFAULT_PARAMS.rsi2Period;
       state.rsi2Enabled = DEFAULT_PARAMS.rsi2Enabled;
+      state.subchartOrder = ['vol', 'macd', 'rsi'];
+      localStorage.setItem('subchart_order', JSON.stringify(state.subchartOrder));
+      syncSubchartDropdowns();
 
       // 同步輸入框 DOM 值
       document.getElementById('vma1Enabled').checked = state.vma1Enabled;
@@ -1204,14 +1247,20 @@
       const mainTop = 8;
       const mainH = Math.floor(usableH * 0.50) - mainTop;
 
-      const volTop = mainTop + mainH + gap;
-      const volH = Math.floor(usableH * 0.16) - gap;
+      const sub1Top = mainTop + mainH + gap;
+      const sub1H = Math.floor(usableH * 0.16) - gap;
 
-      const macdTop = volTop + volH + gap;
-      const macdH = Math.floor(usableH * 0.17) - gap;
+      const sub2Top = sub1Top + sub1H + gap;
+      const sub2H = Math.floor(usableH * 0.17) - gap;
 
-      const rsiTop = macdTop + macdH + gap;
-      const rsiH = usableH - rsiTop - 2;
+      const sub3Top = sub2Top + sub2H + gap;
+      const sub3H = usableH - sub3Top - 2;
+
+      const subSlots = [
+        { top: sub1Top, h: sub1H },
+        { top: sub2Top, h: sub2H },
+        { top: sub3Top, h: sub3H }
+      ];
 
       const stepX = plotW / data.length;
       const getX = (i) => padLeft + (i + 0.5) * stepX;
@@ -1221,9 +1270,7 @@
       ctx.lineWidth = 1;
       [
         { top: mainTop, h: mainH },
-        { top: volTop, h: volH },
-        { top: macdTop, h: macdH },
-        { top: rsiTop, h: rsiH }
+        ...subSlots
       ].forEach(sec => ctx.strokeRect(padLeft, sec.top, plotW, sec.h));
 
       // 垂直時間網格與 X 軸日期標籤
@@ -1342,90 +1389,105 @@
         drawSmoothLineFn(ctx, data, getX, getMainY, d => d.avgPrice, '#f59e0b', 1.3);
       }
 
-      // -------------------- 區塊 2: 成交量副圖 (VOL + 自訂 VMA1/VMA2) --------------------
-      let maxVol = 0;
-      data.forEach(d => {
-        maxVol = Math.max(maxVol, d.volume, d.vma1 || 0, d.vma2 || 0);
-      });
-      maxVol = maxVol * 1.15 || 1;
-      const getVolY = (v) => volTop + volH - (v / maxVol) * volH;
-
-      const volTitle = `成交量(VOL)` +
-        (state.vma1Enabled ? ` · VMA${state.vma1Period}` : '') +
-        (state.vma2Enabled ? ` · VMA${state.vma2Period}` : '');
-      drawSubLabel(ctx, padLeft + 6, volTop + 12, volTitle, '#94a3b8');
-      drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
-      drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
-
       const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
-      data.forEach((d, i) => {
-        const x = getX(i);
-        const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
-        ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
-        const y = getVolY(d.volume);
-        ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
+
+      const drawVolSubchart = (volTop, volH) => {
+        let maxVol = 0;
+        data.forEach(d => {
+          maxVol = Math.max(maxVol, d.volume, d.vma1 || 0, d.vma2 || 0);
+        });
+        maxVol = maxVol * 1.15 || 1;
+        const getVolY = (v) => volTop + volH - (v / maxVol) * volH;
+
+        const volTitle = `成交量(VOL)` +
+          (state.vma1Enabled ? ` · VMA${state.vma1Period}` : '') +
+          (state.vma2Enabled ? ` · VMA${state.vma2Period}` : '');
+        drawSubLabel(ctx, padLeft + 6, volTop + 12, volTitle, '#94a3b8');
+        drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
+        drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
+
+        data.forEach((d, i) => {
+          const x = getX(i);
+          const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
+          ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
+          const y = getVolY(d.volume);
+          ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
+        });
+
+        if (state.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma1, '#f59e0b', 1.15);
+        if (state.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma2, '#38bdf8', 1.15);
+      };
+
+      const drawMacdSubchart = (macdTop, macdH) => {
+        let maxMacd = 0.01;
+        data.forEach(d => {
+          maxMacd = Math.max(maxMacd, Math.abs(d.dif), Math.abs(d.dea), Math.abs(d.osc));
+        });
+        maxMacd *= 1.18;
+        const macdMidY = macdTop + macdH / 2;
+        const getMacdY = (v) => macdMidY - (v / maxMacd) * (macdH / 2);
+
+        ctx.strokeStyle = '#2a3246';
+        ctx.beginPath();
+        ctx.moveTo(padLeft, macdMidY);
+        ctx.lineTo(padLeft + plotW, macdMidY);
+        ctx.stroke();
+
+        drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${state.macdFast},${state.macdSlow},${state.macdSignal})`, '#94a3b8');
+        drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
+        drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
+
+        data.forEach((d, i) => {
+          const x = getX(i);
+          const y = getMacdY(d.osc);
+          ctx.fillStyle = d.osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
+          const h = Math.abs(y - macdMidY);
+          ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
+        });
+
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dif, '#38bdf8', 1.25);
+        drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dea, '#f59e0b', 1.25);
+      };
+
+      const drawRsiSubchart = (rsiTop, rsiH) => {
+        const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
+        const y70 = getRsiY(70);
+        const y30 = getRsiY(30);
+
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
+        ctx.fillRect(padLeft, rsiTop, plotW, y70 - rsiTop);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+        ctx.fillRect(padLeft, y30, plotW, rsiTop + rsiH - y30);
+
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+        ctx.beginPath(); ctx.moveTo(padLeft, y70); ctx.lineTo(padLeft + plotW, y70); ctx.stroke();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+        ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
+        ctx.restore();
+
+        const rsiParts = [];
+        if (state.rsi1Enabled) rsiParts.push(`RSI${state.rsi1Period}`);
+        if (state.rsi2Enabled) rsiParts.push(`RSI${state.rsi2Period}`);
+        drawSubLabel(ctx, padLeft + 6, rsiTop + 12, `RSI(${rsiParts.join(', ') || '關閉'})`, '#94a3b8');
+        drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
+        drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
+
+        if (state.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi1, '#e879f9', 1.3);
+        if (state.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi2, '#38bdf8', 1.2);
+      };
+
+      const subchartRenderers = {
+        vol: drawVolSubchart,
+        macd: drawMacdSubchart,
+        rsi: drawRsiSubchart
+      };
+      state.subchartOrder.forEach((subKey, idx) => {
+        const slot = subSlots[idx];
+        const fn = subchartRenderers[subKey];
+        if (slot && fn) fn(slot.top, slot.h);
       });
-
-      if (state.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma1, '#f59e0b', 1.15);
-      if (state.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.vma2, '#38bdf8', 1.15);
-
-      // -------------------- 區塊 3: MACD 副圖 (自訂 Fast, Slow, Signal) --------------------
-      let maxMacd = 0.01;
-      data.forEach(d => {
-        maxMacd = Math.max(maxMacd, Math.abs(d.dif), Math.abs(d.dea), Math.abs(d.osc));
-      });
-      maxMacd *= 1.18;
-      const macdMidY = macdTop + macdH / 2;
-      const getMacdY = (v) => macdMidY - (v / maxMacd) * (macdH / 2);
-
-      ctx.strokeStyle = '#2a3246';
-      ctx.beginPath();
-      ctx.moveTo(padLeft, macdMidY);
-      ctx.lineTo(padLeft + plotW, macdMidY);
-      ctx.stroke();
-
-      drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${state.macdFast},${state.macdSlow},${state.macdSignal})`, '#94a3b8');
-      drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
-      drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
-
-      data.forEach((d, i) => {
-        const x = getX(i);
-        const y = getMacdY(d.osc);
-        ctx.fillStyle = d.osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
-        const h = Math.abs(y - macdMidY);
-        ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
-      });
-
-      drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dif, '#38bdf8', 1.25);
-      drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.dea, '#f59e0b', 1.25);
-
-      // -------------------- 區塊 4: RSI 副圖 (自訂 RSI1, RSI2) --------------------
-      const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
-      const y70 = getRsiY(70);
-      const y30 = getRsiY(30);
-
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
-      ctx.fillRect(padLeft, rsiTop, plotW, y70 - rsiTop);
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
-      ctx.fillRect(padLeft, y30, plotW, rsiTop + rsiH - y30);
-
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-      ctx.beginPath(); ctx.moveTo(padLeft, y70); ctx.lineTo(padLeft + plotW, y70); ctx.stroke();
-      ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
-      ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
-      ctx.restore();
-
-      const rsiParts = [];
-      if (state.rsi1Enabled) rsiParts.push(`RSI${state.rsi1Period}`);
-      if (state.rsi2Enabled) rsiParts.push(`RSI${state.rsi2Period}`);
-      drawSubLabel(ctx, padLeft + 6, rsiTop + 12, `RSI(${rsiParts.join(', ') || '關閉'})`, '#94a3b8');
-      drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
-      drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
-
-      if (state.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi1, '#e879f9', 1.3);
-      if (state.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.rsi2, '#38bdf8', 1.2);
 
       // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
       const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
@@ -2190,8 +2252,29 @@
       renderProfitabilityChart();
     }
 
+    function syncSubchartDropdowns() {
+      state.subchartOrder.forEach((val, idx) => {
+        const el = document.getElementById(`subSlot${idx}`);
+        if (el) el.value = val;
+      });
+    }
+
+    function onSubchartSlotChange(slotIdx, newVal) {
+      const oldVal = state.subchartOrder[slotIdx];
+      if (oldVal === newVal) return;
+      const otherIdx = state.subchartOrder.indexOf(newVal);
+      if (otherIdx !== -1) {
+        state.subchartOrder[otherIdx] = oldVal;
+      }
+      state.subchartOrder[slotIdx] = newVal;
+      localStorage.setItem('subchart_order', JSON.stringify(state.subchartOrder));
+      syncSubchartDropdowns();
+      renderMainFinancialChart();
+    }
+
     window.onload = async function() {
       renderMAControlsUI();
+      syncSubchartDropdowns();
       bindEvents();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
