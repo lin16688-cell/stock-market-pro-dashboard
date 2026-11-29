@@ -233,8 +233,8 @@
           <div id="klineRangeControls" class="flex items-center gap-1">
             <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60">60根</button>
             <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">120根</button>
-            <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="240">240根</button>
-            <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="0">全部</button>
+            <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240">240根</button>
+            <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="0">全部</button>
           </div>
           <span class="text-terminal-border hidden sm:inline">|</span>
           <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none" title="在 K 線圖上左鍵連點兩下也可切換">
@@ -473,15 +473,15 @@
     });
 
     const DEFAULT_TF_CONFIGS = {
-      '1M':  { label: '月線',   minutes: 0,  defaultBars: 0 },
-      '1W':  { label: '周線',   minutes: 0,  defaultBars: 0 },
-      '1D':  { label: '日線',   minutes: 0,  defaultBars: 0 },
-      '60m': { label: '60分線', minutes: 60, defaultBars: 120 },
-      '30m': { label: '30分線', minutes: 30, defaultBars: 120 },
-      '15m': { label: '15分線', minutes: 15, defaultBars: 120 },
-      '10m': { label: '10分線', minutes: 10, defaultBars: 120 },
-      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 120 },
-      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 120 },
+      '1M':  { label: '月線',   minutes: 0,  defaultBars: 240 },
+      '1W':  { label: '周線',   minutes: 0,  defaultBars: 240 },
+      '1D':  { label: '日線',   minutes: 0,  defaultBars: 240 },
+      '60m': { label: '60分線', minutes: 60, defaultBars: 240 },
+      '30m': { label: '30分線', minutes: 30, defaultBars: 240 },
+      '15m': { label: '15分線', minutes: 15, defaultBars: 240 },
+      '10m': { label: '10分線', minutes: 10, defaultBars: 240 },
+      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 240 },
+      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 240 },
     };
 
     const DEFAULT_PARAMS = {
@@ -513,7 +513,7 @@
       klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
       tfConfigs: (() => {
         try {
-          const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v1') || 'null');
+          const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v2') || 'null');
           if (saved && typeof saved === 'object') {
             const merged = {};
             Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
@@ -838,7 +838,7 @@
       } else if (field === 'defaultBars') {
         cfg.defaultBars = Math.max(0, Math.min(5000, parseInt(val, 10) || 0));
       }
-      localStorage.setItem('kline_tf_configs_v1', JSON.stringify(state.tfConfigs));
+      localStorage.setItem('kline_tf_configs_v2', JSON.stringify(state.tfConfigs));
       renderTimeframeConfigUI();
       await applyKlineTimeframe();
       renderMainFinancialChart();
@@ -850,7 +850,7 @@
       state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
       localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
       localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
-      localStorage.setItem('kline_tf_configs_v1', JSON.stringify(state.tfConfigs));
+      localStorage.setItem('kline_tf_configs_v2', JSON.stringify(state.tfConfigs));
 
       renderMAControlsUI();
       renderSubSlotsUI();
@@ -1312,6 +1312,13 @@
       state.viewEndIndex = total;
       recalculateIndicators();
       updateChartTitleBadge();
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const b = Number(btn.dataset.bars);
+        const isMatch = (cfg.defaultBars <= 0 && b === 0) || (cfg.defaultBars > 0 && b === cfg.defaultBars);
+        btn.className = isMatch
+          ? 'range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium'
+          : 'range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
+      });
     }
 
     function updateChartTitleBadge() {
