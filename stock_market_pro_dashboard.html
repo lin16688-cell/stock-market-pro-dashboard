@@ -202,11 +202,11 @@
     </div>
   </header>
 
-  <!-- ==================== 2. 主視覺網格佈局 (左側 66% / 右側 34%) ==================== -->
-  <main class="flex-1 lg:min-h-0 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 grid grid-cols-1 lg:grid-cols-12 gap-2 lg:overflow-hidden">
+  <!-- ==================== 2. 主視覺可調式雙欄佈局 ==================== -->
+  <main id="dashboardMainGrid" class="flex-1 lg:min-h-0 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 flex flex-col lg:flex-row gap-2 lg:gap-0 lg:overflow-hidden">
     
-    <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 (8/12 ≈ 66.7%) ==================== -->
-    <section class="lg:col-span-8 min-w-0 lg:h-full lg:min-h-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+    <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
+    <section id="leftChartSection" style="flex: 0 0 66.7%;" class="w-full lg:w-auto min-w-0 lg:h-full lg:min-h-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部圖表工具列 -->
       <div class="px-3 py-1.5 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] rounded-t-xl shrink-0">
@@ -315,11 +315,16 @@
 
     </section>
 
-    <!-- ==================== 右側：籌碼面與基本面三率分析區 (4/12 ≈ 33.3%) ==================== -->
-    <aside class="lg:col-span-4 min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2">
+    <!-- 左右主欄分割拉桿 -->
+    <div id="mainVSplitter" title="左右拖曳調整主圖與右側面板寬度" class="hidden lg:flex w-2 cursor-col-resize items-center justify-center group shrink-0 select-none">
+      <div class="w-0.5 h-16 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+    </div>
+
+    <!-- ==================== 右側：籌碼面與基本面三率分析區 ==================== -->
+    <aside id="rightCardsAside" class="flex-1 min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl flex-1 min-h-0 flex flex-col">
+      <div id="rightCard0" style="flex: 34 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
@@ -406,8 +411,13 @@
         </div>
       </div>
 
+      <!-- 右側卡片 1-2 分割拉桿 -->
+      <div id="rightSplitter0" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center group shrink-0 select-none">
+        <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+      </div>
+
       <!-- 3.2 信用交易指標 (融資 / 融券) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl flex-1 min-h-0 flex flex-col">
+      <div id="rightCard1" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-amber-400"></span>
@@ -438,8 +448,13 @@
         </div>
       </div>
 
+      <!-- 右側卡片 2-3 分割拉桿 -->
+      <div id="rightSplitter1" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center group shrink-0 select-none">
+        <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+      </div>
+
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl flex-1 min-h-0 flex flex-col">
+      <div id="rightCard2" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -597,6 +612,21 @@
         } catch (_e) {}
         return JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
       })(),
+
+      // 圖框大小比例設定 (左右欄寬度、右側三卡片高度、左側主圖與三副圖高度)
+      layoutRatios: (() => {
+        const def = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+        try {
+          const saved = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
+          if (saved && typeof saved.leftPct === 'number' && Array.isArray(saved.rightHeights) && Array.isArray(saved.chartHeights)) {
+            return saved;
+          }
+        } catch (_e) {}
+        return def;
+      })(),
+      chartSplitYs: [],
+      hoverChartSplitter: null,
+      activeChartSplitter: null,
 
       // 三大法人 / 特別報價 / 我的關注切換與懸停索引
       instCardMode: 'institutional',
@@ -886,10 +916,13 @@
       state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
       state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
       state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+      state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
       localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
       localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
       localStorage.setItem('kline_tf_configs_v2', JSON.stringify(state.tfConfigs));
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
 
+      applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
@@ -2069,16 +2102,19 @@
 
       const gap = 4;
       const mainTop = 8;
-      const mainH = Math.floor(usableH * 0.50) - mainTop;
+      const [rMain, rSub1, rSub2] = state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17];
+      const mainH = Math.max(60, Math.floor(usableH * rMain) - mainTop);
 
       const sub1Top = mainTop + mainH + gap;
-      const sub1H = Math.floor(usableH * 0.16) - gap;
+      const sub1H = Math.max(36, Math.floor(usableH * rSub1) - gap);
 
       const sub2Top = sub1Top + sub1H + gap;
-      const sub2H = Math.floor(usableH * 0.17) - gap;
+      const sub2H = Math.max(36, Math.floor(usableH * rSub2) - gap);
 
       const sub3Top = sub2Top + sub2H + gap;
-      const sub3H = usableH - sub3Top - 2;
+      const sub3H = Math.max(36, usableH - sub3Top - 2);
+
+      state.chartSplitYs = [sub1Top - gap / 2, sub2Top - gap / 2, sub3Top - gap / 2];
 
       const subSlots = [
         { top: sub1Top, h: sub1H },
@@ -2096,6 +2132,20 @@
         { top: mainTop, h: mainH },
         ...subSlots
       ].forEach(sec => ctx.strokeRect(padLeft, sec.top, plotW, sec.h));
+
+      // 拖曳或懸停圖框交界處時繪製高亮輔助線
+      const activeLine = state.activeChartSplitter ?? state.hoverChartSplitter;
+      if (activeLine !== null && state.chartSplitYs[activeLine] !== undefined) {
+        const sy = state.chartSplitYs[activeLine];
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, sy);
+        ctx.lineTo(padLeft + plotW, sy);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 垂直時間網格與 X 軸日期標籤
       const tickCount = W < 640 ? 4 : 7;
@@ -3212,9 +3262,65 @@
         renderMainFinancialChart();
       };
 
-      mainCanvas.addEventListener('mousemove', (e) => handlePointerMove(e.clientX));
+      mainCanvas.addEventListener('mousedown', (e) => {
+        if (state.hoverChartSplitter !== null) {
+          e.preventDefault();
+          state.activeChartSplitter = state.hoverChartSplitter;
+          state.hoverIndex = null;
+          tooltip.classList.add('hidden');
+        }
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (state.activeChartSplitter === null) return;
+        const rect = mainCanvas.getBoundingClientRect();
+        const usableH = Math.max(180, rect.height - 22);
+        const relY = e.clientY - rect.top;
+        const ratios = [...state.layoutRatios.chartHeights];
+        const idx = state.activeChartSplitter;
+        const minTop = idx === 0 ? 0.22 : 0.08;
+        const minBot = 0.08;
+        const cumBefore = ratios.slice(0, idx).reduce((a, b) => a + b, 0);
+        const pairSum = ratios[idx] + ratios[idx + 1];
+        const targetRatio = (relY / usableH) - cumBefore;
+        const clampedTop = Math.max(minTop, Math.min(pairSum - minBot, targetRatio));
+        ratios[idx] = Number(clampedTop.toFixed(4));
+        ratios[idx + 1] = Number((pairSum - clampedTop).toFixed(4));
+        state.layoutRatios.chartHeights = ratios;
+        renderMainFinancialChart();
+      });
+      window.addEventListener('mouseup', () => {
+        if (state.activeChartSplitter !== null) {
+          state.activeChartSplitter = null;
+          localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+          renderMainFinancialChart();
+        }
+      });
+
+      mainCanvas.addEventListener('mousemove', (e) => {
+        if (state.activeChartSplitter !== null) return;
+        const rect = mainCanvas.getBoundingClientRect();
+        const relY = e.clientY - rect.top;
+        let hitSplitter = null;
+        for (let i = 0; i < (state.chartSplitYs || []).length; i++) {
+          if (Math.abs(relY - state.chartSplitYs[i]) <= 6) {
+            hitSplitter = i;
+            break;
+          }
+        }
+        state.hoverChartSplitter = hitSplitter;
+        mainCanvas.style.cursor = hitSplitter !== null ? 'ns-resize' : 'crosshair';
+        if (hitSplitter !== null) {
+          state.hoverIndex = null;
+          tooltip.classList.add('hidden');
+          renderMainFinancialChart();
+          return;
+        }
+        handlePointerMove(e.clientX);
+      });
       mainCanvas.addEventListener('mouseleave', () => {
         state.hoverIndex = null;
+        state.hoverChartSplitter = null;
+        mainCanvas.style.cursor = 'crosshair';
         tooltip.classList.add('hidden');
         renderMainFinancialChart();
       });
@@ -3300,7 +3406,108 @@
         renderProfitabilityChart();
       });
 
-      window.addEventListener('resize', () => renderAllCharts());
+      window.addEventListener('resize', () => {
+        applyLayoutRatios();
+        renderAllCharts();
+      });
+      bindLayoutSplitters();
+    }
+
+    function applyLayoutRatios() {
+      const leftEl = document.getElementById('leftChartSection');
+      const r0 = document.getElementById('rightCard0');
+      const r1 = document.getElementById('rightCard1');
+      const r2 = document.getElementById('rightCard2');
+      const isDesktop = window.innerWidth >= 1024;
+      if (leftEl) {
+        leftEl.style.flex = isDesktop ? `0 0 ${state.layoutRatios.leftPct}%` : '1 1 auto';
+      }
+      const rh = state.layoutRatios.rightHeights || [34, 33, 33];
+      if (r0 && r1 && r2) {
+        if (isDesktop) {
+          r0.style.flex = `${rh[0]} 1 0%`;
+          r1.style.flex = `${rh[1]} 1 0%`;
+          r2.style.flex = `${rh[2]} 1 0%`;
+        } else {
+          r0.style.flex = '1 1 auto';
+          r1.style.flex = '1 1 auto';
+          r2.style.flex = '1 1 auto';
+        }
+      }
+    }
+
+    function bindLayoutSplitters() {
+      const mainGrid = document.getElementById('dashboardMainGrid');
+      const vSplit = document.getElementById('mainVSplitter');
+      const aside = document.getElementById('rightCardsAside');
+      const rSplit0 = document.getElementById('rightSplitter0');
+      const rSplit1 = document.getElementById('rightSplitter1');
+
+      let dragMode = null; // 'h' | 'r0' | 'r1'
+
+      if (vSplit) {
+        vSplit.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          dragMode = 'h';
+          document.body.style.cursor = 'col-resize';
+        });
+      }
+      if (rSplit0) {
+        rSplit0.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          dragMode = 'r0';
+          document.body.style.cursor = 'row-resize';
+        });
+      }
+      if (rSplit1) {
+        rSplit1.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          dragMode = 'r1';
+          document.body.style.cursor = 'row-resize';
+        });
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragMode) return;
+        if (dragMode === 'h' && mainGrid) {
+          const rect = mainGrid.getBoundingClientRect();
+          const pct = ((e.clientX - rect.left) / rect.width) * 100;
+          state.layoutRatios.leftPct = Math.max(45, Math.min(82, Number(pct.toFixed(2))));
+          applyLayoutRatios();
+          renderAllCharts();
+        } else if ((dragMode === 'r0' || dragMode === 'r1') && aside) {
+          const rect = aside.getBoundingClientRect();
+          const relPct = ((e.clientY - rect.top) / rect.height) * 100;
+          const rh = [...(state.layoutRatios.rightHeights || [34, 33, 33])];
+          const sumAll = rh[0] + rh[1] + rh[2];
+          if (dragMode === 'r0') {
+            const pair = rh[0] + rh[1];
+            const next0 = Math.max(16, Math.min(pair - 16, (relPct / 100) * sumAll));
+            rh[0] = Number(next0.toFixed(2));
+            rh[1] = Number((pair - next0).toFixed(2));
+          } else {
+            const pair = rh[1] + rh[2];
+            const targetTop1 = (relPct / 100) * sumAll - rh[0];
+            const next1 = Math.max(16, Math.min(pair - 16, targetTop1));
+            rh[1] = Number(next1.toFixed(2));
+            rh[2] = Number((pair - next1).toFixed(2));
+          }
+          state.layoutRatios.rightHeights = rh;
+          applyLayoutRatios();
+          renderInstitutionalChart();
+          renderMarginChart();
+          renderProfitabilityChart();
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (dragMode) {
+          dragMode = null;
+          document.body.style.cursor = '';
+          localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+          renderAllCharts();
+        }
+      });
     }
 
     function renderAllCharts() {
@@ -3311,6 +3518,7 @@
     }
 
     window.onload = async function() {
+      applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
