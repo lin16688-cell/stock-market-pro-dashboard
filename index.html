@@ -202,6 +202,10 @@
             <button onclick="setVisibleBars(120)" class="range-btn px-2 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">6個月</button>
             <button onclick="setVisibleBars(240)" class="range-btn px-2 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240">1年全覽</button>
           </div>
+          <span class="text-terminal-border hidden sm:inline">|</span>
+          <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none" title="在 K 線圖上左鍵連點兩下也可切換">
+            十字游標: 開 (雙擊切換)
+          </span>
         </div>
 
         <!-- 右上角：均線與副圖參數設定按鈕 + 重置按鈕 -->
@@ -501,6 +505,7 @@
       bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
       chartMode: 'kline',       // 'kline' | 'intraday'
       paramDrawerOpen: false,
+      crosshairEnabled: true,
       // 深拷貝可自訂指標參數
       maConfigs: JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs)),
       vma1Period: DEFAULT_PARAMS.vma1Period,
@@ -1906,7 +1911,10 @@
 
     function setVisibleBars(bars) {
       if (state.chartMode !== 'kline') return;
-      state.visibleCount = Math.min(state.klineData.length, Math.max(30, bars));
+      state.visibleCount = Math.min(state.klineData.length || 360, Math.max(20, bars));
+      if (state.viewEndIndex < state.visibleCount) {
+        state.viewEndIndex = state.visibleCount;
+      }
       document.getElementById('chartTitleBadge').innerHTML =
         `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>日K線圖 · 檢視區間 (${state.visibleCount}交易日)`;
 
@@ -1924,6 +1932,25 @@
     function zoomChart(delta) {
       if (state.chartMode !== 'kline') return;
       setVisibleBars(state.visibleCount + delta);
+    }
+
+    function toggleCrosshair(clientX = null) {
+      state.crosshairEnabled = !state.crosshairEnabled;
+      const badge = document.getElementById('crosshairStatusBadge');
+      const tooltip = document.getElementById('crosshairTooltip');
+      if (state.crosshairEnabled) {
+        badge.className = 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none';
+        badge.textContent = '十字游標: 開 (雙擊切換)';
+        if (clientX !== null) {
+          document.getElementById('financialCanvas').dispatchEvent(new MouseEvent('mousemove', { clientX }));
+        }
+      } else {
+        badge.className = 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none';
+        badge.textContent = '十字游標: 關 (雙擊切換)';
+        state.hoverIndex = null;
+        tooltip.classList.add('hidden');
+        renderMainFinancialChart();
+      }
     }
 
     function bindEvents() {
@@ -1993,6 +2020,7 @@
       const tooltip = document.getElementById('crosshairTooltip');
 
       const handlePointerMove = (clientX) => {
+        if (!state.crosshairEnabled) return;
         const rect = mainCanvas.getBoundingClientRect();
         const padLeft = 12;
         const padRight = rect.width < 640 ? 54 : 68;
@@ -2070,6 +2098,18 @@
         tooltip.classList.add('hidden');
         renderMainFinancialChart();
       });
+      mainCanvas.addEventListener('dblclick', (e) => {
+        toggleCrosshair(e.clientX);
+      });
+      mainCanvas.addEventListener('wheel', (e) => {
+        if (state.chartMode !== 'kline' || !state.klineData.length) return;
+        e.preventDefault();
+        const step = Math.max(5, Math.round(state.visibleCount * 0.12));
+        zoomChart(e.deltaY < 0 ? -step : step);
+        if (state.crosshairEnabled) {
+          handlePointerMove(e.clientX);
+        }
+      }, { passive: false });
       mainCanvas.addEventListener('touchmove', (e) => {
         if (e.touches.length > 0) handlePointerMove(e.touches[0].clientX);
       }, { passive: true });
