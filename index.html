@@ -77,10 +77,10 @@
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col selection:bg-blue-500/30">
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-blue-500/30">
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
-  <header class="bg-terminal-panel border-b border-terminal-border px-3 py-2.5 lg:px-5 sticky top-0 z-30 shadow-lg">
+  <header class="bg-terminal-panel border-b border-terminal-border px-3 py-2 lg:px-4 sticky top-0 z-30 shadow-lg shrink-0">
     <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
       
       <!-- 左側：個股選單、即時報價與模式切換 -->
@@ -183,10 +183,10 @@
   </header>
 
   <!-- ==================== 2. 主視覺網格佈局 (左側 66% / 右側 34%) ==================== -->
-  <main class="flex-1 max-w-[1920px] w-full mx-auto p-2.5 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+  <main class="flex-1 lg:min-h-0 max-w-[1920px] w-full mx-auto p-2 lg:p-2.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:overflow-hidden">
     
     <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 (8/12 ≈ 66.7%) ==================== -->
-    <section class="lg:col-span-8 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+    <section class="lg:col-span-8 lg:h-full lg:min-h-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部圖表工具列 -->
       <div class="px-3.5 py-2 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] rounded-t-xl">
@@ -305,7 +305,7 @@
       </div>
 
       <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
-      <div id="chartContainer" class="relative w-full flex-1 min-h-[580px] sm:min-h-[630px] select-none cursor-crosshair bg-terminal-panel">
+      <div id="chartContainer" class="relative w-full flex-1 min-h-[480px] lg:min-h-0 select-none cursor-crosshair bg-terminal-panel">
         <canvas id="financialCanvas" class="block w-full h-full"></canvas>
         
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
@@ -328,11 +328,11 @@
     </section>
 
     <!-- ==================== 右側：籌碼面與基本面三率分析區 (4/12 ≈ 33.3%) ==================== -->
-    <aside class="lg:col-span-4 flex flex-col gap-3.5">
+    <aside class="lg:col-span-4 lg:h-full lg:min-h-0 flex flex-col gap-2.5">
 
       <!-- 3.1 三大法人買賣超 (三大法人同時顯示 + 買賣超均線) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl">
-        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3 shadow-xl flex-1 min-h-0 flex flex-col">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-rose-500"></span>
             <h2 class="font-bold text-sm text-white tracking-wide">三大法人買賣超 (張)</h2>
@@ -343,14 +343,14 @@
         </div>
 
         <!-- 頂部 3 欄摘要卡片：同時並列顯示外資、投信、自營商 -->
-        <div class="grid grid-cols-3 gap-2 mb-2.5 tabular-nums" id="institutionalCards">
+        <div class="grid grid-cols-3 gap-2 mb-2 tabular-nums shrink-0" id="institutionalCards">
           <!-- 由 JS 動態生成 -->
         </div>
 
         <!-- 整合式三大法人同框圖表 + 買賣超移動均線 -->
-        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2 flex-1 min-h-0 flex flex-col">
           <!-- 圖例開關與買賣超均線週期選擇 -->
-          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2 text-[11px]">
+          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 text-[11px] shrink-0">
             <!-- 三大法人獨立開關圖例 -->
             <div class="flex items-center gap-1.5">
               <button onclick="toggleInstSeries('foreign')" id="leg-inst-foreign" class="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 border border-rose-500/40 text-slate-200 transition-opacity">
@@ -379,19 +379,19 @@
           </div>
 
           <!-- 懸停即時數據列 -->
-          <div id="instHoverBar" class="text-[10px] font-mono text-slate-400 mb-1 h-4 flex items-center justify-between tabular-nums">
+          <div id="instHoverBar" class="text-[10px] font-mono text-slate-400 mb-1 h-4 flex items-center justify-between tabular-nums shrink-0">
             <span>近20日三大法人買賣超同框對比 (柱狀:各法人 / 折線:合計均線)</span>
           </div>
 
-          <div class="relative h-[155px] w-full cursor-crosshair">
+          <div class="relative flex-1 min-h-[110px] w-full cursor-crosshair">
             <canvas id="institutionalCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl">
-        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3 shadow-xl flex-1 min-h-0 flex flex-col">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-amber-400"></span>
             <h2 class="font-bold text-sm text-white tracking-wide">信用交易 (融資 / 融券)</h2>
@@ -402,28 +402,28 @@
         </div>
 
         <!-- 融資與融券雙欄獨立模組 -->
-        <div class="grid grid-cols-2 gap-2.5 mb-2.5 tabular-nums" id="marginCards">
+        <div class="grid grid-cols-2 gap-2 mb-2 tabular-nums shrink-0" id="marginCards">
           <!-- 由 JS 動態生成 -->
         </div>
 
         <!-- 近20日融資/融券餘額雙軸趨勢圖 -->
-        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
-          <div class="flex items-center justify-between text-[11px] mb-1">
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2 flex-1 min-h-0 flex flex-col">
+          <div class="flex items-center justify-between text-[11px] mb-1 shrink-0">
             <span id="marginHoverInfo" class="text-terminal-muted font-mono text-[10px]">近20日餘額變化 (懸停檢視)</span>
             <div class="flex items-center gap-2.5 font-mono text-[10px]">
               <span class="flex items-center gap-1 text-amber-400"><i class="w-2.5 h-0.5 inline-block bg-amber-400"></i>融資餘額</span>
               <span class="flex items-center gap-1 text-sky-400"><i class="w-2 h-2 inline-block bg-sky-400/70 rounded-xs"></i>融券餘額</span>
             </div>
           </div>
-          <div class="relative h-[120px] w-full cursor-crosshair">
+          <div class="relative flex-1 min-h-[95px] w-full cursor-crosshair">
             <canvas id="marginCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) -->
-      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3.5 shadow-xl flex-1 flex flex-col">
-        <div class="flex items-center justify-between border-b border-terminal-border pb-2 mb-2.5">
+      <div class="bg-terminal-panel border border-terminal-border rounded-xl p-3 shadow-xl flex-1 min-h-0 flex flex-col">
+        <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2 shrink-0">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             <h2 class="font-bold text-sm text-white tracking-wide">獲利能力三率 (近8季)</h2>
@@ -432,13 +432,13 @@
         </div>
 
         <!-- 最新一季三率數據卡片 -->
-        <div class="grid grid-cols-3 gap-2 mb-2.5 tabular-nums" id="marginRateCards">
+        <div class="grid grid-cols-3 gap-2 mb-2 tabular-nums shrink-0" id="marginRateCards">
           <!-- 由 JS 動態生成 -->
         </div>
 
         <!-- 三率走勢對比折線圖 -->
-        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5 flex-1 flex flex-col justify-between">
-          <div class="flex items-center justify-between text-[11px] mb-1">
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2 flex-1 min-h-0 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[11px] mb-1 shrink-0">
             <div class="flex items-center gap-2.5 font-mono text-[10px]">
               <span class="flex items-center gap-1 text-rose-400"><span class="w-2 h-2 rounded-full bg-rose-400"></span>毛利率</span>
               <span class="flex items-center gap-1 text-amber-400"><span class="w-2 h-2 rounded-full bg-amber-400"></span>營業利益率</span>
@@ -446,7 +446,7 @@
             </div>
             <span id="profitHoverInfo" class="text-[10px] font-mono text-slate-300">懸停查看各季</span>
           </div>
-          <div class="relative h-[135px] w-full cursor-crosshair">
+          <div class="relative flex-1 min-h-[100px] w-full cursor-crosshair">
             <canvas id="profitCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
