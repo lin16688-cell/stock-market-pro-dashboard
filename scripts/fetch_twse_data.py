@@ -441,8 +441,8 @@ def recent_quarters_roc(count: int = 12) -> list[tuple[int, int]]:
 
 
 def parse_mops_t163sb06(
-    roc_year: int, season: int, market_type: str, target_codes: set[str]
-) -> dict[str, dict[str, float]]:
+    roc_year: int, season: int, market_type: str, _target_codes: set[str] | None = None
+) -> dict[str, Any]:
     url = (
         "https://mopsov.twse.com.tw/mops/web/ajax_t163sb06"
         f"?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK={market_type}&year={roc_year}&season={season:02d}"
@@ -450,7 +450,7 @@ def parse_mops_t163sb06(
     html = http_get_text(url, timeout=25)
     if "查無" in html or "公司代號" not in html:
         return {}
-    out: dict[str, dict[str, float]] = {}
+    out: dict[str, Any] = {"_full": True}
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
         cells = [
             re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", c)).strip()
@@ -459,7 +459,7 @@ def parse_mops_t163sb06(
         if len(cells) < 7:
             continue
         code = cells[0].strip()
-        if code not in target_codes:
+        if not code or not code.isalnum() or code == "公司代號":
             continue
         rev = parse_num(cells[2])
         gm = parse_num(cells[3])
@@ -490,12 +490,12 @@ def fetch_quarterly_margins(
         q_key = f"{typek}_{roc_year}Q{season}"
         legacy_key = f"{roc_year}Q{season}"
         cached_q = cache.get(q_key) or (cache.get(legacy_key) if typek == "sii" else None)
-        if cached_q is not None and (roc_year, season) not in latest_two:
+        if cached_q is not None and cached_q.get("_full") and (roc_year, season) not in latest_two:
             cum_by_quarter[(roc_year, season)] = cached_q
             continue
 
         try:
-            parsed = parse_mops_t163sb06(roc_year, season, typek, target_codes)
+            parsed = parse_mops_t163sb06(roc_year, season, typek)
         except Exception as err:  # noqa: BLE001
             print(f"[WARN] MOPS {q_key}: {err}")
             parsed = cached_q or {}
@@ -512,7 +512,7 @@ def fetch_quarterly_margins(
             openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
             for row in openapi_rows:
                 code = str(row.get("公司代號", "")).strip()
-                if code not in target_codes:
+                if not code:
                     continue
                 y_val = parse_num(row.get("年度"))
                 s_val = parse_num(row.get("季別"))
@@ -682,7 +682,7 @@ def fetch_single_stock(
             pass
         return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         inst_future = pool.map(_fetch_inst, recent_40_dates)
         margin_future = pool.map(_fetch_margin, recent_20_dates)
         inst40 = [x for x in inst_future if x is not None]
