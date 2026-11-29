@@ -1,0 +1,4 @@
+bridge/on_demand_cache/
+bridge/*.log
+__pycache__/
+*.pyc

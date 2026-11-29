@@ -90,12 +90,16 @@
             TW
           </div>
           <div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <select id="stockSelector" class="bg-terminal-bg border border-terminal-border text-white font-bold text-base sm:text-lg rounded-md px-2 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer">
                 <option value="2330">2330 台積電</option>
                 <option value="2317">2317 鴻海</option>
                 <option value="2454">2454 聯發科</option>
               </select>
+              <div class="relative">
+                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-48 sm:w-56 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
+                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
+              </div>
               <span id="stockSectorBadge" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">上市 · 半導體</span>
             </div>
             <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-2">
@@ -488,6 +492,8 @@
     const state = {
       currentStockId: '2330',
       stockMeta: null,
+      marketDirectory: [],
+      marketByCode: {},
       liveQuote: null,
       bridgeStatus: null,
       bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
@@ -680,25 +686,70 @@
     async function loadStocksIndex() {
       try {
         const resp = await fetch('./data/stocks_index.json', { cache: 'no-store' });
-        if (!resp.ok) return;
-        const idx = await resp.json();
-        if (Array.isArray(idx.stocks) && idx.stocks.length) {
-          const sel = document.getElementById('stockSelector');
-          sel.innerHTML = idx.stocks.map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`).join('');
-          if (idx.stocks.some(s => s.code === state.currentStockId)) {
-            sel.value = state.currentStockId;
-          } else {
-            state.currentStockId = idx.stocks[0].code;
+        if (resp.ok) {
+          const idx = await resp.json();
+          if (Array.isArray(idx.stocks) && idx.stocks.length) {
+            const sel = document.getElementById('stockSelector');
+            sel.innerHTML = idx.stocks.map(s => `<option value="${s.code}">${s.code} ${s.name}</option>`).join('');
+            if (idx.stocks.some(s => s.code === state.currentStockId)) {
+              sel.value = state.currentStockId;
+            } else {
+              state.currentStockId = idx.stocks[0].code;
+            }
           }
         }
       } catch (err) {
         console.warn('無法載入 ./data/stocks_index.json:', err);
       }
+
+      for (const dirUrl of ['./data/market_directory.json', `${state.bridgeUrl}/api/directory`]) {
+        try {
+          const resp = await fetch(dirUrl, { cache: 'no-store' });
+          if (resp.ok) {
+            const dir = await resp.json();
+            if (Array.isArray(dir.stocks) && dir.stocks.length) {
+              state.marketDirectory = dir.stocks;
+              state.marketByCode = {};
+              dir.stocks.forEach(s => { state.marketByCode[s.code] = s; });
+              document.getElementById('marketSearchInput').placeholder = `搜尋全市場 (${dir.stocks.length} 檔上市櫃/ETF)`;
+              break;
+            }
+          }
+        } catch (_e) {}
+      }
     }
 
-    async function loadStockData(stockId) {
+    async function selectMarketStock(code, market, name) {
+      const sel = document.getElementById('stockSelector');
+      if (![...sel.options].some(o => o.value === code)) {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = `${code} ${name || code}`;
+        sel.appendChild(opt);
+      }
+      sel.value = code;
+      state.currentStockId = code;
+      document.getElementById('marketSearchResults').classList.add('hidden');
+      document.getElementById('marketSearchInput').value = '';
+      await loadStockData(code, market, name);
+      document.getElementById('timeSlider').value = 100;
+      updateHeaderAndSidePanels();
+      renderAllCharts();
+    }
+
+    async function loadStockData(stockId, marketHint = '', nameHint = '') {
+      const info = state.marketByCode[stockId] || {};
+      const market = marketHint || info.market || 'tse';
+      const name = nameHint || info.name || stockId;
+
+      document.getElementById('dataSourceText').textContent = `載入 ${stockId} ${name} 真實資料中...`;
+      fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
+
       let payload = null;
-      const urls = [`./data/${stockId}.json`, `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}`];
+      const urls = [
+        `./data/${stockId}.json`,
+        `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`
+      ];
       for (const u of urls) {
         try {
           const resp = await fetch(u, { cache: 'no-store' });
@@ -1879,6 +1930,48 @@
     }
 
     function bindEvents() {
+      // 全市場搜尋篩選
+      const searchInput = document.getElementById('marketSearchInput');
+      const searchBox = document.getElementById('marketSearchResults');
+      const renderSearchMatches = (qRaw) => {
+        const q = qRaw.trim().toUpperCase();
+        if (!q || !state.marketDirectory.length) {
+          searchBox.classList.add('hidden');
+          searchBox.innerHTML = '';
+          return;
+        }
+        const matches = state.marketDirectory
+          .filter(s => s.code.toUpperCase().includes(q) || s.name.toUpperCase().includes(q))
+          .slice(0, 12);
+        if (!matches.length) {
+          searchBox.innerHTML = '<div class="px-3 py-2 text-xs text-terminal-muted">找不到相符的上市櫃或 ETF 代號</div>';
+          searchBox.classList.remove('hidden');
+          return;
+        }
+        searchBox.innerHTML = matches.map(s => `
+          <button type="button" onclick="selectMarketStock('${s.code}', '${s.market}', '${s.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 text-left hover:bg-slate-800/80 flex items-center justify-between text-xs transition-colors">
+            <span><b class="font-mono text-white">${s.code}</b> <span class="text-slate-300 ml-1">${s.name}</span></span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '上櫃' : '上市'}</span>
+          </button>
+        `).join('');
+        searchBox.classList.remove('hidden');
+      };
+      searchInput.addEventListener('input', (e) => renderSearchMatches(e.target.value));
+      searchInput.addEventListener('focus', (e) => { if (e.target.value.trim()) renderSearchMatches(e.target.value); });
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const q = e.target.value.trim().toUpperCase();
+          const first = state.marketDirectory.find(s => s.code.toUpperCase() === q) ||
+            state.marketDirectory.find(s => s.code.toUpperCase().includes(q) || s.name.toUpperCase().includes(q));
+          if (first) selectMarketStock(first.code, first.market, first.name);
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!searchInput.contains(e.target) && !searchBox.contains(e.target)) {
+          searchBox.classList.add('hidden');
+        }
+      });
+
       // 個股切換
       document.getElementById('stockSelector').addEventListener('change', async (e) => {
         state.currentStockId = e.target.value;

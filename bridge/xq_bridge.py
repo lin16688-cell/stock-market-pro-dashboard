@@ -28,6 +28,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
+ON_DEMAND_CACHE_DIR = ROOT_DIR / "bridge" / "on_demand_cache"
 SSL_CTX = ssl._create_unverified_context()
 
 # ---------------------------------------------------------------------------
@@ -233,6 +234,24 @@ class LiveQuoteStore:
         }
         self.subscribers: set[threading.Condition] = set()
 
+    def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
+        market = "otc" if market == "otc" else "tse"
+        with self.lock:
+            for item in self.stocks:
+                if item["code"] == code:
+                    return item
+            entry = {"code": code, "name": name or code, "market": market}
+            self.stocks.append(entry)
+            self.intraday.setdefault(code, [])
+            if len(self.stocks) > 25:
+                removed = self.stocks.pop(3)
+                self.intraday.pop(removed["code"], None)
+            return entry
+
+    def get_stocks(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return list(self.stocks)
+
     def notify(self) -> None:
         with self.lock:
             subs = list(self.subscribers)
@@ -322,7 +341,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 
                 if dde_client.hconv:
                     fetched_any = False
-                    for stock in store.stocks:
+                    for stock in store.get_stocks():
                         code = stock["code"]
                         suffix = "TWO" if stock.get("market") == "otc" else "TW"
                         prefix = f"{code}.{suffix}"
@@ -397,7 +416,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     try:
                         ex_list = "|".join(
                             f"{'otc' if s.get('market') == 'otc' else 'tse'}_{s['code']}.tw"
-                            for s in store.stocks
+                            for s in store.get_stocks()
                         )
                         url = (
                             "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
@@ -515,17 +534,58 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json({"code": code, "intraday": self.store.intraday_for(code)})
             return
 
-        if parsed.path == "/api/historical":
+        if parsed.path == "/api/directory":
+            dir_file = ROOT_DIR / "data" / "market_directory.json"
+            if dir_file.exists():
+                self._send_json(json.loads(dir_file.read_text(encoding="utf-8")))
+            else:
+                self._send_json({"count": 0, "stocks": []})
+            return
+
+        if parsed.path == "/api/subscribe":
             qs = urllib.parse.parse_qs(parsed.query)
             code = qs.get("code", [""])[0].strip()
+            market = qs.get("market", ["tse"])[0].strip()
+            name = qs.get("name", [""])[0].strip()
             if not code or not code.isalnum():
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
-            data_file = ROOT_DIR / "data" / f"{code}.json"
-            if not data_file.exists():
-                self._send_json({"error": f"No historical data for {code}"}, status=404)
+            entry = self.store.ensure_subscribed(code, market, name)
+            self._send_json({"ok": True, "subscribed": entry})
+            return
+
+        if parsed.path == "/api/historical":
+            qs = urllib.parse.parse_qs(parsed.query)
+            code = qs.get("code", [""])[0].strip()
+            market = qs.get("market", ["tse"])[0].strip()
+            name = qs.get("name", [""])[0].strip()
+            if not code or not code.isalnum():
+                self._send_json({"error": "Invalid stock code"}, status=400)
                 return
-            self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
+            self.store.ensure_subscribed(code, market, name)
+
+            data_file = ROOT_DIR / "data" / f"{code}.json"
+            cache_file = ON_DEMAND_CACHE_DIR / f"{code}.json"
+            if data_file.exists():
+                self._send_json(json.loads(data_file.read_text(encoding="utf-8")))
+                return
+            if cache_file.exists():
+                self._send_json(json.loads(cache_file.read_text(encoding="utf-8")))
+                return
+
+            try:
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from fetch_twse_data import fetch_single_stock
+
+                payload = fetch_single_stock(
+                    code=code,
+                    market=market,
+                    name=name,
+                    cache_dir=ON_DEMAND_CACHE_DIR,
+                )
+                self._send_json(payload)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
             return
 
         if parsed.path == "/api/stream":

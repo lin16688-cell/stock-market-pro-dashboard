@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Fetch real Taiwan stock historical K-line, institutional, margin, valuation, and
-quarterly profitability data from TWSE and MOPS public endpoints.
+quarterly profitability data from TWSE, TPEx, and MOPS public endpoints.
 
-Outputs static JSON files under `data/` for GitHub Pages and local dashboard consumption.
+Supports:
+1. Full-market directory generation (`data/market_directory.json`) covering all TWSE & TPEx stocks/ETFs.
+2. Pre-fetching configured watchlist stocks (`config/stocks.json`) into `data/<code>.json`.
+3. On-demand single-stock fetching (`fetch_single_stock`) for any TSE or OTC symbol.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import json
 import re
 import ssl
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -22,6 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
 DATA_DIR = ROOT_DIR / "data"
 MOPS_CACHE_PATH = DATA_DIR / "mops_cache.json"
+DIRECTORY_PATH = DATA_DIR / "market_directory.json"
 
 SSL_CTX = ssl._create_unverified_context()
 HEADERS = {
@@ -42,7 +46,7 @@ def http_get_text(url: str, timeout: int = 20, retries: int = 3) -> str:
                 return resp.read().decode("utf-8", errors="replace")
         except Exception as err:  # noqa: BLE001
             last_err = err
-            time.sleep(1.0 * (attempt + 1))
+            time.sleep(0.8 * (attempt + 1))
     raise RuntimeError(f"Failed GET {url}: {last_err}")
 
 
@@ -82,8 +86,57 @@ def month_range_back(months: int) -> list[dt.date]:
     return result
 
 
+# ---------------------------------------------------------------------------
+# Full-market directory (TWSE + TPEx)
+# ---------------------------------------------------------------------------
+def build_market_directory() -> list[dict[str, str]]:
+    """Fetch all listed (TWSE) and OTC (TPEx) stocks & ETFs in 2 requests."""
+    items_by_code: dict[str, dict[str, str]] = {}
+
+    try:
+        twse_rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+        for row in twse_rows:
+            code = str(row.get("Code", "")).strip()
+            name = str(row.get("Name", "")).strip()
+            if code and name:
+                items_by_code[code] = {"code": code, "name": name, "market": "tse"}
+    except Exception as err:  # noqa: BLE001
+        print(f"[WARN] TWSE STOCK_DAY_ALL: {err}")
+
+    try:
+        tpex_rows = http_get_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes")
+        for row in tpex_rows:
+            code = str(row.get("SecuritiesCompanyCode", "")).strip()
+            name = str(row.get("CompanyName", "")).strip()
+            if code and name and code not in items_by_code:
+                items_by_code[code] = {"code": code, "name": name, "market": "otc"}
+    except Exception as err:  # noqa: BLE001
+        print(f"[WARN] TPEX mainboard_quotes: {err}")
+
+    directory = sorted(items_by_code.values(), key=lambda x: x["code"])
+    if directory:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+        DIRECTORY_PATH.write_text(
+            json.dumps(
+                {
+                    "updatedAt": now_iso,
+                    "source": "TWSE STOCK_DAY_ALL + TPEx mainboard_quotes",
+                    "count": len(directory),
+                    "stocks": directory,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        print(f"Wrote data/market_directory.json ({len(directory)} stocks/ETFs)")
+    return directory
+
+
+# ---------------------------------------------------------------------------
+# Daily K-line bars (TSE & OTC)
+# ---------------------------------------------------------------------------
 def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
-    """Fetch >= 360 daily bars from TWSE STOCK_DAY."""
     bars_by_date: dict[str, dict[str, Any]] = {}
     for month_dt in month_range_back(months):
         ymd = month_dt.strftime("%Y%m%d")
@@ -95,10 +148,10 @@ def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
             payload = http_get_json(url)
         except Exception as err:  # noqa: BLE001
             print(f"[WARN] STOCK_DAY {code} {ymd}: {err}")
-            time.sleep(0.5)
+            time.sleep(0.4)
             continue
         if payload.get("stat") != "OK":
-            time.sleep(0.3)
+            time.sleep(0.25)
             continue
 
         for row in payload.get("data", []):
@@ -120,10 +173,10 @@ def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
                 "high": high_p,
                 "low": low_p,
                 "close": close_p,
-                "volume": int(round(shares / 1000.0)),  # 張
+                "volume": int(round(shares / 1000.0)),
                 "amount": int(round(amount or 0)),
             }
-        time.sleep(0.35)
+        time.sleep(0.3)
 
     sorted_dates = sorted(bars_by_date.keys())
     bars = [bars_by_date[d] for d in sorted_dates][-360:]
@@ -132,6 +185,60 @@ def fetch_stock_day_twse(code: str, months: int = 19) -> list[dict[str, Any]]:
     return bars
 
 
+def fetch_stock_day_tpex(code: str, months: int = 19) -> list[dict[str, Any]]:
+    bars_by_date: dict[str, dict[str, Any]] = {}
+    for month_dt in month_range_back(months):
+        d_str = month_dt.strftime("%Y/%m/01")
+        url = (
+            "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
+            f"?code={urllib.parse.quote(code)}&date={urllib.parse.quote(d_str)}&response=json"
+        )
+        try:
+            payload = http_get_json(url)
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] TPEX tradingStock {code} {d_str}: {err}")
+            time.sleep(0.4)
+            continue
+        if str(payload.get("stat", "")).lower() != "ok":
+            time.sleep(0.25)
+            continue
+        tables = payload.get("tables", [])
+        if not tables:
+            continue
+        for row in tables[0].get("data", []):
+            if len(row) < 7:
+                continue
+            west_date = roc_date_to_west(row[0])
+            lots = parse_num(row[1])
+            amt_k = parse_num(row[2])
+            open_p = parse_num(row[3])
+            high_p = parse_num(row[4])
+            low_p = parse_num(row[5])
+            close_p = parse_num(row[6])
+            if None in (lots, open_p, high_p, low_p, close_p):
+                continue
+            bars_by_date[west_date] = {
+                "date": west_date,
+                "shortDate": west_date[5:],
+                "open": open_p,
+                "high": high_p,
+                "low": low_p,
+                "close": close_p,
+                "volume": int(round(lots)),
+                "amount": int(round((amt_k or 0) * 1000)),
+            }
+        time.sleep(0.3)
+
+    sorted_dates = sorted(bars_by_date.keys())
+    bars = [bars_by_date[d] for d in sorted_dates][-360:]
+    for i, bar in enumerate(bars):
+        bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
+    return bars
+
+
+# ---------------------------------------------------------------------------
+# Institutional & Margin (TSE & OTC)
+# ---------------------------------------------------------------------------
 def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
     url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={ymd}&selectType=ALL&response=json"
     payload = http_get_json(url)
@@ -168,6 +275,36 @@ def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, A
     return out
 
 
+def fetch_tpex_inst_by_date(date_slash: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    url = (
+        "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
+        f"?type=Daily&sect=EW&date={urllib.parse.quote(date_slash)}&response=json"
+    )
+    payload = http_get_json(url)
+    if str(payload.get("stat", "")).lower() != "ok":
+        return {}
+    tables = payload.get("tables", [])
+    if not tables:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for row in tables[0].get("data", []):
+        if len(row) < 24:
+            continue
+        code = str(row[0]).strip()
+        if code not in target_codes:
+            continue
+        foreign_lots = int(round((parse_num(row[10]) or 0.0) / 1000.0))
+        trust_lots = int(round((parse_num(row[13]) or 0.0) / 1000.0))
+        dealer_lots = int(round((parse_num(row[22]) or 0.0) / 1000.0))
+        out[code] = {
+            "foreign": foreign_lots,
+            "trust": trust_lots,
+            "dealer": dealer_lots,
+            "total": foreign_lots + trust_lots + dealer_lots,
+        }
+    return out
+
+
 def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
     url = f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={ymd}&selectType=ALL&response=json"
     payload = http_get_json(url)
@@ -176,9 +313,8 @@ def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[s
     tables = payload.get("tables", [])
     if len(tables) < 2:
         return {}
-    rows = tables[1].get("data", [])
     out: dict[str, dict[str, Any]] = {}
-    for row in rows:
+    for row in tables[1].get("data", []):
         if len(row) < 14:
             continue
         code = str(row[0]).strip()
@@ -199,6 +335,39 @@ def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[s
     return out
 
 
+def fetch_tpex_margin_by_date(date_slash: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    url = (
+        "https://www.tpex.org.tw/www/zh-tw/margin/balance"
+        f"?date={urllib.parse.quote(date_slash)}&response=json"
+    )
+    payload = http_get_json(url)
+    if str(payload.get("stat", "")).lower() != "ok":
+        return {}
+    tables = payload.get("tables", [])
+    if not tables:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for row in tables[0].get("data", []):
+        if len(row) < 15:
+            continue
+        code = str(row[0]).strip()
+        if code not in target_codes:
+            continue
+        m_prev = int(round(parse_num(row[2]) or 0))
+        m_bal = int(round(parse_num(row[6]) or 0))
+        m_limit = int(round(parse_num(row[9]) or 0))
+        s_prev = int(round(parse_num(row[10]) or 0))
+        s_bal = int(round(parse_num(row[14]) or 0))
+        out[code] = {
+            "marginBal": m_bal,
+            "marginChange": m_bal - m_prev,
+            "marginLimit": m_limit,
+            "shortBal": s_bal,
+            "shortChange": s_bal - s_prev,
+        }
+    return out
+
+
 def fetch_bwibbu_latest(dates_desc: list[str], target_codes: set[str]) -> dict[str, dict[str, Any]]:
     for date_str in dates_desc[:5]:
         ymd = date_str.replace("/", "")
@@ -206,7 +375,7 @@ def fetch_bwibbu_latest(dates_desc: list[str], target_codes: set[str]) -> dict[s
         try:
             payload = http_get_json(url)
         except Exception:  # noqa: BLE001
-            time.sleep(0.4)
+            time.sleep(0.3)
             continue
         if payload.get("stat") != "OK":
             continue
@@ -231,8 +400,31 @@ def fetch_bwibbu_latest(dates_desc: list[str], target_codes: set[str]) -> dict[s
     return {}
 
 
-def recent_quarters_roc(count: int = 11) -> list[tuple[int, int]]:
-    """Return list of (roc_year, season) ordered oldest->newest up to current calendar quarter."""
+def fetch_tpex_peratio(target_codes: set[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        rows = http_get_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")
+        for row in rows:
+            code = str(row.get("SecuritiesCompanyCode", "")).strip()
+            if code not in target_codes:
+                continue
+            pe_val = parse_num(row.get("PriceEarningRatio"))
+            y_val = parse_num(row.get("YieldRatio"))
+            pb_val = parse_num(row.get("PriceBookRatio"))
+            out[code] = {
+                "pe": f"{pe_val:.1f}x" if pe_val is not None and pe_val > 0 else "-",
+                "yieldRate": f"{y_val:.2f}%" if y_val is not None else "-",
+                "pb": f"{pb_val:.2f}x" if pb_val is not None else "-",
+            }
+    except Exception as err:  # noqa: BLE001
+        print(f"[WARN] TPEX peratio: {err}")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# MOPS Quarterly Profitability 3 Ratios (sii & otc)
+# ---------------------------------------------------------------------------
+def recent_quarters_roc(count: int = 12) -> list[tuple[int, int]]:
     today = dt.date.today()
     cur_roc_year = today.year - 1911
     cur_season = (today.month - 1) // 3 + 1
@@ -248,10 +440,12 @@ def recent_quarters_roc(count: int = 11) -> list[tuple[int, int]]:
     return quarters
 
 
-def parse_mops_t163sb06(roc_year: int, season: int, target_codes: set[str]) -> dict[str, dict[str, float]]:
+def parse_mops_t163sb06(
+    roc_year: int, season: int, market_type: str, target_codes: set[str]
+) -> dict[str, dict[str, float]]:
     url = (
         "https://mopsov.twse.com.tw/mops/web/ajax_t163sb06"
-        f"?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK=sii&year={roc_year}&season={season:02d}"
+        f"?encodeURIComponent=1&step=1&firstin=1&off=1&TYPEK={market_type}&year={roc_year}&season={season:02d}"
     )
     html = http_get_text(url, timeout=25)
     if "查無" in html or "公司代號" not in html:
@@ -273,17 +467,14 @@ def parse_mops_t163sb06(roc_year: int, season: int, target_codes: set[str]) -> d
         nm = parse_num(cells[6])
         if None in (rev, gm, om, nm):
             continue
-        out[code] = {
-            "rev": rev,
-            "grossCum": gm,
-            "opCum": om,
-            "netCum": nm,
-        }
+        out[code] = {"rev": rev, "grossCum": gm, "opCum": om, "netCum": nm}
     return out
 
 
-def fetch_quarterly_margins(target_codes: set[str]) -> dict[str, dict[str, Any]]:
-    """Fetch standalone quarterly gross/operating/net margins for latest 8 available quarters."""
+def fetch_quarterly_margins(
+    target_codes: set[str], market: str = "tse"
+) -> dict[str, dict[str, Any]]:
+    typek = "otc" if market == "otc" else "sii"
     cache: dict[str, Any] = {}
     if MOPS_CACHE_PATH.exists():
         try:
@@ -296,59 +487,53 @@ def fetch_quarterly_margins(target_codes: set[str]) -> dict[str, dict[str, Any]]
     cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
 
     for roc_year, season in q_list:
-        q_key = f"{roc_year}Q{season}"
-        cached_q = cache.get(q_key)
-        if (
-            cached_q
-            and (roc_year, season) not in latest_two
-            and all(code in cached_q for code in target_codes)
-        ):
+        q_key = f"{typek}_{roc_year}Q{season}"
+        legacy_key = f"{roc_year}Q{season}"
+        cached_q = cache.get(q_key) or (cache.get(legacy_key) if typek == "sii" else None)
+        if cached_q is not None and (roc_year, season) not in latest_two:
             cum_by_quarter[(roc_year, season)] = cached_q
             continue
 
         try:
-            parsed = parse_mops_t163sb06(roc_year, season, target_codes)
+            parsed = parse_mops_t163sb06(roc_year, season, typek, target_codes)
         except Exception as err:  # noqa: BLE001
             print(f"[WARN] MOPS {q_key}: {err}")
             parsed = cached_q or {}
 
         if parsed:
-            cache[q_key] = parsed
-            cum_by_quarter[(roc_year, season)] = parsed
-        time.sleep(0.5)
+            merged = dict(cached_q or {})
+            merged.update(parsed)
+            cache[q_key] = merged
+            cum_by_quarter[(roc_year, season)] = merged
+        time.sleep(0.4)
 
-    # Also merge latest snapshot from TWSE OpenAPI t187ap17_L in case it's fresher
-    try:
-        openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
-        for row in openapi_rows:
-            code = str(row.get("公司代號", "")).strip()
-            if code not in target_codes:
-                continue
-            y_val = parse_num(row.get("年度"))
-            s_val = parse_num(row.get("季別"))
-            rev = parse_num(row.get("營業收入(百萬元)"))
-            gm = parse_num(row.get("毛利率(%)(營業毛利)/(營業收入)"))
-            om = parse_num(row.get("營業利益率(%)(營業利益)/(營業收入)"))
-            nm = parse_num(row.get("稅後純益率(%)(稅後純益)/(營業收入)"))
-            if None not in (y_val, s_val, rev, gm, om, nm):
-                ry, sn = int(y_val), int(s_val)
-                q_key = f"{ry}Q{sn}"
-                cum_by_quarter.setdefault((ry, sn), {})[code] = {
-                    "rev": rev,
-                    "grossCum": gm,
-                    "opCum": om,
-                    "netCum": nm,
-                }
-                cache.setdefault(q_key, {})[code] = cum_by_quarter[(ry, sn)][code]
-    except Exception as err:  # noqa: BLE001
-        print(f"[WARN] OpenAPI t187ap17_L: {err}")
+    if typek == "sii":
+        try:
+            openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
+            for row in openapi_rows:
+                code = str(row.get("公司代號", "")).strip()
+                if code not in target_codes:
+                    continue
+                y_val = parse_num(row.get("年度"))
+                s_val = parse_num(row.get("季別"))
+                rev = parse_num(row.get("營業收入(百萬元)"))
+                gm = parse_num(row.get("毛利率(%)(營業毛利)/(營業收入)"))
+                om = parse_num(row.get("營業利益率(%)(營業利益)/(營業收入)"))
+                nm = parse_num(row.get("稅後純益率(%)(稅後純益)/(營業收入)"))
+                if None not in (y_val, s_val, rev, gm, om, nm):
+                    ry, sn = int(y_val), int(s_val)
+                    q_key = f"sii_{ry}Q{sn}"
+                    entry = {"rev": rev, "grossCum": gm, "opCum": om, "netCum": nm}
+                    cum_by_quarter.setdefault((ry, sn), {})[code] = entry
+                    cache.setdefault(q_key, {})[code] = entry
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] OpenAPI t187ap17_L: {err}")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
 
     result: dict[str, dict[str, Any]] = {}
     sorted_qs = sorted(cum_by_quarter.keys())
-
     for code in target_codes:
         quarters: list[str] = []
         gross_list: list[float] = []
@@ -389,6 +574,166 @@ def fetch_quarterly_margins(target_codes: set[str]) -> dict[str, dict[str, Any]]
     return result
 
 
+# ---------------------------------------------------------------------------
+# On-demand single-stock fetch (used by Bridge for ANY stock in Taiwan)
+# ---------------------------------------------------------------------------
+def fetch_single_stock(
+    code: str,
+    market: str = "tse",
+    name: str = "",
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Fetch complete real historical, institutional, margin, and quarterly data for one stock."""
+    market = "otc" if market == "otc" else "tse"
+    target_codes = {code}
+
+    # Parallelize monthly K-line requests
+    def _fetch_month_bar(month_dt: dt.date) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        if market == "otc":
+            d_str = month_dt.strftime("%Y/%m/01")
+            url = (
+                "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
+                f"?code={urllib.parse.quote(code)}&date={urllib.parse.quote(d_str)}&response=json"
+            )
+            try:
+                payload = http_get_json(url, timeout=12)
+                if str(payload.get("stat", "")).lower() == "ok" and payload.get("tables"):
+                    for row in payload["tables"][0].get("data", []):
+                        if len(row) < 7:
+                            continue
+                        west_date = roc_date_to_west(row[0])
+                        lots = parse_num(row[1])
+                        amt_k = parse_num(row[2])
+                        o, h, l, c = parse_num(row[3]), parse_num(row[4]), parse_num(row[5]), parse_num(row[6])
+                        if None in (lots, o, h, l, c):
+                            continue
+                        out.append({
+                            "date": west_date, "shortDate": west_date[5:],
+                            "open": o, "high": h, "low": l, "close": c,
+                            "volume": int(round(lots)), "amount": int(round((amt_k or 0) * 1000)),
+                        })
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            ymd = month_dt.strftime("%Y%m%d")
+            url = (
+                "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+                f"?date={ymd}&stockNo={urllib.parse.quote(code)}&response=json"
+            )
+            try:
+                payload = http_get_json(url, timeout=12)
+                if payload.get("stat") == "OK":
+                    for row in payload.get("data", []):
+                        if len(row) < 8:
+                            continue
+                        west_date = roc_date_to_west(row[0])
+                        shares = parse_num(row[1])
+                        amt = parse_num(row[2])
+                        o, h, l, c = parse_num(row[3]), parse_num(row[4]), parse_num(row[5]), parse_num(row[6])
+                        if None in (shares, o, h, l, c):
+                            continue
+                        out.append({
+                            "date": west_date, "shortDate": west_date[5:],
+                            "open": o, "high": h, "low": l, "close": c,
+                            "volume": int(round(shares / 1000.0)), "amount": int(round(amt or 0)),
+                        })
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
+    bars_by_date: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for month_rows in pool.map(_fetch_month_bar, month_range_back(19)):
+            for b in month_rows:
+                bars_by_date[b["date"]] = b
+
+    bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())][-360:]
+    for i, bar in enumerate(bars):
+        bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
+
+    sorted_dates_desc = sorted([b["date"] for b in bars], reverse=True)
+    recent_40_dates = sorted(sorted_dates_desc[:40])
+    recent_20_dates = sorted(sorted_dates_desc[:20])
+
+    def _fetch_inst(d_str: str) -> dict[str, Any] | None:
+        try:
+            day_res = (
+                fetch_tpex_inst_by_date(d_str, target_codes)
+                if market == "otc"
+                else fetch_t86_by_date(d_str.replace("/", ""), target_codes)
+            )
+            if code in day_res:
+                return {"date": d_str[5:], "fullDate": d_str, **day_res[code]}
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _fetch_margin(d_str: str) -> dict[str, Any] | None:
+        try:
+            day_res = (
+                fetch_tpex_margin_by_date(d_str, target_codes)
+                if market == "otc"
+                else fetch_mi_margn_by_date(d_str.replace("/", ""), target_codes)
+            )
+            if code in day_res:
+                return {"date": d_str[5:], "fullDate": d_str, **day_res[code]}
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        inst_future = pool.map(_fetch_inst, recent_40_dates)
+        margin_future = pool.map(_fetch_margin, recent_20_dates)
+        inst40 = [x for x in inst_future if x is not None]
+        margin20 = [x for x in margin_future if x is not None]
+
+    val_map = (
+        fetch_tpex_peratio(target_codes)
+        if market == "otc"
+        else fetch_bwibbu_latest(sorted_dates_desc, target_codes)
+    )
+    val_info = val_map.get(code, {})
+    q_info = fetch_quarterly_margins(target_codes, market=market).get(
+        code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
+    )
+
+    latest_m = margin20[-1] if margin20 else {}
+    now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+    sector_label = "上櫃 · TPEx" if market == "otc" else "上市 · TWSE"
+
+    payload = {
+        "meta": {
+            "code": code,
+            "name": name or code,
+            "market": market,
+            "sector": sector_label,
+            "enName": f"{code} · {name or code}",
+            "pe": val_info.get("pe", "-"),
+            "yieldRate": val_info.get("yieldRate", "-"),
+            "pb": val_info.get("pb", "-"),
+            "marginLimit": latest_m.get("marginLimit", 0),
+            "marginBalance": latest_m.get("marginBal", 0),
+            "marginChange": latest_m.get("marginChange", 0),
+            "shortBalance": latest_m.get("shortBal", 0),
+            "shortChange": latest_m.get("shortChange", 0),
+            **q_info,
+            "source": "TPEx / MOPS 公開資料" if market == "otc" else "TWSE / MOPS 公開資料",
+            "updatedAt": now_iso,
+        },
+        "klineData": bars,
+        "inst40Data": inst40,
+        "margin20Data": margin20,
+    }
+
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (cache_dir / f"{code}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    return payload
+
+
 def load_existing_stock_data(code: str) -> dict[str, Any]:
     path = DATA_DIR / f"{code}.json"
     if not path.exists():
@@ -400,18 +745,23 @@ def load_existing_stock_data(code: str) -> dict[str, Any]:
 
 
 def main() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    build_market_directory()
+
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     stocks: list[dict[str, Any]] = cfg["stocks"]
     target_codes = {s["code"] for s in stocks}
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Fetch daily K-line bars per stock
     bars_map: dict[str, list[dict[str, Any]]] = {}
     all_dates: set[str] = set()
     for stock in stocks:
         code = stock["code"]
         print(f"Fetching STOCK_DAY for {code} ({stock['name']})...")
-        bars = fetch_stock_day_twse(code)
+        bars = (
+            fetch_stock_day_tpex(code)
+            if stock.get("market") == "otc"
+            else fetch_stock_day_twse(code)
+        )
         bars_map[code] = bars
         for b in bars:
             all_dates.add(b["date"])
@@ -421,7 +771,6 @@ def main() -> None:
     recent_40_dates = sorted(sorted_dates_desc[:40])
     recent_20_dates = sorted(sorted_dates_desc[:20])
 
-    # Load existing cached institutional/margin dates per stock to avoid redundant queries
     existing_map = {code: load_existing_stock_data(code) for code in target_codes}
     inst_by_code_date: dict[str, dict[str, dict[str, Any]]] = {}
     margin_by_code_date: dict[str, dict[str, dict[str, Any]]] = {}
@@ -430,7 +779,6 @@ def main() -> None:
         inst_by_code_date[code] = {d["fullDate"]: d for d in ex.get("inst40Data", [])}
         margin_by_code_date[code] = {d["fullDate"]: d for d in ex.get("margin20Data", [])}
 
-    # 2. Fetch T86 (institutional) for missing dates among recent 40 trading days
     for d_str in recent_40_dates:
         if all(d_str in inst_by_code_date[c] for c in target_codes):
             continue
@@ -442,14 +790,9 @@ def main() -> None:
             print(f"[WARN] T86 {ymd}: {err}")
             day_res = {}
         for code, val in day_res.items():
-            inst_by_code_date[code][d_str] = {
-                "date": d_str[5:],
-                "fullDate": d_str,
-                **val,
-            }
-        time.sleep(0.35)
+            inst_by_code_date[code][d_str] = {"date": d_str[5:], "fullDate": d_str, **val}
+        time.sleep(0.3)
 
-    # 3. Fetch MI_MARGN for missing dates among recent 20 trading days
     for d_str in recent_20_dates:
         if all(d_str in margin_by_code_date[c] for c in target_codes):
             continue
@@ -461,33 +804,20 @@ def main() -> None:
             print(f"[WARN] MI_MARGN {ymd}: {err}")
             day_res = {}
         for code, val in day_res.items():
-            margin_by_code_date[code][d_str] = {
-                "date": d_str[5:],
-                "fullDate": d_str,
-                **val,
-            }
-        time.sleep(0.35)
+            margin_by_code_date[code][d_str] = {"date": d_str[5:], "fullDate": d_str, **val}
+        time.sleep(0.3)
 
-    # 4. Fetch latest PE & Dividend Yield (BWIBBU_d)
     print("Fetching BWIBBU_d (PE & Dividend Yield)...")
     bwibbu = fetch_bwibbu_latest(sorted_dates_desc, target_codes)
 
-    # 5. Fetch 8-quarter profitability ratios (MOPS t163sb06 + OpenAPI t187ap17_L)
     print("Fetching MOPS quarterly profitability ratios...")
-    margins_map = fetch_quarterly_margins(target_codes)
+    margins_map = fetch_quarterly_margins(target_codes, market="tse")
 
-    # 6. Write JSON files
     now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
     for stock in stocks:
         code = stock["code"]
-        inst40 = [
-            inst_by_code_date[code][d]
-            for d in sorted(inst_by_code_date[code].keys())
-        ][-40:]
-        margin20 = [
-            margin_by_code_date[code][d]
-            for d in sorted(margin_by_code_date[code].keys())
-        ][-20:]
+        inst40 = [inst_by_code_date[code][d] for d in sorted(inst_by_code_date[code].keys())][-40:]
+        margin20 = [margin_by_code_date[code][d] for d in sorted(margin_by_code_date[code].keys())][-20:]
         latest_m = margin20[-1] if margin20 else {}
         val_info = bwibbu.get(code, {})
         q_info = margins_map.get(
