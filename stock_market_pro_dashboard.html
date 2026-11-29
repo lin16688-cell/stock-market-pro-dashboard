@@ -1162,6 +1162,7 @@
         data = state.intradayData;
       }
       if (!data.length) {
+        document.getElementById('mainLegend').innerHTML = '<span class="text-terminal-muted">尚無圖表數值</span>';
         ctx.fillStyle = '#94a3b8';
         ctx.font = '13px "Noto Sans TC", sans-serif';
         ctx.textAlign = 'center';
