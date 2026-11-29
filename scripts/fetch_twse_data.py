@@ -239,7 +239,7 @@ def fetch_stock_day_tpex(code: str, months: int = 19) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Institutional & Margin (TSE & OTC)
 # ---------------------------------------------------------------------------
-def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+def fetch_t86_by_date(ymd: str, target_codes: set[str] | None) -> dict[str, dict[str, Any]]:
     url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={ymd}&selectType=ALL&response=json"
     payload = http_get_json(url)
     if payload.get("stat") != "OK":
@@ -256,7 +256,7 @@ def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, A
     out: dict[str, dict[str, Any]] = {}
     for row in payload.get("data", []):
         code = str(row[0]).strip()
-        if code not in target_codes:
+        if target_codes is not None and code not in target_codes:
             continue
         foreign_shares = col_val(row, "外陸資買賣超股數(不含外資自營商)") + col_val(
             row, "外資自營商買賣超股數"
@@ -275,7 +275,7 @@ def fetch_t86_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, A
     return out
 
 
-def fetch_tpex_inst_by_date(date_slash: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+def fetch_tpex_inst_by_date(date_slash: str, target_codes: set[str] | None) -> dict[str, dict[str, Any]]:
     url = (
         "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
         f"?type=Daily&sect=EW&date={urllib.parse.quote(date_slash)}&response=json"
@@ -291,7 +291,7 @@ def fetch_tpex_inst_by_date(date_slash: str, target_codes: set[str]) -> dict[str
         if len(row) < 24:
             continue
         code = str(row[0]).strip()
-        if code not in target_codes:
+        if target_codes is not None and code not in target_codes:
             continue
         foreign_lots = int(round((parse_num(row[10]) or 0.0) / 1000.0))
         trust_lots = int(round((parse_num(row[13]) or 0.0) / 1000.0))
@@ -305,7 +305,7 @@ def fetch_tpex_inst_by_date(date_slash: str, target_codes: set[str]) -> dict[str
     return out
 
 
-def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+def fetch_mi_margn_by_date(ymd: str, target_codes: set[str] | None) -> dict[str, dict[str, Any]]:
     url = f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={ymd}&selectType=ALL&response=json"
     payload = http_get_json(url)
     if payload.get("stat") != "OK":
@@ -318,7 +318,7 @@ def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[s
         if len(row) < 14:
             continue
         code = str(row[0]).strip()
-        if code not in target_codes:
+        if target_codes is not None and code not in target_codes:
             continue
         m_prev = int(round(parse_num(row[5]) or 0))
         m_bal = int(round(parse_num(row[6]) or 0))
@@ -335,7 +335,7 @@ def fetch_mi_margn_by_date(ymd: str, target_codes: set[str]) -> dict[str, dict[s
     return out
 
 
-def fetch_tpex_margin_by_date(date_slash: str, target_codes: set[str]) -> dict[str, dict[str, Any]]:
+def fetch_tpex_margin_by_date(date_slash: str, target_codes: set[str] | None) -> dict[str, dict[str, Any]]:
     url = (
         "https://www.tpex.org.tw/www/zh-tw/margin/balance"
         f"?date={urllib.parse.quote(date_slash)}&response=json"
@@ -351,7 +351,7 @@ def fetch_tpex_margin_by_date(date_slash: str, target_codes: set[str]) -> dict[s
         if len(row) < 15:
             continue
         code = str(row[0]).strip()
-        if code not in target_codes:
+        if target_codes is not None and code not in target_codes:
             continue
         m_prev = int(round(parse_num(row[2]) or 0))
         m_bal = int(round(parse_num(row[6]) or 0))
@@ -577,123 +577,157 @@ def fetch_quarterly_margins(
 # ---------------------------------------------------------------------------
 # On-demand single-stock fetch (used by Bridge for ANY stock in Taiwan)
 # ---------------------------------------------------------------------------
+def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
+    """Fetch 360+ trading days of real OHLCV in 1 request via Yahoo Finance."""
+    suffix = "TWO" if market == "otc" else "TW"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range=2y&interval=1d"
+    payload = http_get_json(url, timeout=12)
+    result = (payload.get("chart", {}).get("result") or [None])[0]
+    if not result:
+        return []
+    timestamps = result.get("timestamp") or []
+    quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+    opens = quote.get("open") or []
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    closes = quote.get("close") or []
+    volumes = quote.get("volume") or []
+
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    bars_by_date: dict[str, dict[str, Any]] = {}
+    for i, ts in enumerate(timestamps):
+        o = opens[i] if i < len(opens) else None
+        h = highs[i] if i < len(highs) else None
+        l = lows[i] if i < len(lows) else None
+        c = closes[i] if i < len(closes) else None
+        v = volumes[i] if i < len(volumes) else 0
+        if None in (ts, o, h, l, c):
+            continue
+        d_str = dt.datetime.fromtimestamp(ts, tz_tw).strftime("%Y/%m/%d")
+        bars_by_date[d_str] = {
+            "date": d_str,
+            "shortDate": d_str[5:],
+            "open": round(float(o), 2),
+            "high": round(float(h), 2),
+            "low": round(float(l), 2),
+            "close": round(float(c), 2),
+            "volume": int(round(float(v or 0) / 1000.0)),
+            "amount": int(round(float(v or 0) * float(c))),
+        }
+
+    bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())][-360:]
+    for i, bar in enumerate(bars):
+        bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
+    return bars
+
+
+def fetch_finmind_inst40(code: str) -> list[dict[str, Any]]:
+    start = (dt.date.today() - dt.timedelta(days=75)).strftime("%Y-%m-%d")
+    url = (
+        "https://api.finmindtrade.com/api/v4/data"
+        f"?dataset=TaiwanStockInstitutionalInvestorsBuySell&data_id={urllib.parse.quote(code)}&start_date={start}"
+    )
+    payload = http_get_json(url, timeout=12)
+    by_date: dict[str, dict[str, int]] = {}
+    for row in payload.get("data", []):
+        d_str = str(row.get("date", "")).replace("-", "/")
+        if not d_str:
+            continue
+        bucket = by_date.setdefault(d_str, {"foreign": 0, "trust": 0, "dealer": 0})
+        net_lots = int(round((float(row.get("buy", 0)) - float(row.get("sell", 0))) / 1000.0))
+        name = str(row.get("name", ""))
+        if name.startswith("Foreign"):
+            bucket["foreign"] += net_lots
+        elif name == "Investment_Trust":
+            bucket["trust"] += net_lots
+        elif name.startswith("Dealer"):
+            bucket["dealer"] += net_lots
+
+    out: list[dict[str, Any]] = []
+    for d_str in sorted(by_date.keys())[-40:]:
+        b = by_date[d_str]
+        out.append({
+            "date": d_str[5:],
+            "fullDate": d_str,
+            "foreign": b["foreign"],
+            "trust": b["trust"],
+            "dealer": b["dealer"],
+            "total": b["foreign"] + b["trust"] + b["dealer"],
+        })
+    return out
+
+
+def fetch_finmind_margin20(code: str) -> list[dict[str, Any]]:
+    start = (dt.date.today() - dt.timedelta(days=45)).strftime("%Y-%m-%d")
+    url = (
+        "https://api.finmindtrade.com/api/v4/data"
+        f"?dataset=TaiwanStockMarginPurchaseShortSale&data_id={urllib.parse.quote(code)}&start_date={start}"
+    )
+    payload = http_get_json(url, timeout=12)
+    out: list[dict[str, Any]] = []
+    for row in payload.get("data", [])[-20:]:
+        d_str = str(row.get("date", "")).replace("-", "/")
+        if not d_str:
+            continue
+        m_bal = int(round(float(row.get("MarginPurchaseTodayBalance", 0))))
+        m_prev = int(round(float(row.get("MarginPurchaseYesterdayBalance", m_bal))))
+        m_limit = int(round(float(row.get("MarginPurchaseLimit", 0))))
+        s_bal = int(round(float(row.get("ShortSaleTodayBalance", 0))))
+        s_prev = int(round(float(row.get("ShortSaleYesterdayBalance", s_bal))))
+        out.append({
+            "date": d_str[5:],
+            "fullDate": d_str,
+            "marginBal": m_bal,
+            "marginChange": m_bal - m_prev,
+            "marginLimit": m_limit,
+            "shortBal": s_bal,
+            "shortChange": s_bal - s_prev,
+        })
+    return out
+
+
+def fetch_bwibbu_openapi(code: str) -> dict[str, str]:
+    try:
+        rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL", timeout=10)
+        for row in rows:
+            if str(row.get("Code", "")).strip() == code:
+                pe = parse_num(row.get("PEratio"))
+                yr = parse_num(row.get("DividendYield"))
+                pb = parse_num(row.get("PBratio"))
+                return {
+                    "pe": f"{pe:.1f}x" if pe is not None and pe > 0 else "-",
+                    "yieldRate": f"{yr:.2f}%" if yr is not None else "-",
+                    "pb": f"{pb:.2f}x" if pb is not None else "-",
+                }
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
+
+
 def fetch_single_stock(
     code: str,
     market: str = "tse",
     name: str = "",
     cache_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Fetch complete real historical, institutional, margin, and quarterly data for one stock."""
+    """Fetch complete real historical, institutional, margin, and quarterly data for one stock in ~1-2s."""
     market = "otc" if market == "otc" else "tse"
     target_codes = {code}
 
-    # Parallelize monthly K-line requests
-    def _fetch_month_bar(month_dt: dt.date) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        if market == "otc":
-            d_str = month_dt.strftime("%Y/%m/01")
-            url = (
-                "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
-                f"?code={urllib.parse.quote(code)}&date={urllib.parse.quote(d_str)}&response=json"
-            )
-            try:
-                payload = http_get_json(url, timeout=12)
-                if str(payload.get("stat", "")).lower() == "ok" and payload.get("tables"):
-                    for row in payload["tables"][0].get("data", []):
-                        if len(row) < 7:
-                            continue
-                        west_date = roc_date_to_west(row[0])
-                        lots = parse_num(row[1])
-                        amt_k = parse_num(row[2])
-                        o, h, l, c = parse_num(row[3]), parse_num(row[4]), parse_num(row[5]), parse_num(row[6])
-                        if None in (lots, o, h, l, c):
-                            continue
-                        out.append({
-                            "date": west_date, "shortDate": west_date[5:],
-                            "open": o, "high": h, "low": l, "close": c,
-                            "volume": int(round(lots)), "amount": int(round((amt_k or 0) * 1000)),
-                        })
-            except Exception:  # noqa: BLE001
-                pass
-        else:
-            ymd = month_dt.strftime("%Y%m%d")
-            url = (
-                "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
-                f"?date={ymd}&stockNo={urllib.parse.quote(code)}&response=json"
-            )
-            try:
-                payload = http_get_json(url, timeout=12)
-                if payload.get("stat") == "OK":
-                    for row in payload.get("data", []):
-                        if len(row) < 8:
-                            continue
-                        west_date = roc_date_to_west(row[0])
-                        shares = parse_num(row[1])
-                        amt = parse_num(row[2])
-                        o, h, l, c = parse_num(row[3]), parse_num(row[4]), parse_num(row[5]), parse_num(row[6])
-                        if None in (shares, o, h, l, c):
-                            continue
-                        out.append({
-                            "date": west_date, "shortDate": west_date[5:],
-                            "open": o, "high": h, "low": l, "close": c,
-                            "volume": int(round(shares / 1000.0)), "amount": int(round(amt or 0)),
-                        })
-            except Exception:  # noqa: BLE001
-                pass
-        return out
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        f_bars = pool.submit(fetch_yahoo_kline, code, market)
+        f_inst = pool.submit(fetch_finmind_inst40, code)
+        f_marg = pool.submit(fetch_finmind_margin20, code)
+        f_val = pool.submit(
+            fetch_tpex_peratio if market == "otc" else fetch_bwibbu_openapi,
+            target_codes if market == "otc" else code,
+        )
+        bars = f_bars.result()
+        inst40 = f_inst.result()
+        margin20 = f_marg.result()
+        val_res = f_val.result()
 
-    bars_by_date: dict[str, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        for month_rows in pool.map(_fetch_month_bar, month_range_back(19)):
-            for b in month_rows:
-                bars_by_date[b["date"]] = b
-
-    bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())][-360:]
-    for i, bar in enumerate(bars):
-        bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
-
-    sorted_dates_desc = sorted([b["date"] for b in bars], reverse=True)
-    recent_40_dates = sorted(sorted_dates_desc[:40])
-    recent_20_dates = sorted(sorted_dates_desc[:20])
-
-    def _fetch_inst(d_str: str) -> dict[str, Any] | None:
-        try:
-            day_res = (
-                fetch_tpex_inst_by_date(d_str, target_codes)
-                if market == "otc"
-                else fetch_t86_by_date(d_str.replace("/", ""), target_codes)
-            )
-            if code in day_res:
-                return {"date": d_str[5:], "fullDate": d_str, **day_res[code]}
-        except Exception:  # noqa: BLE001
-            pass
-        return None
-
-    def _fetch_margin(d_str: str) -> dict[str, Any] | None:
-        try:
-            day_res = (
-                fetch_tpex_margin_by_date(d_str, target_codes)
-                if market == "otc"
-                else fetch_mi_margn_by_date(d_str.replace("/", ""), target_codes)
-            )
-            if code in day_res:
-                return {"date": d_str[5:], "fullDate": d_str, **day_res[code]}
-        except Exception:  # noqa: BLE001
-            pass
-        return None
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        inst_future = pool.map(_fetch_inst, recent_40_dates)
-        margin_future = pool.map(_fetch_margin, recent_20_dates)
-        inst40 = [x for x in inst_future if x is not None]
-        margin20 = [x for x in margin_future if x is not None]
-
-    val_map = (
-        fetch_tpex_peratio(target_codes)
-        if market == "otc"
-        else fetch_bwibbu_latest(sorted_dates_desc, target_codes)
-    )
-    val_info = val_map.get(code, {})
+    val_info = val_res.get(code, {}) if market == "otc" else val_res
     q_info = fetch_quarterly_margins(target_codes, market=market).get(
         code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
     )
@@ -718,7 +752,7 @@ def fetch_single_stock(
             "shortBalance": latest_m.get("shortBal", 0),
             "shortChange": latest_m.get("shortChange", 0),
             **q_info,
-            "source": "TPEx / MOPS 公開資料" if market == "otc" else "TWSE / MOPS 公開資料",
+            "source": "Yahoo / FinMind / MOPS 真實資料",
             "updatedAt": now_iso,
         },
         "klineData": bars,
