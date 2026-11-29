@@ -604,7 +604,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if data_file.exists():
                     try:
                         data_payload = json.loads(data_file.read_text(encoding="utf-8"))
-                        if data_payload.get("meta", {}).get("historyVersion") == "max_v1" and len(data_payload.get("klineData", [])) > 0:
+                        if data_payload.get("meta", {}).get("historyVersion") == "max_adj_v1" and len(data_payload.get("klineData", [])) > 0:
                             self._send_json(data_payload)
                             return
                     except Exception:  # noqa: BLE001
@@ -612,7 +612,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if cache_file.exists():
                     try:
                         cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
-                        is_max = cached_payload.get("meta", {}).get("historyVersion") == "max_v1"
+                        is_max = cached_payload.get("meta", {}).get("historyVersion") == "max_adj_v1"
                         if is_max and len(cached_payload.get("klineData", [])) > 0:
                             self._send_json(cached_payload)
                             return

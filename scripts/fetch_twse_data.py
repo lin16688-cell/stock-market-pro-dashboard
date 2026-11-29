@@ -596,6 +596,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         return []
     timestamps = result.get("timestamp") or []
     quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+    adjcloses = ((result.get("indicators", {}).get("adjclose") or [{}])[0]).get("adjclose") or []
     opens = quote.get("open") or []
     highs = quote.get("high") or []
     lows = quote.get("low") or []
@@ -609,9 +610,12 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         h = highs[i] if i < len(highs) else None
         l = lows[i] if i < len(lows) else None
         c = closes[i] if i < len(closes) else None
+        ac = adjcloses[i] if i < len(adjcloses) else None
         v = volumes[i] if i < len(volumes) else 0
         if None in (ts, o, h, l, c):
             continue
+        raw_c = float(c)
+        ratio = (float(ac) / raw_c) if (ac is not None and raw_c > 0) else 1.0
         d_str = dt.datetime.fromtimestamp(ts, tz_tw).strftime("%Y/%m/%d")
         bars_by_date[d_str] = {
             "date": d_str,
@@ -619,14 +623,19 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
             "open": round(float(o), 2),
             "high": round(float(h), 2),
             "low": round(float(l), 2),
-            "close": round(float(c), 2),
+            "close": round(raw_c, 2),
+            "adjOpen": round(float(o) * ratio, 2),
+            "adjHigh": round(float(h) * ratio, 2),
+            "adjLow": round(float(l) * ratio, 2),
+            "adjClose": round(float(ac) if ac is not None else raw_c, 2),
             "volume": int(round(float(v or 0) / 1000.0)),
-            "amount": int(round(float(v or 0) * float(c))),
+            "amount": int(round(float(v or 0) * raw_c)),
         }
 
     bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())]
     for i, bar in enumerate(bars):
         bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
+        bar["adjPrevClose"] = bars[i - 1]["adjClose"] if i > 0 else bar["adjOpen"]
     return bars
 
 
@@ -888,7 +897,7 @@ def fetch_single_stock(
             "shortChange": latest_m.get("shortChange", 0),
             **q_info,
             "source": "Yahoo / FinMind / MOPS 真實資料",
-            "historyVersion": "max_v1",
+            "historyVersion": "max_adj_v1",
             "updatedAt": now_iso,
         },
         "klineData": bars,

@@ -228,6 +228,11 @@
             <button onclick="setKlineTimeframe('5m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="5m">5分</button>
             <button onclick="setKlineTimeframe('3m')" class="tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-tf="3m">3分</button>
           </div>
+          <!-- 原始值 / 還原值 切換 -->
+          <div id="priceAdjustControls" class="flex items-center gap-0.5 bg-terminal-bg/80 p-0.5 rounded border border-terminal-border">
+            <button onclick="setPriceAdjustMode('raw')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium" data-adj="raw" title="未還原除權息之原始價格">原始值</button>
+            <button onclick="setPriceAdjustMode('adj')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-adj="adj" title="依真實還原收盤價等比調整之還原權息價格">還原值</button>
+          </div>
           <span class="text-terminal-border">|</span>
           <!-- 區間快捷鍵 -->
           <div id="klineRangeControls" class="flex items-center gap-1">
@@ -511,6 +516,7 @@
       bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
       chartMode: 'kline',       // 'kline' | 'intraday'
       klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
+      priceAdjustMode: localStorage.getItem('kline_price_adjust_v1') || 'raw',
       tfConfigs: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v2') || 'null');
@@ -1041,7 +1047,13 @@
             if (!state.queryHistory.some(s => s.code === state.currentStockId)) {
               state.currentStockId = state.queryHistory[0]?.code || idx.stocks[0].code;
             }
-            renderQueryHistorySelector();
+            document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
+        const active = btn.dataset.adj === state.priceAdjustMode;
+        btn.className = active
+          ? 'adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium'
+          : 'adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
+      });
+      renderQueryHistorySelector();
           }
         }
       } catch (err) {
@@ -1106,8 +1118,8 @@
         }
       } catch (_e) {}
 
-      // 若靜態 JSON 不存在或仍為舊版 360 根截斷資料，向本機 Bridge 取得完整全歷史資料庫
-      if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_v1') {
+      // 若靜態 JSON 不存在或仍為舊版截斷／無還原欄位資料，向本機 Bridge 取得完整全歷史資料庫
+      if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1') {
         try {
           const resp = await fetch(bridgeHistUrl, { cache: 'no-store' });
           if (resp.ok) {
@@ -1269,14 +1281,41 @@
       renderMainFinancialChart();
     }
 
+    async function setPriceAdjustMode(mode) {
+      state.priceAdjustMode = mode === 'adj' ? 'adj' : 'raw';
+      localStorage.setItem('kline_price_adjust_v1', state.priceAdjustMode);
+      document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
+        const active = btn.dataset.adj === state.priceAdjustMode;
+        btn.className = active
+          ? 'adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium'
+          : 'adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
+      });
+      await applyKlineTimeframe();
+      renderMainFinancialChart();
+    }
+
     async function applyKlineTimeframe() {
       const tf = state.klineTimeframe || '1D';
-      const cfg = state.tfConfigs[tf] || { label: tf, minutes: 0, defaultBars: 0 };
-      const daily = state.rawDailyKlineData || [];
+      const cfg = state.tfConfigs[tf] || { label: tf, minutes: 0, defaultBars: 240 };
+      const useAdj = state.priceAdjustMode === 'adj';
+      const daily = (state.rawDailyKlineData || []).map(b => {
+        if (useAdj && b.adjClose !== undefined) {
+          return {
+            ...b,
+            open: b.adjOpen ?? b.open,
+            high: b.adjHigh ?? b.high,
+            low: b.adjLow ?? b.low,
+            close: b.adjClose ?? b.close,
+            prevClose: b.adjPrevClose ?? b.prevClose,
+            maValues: [null, null, null, null],
+          };
+        }
+        return { ...b, maValues: [null, null, null, null] };
+      });
       let series = [];
 
       if (tf === '1D') {
-        series = daily.map(b => ({ ...b, maValues: [null, null, null, null] }));
+        series = daily;
       } else if (tf === '1W') {
         series = aggregateDailyToWeekly(daily);
       } else if (tf === '1M') {
@@ -1328,7 +1367,8 @@
         const tf = state.klineTimeframe || '1D';
         const label = state.tfConfigs[tf]?.label || tf;
         const total = state.klineData.length;
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>${label} · 顯示 ${state.visibleCount} / 共 ${total} 筆`;
+        const adjTag = state.priceAdjustMode === 'adj' ? '還原值' : '原始值';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-terminal-accent"></span>${label}(${adjTag}) · 顯示 ${state.visibleCount} / 共 ${total} 筆`;
       } else {
         badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>即時走勢圖 · 盤中分時明細 (09:00-13:30)`;
       }
@@ -3144,6 +3184,12 @@
             ? 'tf-btn px-1.5 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
             : 'tf-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
         }
+      });
+      document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
+        const active = btn.dataset.adj === state.priceAdjustMode;
+        btn.className = active
+          ? 'adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium'
+          : 'adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
       });
       renderQueryHistorySelector();
       renderWatchlistCard();
