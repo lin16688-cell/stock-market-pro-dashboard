@@ -422,6 +422,16 @@
       macdFast: 12, macdSlow: 26, macdSignal: 9,
       rsi1Enabled: true, rsi1Period: 6,
       rsi2Enabled: true, rsi2Period: 12,
+      towerLen: 3,
+      towerMode: 1,
+      towerShowMA: true, towerMALen: 5,
+      towerShowTrendMA: true, towerTrendMALen: 20,
+      towerShowSignal: true,
+      towerShowPullback: true,
+      towerShowRebound: true,
+      towerShowOtherStates: true,
+      towerShowBestMarks: true,
+      towerFloorLen: 30,
     });
 
     const DEFAULT_PARAMS = {
@@ -455,8 +465,8 @@
       subSlots: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem('subchart_slots_v2') || 'null');
-          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi'].includes(s.type))) {
-            return saved.map((s, i) => ({ ...DEFAULT_PARAMS.subSlots[i], ...s }));
+          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower'].includes(s.type))) {
+            return saved.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
           }
         } catch (_e) {}
         return JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
@@ -603,7 +613,7 @@
               <span class="text-terminal-muted">/</span>
               <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
             </div>`;
-        } else {
+        } else if (slot.type === 'rsi') {
           paramsHtml = `
             <div class="flex items-center gap-1 font-mono text-[11px]">
               <label class="flex items-center gap-0.5 cursor-pointer text-fuchsia-400">
@@ -617,6 +627,36 @@
               </label>
               <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
             </div>`;
+        } else {
+          paramsHtml = `
+            <div class="space-y-1 font-mono text-[10px]">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-slate-400">反轉</span>
+                <input type="number" value="${slot.towerLen}" min="1" max="60" title="反轉計算期數" onchange="onSubSlotParamChange(${idx}, 'towerLen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                <select onchange="onSubSlotParamChange(${idx}, 'towerMode', this.value)" title="趨勢反轉判斷模式" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 focus:border-terminal-accent focus:outline-none cursor-pointer">
+                  <option value="1" ${Number(slot.towerMode) === 1 ? 'selected' : ''}>收盤極值</option>
+                  <option value="2" ${Number(slot.towerMode) === 2 ? 'selected' : ''}>K線高低</option>
+                  <option value="3" ${Number(slot.towerMode) === 3 ? 'selected' : ''}>寶塔高低</option>
+                </select>
+                <label class="flex items-center gap-0.5 cursor-pointer text-amber-400 ml-0.5" title="顯示寶塔線均線">
+                  <input type="checkbox" ${slot.towerShowMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowMA', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+                  <span>均</span>
+                </label>
+                <input type="number" value="${slot.towerMALen}" min="1" max="120" title="寶塔線均線期數" onchange="onSubSlotParamChange(${idx}, 'towerMALen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+                <label class="flex items-center gap-0.5 cursor-pointer text-fuchsia-400" title="顯示寶塔線趨勢均線">
+                  <input type="checkbox" ${slot.towerShowTrendMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowTrendMA', this.checked)" class="accent-fuchsia-400 rounded cursor-pointer">
+                  <span>趨</span>
+                </label>
+                <input type="number" value="${slot.towerTrendMALen}" min="1" max="240" title="寶塔線趨勢均線期數" onchange="onSubSlotParamChange(${idx}, 'towerTrendMALen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-300">
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowSignal ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowSignal', this.checked)" class="accent-red-400 rounded cursor-pointer"><span>買賣</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowPullback ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowPullback', this.checked)" class="accent-amber-400 rounded cursor-pointer"><span>回檔</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowRebound ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowRebound', this.checked)" class="accent-sky-400 rounded cursor-pointer"><span>反彈</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowOtherStates ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowOtherStates', this.checked)" class="accent-teal-400 rounded cursor-pointer"><span>狀態</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowBestMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowBestMarks', this.checked)" class="accent-yellow-400 rounded cursor-pointer"><span>最佳點</span></label>
+              </div>
+            </div>`;
         }
         return `
           <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
@@ -626,6 +666,7 @@
                 <option value="vol" ${slot.type === 'vol' ? 'selected' : ''}>成交量(VOL)</option>
                 <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
                 <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
+                <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
               </select>
             </div>
             ${paramsHtml}
@@ -643,13 +684,16 @@
 
     function onSubSlotParamChange(slotIdx, field, val) {
       const slot = state.subSlots[slotIdx];
-      if (field.endsWith('Enabled')) {
+      if (field.endsWith('Enabled') || field.startsWith('towerShow')) {
         slot[field] = Boolean(val);
       } else {
         const bounds = {
           vma1Period: [1, 240, 5], vma2Period: [1, 240, 10],
           macdFast: [2, 120, 12], macdSlow: [3, 200, 26], macdSignal: [2, 60, 9],
           rsi1Period: [2, 100, 6], rsi2Period: [2, 120, 12],
+          towerLen: [1, 60, 3], towerMode: [1, 3, 1],
+          towerMALen: [1, 120, 5], towerTrendMALen: [1, 240, 20],
+          towerFloorLen: [5, 120, 30],
         }[field] || [1, 240, 5];
         slot[field] = Math.max(bounds[0], Math.min(bounds[1], parseInt(val, 10) || bounds[2]));
       }
@@ -927,7 +971,7 @@
             arr[i].dif = dif;
             arr[i].dea = dea;
           }
-        } else {
+        } else if (slot.type === 'rsi') {
           const tmp = arr.map(d => ({ close: d.close }));
           calcRSI(tmp, slot.rsi1Period, 'r1');
           calcRSI(tmp, slot.rsi2Period, 'r2');
@@ -935,6 +979,8 @@
             arr[i].subData[sIdx] = { rsi1: tmp[i].r1, rsi2: tmp[i].r2 };
             arr[i].rsi1 = tmp[i].r1;
           }
+        } else if (slot.type === 'tower') {
+          computeTowerSeries(arr, slot, sIdx);
         }
       });
 
@@ -951,6 +997,137 @@
           dea = dif * 0.2 + dea * 0.8;
           if (arr[i].dif === undefined) { arr[i].dif = dif; arr[i].dea = dea; }
         }
+      }
+    }
+
+    function computeTowerSeries(arr, slot, sIdx) {
+      const len = Math.max(1, slot.towerLen || 3);
+      const mode = Number(slot.towerMode) || 1;
+      const maLen = Math.max(1, slot.towerMALen || 5);
+      const trendMALen = Math.max(1, slot.towerTrendMALen || 20);
+
+      for (let i = 0; i < arr.length; i++) {
+        const cur = arr[i];
+        const c = cur.close ?? cur.price;
+        const o = cur.open ?? c;
+        const h = cur.high ?? c;
+        const l = cur.low ?? c;
+
+        let trend = 1;
+        let barTop = Math.max(o, c);
+        let barBot = Math.min(o, c);
+
+        if (i === 0) {
+          trend = c >= o ? 1 : -1;
+          barTop = Math.max(o, c);
+          barBot = Math.min(o, c);
+        } else {
+          const prev = arr[i - 1].subData[sIdx];
+          const prevClose = arr[i - 1].close ?? arr[i - 1].price;
+          const lookback = Math.min(len, i);
+          let refHigh = -Infinity;
+          let refLow = Infinity;
+
+          for (let j = 1; j <= lookback; j++) {
+            const pBar = arr[i - j];
+            const pSub = pBar.subData[sIdx];
+            const pClose = pBar.close ?? pBar.price;
+            if (mode === 1) {
+              refHigh = Math.max(refHigh, pClose);
+              refLow = Math.min(refLow, pClose);
+            } else if (mode === 2) {
+              refHigh = Math.max(refHigh, pBar.high ?? pClose);
+              refLow = Math.min(refLow, pBar.low ?? pClose);
+            } else {
+              refHigh = Math.max(refHigh, pSub.barTop);
+              refLow = Math.min(refLow, pSub.barBot);
+            }
+          }
+
+          if (prev.trend === 1) {
+            trend = c < refLow ? -1 : 1;
+          } else {
+            trend = c > refHigh ? 1 : -1;
+          }
+
+          if (c !== prevClose) {
+            barTop = Math.max(c, prevClose);
+            barBot = Math.min(c, prevClose);
+          } else {
+            barTop = prev.barTop;
+            barBot = prev.barBot;
+          }
+        }
+
+        const tOpen = trend === 1 ? barBot : barTop;
+        const tClose = trend === 1 ? barTop : barBot;
+        const tHigh = barTop;
+        const tLow = barBot;
+        const tMA = calcSMA(arr, i, maLen, 'close');
+        const tTrendMA = calcSMA(arr, i, trendMALen, 'close');
+
+        let stateCode = 0;
+        let isPullback = false;
+        let isRebound = false;
+        let isBuySignal = false;
+        let isSellSignal = false;
+        let isBestBuy = false;
+        let isBestTakeProfit = false;
+        let isBestClearSell = false;
+        let isBestTakeProfitFirst = false;
+        let isBestClearSellFirst = false;
+        let flipRed = false;
+        let flipGreen = false;
+
+        if (i > 0) {
+          const prev = arr[i - 1].subData[sIdx];
+          flipRed = trend === 1 && prev.trend === -1;
+          flipGreen = trend === -1 && prev.trend === 1;
+
+          const maNow = tMA ?? c;
+          const maPrev = prev.tMA ?? (arr[i - 1].close ?? arr[i - 1].price);
+          const trNow = tTrendMA ?? c;
+          const trPrev = prev.tTrendMA ?? (arr[i - 1].close ?? arr[i - 1].price);
+
+          const condPullback1 = (c < maNow) && (maNow > trNow) && (maNow < maPrev);
+          const condPullback2 = (trend === -1) && (c <= maNow) && (trNow > trPrev);
+          isPullback = condPullback1 || condPullback2;
+
+          const condRebound1 = (trend === 1) && (c >= maNow) && (trNow < trPrev);
+          const condRebound2 = (c >= maNow) && (maNow < trNow) && (maNow > maPrev) && (trNow > trPrev);
+          const condRebound3 = (c >= maNow) && (c >= trNow) && (maNow < trNow) && (maNow > maPrev) && (trNow < trPrev);
+          isRebound = !isPullback && (condRebound1 || condRebound2 || condRebound3);
+
+          const condBuy1 = (c > maNow) && (c > trNow) && (maNow > maPrev) && (trNow > trPrev);
+          const condBuy2 = (c >= maNow) && (maNow > trNow) && (trNow > trPrev);
+          isBuySignal = !isPullback && !isRebound && (condBuy1 || condBuy2);
+
+          isSellSignal = !isPullback && !isRebound && (c < maNow) && (c < trNow) && (maNow < maPrev);
+
+          if (isPullback) stateCode = 3;
+          else if (isRebound) stateCode = 4;
+          else if (isBuySignal) stateCode = 1;
+          else if (isSellSignal) stateCode = 2;
+          else if (maNow > trNow) {
+            stateCode = c >= maNow ? 5 : (c >= trNow ? 6 : 7);
+          } else {
+            stateCode = c >= maNow ? 8 : 9;
+          }
+
+          isBestBuy = (trend === 1) && (tHigh > prev.tHigh) && (tHigh > maNow) && (tHigh > trNow);
+          isBestTakeProfit = (trend === -1) && (c < maNow) && (maNow < maPrev);
+          isBestTakeProfitFirst = isBestTakeProfit && !prev.isBestTakeProfit;
+          isBestClearSell = (stateCode === 2) && (trend === -1) && (trNow < trPrev);
+          isBestClearSellFirst = isBestClearSell && !prev.isBestClearSell;
+        }
+
+        arr[i].subData[sIdx] = {
+          trend, barTop, barBot, tOpen, tHigh, tLow, tClose,
+          tMA, tTrendMA, stateCode,
+          flipRed, flipGreen,
+          isBestBuy, isBestTakeProfit, isBestTakeProfitFirst,
+          isBestClearSell, isBestClearSellFirst,
+        };
       }
     }
 
@@ -1372,6 +1549,10 @@
       }
 
       const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
+      const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
+        ? state.hoverIndex
+        : data.length - 1;
+      const activeItem = data[activeIdx];
 
       const drawVolSubchart = (volTop, volH, slot, sIdx) => {
         let maxVol = 0;
@@ -1380,12 +1561,18 @@
           maxVol = Math.max(maxVol, d.volume, sd.vma1 || 0, sd.vma2 || 0);
         });
         maxVol = maxVol * 1.15 || 1;
-        const getVolY = (v) => volTop + volH - (v / maxVol) * volH;
+        const headerPad = 14;
+        const innerH = Math.max(12, volH - headerPad);
+        const getVolY = (v) => volTop + volH - (v / maxVol) * innerH;
 
-        const volTitle = `成交量(VOL)` +
-          (slot.vma1Enabled ? ` · VMA${slot.vma1Period}` : '') +
-          (slot.vma2Enabled ? ` · VMA${slot.vma2Period}` : '');
-        drawSubLabel(ctx, padLeft + 6, volTop + 12, volTitle, '#94a3b8');
+        const actSd = activeItem?.subData?.[sIdx] || {};
+        const isUpAct = activeItem ? (state.chartMode === 'kline' ? activeItem.close >= activeItem.prevClose : activeItem.price >= activeItem.prevClose) : true;
+        const volSegs = [
+          { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399' },
+        ];
+        if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: '#f59e0b' });
+        if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: '#38bdf8' });
+        drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, '成交量(VOL)', volSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
 
@@ -1408,8 +1595,8 @@
           maxMacd = Math.max(maxMacd, Math.abs(sd.dif || 0), Math.abs(sd.dea || 0), Math.abs(sd.osc || 0));
         });
         maxMacd *= 1.18;
-        const macdMidY = macdTop + macdH / 2;
-        const getMacdY = (v) => macdMidY - (v / maxMacd) * (macdH / 2);
+        const macdMidY = macdTop + 7 + (macdH - 7) / 2;
+        const getMacdY = (v) => macdMidY - (v / maxMacd) * ((macdH - 12) / 2);
 
         ctx.strokeStyle = '#2a3246';
         ctx.beginPath();
@@ -1417,7 +1604,13 @@
         ctx.lineTo(padLeft + plotW, macdMidY);
         ctx.stroke();
 
-        drawSubLabel(ctx, padLeft + 6, macdTop + 12, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, '#94a3b8');
+        const actSd = activeItem?.subData?.[sIdx] || {};
+        const oscVal = actSd.osc ?? 0;
+        drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
+          { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: '#38bdf8' },
+          { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: '#f59e0b' },
+          { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399' },
+        ], padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
 
@@ -1452,10 +1645,18 @@
         ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
         ctx.restore();
 
+        const actSd = activeItem?.subData?.[sIdx] || {};
         const rsiParts = [];
-        if (slot.rsi1Enabled) rsiParts.push(`RSI${slot.rsi1Period}`);
-        if (slot.rsi2Enabled) rsiParts.push(`RSI${slot.rsi2Period}`);
-        drawSubLabel(ctx, padLeft + 6, rsiTop + 12, `RSI(${rsiParts.join(', ') || '關閉'})`, '#94a3b8');
+        const rsiSegs = [];
+        if (slot.rsi1Enabled) {
+          rsiParts.push(`RSI${slot.rsi1Period}`);
+          rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: '#e879f9' });
+        }
+        if (slot.rsi2Enabled) {
+          rsiParts.push(`RSI${slot.rsi2Period}`);
+          rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: '#38bdf8' });
+        }
+        drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
         drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
 
@@ -1463,10 +1664,175 @@
         if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, '#38bdf8', 1.2);
       };
 
+      const drawTowerSubchart = (tTop, tH, slot, sIdx) => {
+        const headerH = 14;
+        const footerH = 10;
+        const innerTop = tTop + headerH;
+        const innerH = Math.max(14, tH - headerH - footerH);
+
+        let minVal = Infinity, maxVal = -Infinity;
+        data.forEach(d => {
+          const sd = d.subData?.[sIdx];
+          if (!sd) return;
+          minVal = Math.min(minVal, sd.barBot);
+          maxVal = Math.max(maxVal, sd.barTop);
+          if (slot.towerShowMA && sd.tMA !== null) {
+            minVal = Math.min(minVal, sd.tMA);
+            maxVal = Math.max(maxVal, sd.tMA);
+          }
+          if (slot.towerShowTrendMA && sd.tTrendMA !== null) {
+            minVal = Math.min(minVal, sd.tTrendMA);
+            maxVal = Math.max(maxVal, sd.tTrendMA);
+          }
+        });
+        if (!isFinite(minVal) || !isFinite(maxVal)) return;
+        const padV = (maxVal - minVal) * 0.08 || 0.5;
+        minVal -= padV;
+        maxVal += padV;
+        const getTY = (v) => innerTop + innerH - ((v - minVal) / (maxVal - minVal)) * innerH;
+
+        drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 6, fmtNum(maxVal, 1));
+        drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + innerH, fmtNum(minVal, 1));
+
+        // 繪製寶塔磚塊（紅/綠無影線）
+        data.forEach((d, i) => {
+          const sd = d.subData?.[sIdx];
+          if (!sd) return;
+          const x = getX(i);
+          const yTop = getTY(sd.barTop);
+          const yBot = getTY(sd.barBot);
+          const bh = Math.max(1.5, yBot - yTop);
+          ctx.fillStyle = sd.trend === 1 ? 'rgba(239, 68, 68, 0.88)' : 'rgba(16, 185, 129, 0.88)';
+          ctx.fillRect(x - barW / 2, yTop, barW, bh);
+        });
+
+        // 寶塔線均線 & 趨勢均線
+        if (slot.towerShowMA) {
+          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tMA ?? null, '#f59e0b', 1.2);
+        }
+        if (slot.towerShowTrendMA) {
+          drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tTrendMA ?? null, '#e879f9', 1.2);
+        }
+
+        // 狀態標記與轉折／最佳買賣點
+        const floorY = tTop + tH - 5;
+        const stateColorMap = {
+          1: '#ef4444', // 買盤
+          2: '#10b981', // 賣盤
+          5: '#fb923c', // 高檔鈍化
+          6: '#38bdf8', // 止穩抗跌
+          7: '#facc15', // 多空轉折
+          8: '#2dd4bf', // 築底復甦
+          9: '#64748b', // 空方盤跌
+        };
+
+        data.forEach((d, i) => {
+          const sd = d.subData?.[sIdx];
+          if (!sd) return;
+          const x = getX(i);
+          const yTop = getTY(sd.barTop);
+          const yBot = getTY(sd.barBot);
+
+          // 底層狀態點 (Plot4,5 & Plot10~14)
+          if ((slot.towerShowSignal && (sd.stateCode === 1 || sd.stateCode === 2)) ||
+              (slot.towerShowOtherStates && sd.stateCode >= 5 && sd.stateCode <= 9)) {
+            ctx.fillStyle = stateColorMap[sd.stateCode] || '#94a3b8';
+            ctx.beginPath();
+            ctx.arc(x, floorY, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 翻紅 / 翻綠轉折 (Plot6, Plot7)
+          if (sd.flipRed) {
+            ctx.fillStyle = '#ff4d6d';
+            ctx.beginPath();
+            ctx.moveTo(x, yBot + 2);
+            ctx.lineTo(x - 3, yBot + 7);
+            ctx.lineTo(x + 3, yBot + 7);
+            ctx.closePath();
+            ctx.fill();
+          } else if (sd.flipGreen) {
+            ctx.fillStyle = '#00e676';
+            ctx.beginPath();
+            ctx.moveTo(x, yTop - 2);
+            ctx.lineTo(x - 3, yTop - 7);
+            ctx.lineTo(x + 3, yTop - 7);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // 回檔 / 反彈 (Plot8, Plot9)
+          if (slot.towerShowPullback && sd.stateCode === 3) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(x, Math.max(innerTop + 2, yTop - 3), 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (slot.towerShowRebound && sd.stateCode === 4) {
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(x, Math.min(floorY - 4, yBot + 3), 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 最佳買點 / 停利 / 清倉 (Plot15 ~ Plot17)
+          if (slot.towerShowBestMarks) {
+            if (sd.isBestBuy) {
+              ctx.fillStyle = '#facc15';
+              ctx.beginPath();
+              const by = Math.min(floorY - 4, yBot + 5);
+              ctx.moveTo(x, by - 2.5);
+              ctx.lineTo(x + 2.5, by);
+              ctx.lineTo(x, by + 2.5);
+              ctx.lineTo(x - 2.5, by);
+              ctx.closePath();
+              ctx.fill();
+            }
+            if (sd.isBestTakeProfitFirst) {
+              ctx.fillStyle = '#c084fc';
+              ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('利', x, Math.max(innerTop + 8, yTop - 3));
+            }
+            if (sd.isBestClearSellFirst) {
+              ctx.fillStyle = '#22c55e';
+              ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('清', x, floorY - 4);
+            }
+          }
+        });
+
+        // 副圖標題後直接顯示數值與狀態
+        const actSd = activeItem?.subData?.[sIdx];
+        const stateNames = {
+          1: ['買盤', '#f87171'], 2: ['賣盤', '#34d399'],
+          3: ['回檔', '#fbbf24'], 4: ['反彈', '#38bdf8'],
+          5: ['高檔鈍化', '#fb923c'], 6: ['止穩抗跌', '#38bdf8'],
+          7: ['多空轉折', '#facc15'], 8: ['築底復甦', '#2dd4bf'],
+          9: ['空方盤跌', '#94a3b8'],
+        };
+        const towerSegs = [];
+        if (actSd) {
+          towerSegs.push({ text: actSd.trend === 1 ? '多頭紅' : '空頭綠', color: actSd.trend === 1 ? '#f87171' : '#34d399' });
+          towerSegs.push({ text: `頂:${fmtNum(actSd.barTop, 1)} 底:${fmtNum(actSd.barBot, 1)}`, color: '#cbd5e1' });
+          if (slot.towerShowMA) towerSegs.push({ text: `MA${slot.towerMALen}:${actSd.tMA != null ? actSd.tMA.toFixed(1) : '-'}`, color: '#f59e0b' });
+          if (slot.towerShowTrendMA) towerSegs.push({ text: `MA${slot.towerTrendMALen}:${actSd.tTrendMA != null ? actSd.tTrendMA.toFixed(1) : '-'}`, color: '#e879f9' });
+          const stInfo = stateNames[actSd.stateCode];
+          if (stInfo) towerSegs.push({ text: `狀態:${stInfo[0]}`, color: stInfo[1] });
+          if (actSd.flipRed) towerSegs.push({ text: '▲翻紅', color: '#ff4d6d' });
+          if (actSd.flipGreen) towerSegs.push({ text: '▼翻綠', color: '#00e676' });
+          if (slot.towerShowBestMarks && actSd.isBestBuy) towerSegs.push({ text: '★最佳買點', color: '#facc15' });
+          if (slot.towerShowBestMarks && actSd.isBestTakeProfitFirst) towerSegs.push({ text: '★最佳停利', color: '#c084fc' });
+          if (slot.towerShowBestMarks && actSd.isBestClearSellFirst) towerSegs.push({ text: '★最佳清倉', color: '#22c55e' });
+        }
+        drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
+      };
+
       const subchartRenderers = {
         vol: drawVolSubchart,
         macd: drawMacdSubchart,
-        rsi: drawRsiSubchart
+        rsi: drawRsiSubchart,
+        tower: drawTowerSubchart
       };
       state.subSlots.forEach((slotCfg, idx) => {
         const rectSlot = subSlots[idx];
@@ -1475,10 +1841,6 @@
       });
 
       // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
-      const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
-        ? state.hoverIndex
-        : data.length - 1;
-      const activeItem = data[activeIdx];
       updateMainLegend(activeItem);
 
       if (state.hoverIndex !== null && state.hoverIndex < data.length) {
@@ -1563,6 +1925,24 @@
       ctx.fillStyle = color;
       ctx.textAlign = 'left';
       ctx.fillText(text, x, y);
+    }
+
+    function drawSubHeaderValues(ctx, x, y, title, segments, maxX) {
+      ctx.textAlign = 'left';
+      ctx.font = '600 10px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(title, x, y);
+      let curX = x + ctx.measureText(title).width + 8;
+
+      ctx.font = '10px "JetBrains Mono", "Noto Sans TC", monospace';
+      for (const seg of segments) {
+        if (!seg || !seg.text) continue;
+        const w = ctx.measureText(seg.text).width;
+        if (curX + w > maxX) break;
+        ctx.fillStyle = seg.color || '#cbd5e1';
+        ctx.fillText(seg.text, curX, y);
+        curX += w + 8;
+      }
     }
 
     function drawRightAxisText(ctx, x, y, text) {
