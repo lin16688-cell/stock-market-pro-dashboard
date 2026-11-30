@@ -658,8 +658,8 @@
       hoverChartSplitter: null,
       activeChartSplitter: null,
 
-      // 三大法人 / 特別報價 / 我的關注切換與懸停索引
-      instCardMode: 'institutional',
+      // 三大法人 / XQ報價組合 / 特別報價 / 我的關注切換與懸停索引
+      instCardMode: localStorage.getItem('inst_card_mode_v1') || 'xq_groups',
       specialQuoteTab: 'byVol',
       specialQuotesData: null,
       xqGroups: [],
@@ -1154,6 +1154,7 @@
 
     async function switchInstCardMode(mode) {
       state.instCardMode = mode;
+      localStorage.setItem('inst_card_mode_v1', mode);
       const instBody = document.getElementById('instModeBody');
       const sqBody = document.getElementById('specialQuoteBody');
       const wlBody = document.getElementById('watchlistCardBody');
@@ -3809,11 +3810,14 @@
       });
       renderQueryHistorySelector();
       renderWatchlistCard();
+      const instSel = document.getElementById('instCardModeSelect');
+      if (instSel) instSel.value = state.instCardMode;
       bindEvents();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
       updateHeaderAndSidePanels();
       renderAllCharts();
+      switchInstCardMode(state.instCardMode);
       connectLiveBridge();
     };
   </script>
