@@ -388,15 +388,17 @@ def _is_market_open_tw() -> bool:
 
 
 def fetch_taifex_intraday_kline(interval_min: int = 5) -> list[dict[str, Any]]:
-    """Fetch official TAIFEX 1-minute OHLCV bars for front-month TXF and aggregate to interval_min."""
+    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session) for front-month TXF."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     hhmm_now = now.hour * 100 + now.minute
-    mkt_order = ["1", "0"] if (hhmm_now >= 1500 or hhmm_now < 600) else ["0", "1"]
     headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
+    trade_date = _last_trading_date_str()
+    m_step = max(1, int(interval_min or 5))
+    buckets: dict[tuple[int, str], dict[str, Any]] = {}
 
-    sym_id = None
-    for mkt_type in mkt_order:
+    for mkt_type in ("0", "1"):
+        sym_id = None
         try:
             req = urllib.request.Request(
                 "https://mis.taifex.com.tw/futures/api/getQuoteList",
@@ -406,57 +408,51 @@ def fetch_taifex_intraday_kline(interval_min: int = 5) -> list[dict[str, Any]]:
             d = json.loads(urllib.request.urlopen(req, context=SSL_CTX, timeout=5).read().decode("utf-8", "replace"))
             for item in d.get("RtData", {}).get("QuoteList", []):
                 sid = str(item.get("SymbolID", ""))
-                if sid and not sid.endswith("-P") and item.get("CLastPrice"):
+                if sid and not sid.endswith(("-P", "-S")) and item.get("CLastPrice"):
                     sym_id = sid
                     break
-            if sym_id:
-                break
         except Exception:
             continue
-    if not sym_id:
-        return []
-
-    try:
-        req2 = urllib.request.Request(
-            "https://mis.taifex.com.tw/futures/api/getChartData1M",
-            data=json.dumps({"SymbolID": sym_id}).encode("utf-8"),
-            headers=headers,
-        )
-        d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=6).read().decode("utf-8", "replace"))
-        ticks = d2.get("RtData", {}).get("Ticks", [])
-    except Exception:
-        return []
-    if not ticks:
-        return []
-
-    trade_date = _last_trading_date_str()
-    m_step = max(1, int(interval_min or 5))
-    buckets: dict[tuple[int, str], dict[str, Any]] = {}
-    for row in ticks:
-        if len(row) < 6:
+        if not sym_id:
             continue
-        t_str = str(row[0]).zfill(6)
-        hh, mm = int(t_str[:2]), int(t_str[2:4])
-        tot = hh * 60 + mm
-        slot = (tot // m_step) * m_step
-        bh, bm = divmod(slot, 60)
-        slot_order = (slot + 1440) if (bh < 6 and (hhmm_now >= 1500 or hhmm_now < 600)) else slot
-        date_str = now.strftime("%Y/%m/%d") if (hh < 6 and hhmm_now < 600) else trade_date
-        key_str = f"{date_str} {bh:02d}:{bm:02d}"
-        o, h, l, c, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), int(float(row[5] or 0))
-        bkey = (slot_order, key_str)
-        if bkey not in buckets:
-            buckets[bkey] = {
-                "date": key_str,
-                "shortDate": f"{date_str[5:]} {bh:02d}:{bm:02d}",
-                "open": o, "high": h, "low": l, "close": c, "volume": v,
-            }
-        else:
-            bk = buckets[bkey]
-            bk["high"] = max(bk["high"], h)
-            bk["low"] = min(bk["low"], l)
-            bk["close"] = c
-            bk["volume"] += v
+
+        try:
+            req2 = urllib.request.Request(
+                "https://mis.taifex.com.tw/futures/api/getChartData1M",
+                data=json.dumps({"SymbolID": sym_id}).encode("utf-8"),
+                headers=headers,
+            )
+            d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=6).read().decode("utf-8", "replace"))
+            ticks = d2.get("RtData", {}).get("Ticks", [])
+        except Exception:
+            continue
+
+        for row in ticks:
+            if len(row) < 6:
+                continue
+            t_str = str(row[0]).zfill(6)
+            hh, mm = int(t_str[:2]), int(t_str[2:4])
+            tot = hh * 60 + mm
+            slot = (tot // m_step) * m_step
+            bh, bm = divmod(slot, 60)
+            # 日盤 08:45~13:45 排前，夜盤 15:00~23:59 接續，00:00~05:59 (+1440) 排最後
+            slot_order = (slot + 1440) if (mkt_type == "1" and bh < 6) else slot
+            date_str = now.strftime("%Y/%m/%d") if (mkt_type == "1" and hh < 6 and hhmm_now < 600) else trade_date
+            key_str = f"{date_str} {bh:02d}:{bm:02d}"
+            o, h, l, c, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), int(float(row[5] or 0))
+            bkey = (slot_order, key_str)
+            if bkey not in buckets:
+                buckets[bkey] = {
+                    "date": key_str,
+                    "shortDate": f"{date_str[5:]} {bh:02d}:{bm:02d}",
+                    "open": o, "high": h, "low": l, "close": c, "volume": v,
+                }
+            else:
+                bk = buckets[bkey]
+                bk["high"] = max(bk["high"], h)
+                bk["low"] = min(bk["low"], l)
+                bk["close"] = c
+                bk["volume"] += v
 
     bars = [buckets[k] for k in sorted(buckets.keys())]
     for idx, b in enumerate(bars):

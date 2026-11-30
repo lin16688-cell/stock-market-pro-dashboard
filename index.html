@@ -2026,7 +2026,7 @@
       } else {
         const mins = Math.max(1, Number(cfg.minutes) || 5);
         const cacheKey = `${state.currentStockId}_${tf}_${mins}`;
-        if (state.intradayKlineCache[cacheKey]) {
+        if (state.intradayKlineCache[cacheKey] && state.intradayKlineCache[cacheKey].length >= 15) {
           series = state.intradayKlineCache[cacheKey].map(b => ({ ...b, maValues: [null, null, null, null] }));
         } else {
           const info = state.marketByCode[state.currentStockId] || {};
