@@ -4970,74 +4970,135 @@
         return;
       }
 
-      const padL = 6, padR = 48, padT = 8, padB = 14;
-      const plotW = Math.max(20, W - padL - padR);
-      const totalH = Math.max(30, H - padT - padB);
-      const priceH = Math.floor(totalH * 0.68);
-      const volTop = padT + priceH + 4;
-      const volH = Math.max(12, totalH - priceH - 4);
+      const padL = 44, padR = 10, padT = 8, padB = 16;
+      const plotW = Math.max(30, W - padL - padR);
+      const totalH = Math.max(60, H - padT - padB);
+      const priceH = Math.floor(totalH * 0.56);
+      const volTop = padT + priceH + 2;
+      const volH = Math.floor(totalH * 0.22);
+      const ioTop = volTop + volH + 2;
+      const ioH = Math.max(18, totalH - priceH - volH - 4);
+
+      // X 軸固定 09:00 ~ 13:30 (270 分鐘)，如 XQ 即時走勢圖
+      const getTimeMin = (tStr) => {
+        const parts = String(tStr || '09:00').split(':');
+        const m = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0) - 540;
+        return Math.max(0, Math.min(270, m));
+      };
+      const getXByTime = (tStr) => padL + (getTimeMin(tStr) / 270) * plotW;
+      const getX = (i) => getXByTime(arr[i]?.time);
 
       let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
-      arr.forEach((d, idx) => {
+      let cumOut = 0, cumIn = 0;
+      const ioSeries = arr.map((d, idx) => {
         maxDiff = Math.max(maxDiff, Math.abs(d.price - prevClose), Math.abs((d.avgPrice || d.price) - prevClose));
         if (d.price > hiVal) { hiVal = d.price; hiIdx = idx; }
         if (d.price < loVal) { loVal = d.price; loIdx = idx; }
         maxVol = Math.max(maxVol, d.volume || 0);
+        const prevP = idx > 0 ? arr[idx - 1].price : prevClose;
+        if (d.price >= prevP) cumOut += (d.volume || 0);
+        else cumIn += (d.volume || 0);
+        return { time: d.time, outV: cumOut, inV: cumIn };
       });
-      maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.008);
+      maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.012);
       const minP = prevClose - maxDiff, maxP = prevClose + maxDiff;
-      const getX = (i) => padL + (arr.length <= 1 ? 0 : (i / (arr.length - 1)) * plotW);
       const getY = (v) => padT + priceH - ((v - minP) / (maxP - minP)) * priceH;
 
-      // 網格與右軸價位
-      ctx.font = '9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'left';
-      for (let s = 0; s <= 2; s++) {
-        const ratio = s / 2;
-        const y = padT + priceH - ratio * priceH;
-        const val = minP + ratio * (maxP - minP);
-        ctx.strokeStyle = 'rgba(35, 41, 54, 0.7)';
-        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
-        ctx.fillStyle = s === 1 ? '#94a3b8' : (s === 2 ? '#ef4444' : '#10b981');
-        ctx.fillText(fmtNum(val, val >= 1000 ? 0 : 2), padL + plotW + 4, y + 3);
-      }
+      // 外框與分隔線
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padL, padT, plotW, priceH);
+      ctx.strokeRect(padL, volTop, plotW, volH);
+      ctx.strokeRect(padL, ioTop, plotW, ioH);
 
-      // 昨收虛線
-      const yPrev = getY(prevClose);
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = '#64748b';
-      ctx.beginPath(); ctx.moveTo(padL, yPrev); ctx.lineTo(padL + plotW, yPrev); ctx.stroke();
-      ctx.restore();
-
-      // 成交價線 (黃線) 與均價線 (綠線)
-      drawSmoothLineFn(ctx, arr, getX, getY, d => d.avgPrice, '#22c55e', 1.1);
-      drawSmoothLineFn(ctx, arr, getX, getY, d => d.price, '#facc15', 1.5);
-
-      // 最高 / 最低標籤
-      ctx.font = '9px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#ef4444';
-      ctx.textAlign = hiIdx > arr.length * 0.7 ? 'right' : 'left';
-      ctx.fillText(fmtNum(hiVal, 2), getX(hiIdx), Math.max(padT + 8, getY(hiVal) - 2));
-      ctx.fillStyle = '#38bdf8';
-      ctx.textAlign = loIdx > arr.length * 0.7 ? 'right' : 'left';
-      ctx.fillText(fmtNum(loVal, 2), getX(loIdx), Math.min(padT + priceH - 2, getY(loVal) + 9));
-
-      // 下方分時量柱 (紫紅色)
-      const bw = Math.max(1, Math.min(4, plotW / Math.max(1, arr.length) * 0.75));
-      ctx.fillStyle = '#d946ef';
-      arr.forEach((d, i) => {
-        const vh = ((d.volume || 0) / maxVol) * volH;
-        ctx.fillRect(getX(i) - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
+      // 垂直時間網格 (9, 10, 11, 12, 13:30)
+      const timeMarks = [
+        { min: 0, label: '9' },
+        { min: 60, label: '10' },
+        { min: 120, label: '11' },
+        { min: 180, label: '12' },
+        { min: 270, label: '13:30' },
+      ];
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      timeMarks.forEach((tm, idx) => {
+        const tx = padL + (tm.min / 270) * plotW;
+        if (idx > 0 && idx < timeMarks.length - 1) {
+          ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+          ctx.beginPath();
+          ctx.moveTo(tx, padT);
+          ctx.lineTo(tx, ioTop + ioH);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#facc15';
+        ctx.textAlign = idx === 0 ? 'left' : (idx === timeMarks.length - 1 ? 'right' : 'center');
+        ctx.fillText(tm.label, tx, H - 3);
       });
 
-      // 時間軸
-      ctx.fillStyle = '#64748b';
+      // 上區：價格水平網格 + 左軸價位 (紅/白/綠)
       ctx.font = '9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(arr[0].time || '09:00', padL, H - 3);
       ctx.textAlign = 'right';
-      ctx.fillText(arr[arr.length - 1].time || '13:30', padL + plotW, H - 3);
+      const pSteps = 4;
+      for (let s = 0; s <= pSteps; s++) {
+        const ratio = s / pSteps;
+        const y = padT + priceH - ratio * priceH;
+        const val = minP + ratio * (maxP - minP);
+        if (s > 0 && s < pSteps) {
+          ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+        }
+        ctx.fillStyle = val > prevClose + 1e-6 ? '#ef4444' : (val < prevClose - 1e-6 ? '#22c55e' : '#cbd5e1');
+        ctx.fillText(fmtNum(val, val >= 1000 ? 0 : 2), padL - 4, y + 3);
+      }
+
+      // 昨收基準線 (白線)
+      const yPrev = getY(prevClose);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, yPrev); ctx.lineTo(padL + plotW, yPrev); ctx.stroke();
+
+      // 成交價線 (黃線) 與均價線 (綠線)
+      drawSmoothLineFn(ctx, arr, getX, getY, d => d.avgPrice, '#22c55e', 1.15);
+      drawSmoothLineFn(ctx, arr, getX, getY, d => d.price, '#facc15', 1.65);
+
+      // 最高 / 最低箭頭標註 (紅最高 / 青藍最低)
+      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      const hx = getX(hiIdx), hy = Math.max(padT + 9, getY(hiVal) - 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.textAlign = hx > padL + plotW * 0.55 ? 'right' : 'left';
+      ctx.fillText(`${fmtNum(hiVal, hiVal >= 1000 ? 2 : 2)}→`, hx, hy);
+
+      const lx = getX(loIdx), ly = Math.min(padT + priceH - 2, getY(loVal) + 9);
+      ctx.fillStyle = '#38bdf8';
+      ctx.textAlign = lx > padL + plotW * 0.65 ? 'right' : 'left';
+      ctx.fillText(`←${fmtNum(loVal, loVal >= 1000 ? 2 : 2)}`, lx, ly);
+
+      // 中區：分時量柱 (亮紫紅色) + 左軸量刻度
+      const bw = Math.max(1.2, Math.min(3.5, plotW / 270 * 1.4));
+      ctx.fillStyle = '#e800e8';
+      arr.forEach((d, i) => {
+        const vh = ((d.volume || 0) / maxVol) * (volH - 4);
+        ctx.fillRect(getX(i) - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
+      });
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtNum(maxVol), padL - 4, volTop + 9);
+      ctx.fillText('0', padL - 4, volTop + volH - 1);
+
+      // 下區：內外盤累計量線 (紅外盤 / 綠內盤)
+      let maxIO = 1;
+      ioSeries.forEach(pt => { maxIO = Math.max(maxIO, pt.outV, pt.inV); });
+      const getIOY = (v) => ioTop + ioH - 2 - (v / maxIO) * (ioH - 12);
+      drawSmoothLineFn(ctx, ioSeries, i => getXByTime(ioSeries[i].time), getIOY, d => d.outV, '#ef4444', 1.25);
+      drawSmoothLineFn(ctx, ioSeries, i => getXByTime(ioSeries[i].time), getIOY, d => d.inV, '#22c55e', 1.25);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '9px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('內外盤量線', padL + 4, ioTop + 10);
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtNum(maxIO), padL - 4, ioTop + 9);
+      ctx.fillText('0', padL - 4, ioTop + ioH - 1);
     }
 
     function renderRightTickTape() {
