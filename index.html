@@ -97,8 +97,8 @@
                 <option value="2454">2454 聯發科</option>
               </select>
               <div class="relative">
-                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-44 sm:w-52 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
-                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
+                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-40 sm:w-52 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
+                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
               </div>
               <!-- 我的關注擴充卡片 -->
               <div id="watchlistCardWrap" class="relative">
@@ -108,7 +108,7 @@
                   <span id="watchlistCountBadge" class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
                   <span class="text-[10px] text-terminal-muted">▼</span>
                 </button>
-                <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
+                <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-1.5rem)] bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
                   <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2">
                     <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                       <span>★ 我的關注清單</span>
@@ -300,18 +300,18 @@
       </div>
 
       <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
-      <div id="chartContainer" class="relative w-full flex-1 min-h-[420px] lg:min-h-0 select-none cursor-crosshair bg-terminal-panel">
+      <div id="chartContainer" class="relative w-full h-[460px] sm:h-[540px] lg:h-auto lg:flex-1 lg:min-h-0 select-none cursor-crosshair bg-terminal-panel">
         <canvas id="financialCanvas" class="block w-full h-full"></canvas>
         
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
-        <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-3 left-3 z-20 bg-[#0b0e14]/92 backdrop-blur-md border border-terminal-border rounded-lg p-2.5 text-xs font-mono shadow-2xl space-y-1 min-w-[225px]">
+        <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14]/92 backdrop-blur-md border border-terminal-border rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[185px] sm:min-w-[225px]">
           <div id="ttDate" class="text-slate-200 font-bold border-b border-terminal-border pb-1 mb-1">2026/11/24</div>
           <div id="ttBody" class="space-y-0.5 tabular-nums"></div>
         </div>
       </div>
 
       <!-- 底部時間軸縮放/平移控制列 -->
-      <div id="scrollControlBar" class="sticky bottom-0 z-30 px-4 py-2 bg-[#111520]/95 backdrop-blur-md border-t border-terminal-border rounded-b-xl shadow-[0_-4px_16px_rgba(0,0,0,0.45)] flex items-center justify-between gap-4 text-xs text-terminal-muted">
+      <div id="scrollControlBar" class="sticky bottom-0 z-30 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#111520]/95 backdrop-blur-md border-t border-terminal-border rounded-b-xl shadow-[0_-4px_16px_rgba(0,0,0,0.45)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 text-xs text-terminal-muted">
         <span class="whitespace-nowrap text-[11px]">時間軸捲動 / 縮放：</span>
         <input id="timeSlider" type="range" min="0" max="100" value="100" class="w-full max-w-md" title="拖曳檢視歷史區間" />
         <div class="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
@@ -328,10 +328,10 @@
     </div>
 
     <!-- ==================== 右側：籌碼面與基本面三率分析區 ==================== -->
-    <aside id="rightCardsAside" class="flex-1 min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2 lg:gap-0">
+    <aside id="rightCardsAside" class="w-full lg:flex-1 min-w-0 lg:h-full lg:min-h-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" style="flex: 34 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard0" style="flex: 34 1 0%;" class="md:col-span-2 h-[340px] lg:h-auto bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
@@ -454,7 +454,7 @@
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
-      <div id="rightCard1" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard1" style="flex: 33 1 0%;" class="h-[310px] lg:h-auto bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div id="marginDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
             <div class="flex items-center gap-2">
@@ -516,7 +516,7 @@
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
-      <div id="rightCard2" style="flex: 33 1 0%;" class="bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard2" style="flex: 33 1 0%;" class="h-[330px] lg:h-auto bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div id="profitDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
             <div class="flex items-center gap-2">
@@ -4808,13 +4808,13 @@
       const rightIntraCanvas = document.getElementById('rightIntradayCanvas');
       if (rightIntraCanvas) {
         rightIntraCanvas.style.cursor = 'crosshair';
-        rightIntraCanvas.addEventListener('mousemove', (e) => {
+        const handleRightIntraPointer = (clientX) => {
           const arr = state.intradayData || [];
           if (!arr.length) return;
           const rect = rightIntraCanvas.getBoundingClientRect();
           const padL = 44, padR = 10;
           const plotW = Math.max(30, rect.width - padL - padR);
-          const relX = e.clientX - rect.left - padL;
+          const relX = clientX - rect.left - padL;
           if (relX < 0 || relX > plotW) {
             state.rightIntradayHoverIdx = null;
             renderRightIntradayChart();
@@ -4830,8 +4830,16 @@
           }
           state.rightIntradayHoverIdx = bestIdx;
           renderRightIntradayChart();
-        });
+        };
+        rightIntraCanvas.addEventListener('mousemove', (e) => handleRightIntraPointer(e.clientX));
         rightIntraCanvas.addEventListener('mouseleave', () => {
+          state.rightIntradayHoverIdx = null;
+          renderRightIntradayChart();
+        });
+        rightIntraCanvas.addEventListener('touchmove', (e) => {
+          if (e.touches.length > 0) handleRightIntraPointer(e.touches[0].clientX);
+        }, { passive: true });
+        rightIntraCanvas.addEventListener('touchend', () => {
           state.rightIntradayHoverIdx = null;
           renderRightIntradayChart();
         });
