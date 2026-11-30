@@ -700,16 +700,17 @@
       const txt = document.getElementById('dataSourceText');
       const detail = document.getElementById('bridgeStatusDetail');
       const bs = state.bridgeStatus;
+      const modeTag = bs && bs.marketOpen ? '開盤高頻(XQ優先)' : '非開盤(XQ輔助)';
 
       if (bs && bs.activeSource === 'xq_dde') {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
         txt.className = 'text-emerald-400 font-medium';
-        txt.textContent = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) ${state.liveQuote?.time || ''}`;
-        detail.textContent = '已連線 XQ 全球贏家 DDE';
+        txt.textContent = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag} ${state.liveQuote?.time || ''}`;
+        detail.textContent = `已連線 XQ 全球贏家 DDE (${modeTag})`;
       } else if (bs && bs.activeSource === 'twse_mis') {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse';
         txt.className = 'text-sky-400 font-medium';
-        txt.textContent = `TWSE MIS 官方即時 ${state.liveQuote?.time || ''}`;
+        txt.textContent = `TWSE MIS 官方即時 · ${modeTag} ${state.liveQuote?.time || ''}`;
         detail.textContent = bs.lastError || '使用 TWSE MIS 官方即時備援';
       } else {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
@@ -1601,12 +1602,23 @@
       }
     }
 
+    let _liveRenderPending = false;
+    function scheduleLiveChartRedraw() {
+      if (_liveRenderPending) return;
+      _liveRenderPending = true;
+      requestAnimationFrame(() => {
+        _liveRenderPending = false;
+        updateHeaderAndSidePanels();
+        renderMainFinancialChart();
+      });
+    }
+
     function applyLiveQuote(quote) {
       if (!quote || quote.code !== state.currentStockId || state.isLoadingStock) return;
       if (!state.stockMeta || state.stockMeta.code !== quote.code) return;
       state.liveQuote = quote;
 
-      // 同步更新今日 K 棒 (週一至週五新交易日才新增 K 棒；假日僅更新最近一根)
+      // 1. 立即就地更新今日 K 棒 (不等待額外 HTTP 往返)
       if (state.klineData.length && quote.date && quote.price !== null) {
         const last = state.klineData[state.klineData.length - 1];
         const qDateObj = new Date(quote.date.replace(/\//g, '-') + 'T00:00:00');
@@ -1630,12 +1642,32 @@
           });
           state.viewEndIndex = state.klineData.length;
         }
-        recalculateIndicators();
+        // 只針對可視範圍 + 暖身區間最後 400 根快速更新指標，避免 7000 根全重算卡頓
+        const tailStart = Math.max(0, state.klineData.length - 400);
+        computeSeriesIndicators(state.klineData.slice(tailStart));
       }
-      refreshIntradayFromBridge(state.currentStockId).then(() => {
-        updateHeaderAndSidePanels();
-        renderMainFinancialChart();
-      });
+
+      // 2. 立即將跳動報價推入即時分時陣列
+      if (quote.price !== null && quote.time) {
+        const hhmm = String(quote.time).slice(0, 5);
+        const lastIn = state.intradayData[state.intradayData.length - 1];
+        if (lastIn && lastIn.time === hhmm) {
+          lastIn.price = quote.price;
+          lastIn.close = quote.price;
+        } else {
+          state.intradayData.push({
+            time: hhmm,
+            price: quote.price,
+            close: quote.price,
+            avgPrice: quote.price,
+            volume: 0,
+            prevClose: quote.prevClose || quote.price,
+          });
+          computeSeriesIndicators(state.intradayData);
+        }
+      }
+
+      scheduleLiveChartRedraw();
     }
 
     function connectLiveBridge() {

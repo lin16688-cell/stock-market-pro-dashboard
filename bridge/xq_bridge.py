@@ -137,7 +137,7 @@ class Win32DDEClient:
             self.user32.DdeFreeStringHandle(self.id_inst, h_topic)
         return False
 
-    def request_item(self, item: str, timeout_ms: int = 800) -> str | None:
+    def request_item(self, item: str, timeout_ms: int = 180) -> str | None:
         if not self.hconv:
             return None
         h_item = self.user32.DdeCreateStringHandleW(self.id_inst, item, CP_WINUNICODE)
@@ -219,6 +219,7 @@ class LiveQuoteStore:
         self.enable_mis_fallback = enable_mis_fallback
 
         self.lock = threading.Lock()
+        self.focus_code: str = stocks[0]["code"] if stocks else "2330"
         self.quotes: dict[str, dict[str, Any]] = {}
         self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in stocks}
         self.cum_pv: dict[str, float] = {}
@@ -228,6 +229,7 @@ class LiveQuoteStore:
             "ddeService": None,
             "ddeTopic": dde_topic,
             "activeSource": "none",
+            "marketOpen": False,
             "misFallbackEnabled": enable_mis_fallback,
             "lastError": None,
             "updatedAt": None,
@@ -242,14 +244,15 @@ class LiveQuoteStore:
         elif market != "otc":
             market = "tse"
         with self.lock:
+            self.focus_code = code
             for item in self.stocks:
                 if item["code"] == code:
                     return item
             entry = {"code": code, "name": name or code, "market": market}
-            self.stocks.append(entry)
+            self.stocks.insert(0, entry)
             self.intraday.setdefault(code, [])
-            if len(self.stocks) > 25:
-                removed = self.stocks.pop(3)
+            if len(self.stocks) > 20:
+                removed = self.stocks.pop()
                 self.intraday.pop(removed["code"], None)
             return entry
 
@@ -332,11 +335,25 @@ def _last_trading_date_str() -> str:
     return d.strftime("%Y/%m/%d")
 
 
+def _is_market_open_tw() -> bool:
+    """Check whether TW stock (08:45-13:45) or futures night session (15:00-05:00) is active."""
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now = dt.datetime.now(tz_tw)
+    wd = now.weekday()
+    hhmm = now.hour * 100 + now.minute
+    if wd <= 4 and (845 <= hhmm <= 1345 or hhmm >= 1500):
+        return True
+    if 1 <= wd <= 5 and hhmm <= 500:
+        return True
+    return False
+
+
 def _poll_dde_once(
     dde_client: Win32DDEClient,
     store: LiveQuoteStore,
     now_iso: str,
     was_dde_connected: bool,
+    focus_only: bool = False,
 ) -> tuple[bool, bool]:
     if not dde_client.hconv and dde_client.connect(store.dde_services, store.dde_topic):
         print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}")
@@ -346,7 +363,11 @@ def _poll_dde_once(
 
     fetched_any = False
     trade_date = _last_trading_date_str()
-    for stock in store.get_stocks():
+    all_stocks = store.get_stocks()
+    target_stocks = [s for s in all_stocks if s["code"] == store.focus_code][:1] if focus_only else all_stocks
+    if not target_stocks:
+        target_stocks = all_stocks[:3]
+    for stock in target_stocks:
         code = stock["code"]
         mkt = stock.get("market")
         if mkt == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
@@ -423,7 +444,7 @@ def _poll_dde_once(
 def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
     try:
         ch_list = []
-        for s in store.get_stocks():
+        for s in store.get_stocks()[:8]:
             c = s["code"]
             m = s.get("market")
             if m == "idx" or c.upper() in {"TAIEX", "TPEX"}:
@@ -438,7 +459,7 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
             f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=8).read().decode("utf-8")
+        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=3.5).read().decode("utf-8")
         payload = json.loads(raw)
         if payload.get("rtcode") != "0000":
             return
@@ -509,23 +530,35 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 store.status["lastError"] = f"DDEML init failed: {err}"
 
     last_mis_ts = 0.0
+    last_full_dde_ts = 0.0
     was_dde_connected = False
     try:
         while not stop_event.is_set():
+            is_open = _is_market_open_tw()
             now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+            with store.lock:
+                store.status["marketOpen"] = is_open
+
             dde_ok = False
             if dde_client is not None:
-                dde_ok, was_dde_connected = _poll_dde_once(dde_client, store, now_iso, was_dde_connected)
+                do_full = (time.monotonic() - last_full_dde_ts) >= (2.5 if is_open else 6.0)
+                dde_ok, was_dde_connected = _poll_dde_once(
+                    dde_client, store, now_iso, was_dde_connected, focus_only=not do_full
+                )
+                if do_full and dde_ok:
+                    last_full_dde_ts = time.monotonic()
 
             if not dde_ok:
                 with store.lock:
                     store.status["ddeConnected"] = False
                     store.status["ddeService"] = None
-                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= 5.0):
+                mis_interval = 1.5 if is_open else 10.0
+                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= mis_interval):
                     last_mis_ts = time.monotonic()
                     _poll_mis_once(store, now_iso)
 
-            stop_event.wait(interval_sec)
+            sleep_sec = 0.25 if is_open else max(2.5, interval_sec)
+            stop_event.wait(sleep_sec)
     finally:
         if dde_client is not None:
             dde_client.close()
