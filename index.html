@@ -1235,8 +1235,19 @@
               }));
               localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
             }
-            if (!state.queryHistory.some(s => s.code === 'FITXN*1')) {
-              state.queryHistory.push({ code: 'FITXN*1', name: '台指期近全', market: 'fut' });
+            let histChanged = false;
+            [
+              { code: 'TAIEX', name: '加權指數(上市)', market: 'idx' },
+              { code: 'TPEx', name: '櫃買指數(上櫃)', market: 'idx' },
+              { code: 'FITXN*1', name: '台指期近全', market: 'fut' }
+            ].forEach(preset => {
+              if (!state.queryHistory.some(s => s.code === preset.code)) {
+                state.queryHistory.push(preset);
+                histChanged = true;
+              }
+            });
+            if (histChanged) {
+              state.queryHistory = state.queryHistory.slice(0, state.queryHistoryLimit);
               localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
             }
             if (!state.queryHistory.some(s => s.code === state.currentStockId)) {
@@ -1255,10 +1266,16 @@
           if (resp.ok) {
             const dir = await resp.json();
             if (Array.isArray(dir.stocks) && dir.stocks.length) {
-              state.marketDirectory = [{ code: 'FITXN*1', name: '台指期近全', market: 'fut' }, ...dir.stocks.filter(s => s.code !== 'FITXN*1')];
+              const presets = [
+                { code: 'TAIEX', name: '加權指數(上市)', market: 'idx' },
+                { code: 'TPEx', name: '櫃買指數(上櫃)', market: 'idx' },
+                { code: 'FITXN*1', name: '台指期近全', market: 'fut' }
+              ];
+              const presetCodes = new Set(presets.map(p => p.code));
+              state.marketDirectory = [...presets, ...dir.stocks.filter(s => !presetCodes.has(s.code))];
               state.marketByCode = {};
               state.marketDirectory.forEach(s => { state.marketByCode[s.code] = s; });
-              document.getElementById('marketSearchInput').placeholder = `搜尋全市場 (${state.marketDirectory.length} 檔上市櫃/ETF/期貨)`;
+              document.getElementById('marketSearchInput').placeholder = `搜尋全市場 (${state.marketDirectory.length} 檔上市櫃/指數/期貨)`;
               break;
             }
           }
@@ -1279,13 +1296,18 @@
 
     async function loadStockData(stockId, marketHint = '', nameHint = '') {
       const info = state.marketByCode[stockId] || {};
-      const isFut = marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX');
-      const market = isFut ? 'fut' : (marketHint || info.market || 'tse');
-      const name = nameHint || info.name || (isFut ? '台指期近全' : stockId);
+      const isIdx = marketHint === 'idx' || info.market === 'idx' || ['TAIEX', 'TPEX', '^TWII'].includes(stockId.toUpperCase());
+      const isFut = !isIdx && (marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX'));
+      const market = isIdx ? 'idx' : (isFut ? 'fut' : (marketHint || info.market || 'tse'));
+      const defaultName = isIdx ? (stockId.toUpperCase() === 'TPEX' ? '櫃買指數(上櫃)' : '加權指數(上市)') : (isFut ? '台指期近全' : stockId);
+      const name = nameHint || info.name || defaultName;
       const reqSeq = ++state.loadSeq;
 
       state.isLoadingStock = true;
-      state.stockMeta = { code: stockId, name, sector: market === 'fut' ? '期貨 · TAIFEX' : (market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE'), enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+      const sectorText = market === 'idx'
+        ? (stockId.toUpperCase() === 'TPEX' ? '上櫃指數 · TPEx' : '上市指數 · TWSE')
+        : (market === 'fut' ? '期貨 · TAIFEX' : (market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE'));
+      state.stockMeta = { code: stockId, name, sector: sectorText, enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
       state.klineData = [];
       state.inst40Data = [];
       state.margin20Data = [];

@@ -235,7 +235,9 @@ class LiveQuoteStore:
         self.subscribers: set[threading.Condition] = set()
 
     def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
-        if market == "fut" or "*" in code or code.upper().startswith("FITX"):
+        if market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
+            market = "idx"
+        elif market == "fut" or "*" in code or code.upper().startswith("FITX"):
             market = "fut"
         elif market != "otc":
             market = "tse"
@@ -347,7 +349,16 @@ def _poll_dde_once(
     for stock in store.get_stocks():
         code = stock["code"]
         mkt = stock.get("market")
-        if mkt == "fut" or "*" in code or code.upper().startswith("FITX"):
+        if mkt == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
+            candidates = ["OTC.TW", "TW01.TW"] if code.upper() == "TPEX" else ["TSE.TW", "TW00.TW"]
+            prefix = candidates[0]
+            p_val = None
+            for cand in candidates:
+                p_val = request_first_float(dde_client, cand, ["Price", "Last", "ID,Price", "成交"])
+                if p_val is not None:
+                    prefix = cand
+                    break
+        elif mkt == "fut" or "*" in code or code.upper().startswith("FITX"):
             prefix = f"{code}.TF"
             p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
             if p_val is None:
@@ -411,10 +422,17 @@ def _poll_dde_once(
 
 def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
     try:
-        ex_list = "|".join(
-            f"{'otc' if s.get('market') == 'otc' else 'tse'}_{s['code']}.tw"
-            for s in store.get_stocks()
-        )
+        ch_list = []
+        for s in store.get_stocks():
+            c = s["code"]
+            m = s.get("market")
+            if m == "idx" or c.upper() in {"TAIEX", "TPEX"}:
+                ch_list.append("otc_o00.tw" if c.upper() == "TPEX" else "tse_t00.tw")
+            elif m != "fut" and "*" not in c:
+                ch_list.append(f"{'otc' if m == 'otc' else 'tse'}_{c}.tw")
+        if not ch_list:
+            return
+        ex_list = "|".join(ch_list)
         url = (
             "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
             f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
@@ -427,7 +445,8 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
 
         updated = False
         for item in payload.get("msgArray", []):
-            code = str(item.get("c", "")).strip()
+            raw_code = str(item.get("c", "")).strip()
+            code = "TAIEX" if raw_code == "t00" else ("TPEx" if raw_code == "o00" else raw_code)
             price = parse_float(item.get("z")) or parse_float(item.get("pz"))
             y_val = parse_float(item.get("y"))
             if not code or price is None or y_val is None:

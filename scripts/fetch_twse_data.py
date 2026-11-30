@@ -587,9 +587,13 @@ def fetch_quarterly_margins(
 # ---------------------------------------------------------------------------
 def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     """Fetch full multi-year real daily OHLCV in 1 request via Yahoo Finance."""
-    suffix = "TWO" if market == "otc" else "TW"
+    if code.upper() in {"TAIEX", "^TWII"}:
+        y_sym = "^TWII"
+    else:
+        suffix = "TWO" if market == "otc" else "TW"
+        y_sym = f"{code}.{suffix}"
     now_ts = int(time.time()) + 86400
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?period1=631152000&period2={now_ts}&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?period1=631152000&period2={now_ts}&interval=1d"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -641,7 +645,11 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
 
 def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int = 5) -> list[dict[str, Any]]:
     """Fetch real intraday K-line bars from Yahoo Finance and aggregate if needed."""
-    suffix = "TWO" if market == "otc" else "TW"
+    if code.upper() in {"TAIEX", "^TWII"}:
+        y_sym = "^TWII"
+    else:
+        suffix = "TWO" if market == "otc" else "TW"
+        y_sym = f"{code}.{suffix}"
     interval_min = max(1, int(interval_min))
     if interval_min in {5, 15, 30, 60}:
         y_int = f"{interval_min}m"
@@ -656,7 +664,7 @@ def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int
         y_range = "7d"
         agg_min = interval_min
 
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(code)}.{suffix}?range={y_range}&interval={y_int}"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?range={y_range}&interval={y_int}"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -921,13 +929,88 @@ def fetch_taifex_tx_kline(days: int = 3650) -> list[dict[str, Any]]:
     return bars
 
 
+def fetch_index_kline(code: str) -> list[dict[str, Any]]:
+    """Fetch real TWSE (TAIEX) or TPEx (OTC) market index daily OHLCV."""
+    if code.upper() in {"TAIEX", "^TWII"}:
+        return fetch_yahoo_kline("^TWII")
+    url = (
+        "https://api.finmindtrade.com/api/v4/data"
+        "?dataset=TaiwanStockPrice&data_id=TPEx&start_date=2000-01-01"
+    )
+    payload = http_get_json(url, timeout=18)
+    bars: list[dict[str, Any]] = []
+    for row in payload.get("data", []):
+        o = row.get("open")
+        h = row.get("max")
+        l = row.get("min")
+        c = row.get("close")
+        if None in (o, h, l, c) or float(c) <= 0:
+            continue
+        d_str = str(row.get("date", "")).replace("-", "/")
+        vol_lots = int(round(float(row.get("Trading_Volume") or 0) / 1000.0))
+        amt = int(round(float(row.get("Trading_money") or 0)))
+        bars.append({
+            "date": d_str,
+            "shortDate": d_str[5:],
+            "open": round(float(o), 2),
+            "high": round(float(h), 2),
+            "low": round(float(l), 2),
+            "close": round(float(c), 2),
+            "volume": vol_lots,
+            "amount": amt,
+        })
+    for i, b in enumerate(bars):
+        b["prevClose"] = bars[i - 1]["close"] if i > 0 else b["open"]
+    return bars
+
+
 def fetch_single_stock(
     code: str,
     market: str = "tse",
     name: str = "",
     cache_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Fetch complete real historical, institutional, margin, and quarterly data for one stock or futures."""
+    """Fetch complete real historical, institutional, margin, and quarterly data for one stock, index, or futures."""
+    if market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
+        norm_code = "TPEx" if code.upper() == "TPEX" else "TAIEX"
+        bars = fetch_index_kline(norm_code)
+        now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+        idx_name = name or ("櫃買指數(上櫃)" if norm_code == "TPEx" else "加權指數(上市)")
+        idx_sector = "上櫃指數 · TPEx" if norm_code == "TPEx" else "上市指數 · TWSE"
+        payload = {
+            "meta": {
+                "code": norm_code,
+                "name": idx_name,
+                "market": "idx",
+                "sector": idx_sector,
+                "enName": f"{norm_code} · {idx_name}",
+                "pe": "-",
+                "yieldRate": "-",
+                "pb": "-",
+                "marginLimit": 0,
+                "marginBalance": 0,
+                "marginChange": 0,
+                "shortBalance": 0,
+                "shortChange": 0,
+                "quarters": [],
+                "grossMargin": [],
+                "opMargin": [],
+                "netMargin": [],
+                "source": "TWSE / TPEx / FinMind 真實指數資料",
+                "historyVersion": "max_adj_v1",
+                "updatedAt": now_iso,
+            },
+            "klineData": bars,
+            "inst40Data": [],
+            "margin20Data": [],
+        }
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            (cache_dir / f"{norm_code}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        return payload
+
     if market == "fut" or "*" in code or code.upper().startswith("FITX"):
         bars = fetch_taifex_tx_kline()
         now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
