@@ -5336,6 +5336,47 @@
       renderRightTickTape();
     }
 
+    async function resolveSmartBridgeUrl() {
+      // 若為本機環境或直接透過 :8765 / trycloudflare 通道開啟，直接沿用目前設定
+      if (window.location.port === '8765' || (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))) {
+        state.bridgeUrl = window.location.origin;
+        return;
+      }
+      try {
+        const qUrl = new URLSearchParams(window.location.search).get('bridge');
+        if (qUrl) {
+          state.bridgeUrl = qUrl.replace(/\/+$/, '');
+          return;
+        }
+      } catch (_e) {}
+
+      // 若目前設定為本機 127.0.0.1，先快速探測 (450ms)；失敗代表在手機/平板等遠端裝置，改抓遠端通道網址
+      if (state.bridgeUrl.includes('127.0.0.1') || state.bridgeUrl.includes('localhost')) {
+        let localOk = false;
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 450);
+          const r = await fetch(`${state.bridgeUrl}/api/status`, { signal: ctrl.signal, cache: 'no-store' });
+          clearTimeout(tid);
+          localOk = r.ok;
+        } catch (_e) {}
+        if (localOk) return;
+      }
+
+      // 從 GitHub Pages 同源讀取電腦端自動同步的 Cloudflare HTTPS 通道網址
+      try {
+        const tResp = await fetch(`./data/tunnel_url.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (tResp.ok) {
+          const tData = await tResp.json();
+          if (tData && typeof tData.url === 'string' && tData.url.startsWith('https://')) {
+            state.bridgeUrl = tData.url.replace(/\/+$/, '');
+            const inp = document.getElementById('bridgeUrlInput');
+            if (inp) inp.value = state.bridgeUrl;
+          }
+        }
+      } catch (_e) {}
+    }
+
     window.onload = async function() {
       applyLayoutRatios();
       renderMAControlsUI();
@@ -5362,6 +5403,7 @@
       const instSel = document.getElementById('instCardModeSelect');
       if (instSel) instSel.value = state.instCardMode;
       bindEvents();
+      await resolveSmartBridgeUrl();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
       updateHeaderAndSidePanels();
