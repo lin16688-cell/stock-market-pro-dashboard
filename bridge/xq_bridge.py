@@ -663,6 +663,29 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
                 # Merge live quotes + special quotes cache for prices
                 live_snap = self.store.snapshot().get("quotes", {})
+                mkt_prices: dict[str, dict[str, Any]] = {}
+                try:
+                    sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                    from fetch_twse_data import http_get_json, parse_num
+
+                    sq_cache = getattr(BridgeHandler, "_xq_day_all_cache", None)
+                    now_ts = time.monotonic()
+                    if not sq_cache or (now_ts - sq_cache[0]) > 180:
+                        rows_all = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=6)
+                        tmp_map: dict[str, dict[str, Any]] = {}
+                        for r in rows_all:
+                            c = str(r.get("Code", "")).strip()
+                            cp = parse_num(r.get("ClosingPrice"))
+                            chg = parse_num(r.get("Change")) or 0.0
+                            vol_s = parse_num(r.get("TradeVolume")) or 0.0
+                            if c and cp:
+                                tmp_map[c] = {"price": round(cp, 2), "prevClose": round(cp - chg, 2), "volume": int(round(vol_s / 1000.0))}
+                        BridgeHandler._xq_day_all_cache = (now_ts, tmp_map)
+                        mkt_prices = tmp_map
+                    else:
+                        mkt_prices = sq_cache[1]
+                except Exception:  # noqa: BLE001
+                    pass
                 sym_list_el = root.find(".//SymbolList")
                 default_idx = sym_list_el.attrib.get("DefaultIdx", "4") if sym_list_el is not None else "4"
 
@@ -693,7 +716,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             d_info = dir_map.get(code, {})
                             name = d_info.get("name", code)
                             mkt = d_info.get("market", "otc" if suffix.upper() == "TWO" else "tse")
-                        q = live_snap.get(code)
+                        q = live_snap.get(code) or mkt_prices.get(code)
                         rows.append({
                             "kind": "item",
                             "code": code,
