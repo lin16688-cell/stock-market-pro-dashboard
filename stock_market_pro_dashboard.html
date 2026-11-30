@@ -724,6 +724,9 @@
       })(),
       rawDailyKlineData: [],
       intradayKlineCache: {},
+      stockPayloadCache: {},
+      _wmResoCache: null,
+      stocksIndexSet: new Set(),
       paramDrawerOpen: false,
       crosshairEnabled: true,
       queryHistoryLimit: 150,
@@ -1756,29 +1759,39 @@
       document.getElementById('dataSourceText').textContent = `載入 ${stockId} ${name} 真實資料中...`;
       fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
 
-      let payload = null;
+      let payload = state.stockPayloadCache[stockId] || null;
       const safeFile = stockId.replace(/\*/g, '_');
       const staticUrl = `./data/${safeFile}.json`;
       const bridgeHistUrl = `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`;
+      const intradayPromise = refreshIntradayFromBridge(stockId);
 
-      try {
-        const resp = await fetch(staticUrl, { cache: 'no-store' });
-        if (resp.ok) {
-          payload = await resp.json();
+      if (!payload) {
+        const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330'].includes(stockId);
+        if (hasStatic) {
+          try {
+            const resp = await fetch(staticUrl);
+            if (resp.ok) payload = await resp.json();
+          } catch (_e) {}
         }
-      } catch (_e) {}
 
-      // 若靜態 JSON 不存在或仍為舊版截斷／無還原欄位資料，向本機 Bridge 取得完整全歷史資料庫
-      if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1') {
-        try {
-          const resp = await fetch(bridgeHistUrl, { cache: 'no-store' });
-          if (resp.ok) {
-            const bridgePayload = await resp.json();
-            if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
-              payload = bridgePayload;
+        // 若靜態 JSON 不存在或仍為舊版截斷／無還原欄位資料，向本機 Bridge 取得完整全歷史資料庫
+        if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1') {
+          try {
+            const resp = await fetch(bridgeHistUrl);
+            if (resp.ok) {
+              const bridgePayload = await resp.json();
+              if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
+                payload = bridgePayload;
+              }
             }
-          }
-        } catch (_e) {}
+          } catch (_e) {}
+        }
+
+        if (payload && payload.klineData) {
+          const keys = Object.keys(state.stockPayloadCache);
+          if (keys.length >= 25) delete state.stockPayloadCache[keys[0]];
+          state.stockPayloadCache[stockId] = payload;
+        }
       }
 
       if (reqSeq !== state.loadSeq) return;
@@ -1798,10 +1811,16 @@
       state.liveQuote = null;
       state.tickTape = [];
       state.innerOuter = { inner: 0, outer: 0, lastVol: null, lastPrice: null };
+      state._wmResoCache = null;
 
-      await refreshIntradayFromBridge(stockId);
       await applyKlineTimeframe();
       updateDataSourceBadge();
+      intradayPromise.then(() => {
+        if (reqSeq === state.loadSeq && state.instCardMode !== 'institutional') {
+          renderRightIntradayChart();
+          renderRightTickTape();
+        }
+      });
     }
 
     function aggregateDailyToWeekly(daily) {
@@ -2197,9 +2216,13 @@
               updateChartTitleBadge();
             }
           }
-          const tailStart = Math.max(0, state.klineData.length - 400);
-          computeSeriesIndicators(state.klineData.slice(tailStart));
-          if (state.flagshipCfg?.enableSystem) computeFlagshipIndicators(state.klineData);
+          const nowTs = Date.now();
+          if (!state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 600) {
+            state._lastLiveIndTs = nowTs;
+            const tailStart = Math.max(0, state.klineData.length - 400);
+            computeSeriesIndicators(state.klineData.slice(tailStart));
+            if (state.flagshipCfg?.enableSystem) computeFlagshipIndicators(state.klineData);
+          }
         }
       }
 
@@ -2428,12 +2451,21 @@
       const usMed = computeEhlersUS(arr, cfg.usMedLen);
       const usLong = computeEhlersUS(arr, cfg.usLongLen);
 
-      // 跨頻率週/月河流多頭查表 (使用真實日線聚合，不產生假資料)
-      const dailySrc = state.rawDailyKlineData && state.rawDailyKlineData.length ? state.rawDailyKlineData : arr;
-      const weeklyBars = aggregateDailyToWeekly(dailySrc);
-      const monthlyBars = aggregateDailyToMonthly(dailySrc);
-      const weekBullMap = computeRiverBullMap(weeklyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
-      const monthBullMap = computeRiverBullMap(monthlyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+      // 跨頻率週/月河流多頭查表 (快取最近 1600 日聚合結果，避免每次跳動重算全歷史)
+      const dailyFull = state.rawDailyKlineData && state.rawDailyKlineData.length ? state.rawDailyKlineData : arr;
+      const wmKey = `${state.currentStockId}_${dailyFull.length}_${len1}_${len2}_${cfg.shortDiffTol}_${cfg.longDiffTol}`;
+      let weekBullMap, monthBullMap;
+      if (state._wmResoCache && state._wmResoCache.key === wmKey) {
+        weekBullMap = state._wmResoCache.weekBullMap;
+        monthBullMap = state._wmResoCache.monthBullMap;
+      } else {
+        const dailySrc = dailyFull.length > 1600 ? dailyFull.slice(-1600) : dailyFull;
+        const weeklyBars = aggregateDailyToWeekly(dailySrc);
+        const monthlyBars = aggregateDailyToMonthly(dailySrc);
+        weekBullMap = computeRiverBullMap(weeklyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+        monthBullMap = computeRiverBullMap(monthlyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+        state._wmResoCache = { key: wmKey, weekBullMap, monthBullMap };
+      }
 
       const getWeekKey = (dateStr) => {
         const d = new Date(dateStr.slice(0, 10).replace(/\//g, '-'));
