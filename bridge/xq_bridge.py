@@ -868,14 +868,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             interval_min = int(qs.get("interval", ["5"])[0].strip() or "5")
-            if not code or not code.isalnum():
+            if not code or not all(ch.isalnum() or ch in {"*", "-", "_", "^"} for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             try:
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
                 from fetch_twse_data import fetch_yahoo_intraday_kline
 
-                bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
+                bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min) if ("*" not in code and market != "fut") else []
                 self._send_json({"code": code, "interval": interval_min, "bars": bars})
             except Exception as err:  # noqa: BLE001
                 self._send_json({"code": code, "interval": interval_min, "bars": [], "error": str(err)})

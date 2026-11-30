@@ -1916,8 +1916,8 @@
     function getMinuteBucketKey(dateStr, timeStr, minutes) {
       const mStep = Math.max(1, Number(minutes) || 5);
       const parts = String(timeStr || '09:00').split(':');
-      const totalMin = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0);
-      const slotMin = 540 + Math.floor(Math.max(0, totalMin - 540) / mStep) * mStep;
+      const totalMin = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+      const slotMin = Math.floor(totalMin / mStep) * mStep;
       const hh = String(Math.floor(slotMin / 60)).padStart(2, '0');
       const mm = String(slotMin % 60).padStart(2, '0');
       const d = dateStr || '今日';
@@ -4846,11 +4846,17 @@
             renderRightIntradayChart();
             return;
           }
-          const targetMin = (relX / plotW) * 270;
+          const isNight = arr.some(d => {
+            const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
+            return hh >= 15 || hh < 6;
+          });
+          const span = isNight ? 840 : 270;
+          const targetMin = (relX / plotW) * span;
           let bestIdx = 0, bestDist = Infinity;
           for (let i = 0; i < arr.length; i++) {
             const parts = String(arr[i].time || '09:00').split(':');
-            const m = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0) - 540;
+            const totalM = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+            const m = isNight ? (totalM >= 900 ? totalM - 900 : totalM + 540) : (totalM - 540);
             const d = Math.abs(m - targetMin);
             if (d < bestDist) { bestDist = d; bestIdx = i; }
           }
@@ -5114,13 +5120,22 @@
       const ioTop = volTop + volH + 2;
       const ioH = Math.max(18, totalH - priceH - volH - 4);
 
-      // X 軸固定 09:00 ~ 13:30 (270 分鐘)，如 XQ 即時走勢圖
+      // X 軸：現貨/期貨日盤固定 09:00~13:30 (270分)；期貨夜盤自動切換 15:00~05:00 (840分)
+      const isNightSession = arr.some(d => {
+        const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
+        return hh >= 15 || hh < 6;
+      });
+      const axisSpan = isNightSession ? 840 : 270;
       const getTimeMin = (tStr) => {
         const parts = String(tStr || '09:00').split(':');
-        const m = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0) - 540;
-        return Math.max(0, Math.min(270, m));
+        const totalM = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+        if (isNightSession) {
+          const offset = totalM >= 900 ? (totalM - 900) : (totalM + 540);
+          return Math.max(0, Math.min(840, offset));
+        }
+        return Math.max(0, Math.min(270, totalM - 540));
       };
-      const getXByTime = (tStr) => padL + (getTimeMin(tStr) / 270) * plotW;
+      const getXByTime = (tStr) => padL + (getTimeMin(tStr) / axisSpan) * plotW;
       const getX = (i) => getXByTime(arr[i]?.time);
 
       let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
@@ -5146,8 +5161,14 @@
       ctx.strokeRect(padL, volTop, plotW, volH);
       ctx.strokeRect(padL, ioTop, plotW, ioH);
 
-      // 垂直時間網格 (9, 10, 11, 12, 13:30)
-      const timeMarks = [
+      // 垂直時間網格 (日盤 9~13:30 / 夜盤 15~05:00)
+      const timeMarks = isNightSession ? [
+        { min: 0, label: '15' },
+        { min: 180, label: '18' },
+        { min: 360, label: '21' },
+        { min: 540, label: '00' },
+        { min: 840, label: '05:00' },
+      ] : [
         { min: 0, label: '9' },
         { min: 60, label: '10' },
         { min: 120, label: '11' },
@@ -5156,7 +5177,7 @@
       ];
       ctx.font = 'bold 10px "JetBrains Mono", monospace';
       timeMarks.forEach((tm, idx) => {
-        const tx = padL + (tm.min / 270) * plotW;
+        const tx = padL + (tm.min / axisSpan) * plotW;
         if (idx > 0 && idx < timeMarks.length - 1) {
           ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
           ctx.beginPath();
