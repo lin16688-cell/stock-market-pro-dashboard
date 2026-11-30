@@ -2807,11 +2807,23 @@
       elLow.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
 
       document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, 1);
-      document.getElementById('hdrVolume').textContent = fmtNum(curVol);
-      const estAmt = (q || !lastBar?.amount)
-        ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
-        : lastBar.amount / 100000000;
-      document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
+      const isIdx = (cfg.sector || '').includes('指數') || ['TAIEX', 'TPEX'].includes(state.currentStockId.toUpperCase());
+      const isFut = !isIdx && ((cfg.sector || '').includes('期貨') || state.currentStockId.includes('*') || state.currentStockId.toUpperCase().startsWith('FITX'));
+      if (isIdx) {
+        // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
+        const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
+        document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
+        document.getElementById('hdrAmount').textContent = fmtNum(idxAmtYi, 1);
+      } else if (isFut) {
+        document.getElementById('hdrVolume').textContent = fmtNum(curVol);
+        document.getElementById('hdrAmount').textContent = '-';
+      } else {
+        document.getElementById('hdrVolume').textContent = fmtNum(curVol);
+        const estAmt = (q || !lastBar?.amount)
+          ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
+          : lastBar.amount / 100000000;
+        document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
+      }
       document.getElementById('hdrPE').textContent = cfg.pe || '-';
       document.getElementById('hdrYield').textContent = cfg.yieldRate || '-';
 

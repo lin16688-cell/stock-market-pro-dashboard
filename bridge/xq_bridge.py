@@ -433,6 +433,7 @@ def _poll_dde_once(
         l_val = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"]) or p_val
         y_val = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"]) or o_val
         v_val = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"]) or 0
+        amt_val = request_first_float(dde_client, prefix, ["TotalAmount", "Amount", "DailyAmount", "成交金額", "成交值"])
         bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
         ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
 
@@ -445,6 +446,7 @@ def _poll_dde_once(
             "low": l_val,
             "prevClose": y_val,
             "volume": int(round(v_val)),
+            "amount": amt_val,
             "bid": bid_val,
             "ask": ask_val,
             "time": dt.datetime.now().strftime("%H:%M:%S"),
