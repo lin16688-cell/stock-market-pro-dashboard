@@ -3804,7 +3804,7 @@
         if (actSd.plot14) segs.push({ text: '多頭趨勢:30', color: slot.bbpTrendColor });
         if (actSd.plot20) segs.push({ text: '多進', color: slot.bbpEntryColor });
         if (actSd.plot21) segs.push({ text: '空進', color: slot.bbpExitColor });
-        drawSubchartHeader(ctx, padLeft + 6, subTop + 14, `2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs);
+        drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
       };
 
       const subchartRenderers = {
