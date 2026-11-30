@@ -247,8 +247,12 @@
           </span>
         </div>
 
-        <!-- 右上角：均線與副圖參數設定按鈕 + 重置按鈕 -->
-        <div class="flex items-center gap-2">
+        <!-- 右上角：主圖旗艦指標 + 均線與副圖參數設定按鈕 + 重置按鈕 -->
+        <div class="flex items-center gap-1.5">
+          <button id="toggleFlagshipBtn" onclick="toggleFlagshipDrawer()" class="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
+            <span>主圖旗艦指標</span>
+            <span id="flagshipDrawerArrow" class="text-[10px]">▼</span>
+          </button>
           <button id="toggleParamPanelBtn" onclick="toggleParamDrawer()" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
             <span>均線與副圖參數設定</span>
@@ -286,6 +290,9 @@
         <!-- 3. K線週期與分線參數設定 -->
         <div id="timeframeConfigContainer" class="bg-terminal-panel/80 border border-terminal-border rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-3 text-[11px]"></div>
       </div>
+
+      <!-- 可摺疊式「主圖旗艦指標系統 (全方位動能共振 + 雙均線河流圖 + ATR軌道 + 趨勢區塊)」設定抽屜 -->
+      <div id="flagshipDrawer" class="hidden bg-[#0c1018] border-b border-amber-500/30 px-3 py-2 text-xs shrink-0 max-h-[44vh] overflow-y-auto"></div>
 
       <!-- 即時 OHLCV 與均線動態數值圖例列 -->
       <div id="mainLegend" class="px-3.5 py-1.5 bg-terminal-bg/60 border-b border-terminal-border/70 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-mono tabular-nums">
@@ -551,6 +558,48 @@
       towerFloorLen: 30,
     });
 
+    // 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
+    const DEFAULT_FLAGSHIP_CFG = () => ({
+      enableSystem: true,
+      // 模組一：SuperTrend
+      enableST: true, stPeriods: 8, stMultiplier: 2.0, stChangeATR: true, stShowSignals: true,
+      colSTUp: '#22c55e', colSTDn: '#ef4444', colSTSigUp: '#22c55e', colSTSigDn: '#ef4444',
+      // 模組二：KDJ 波段轉折 & 雙重突破
+      enableKDJSwing: true, kdjLength: 21, kdjRSVt: 5, kdjKt: 2, kdjJType: 0, confirmBars: 2,
+      showTargetLine: true, showSwingHL: true, showDoubleBreak: true,
+      colTarget: '#f59e0b', colSwingHigh: '#f87171', colSwingLow: '#34d399', colDoubleBreak: '#fde047',
+      // 模組三：昨收強度步進雙重預顯線 (僅分線自動顯示)
+      enableStepLines: true, showHistoryStep: false,
+      d2: 1.02, d3: 1.03, d5: 1.05, d7: 1.07, dm2: 0.98, dm3: 0.97, dm5: 0.95, dm7: 0.93,
+      colStepPreClose: '#94a3b8', colStepUp: '#f87171', colStepDn: '#34d399',
+      // 模組四：US 濾波均線 (Ehlers Ultimate Smoother)
+      enableUSMA: true, usShortLen: 5, usMedLen: 20, usLongLen: 60,
+      colUSShort: '#38bdf8', colUSMed: '#facc15', colUSLong: '#c084fc',
+      // 模組五：WMA 色塊 & EMA 動態共振
+      enableWMAReso: true, wmaP1: 3, wmaP2: 50, wmaP3: 26, wmaP4: 9, emaP1: 10, emaP2: 20, lookback: 60,
+      colCondBull: '#fb7185', colCondBear: '#4ade80', colDistBull: '#f43f5e', colDistBear: '#10b981',
+      // 系統二：雙均線 SMA/EMA 河流圖 ＋ 多頻共振
+      enableRiverModule: true, showRiverLines: true, showRiverFill: true, showRiverSignals: true,
+      len1: 10, len2: 46, displayDays: 250, showPlotK: true,
+      shortDiffTol: 0.5, longDiffTol: 0.5,
+      riverMode: 1, sigMode: 1, filterMode: 1, plotPosMode: 1, offsetPercent: 1.5,
+      riverResoMode: 1, resoBarHeightMode: 1,
+      colRiverSUpper: '#38bdf8', colRiverSLower: '#0284c7',
+      colRiverLUpper: '#f59e0b', colRiverLLower: '#b45309',
+      colFillShortBull: '#ef4444', colFillShortBear: '#10b981',
+      colFillLongBull: '#f59e0b', colFillLongBear: '#06b6d4',
+      colRiverBuy: '#ef4444', colRiverSell: '#22c55e',
+      colResoDay: '#f43f5e', colResoWeek: '#f59e0b', colResoMonth: '#a855f7',
+      colResoDW: '#ec4899', colResoDWM: '#eab308', colResoNone: '#64748b',
+      // 系統二延伸：雙河流 7 大行情趨勢區塊
+      enableTrendBlock: false, trendBlockMode: 1, trendOffsetPct: 2.2, entanglePct: 1.5,
+      colTrend1: '#ef4444', colTrend2: '#f97316', colTrend3: '#facc15',
+      colTrend4: '#10b981', colTrend5: '#06b6d4', colTrend6: '#3b82f6', colTrend7: '#94a3b8',
+      // 系統三：ATR 動態軌道追蹤
+      enableATR_TS: true, atrtsLength: 10, atrtsMultiplier: 2.0,
+      colATRUp: '#f472b6', colATRDn: '#2dd4bf',
+    });
+
     const DEFAULT_TF_CONFIGS = {
       '1M':  { label: '月線',   minutes: 0,  defaultBars: 240 },
       '1W':  { label: '周線',   minutes: 0,  defaultBars: 240 },
@@ -657,6 +706,15 @@
       chartSplitYs: [],
       hoverChartSplitter: null,
       activeChartSplitter: null,
+      flagshipDrawerOpen: false,
+      flagshipCfg: (() => {
+        const def = DEFAULT_FLAGSHIP_CFG();
+        try {
+          const saved = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
+          if (saved && typeof saved === 'object') return { ...def, ...saved };
+        } catch (_e) {}
+        return def;
+      })(),
 
       // 三大法人 / XQ報價組合 / 特別報價 / 我的關注切換與懸停索引
       instCardMode: localStorage.getItem('inst_card_mode_v1') || 'xq_groups',
@@ -965,6 +1023,7 @@
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
+      renderFlagshipDrawerUI();
       applyKlineTimeframe().then(() => renderMainFinancialChart());
     }
 
@@ -980,6 +1039,159 @@
         arrow.textContent = '▼';
       }
       renderMainFinancialChart();
+    }
+
+    function toggleFlagshipDrawer() {
+      state.flagshipDrawerOpen = !state.flagshipDrawerOpen;
+      const drawer = document.getElementById('flagshipDrawer');
+      const arrow = document.getElementById('flagshipDrawerArrow');
+      if (state.flagshipDrawerOpen) {
+        drawer.classList.remove('hidden');
+        if (arrow) arrow.textContent = '▲';
+        renderFlagshipDrawerUI();
+      } else {
+        drawer.classList.add('hidden');
+        if (arrow) arrow.textContent = '▼';
+      }
+      renderMainFinancialChart();
+    }
+
+    function updateFlagshipCfg(key, val) {
+      state.flagshipCfg[key] = val;
+      localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    function resetFlagshipCfg() {
+      state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
+      localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+      renderFlagshipDrawerUI();
+      recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    function renderFlagshipDrawerUI() {
+      const container = document.getElementById('flagshipDrawer');
+      if (!container) return;
+      const c = state.flagshipCfg;
+      const chk = (key, label) => `<label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white"><input type="checkbox" ${c[key] ? 'checked' : ''} onchange="updateFlagshipCfg('${key}', this.checked)" class="accent-amber-400"><span>${label}</span></label>`;
+      const num = (key, label, step = 1, w = 'w-14') => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><input type="number" step="${step}" value="${c[key]}" onchange="updateFlagshipCfg('${key}', Number(this.value))" class="${w} bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 font-mono text-[11px]"></label>`;
+      const col = (key, title) => `<label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-400" title="${title}"><span>${title}</span><input type="color" value="${c[key]}" onchange="updateFlagshipCfg('${key}', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>`;
+      const sel = (key, label, opts) => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><select onchange="updateFlagshipCfg('${key}', Number(this.value))" class="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 text-[11px]">${opts.map(([v, t]) => `<option value="${v}" ${Number(c[key]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800">
+          <div class="flex flex-wrap items-center gap-3">
+            ${chk('enableSystem', '<strong class="text-amber-300">啟用主圖旗艦整合系統 (Plot1~Plot88)</strong>')}
+            ${chk('showPlotK', 'K棒置頂 (PlotK)')}
+          </div>
+          <button onclick="resetFlagshipCfg()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-[11px]">恢復旗艦腳本預設值</button>
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5 text-[11px]">
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+              ${chk('enableST', '模組一 SuperTrend')}
+              ${chk('stShowSignals', '多空轉折訊號')}
+              ${chk('stChangeATR', '標準ATR')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${num('stPeriods', 'ATR週期', 1)} ${num('stMultiplier', '倍數', 0.1)}
+              ${col('colSTUp', '多軌')} ${col('colSTDn', '空軌')} ${col('colSTSigUp', '多點')} ${col('colSTSigDn', '空點')}
+            </div>
+          </div>
+
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+              ${chk('enableKDJSwing', '模組二 KDJ波段轉折')}
+              ${chk('showTargetLine', '目標線')}
+              ${chk('showSwingHL', '波段高低點')}
+              ${chk('showDoubleBreak', '雙重突破')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${num('kdjLength', '天數', 1)} ${num('kdjRSVt', 'RSVt', 1)} ${num('kdjKt', 'Kt', 1)} ${num('confirmBars', '確認K', 1)}
+              ${sel('kdjJType', 'J模式', [[0, '0:3K-2D'], [1, '1:3D-2K']])}
+              ${col('colTarget', '目標')} ${col('colSwingHigh', '波段高')} ${col('colSwingLow', '波段低')} ${col('colDoubleBreak', '突破')}
+            </div>
+          </div>
+
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+              ${chk('enableStepLines', '模組三 昨收步進線 (分線自動)')}
+              ${chk('showHistoryStep', '顯示歷史軌跡')}
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${num('d2', '+2%', 0.01, 'w-12')} ${num('d3', '+3%', 0.01, 'w-12')} ${num('d5', '+5%', 0.01, 'w-12')} ${num('d7', '+7%', 0.01, 'w-12')}
+              ${num('dm2', '-2%', 0.01, 'w-12')} ${num('dm3', '-3%', 0.01, 'w-12')} ${num('dm5', '-5%', 0.01, 'w-12')} ${num('dm7', '-7%', 0.01, 'w-12')}
+              ${col('colStepPreClose', '昨收')} ${col('colStepUp', '漲階')} ${col('colStepDn', '跌階')}
+            </div>
+          </div>
+
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-3 font-semibold text-sky-300">
+              ${chk('enableUSMA', '模組四 US濾波均線')}
+              ${chk('enableATR_TS', '系統三 ATR動態軌道')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${num('usShortLen', 'US短', 1, 'w-12')} ${num('usMedLen', 'US中', 1, 'w-12')} ${num('usLongLen', 'US長', 1, 'w-12')}
+              ${col('colUSShort', 'US短')} ${col('colUSMed', 'US中')} ${col('colUSLong', 'US長')}
+              <span class="text-slate-600">|</span>
+              ${num('atrtsLength', 'ATR天數', 1, 'w-12')} ${num('atrtsMultiplier', 'ATR倍', 0.1, 'w-12')}
+              ${col('colATRUp', 'ATR多')} ${col('colATRDn', 'ATR空')}
+            </div>
+          </div>
+
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+              ${chk('enableWMAReso', '模組五 WMA色塊 & EMA動態共振')}
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${num('wmaP1', 'P1', 1, 'w-11')} ${num('wmaP2', 'P2', 1, 'w-11')} ${num('wmaP3', 'P3', 1, 'w-11')} ${num('wmaP4', 'P4', 1, 'w-11')}
+              ${num('emaP1', 'E1', 1, 'w-11')} ${num('emaP2', 'E2', 1, 'w-11')} ${num('lookback', '基準', 1, 'w-12')}
+              ${col('colCondBull', '共振多')} ${col('colCondBear', '共振空')} ${col('colDistBull', '極強多')} ${col('colDistBear', '極強空')}
+            </div>
+          </div>
+
+          <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 font-semibold text-amber-300">
+              ${chk('enableRiverModule', '系統二 雙均線河流圖')}
+              ${chk('showRiverLines', '河流軌道線')}
+              ${chk('showRiverFill', '河流填色')}
+              ${chk('showRiverSignals', '買賣共振箭頭')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${num('len1', '短天期', 1, 'w-12')} ${num('len2', '長天期', 1, 'w-12')} ${num('displayDays', '顯示期數', 10, 'w-14')}
+              ${num('shortDiffTol', '短差容許', 0.1, 'w-12')} ${num('longDiffTol', '長差容許', 0.1, 'w-12')}
+              ${sel('riverMode', '填色', [[1, '1.內部差值'], [2, '2.跨期大河流'], [3, '3.全效複合']])}
+              ${sel('sigMode', '策略', [[1, '1.雙向'], [2, '2.僅多'], [3, '3.僅空']])}
+              ${sel('filterMode', '過濾', [[1, '1.全顯示'], [2, '2.一買一賣']])}
+              ${sel('plotPosMode', '標註位置', [[1, '1.貼K下緣'], [2, '2.底部軌道']])}
+              ${num('offsetPercent', '偏移%', 0.1, 'w-12')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${sel('riverResoMode', '共振模式', [[0, '0.關閉'], [1, '1.全週期階層'], [2, '2.僅日線'], [3, '3.僅周線'], [4, '4.僅月線'], [5, '5.僅日周'], [6, '6.僅日周月']])}
+              ${sel('resoBarHeightMode', '柱高', [[1, '1.全幅高價柱'], [2, '2.貼合軌道']])}
+              ${col('colRiverSUpper', '短上')} ${col('colRiverSLower', '短下')} ${col('colRiverLUpper', '長上')} ${col('colRiverLLower', '長下')}
+              ${col('colFillShortBull', '短多填')} ${col('colFillShortBear', '短空填')} ${col('colFillLongBull', '長多填')} ${col('colFillLongBear', '長空填')}
+              ${col('colRiverBuy', '買訊')} ${col('colRiverSell', '賣訊')}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${col('colResoDay', '日共振')} ${col('colResoWeek', '周共振')} ${col('colResoMonth', '月共振')} ${col('colResoDW', '日周')} ${col('colResoDWM', '日周月')} ${col('colResoNone', '無共振')}
+            </div>
+          </div>
+
+          <div class="xl:col-span-2 bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-3 font-semibold text-emerald-300">
+              ${chk('enableTrendBlock', '系統二延伸 雙河流 7 大行情趨勢區塊 (Plot81~88)')}
+              ${sel('trendBlockMode', '貼合軌道', [[1, '1.K棒下緣軌道'], [2, '2.買賣標註軌道'], [3, '3.雙河流上下緣'], [4, '4.ATR動態軌道'], [5, '5.全幅最高價柱']])}
+              ${num('trendOffsetPct', '偏移%', 0.1, 'w-12')}
+              ${num('entanglePct', '糾結寬度%', 0.1, 'w-12')}
+              ${col('colTrend1', '1.強多')} ${col('colTrend2', '2.多回檔')} ${col('colTrend3', '3.多反轉')}
+              ${col('colTrend4', '4.強空')} ${col('colTrend5', '5.空反彈')} ${col('colTrend6', '6.空轉多')} ${col('colTrend7', '7.糾結')}
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     /**
@@ -1827,6 +2039,7 @@
           }
           const tailStart = Math.max(0, state.klineData.length - 400);
           computeSeriesIndicators(state.klineData.slice(tailStart));
+          if (state.flagshipCfg?.enableSystem) computeFlagshipIndicators(state.klineData);
         }
       }
 
@@ -1936,6 +2149,277 @@
           dea = dif * 0.2 + dea * 0.8;
           if (arr[i].dif === undefined) { arr[i].dif = dif; arr[i].dea = dea; }
         }
+      }
+
+      if (state.flagshipCfg?.enableSystem && arr === state.klineData) {
+        computeFlagshipIndicators(arr);
+      }
+    }
+
+    function calcWMA(arr, idx, period) {
+      if (idx < period - 1 || period <= 0) return null;
+      let sum = 0, wSum = 0;
+      for (let j = 0; j < period; j++) {
+        const w = period - j;
+        sum += arr[idx - j].close * w;
+        wSum += w;
+      }
+      return sum / wSum;
+    }
+
+    function computeEhlersUS(arr, period) {
+      const p = Math.max(2, Number(period) || 5);
+      const a1 = Math.exp(-1.414 * Math.PI / p);
+      const b1 = 2 * a1 * Math.cos(1.414 * Math.PI / p);
+      const c2 = b1;
+      const c3 = -a1 * a1;
+      const c1 = (1 + c2 - c3) / 4;
+      const out = new Array(arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i].close;
+        if (i < 2) {
+          out[i] = c;
+        } else {
+          out[i] = (1 - c1) * c + (2 * c1 - c2) * arr[i - 1].close - (c1 + c3) * arr[i - 2].close + c2 * out[i - 1] + c3 * out[i - 2];
+        }
+      }
+      return out;
+    }
+
+    function computeRiverBullMap(bars, len1, len2, shortTol, longTol) {
+      const map = new Map();
+      if (!bars || !bars.length) return map;
+      const k1 = 2 / (len1 + 1), k2 = 2 / (len2 + 1);
+      let ema1 = bars[0].close, ema2 = bars[0].close;
+      for (let i = 0; i < bars.length; i++) {
+        const c = bars[i].close;
+        ema1 = c * k1 + ema1 * (1 - k1);
+        ema2 = c * k2 + ema2 * (1 - k2);
+        const sma1 = calcSMA(bars, i, len1, 'close') ?? ema1;
+        const sma2 = calcSMA(bars, i, len2, 'close') ?? ema2;
+        const mid1 = (sma1 + ema1) / 2;
+        const mid2 = (sma2 + ema2) / 2;
+        const isBull = ema1 >= sma1 * (1 - shortTol * 0.01) && ema2 >= sma2 * (1 - longTol * 0.01) && mid1 > mid2 && c > Math.min(sma1, ema1);
+        map.set(bars[i].date, isBull);
+      }
+      return map;
+    }
+
+    function computeFlagshipIndicators(fullArr) {
+      if (!fullArr || !fullArr.length) return;
+      const cfg = state.flagshipCfg;
+      const startIdx = Math.max(0, fullArr.length - 1500);
+      const arr = startIdx > 0 ? fullArr.slice(startIdx) : fullArr;
+      for (let i = 0; i < startIdx; i++) fullArr[i].flagship = null;
+
+      const n = arr.length;
+      const stN = Math.max(1, Number(cfg.stPeriods) || 8);
+      const stMult = Number(cfg.stMultiplier) || 2.0;
+      const kLen = Math.max(1, Number(cfg.kdjLength) || 21);
+      const kRSVt = Math.max(1, Number(cfg.kdjRSVt) || 5);
+      const kKt = Math.max(1, Number(cfg.kdjKt) || 2);
+      const cBars = Math.max(1, Number(cfg.confirmBars) || 2);
+      const len1 = Math.max(1, Number(cfg.len1) || 10);
+      const len2 = Math.max(1, Number(cfg.len2) || 46);
+      const atrLen = Math.max(1, Number(cfg.atrtsLength) || 10);
+      const atrMult = Number(cfg.atrtsMultiplier) || 2.0;
+
+      // 預計算 TR / ATR
+      const tr = new Array(n);
+      const stAtr = new Array(n);
+      const tsAtr = new Array(n);
+      let stSum = 0, tsSum = 0;
+      for (let i = 0; i < n; i++) {
+        const cur = arr[i];
+        tr[i] = i === 0
+          ? (cur.high - cur.low)
+          : Math.max(cur.high - cur.low, Math.abs(cur.high - arr[i - 1].close), Math.abs(cur.low - arr[i - 1].close));
+        if (cfg.stChangeATR) {
+          if (i < stN) { stSum += tr[i]; stAtr[i] = stSum / (i + 1); }
+          else stAtr[i] = (stAtr[i - 1] * (stN - 1) + tr[i]) / stN;
+        } else {
+          let s = 0, cnt = Math.min(stN, i + 1);
+          for (let j = 0; j < cnt; j++) s += tr[i - j];
+          stAtr[i] = s / cnt;
+        }
+        if (i < atrLen) { tsSum += tr[i]; tsAtr[i] = tsSum / (i + 1); }
+        else tsAtr[i] = (tsAtr[i - 1] * (atrLen - 1) + tr[i]) / atrLen;
+      }
+
+      // Ehlers US 均線
+      const usShort = computeEhlersUS(arr, cfg.usShortLen);
+      const usMed = computeEhlersUS(arr, cfg.usMedLen);
+      const usLong = computeEhlersUS(arr, cfg.usLongLen);
+
+      // 跨頻率週/月河流多頭查表 (使用真實日線聚合，不產生假資料)
+      const dailySrc = state.rawDailyKlineData && state.rawDailyKlineData.length ? state.rawDailyKlineData : arr;
+      const weeklyBars = aggregateDailyToWeekly(dailySrc);
+      const monthlyBars = aggregateDailyToMonthly(dailySrc);
+      const weekBullMap = computeRiverBullMap(weeklyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+      const monthBullMap = computeRiverBullMap(monthlyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+
+      const getWeekKey = (dateStr) => {
+        const d = new Date(dateStr.slice(0, 10).replace(/\//g, '-'));
+        if (isNaN(d.getTime())) return '';
+        const day = d.getDay();
+        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+        const mon = new Date(d.setDate(diff));
+        return `${mon.getFullYear()}/${String(mon.getMonth() + 1).padStart(2, '0')}/${String(mon.getDate()).padStart(2, '0')}`;
+      };
+
+      // 狀態變數
+      let stFinalUp = 0, stFinalDn = 0, stTrend = 1;
+      let kVal = 50, dVal = 50;
+      let kHighPrice = arr[0].high, kLowPrice = arr[0].low;
+      let isKHighActive = false, isKLowActive = false;
+      let stablePreClose = arr[0].prevClose || arr[0].open;
+      let ema1 = arr[0].close, ema2 = arr[0].close, prevEmaDiff = 0;
+      let rvEma1 = arr[0].close, rvEma2 = arr[0].close;
+      let inPosition = 0;
+      let atrTrail = arr[0].close;
+      const k1 = 2 / (Math.max(1, cfg.emaP1) + 1);
+      const k2 = 2 / (Math.max(1, cfg.emaP2) + 1);
+      const rk1 = 2 / (len1 + 1);
+      const rk2 = 2 / (len2 + 1);
+
+      for (let i = 0; i < n; i++) {
+        const cur = arr[i];
+        const prev = i > 0 ? arr[i - 1] : cur;
+
+        // 1. SuperTrend
+        const hl2 = (cur.high + cur.low) / 2;
+        const bUp = hl2 - stMult * stAtr[i];
+        const bDn = hl2 + stMult * stAtr[i];
+        stFinalUp = (i > 0 && prev.close > stFinalUp) ? Math.max(bUp, stFinalUp) : bUp;
+        stFinalDn = (i > 0 && prev.close < stFinalDn) ? Math.min(bDn, stFinalDn) : bDn;
+        const prevStTrend = stTrend;
+        if (stTrend === 1 && cur.close < stFinalUp) stTrend = -1;
+        else if (stTrend === -1 && cur.close > stFinalDn) stTrend = 1;
+        const stValue = stTrend === 1 ? stFinalUp : stFinalDn;
+        const stSigUp = i > 0 && stTrend === 1 && prevStTrend === -1;
+        const stSigDn = i > 0 && stTrend === -1 && prevStTrend === 1;
+
+        // 2. KDJ + Swing High/Low + DoubleBreak
+        let hh = -Infinity, ll = Infinity;
+        for (let j = 0; j < Math.min(kLen, i + 1); j++) {
+          hh = Math.max(hh, arr[i - j].high);
+          ll = Math.min(ll, arr[i - j].low);
+        }
+        const rsv = (hh - ll) > 0 ? ((cur.close - ll) / (hh - ll)) * 100 : 50;
+        kVal = i === 0 ? rsv : (kVal * (kRSVt - 1) + rsv) / kRSVt;
+        dVal = i === 0 ? kVal : (dVal * (kKt - 1) + kVal) / kKt;
+        const jVal = Number(cfg.kdjJType) === 1 ? (3 * dVal - 2 * kVal) : (3 * kVal - 2 * dVal);
+
+        let isSwingHigh = false, isSwingLow = false;
+        if (i >= 2 * cBars) {
+          const pIdx = i - cBars;
+          let highOk = true, lowOk = true;
+          for (let j = pIdx - cBars; j <= pIdx + cBars; j++) {
+            if (j === pIdx) continue;
+            if (arr[j].high >= arr[pIdx].high) highOk = false;
+            if (arr[j].low <= arr[pIdx].low) lowOk = false;
+          }
+          if (highOk) { isSwingHigh = true; kHighPrice = arr[pIdx].high; isKHighActive = true; }
+          if (lowOk) { isSwingLow = true; kLowPrice = arr[pIdx].low; isKLowActive = true; }
+        }
+        const targetPrice = (isKHighActive && isKLowActive) ? (kHighPrice + kLowPrice) / 2 : cur.close;
+        const isDoubleBreak = i > 0 && isKHighActive && cur.close > kHighPrice && prev.close <= kHighPrice && jVal > 50 && stTrend === 1;
+
+        // 3. Session Step Lines
+        const curDay = String(cur.date).slice(0, 10);
+        const prevDay = String(prev.date).slice(0, 10);
+        if (i > 0 && curDay !== prevDay) {
+          stablePreClose = prev.close;
+        }
+
+        // 4. US MAs
+        const isUSBull = usShort[i] > usMed[i] && usMed[i] > usLong[i];
+        const isUSBear = usShort[i] < usMed[i] && usMed[i] < usLong[i];
+
+        // 5. WMA & EMA Resonance
+        const wma3 = calcWMA(arr, i, Math.max(1, cfg.wmaP1)) ?? cur.close;
+        const wma9 = calcWMA(arr, i, Math.max(1, cfg.wmaP4)) ?? cur.close;
+        const wma26 = calcWMA(arr, i, Math.max(1, cfg.wmaP3)) ?? cur.close;
+        const wma50 = calcWMA(arr, i, Math.max(1, cfg.wmaP2)) ?? cur.close;
+        ema1 = cur.close * k1 + ema1 * (1 - k1);
+        ema2 = cur.close * k2 + ema2 * (1 - k2);
+        const emaDiff = ema1 - ema2;
+        const condBull = wma3 > wma9 && wma9 > wma26 && wma26 > wma50 && emaDiff > 0 && emaDiff > prevEmaDiff && isUSBull;
+        const condBear = wma3 < wma9 && wma9 < wma26 && wma26 < wma50 && emaDiff < 0 && emaDiff < prevEmaDiff && isUSBear;
+        const distBull = condBull && stTrend === 1 && cur.close > wma9;
+        const distBear = condBear && stTrend === -1 && cur.close < wma9;
+        prevEmaDiff = emaDiff;
+
+        // 6. Double SMA/EMA River
+        const rvSma1 = calcSMA(arr, i, len1, 'close') ?? cur.close;
+        const rvSma2 = calcSMA(arr, i, len2, 'close') ?? cur.close;
+        rvEma1 = cur.close * rk1 + rvEma1 * (1 - rk1);
+        rvEma2 = cur.close * rk2 + rvEma2 * (1 - rk2);
+        const mid1 = (rvSma1 + rvEma1) / 2;
+        const mid2 = (rvSma2 + rvEma2) / 2;
+        const sUpper = Math.max(rvSma1, rvEma1);
+        const sLower = Math.min(rvSma1, rvEma1);
+        const lUpper = Math.max(rvSma2, rvEma2);
+        const lLower = Math.min(rvSma2, rvEma2);
+
+        const isBullReso = rvEma1 >= rvSma1 * (1 - cfg.shortDiffTol * 0.01) && rvEma2 >= rvSma2 * (1 - cfg.longDiffTol * 0.01) && mid1 > mid2 && cur.close > sLower;
+        const isBearReso = rvEma1 <= rvSma1 * (1 + cfg.shortDiffTol * 0.01) && rvEma2 <= rvSma2 * (1 + cfg.longDiffTol * 0.01) && mid1 < mid2 && cur.close < sUpper;
+
+        const rawEntry = (cfg.sigMode === 1 || cfg.sigMode === 2) && isBullReso;
+        const rawExit = (cfg.sigMode === 1 || cfg.sigMode === 3) && isBearReso;
+        let finalEntry = false, finalExit = false;
+        if (cfg.filterMode === 2) {
+          if (rawEntry && inPosition <= 0) { finalEntry = true; inPosition = 1; }
+          else if (rawExit && inPosition >= 0) { finalExit = true; inPosition = -1; }
+        } else {
+          finalEntry = rawEntry;
+          finalExit = rawExit;
+        }
+
+        // 多週期共振判定
+        const wKey = getWeekKey(curDay);
+        const mKey = curDay.slice(0, 7);
+        const dayBull = isBullReso;
+        const weekBull = !!weekBullMap.get(wKey);
+        const monthBull = !!monthBullMap.get(mKey);
+        let resoType = 'none';
+        if (dayBull && weekBull && monthBull) resoType = 'dwm';
+        else if (dayBull && weekBull) resoType = 'dw';
+        else if (dayBull) resoType = 'd';
+        else if (weekBull) resoType = 'w';
+        else if (monthBull) resoType = 'm';
+
+        // 7. 雙河流 7 大行情趨勢區塊
+        const entangleWidth = (Math.abs(mid1 - mid2) / Math.max(0.01, cur.close)) * 100;
+        let trendCode = 0;
+        if (entangleWidth <= cfg.entanglePct) trendCode = 7;
+        else if (mid1 > mid2 && sLower > lUpper && cur.close > sUpper) trendCode = 1;
+        else if (mid1 > mid2 && cur.close <= sUpper && cur.close >= lLower) trendCode = 2;
+        else if (mid1 > mid2 && cur.close < lLower) trendCode = 3;
+        else if (mid1 < mid2 && sUpper < lLower && cur.close < sLower) trendCode = 4;
+        else if (mid1 < mid2 && cur.close >= sLower && cur.close <= lUpper) trendCode = 5;
+        else if (mid1 < mid2 && cur.close > lUpper) trendCode = 6;
+        else trendCode = 7;
+
+        // 8. ATR Trailing Stop
+        const nLoss = atrMult * tsAtr[i];
+        if (i === 0) atrTrail = cur.close - nLoss;
+        else if (cur.close > atrTrail && prev.close > atrTrail) atrTrail = Math.max(atrTrail, cur.close - nLoss);
+        else if (cur.close < atrTrail && prev.close < atrTrail) atrTrail = Math.min(atrTrail, cur.close + nLoss);
+        else atrTrail = cur.close > atrTrail ? cur.close - nLoss : cur.close + nLoss;
+        const atrTrend = cur.close >= atrTrail ? 1 : -1;
+
+        cur.flagship = {
+          stValue, stTrend, stSigUp, stSigDn,
+          targetPrice, kHighPrice: isKHighActive ? kHighPrice : null, kLowPrice: isKLowActive ? kLowPrice : null,
+          isSwingHigh, isSwingLow, isDoubleBreak,
+          stablePreClose, curDay,
+          usShort: usShort[i], usMed: usMed[i], usLong: usLong[i],
+          condBull, condBear, distBull, distBear,
+          sUpper, sLower, lUpper, lLower, mid1, mid2,
+          isBullReso, isBearReso, finalEntry, finalExit, resoType,
+          trendCode, atrTrail, atrTrend
+        };
       }
     }
 
@@ -2416,6 +2900,8 @@
       ctx.clip();
       let getMainY;
       if (state.chartMode === 'kline') {
+        const fCfg = state.flagshipCfg;
+        const fActive = Boolean(fCfg?.enableSystem);
         let minP = Infinity, maxP = -Infinity;
         data.forEach(d => {
           minP = Math.min(minP, d.low);
@@ -2426,6 +2912,19 @@
               maxP = Math.max(maxP, mv);
             }
           });
+          if (fActive && d.flagship) {
+            const fl = d.flagship;
+            if (fCfg.enableST && fl.stValue) { minP = Math.min(minP, fl.stValue); maxP = Math.max(maxP, fl.stValue); }
+            if (fCfg.enableATR_TS && fl.atrTrail) { minP = Math.min(minP, fl.atrTrail); maxP = Math.max(maxP, fl.atrTrail); }
+            if (fCfg.enableRiverModule && (fCfg.showRiverLines || fCfg.showRiverFill)) {
+              minP = Math.min(minP, fl.sLower, fl.lLower);
+              maxP = Math.max(maxP, fl.sUpper, fl.lUpper);
+            }
+            if (fCfg.enableUSMA) {
+              minP = Math.min(minP, fl.usShort, fl.usMed, fl.usLong);
+              maxP = Math.max(maxP, fl.usShort, fl.usMed, fl.usLong);
+            }
+          }
         });
         const padP = (maxP - minP) * 0.06 || 1;
         minP -= padP;
@@ -2434,27 +2933,250 @@
 
         drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
 
-        // 繪製 K 棒
-        const candleW = Math.max(1.5, Math.min(12, stepX * 0.68));
-        data.forEach((d, i) => {
-          const x = getX(i);
-          const isUp = d.close >= d.prevClose;
-          const color = isUp ? '#ef4444' : '#10b981';
+        // 繪製主圖旗艦整合系統 (Layers 1 ~ 4，確保 Layer 5 K棒永遠置頂不被遮擋)
+        if (fActive) {
+          const hexToRgba = (hex, a) => {
+            const h = String(hex || '#38bdf8').replace('#', '');
+            const r = parseInt(h.slice(0, 2), 16) || 0;
+            const g = parseInt(h.slice(2, 4), 16) || 0;
+            const b = parseInt(h.slice(4, 6), 16) || 0;
+            return `rgba(${r},${g},${b},${a})`;
+          };
+          const barW = Math.max(1.5, Math.min(12, stepX * 0.68));
+          const displayLimit = Math.max(0, Number(fCfg.displayDays) || 0);
+          const riverStartIdx = displayLimit > 0 ? Math.max(0, data.length - displayLimit) : 0;
 
-          ctx.strokeStyle = color;
-          ctx.fillStyle = color;
-          ctx.lineWidth = 1;
+          // --- Layer 1: 共振背景柱 (Plot71~76) + 雙河流 7 大趨勢區塊 (Plot81~88) ---
+          if (fCfg.enableRiverModule && Number(fCfg.riverResoMode) > 0) {
+            const rm = Number(fCfg.riverResoMode);
+            const resoColors = {
+              d: fCfg.colResoDay, w: fCfg.colResoWeek, m: fCfg.colResoMonth,
+              dw: fCfg.colResoDW, dwm: fCfg.colResoDWM, none: fCfg.colResoNone
+            };
+            const showReso = (t) => {
+              if (rm === 1) return true;
+              if (rm === 2) return t === 'd' || t === 'dw' || t === 'dwm';
+              if (rm === 3) return t === 'w' || t === 'dw' || t === 'dwm';
+              if (rm === 4) return t === 'm' || t === 'dwm';
+              if (rm === 5) return t === 'dw' || t === 'dwm';
+              if (rm === 6) return t === 'dwm';
+              return false;
+            };
+            data.forEach((d, i) => {
+              if (i < riverStartIdx || !d.flagship) return;
+              const t = d.flagship.resoType;
+              if (!showReso(t)) return;
+              ctx.fillStyle = hexToRgba(resoColors[t] || fCfg.colResoNone, 0.16);
+              const x = getX(i) - Math.max(1, stepX * 0.45);
+              const w = Math.max(2, stepX * 0.9);
+              if (Number(fCfg.resoBarHeightMode) === 1) {
+                const yTop = getMainY(d.high);
+                ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+              } else {
+                const yOrb = mainTop + mainH - 18;
+                ctx.fillRect(x, yOrb, w, 16);
+              }
+            });
+          }
 
-          ctx.beginPath();
-          ctx.moveTo(x, getMainY(d.high));
-          ctx.lineTo(x, getMainY(d.low));
-          ctx.stroke();
+          if (fCfg.enableTrendBlock) {
+            const tCols = [null, fCfg.colTrend1, fCfg.colTrend2, fCfg.colTrend3, fCfg.colTrend4, fCfg.colTrend5, fCfg.colTrend6, fCfg.colTrend7];
+            const tbMode = Number(fCfg.trendBlockMode) || 1;
+            const offPct = (Number(fCfg.trendOffsetPct) || 2.2) / 100;
+            data.forEach((d, i) => {
+              const fl = d.flagship;
+              if (!fl || !fl.trendCode) return;
+              ctx.fillStyle = hexToRgba(tCols[fl.trendCode] || '#94a3b8', tbMode === 5 ? 0.22 : 0.78);
+              const x = getX(i) - Math.max(1, stepX * 0.36);
+              const w = Math.max(2, stepX * 0.72);
+              if (tbMode === 5) {
+                const yTop = getMainY(d.high);
+                ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+              } else {
+                let anchorVal = d.low * (1 - offPct);
+                if (tbMode === 2) anchorVal = minP + (maxP - minP) * 0.05;
+                else if (tbMode === 3) anchorVal = fl.mid1 >= fl.mid2 ? fl.lLower * (1 - offPct * 0.4) : fl.lUpper * (1 + offPct * 0.4);
+                else if (tbMode === 4) anchorVal = fl.atrTrail;
+                const y = Math.min(mainTop + mainH - 7, Math.max(mainTop + 3, getMainY(anchorVal)));
+                ctx.fillRect(x, y, w, 5);
+              }
+            });
+          }
 
-          const yOpen = getMainY(d.open);
-          const yClose = getMainY(d.close);
-          const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
-          ctx.fillRect(x - candleW / 2, Math.min(yOpen, yClose), candleW, bodyH);
-        });
+          // --- Layer 2: 雙均線河流圖 Fill 色帶 ---
+          if (fCfg.enableRiverModule && fCfg.showRiverFill && data.length > riverStartIdx + 1) {
+            const rMode = Number(fCfg.riverMode) || 1;
+            const drawBandSeg = (i0, i1, getTop, getBot, fillCol) => {
+              ctx.fillStyle = hexToRgba(fillCol, 0.24);
+              ctx.beginPath();
+              ctx.moveTo(getX(i0), getMainY(getTop(data[i0].flagship)));
+              ctx.lineTo(getX(i1), getMainY(getTop(data[i1].flagship)));
+              ctx.lineTo(getX(i1), getMainY(getBot(data[i1].flagship)));
+              ctx.lineTo(getX(i0), getMainY(getBot(data[i0].flagship)));
+              ctx.closePath();
+              ctx.fill();
+            };
+            for (let i = riverStartIdx + 1; i < data.length; i++) {
+              const f0 = data[i - 1].flagship, f1 = data[i].flagship;
+              if (!f0 || !f1) continue;
+              if (rMode === 1 || rMode === 3) {
+                drawBandSeg(i - 1, i, f => f.sUpper, f => f.sLower, f1.isBullReso ? fCfg.colFillShortBull : fCfg.colFillShortBear);
+                drawBandSeg(i - 1, i, f => f.lUpper, f => f.lLower, f1.mid1 >= f1.mid2 ? fCfg.colFillLongBull : fCfg.colFillLongBear);
+              }
+              if (rMode === 2 || rMode === 3) {
+                drawBandSeg(i - 1, i, f => Math.max(f.mid1, f.mid2), f => Math.min(f.mid1, f.mid2), f1.mid1 >= f1.mid2 ? fCfg.colFillLongBull : fCfg.colFillLongBear);
+              }
+            }
+          }
+
+          // --- Layer 3: 指標軌道線、昨收步進線、US均線、ATR軌道、訊號標記 ---
+          const drawFlagshipSegLine = (getter, colorFn, width = 1.4, dash = []) => {
+            ctx.save();
+            ctx.setLineDash(dash);
+            ctx.lineWidth = width;
+            for (let i = 1; i < data.length; i++) {
+              const v0 = getter(data[i - 1], i - 1), v1 = getter(data[i], i);
+              if (v0 === null || v0 === undefined || v1 === null || v1 === undefined) continue;
+              ctx.strokeStyle = typeof colorFn === 'function' ? colorFn(data[i], i) : colorFn;
+              ctx.beginPath();
+              ctx.moveTo(getX(i - 1), getMainY(v0));
+              ctx.lineTo(getX(i), getMainY(v1));
+              ctx.stroke();
+            }
+            ctx.restore();
+          };
+
+          if (fCfg.enableST) {
+            drawFlagshipSegLine(d => d.flagship?.stValue, d => (d.flagship?.stTrend === 1 ? fCfg.colSTUp : fCfg.colSTDn), 1.7);
+            if (fCfg.stShowSignals) {
+              data.forEach((d, i) => {
+                const fl = d.flagship;
+                if (!fl) return;
+                if (fl.stSigUp) {
+                  ctx.fillStyle = fCfg.colSTSigUp;
+                  ctx.beginPath();
+                  ctx.arc(getX(i), getMainY(fl.stValue), 3.8, 0, Math.PI * 2);
+                  ctx.fill();
+                } else if (fl.stSigDn) {
+                  ctx.fillStyle = fCfg.colSTSigDn;
+                  ctx.beginPath();
+                  ctx.arc(getX(i), getMainY(fl.stValue), 3.8, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              });
+            }
+          }
+
+          if (fCfg.enableKDJSwing) {
+            if (fCfg.showTargetLine) drawFlagshipSegLine(d => d.flagship?.targetPrice, fCfg.colTarget, 1.1, [3, 3]);
+            if (fCfg.showSwingHL) {
+              drawFlagshipSegLine(d => d.flagship?.kHighPrice, fCfg.colSwingHigh, 1.1, [2, 2]);
+              drawFlagshipSegLine(d => d.flagship?.kLowPrice, fCfg.colSwingLow, 1.1, [2, 2]);
+            }
+            if (fCfg.showDoubleBreak) {
+              data.forEach((d, i) => {
+                if (d.flagship?.isDoubleBreak) {
+                  ctx.fillStyle = fCfg.colDoubleBreak;
+                  const x = getX(i), y = getMainY(d.high) - 8;
+                  ctx.beginPath();
+                  ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y);
+                  ctx.closePath(); ctx.fill();
+                }
+              });
+            }
+          }
+
+          if (fCfg.enableStepLines && String(state.klineTimeframe || '').endsWith('m')) {
+            const lastDay = data[data.length - 1]?.flagship?.curDay;
+            const stepFilter = (d) => d.flagship && (fCfg.showHistoryStep || d.flagship.curDay === lastDay);
+            drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose : null, fCfg.colStepPreClose, 1.1, [4, 4]);
+            [fCfg.d2, fCfg.d3, fCfg.d5, fCfg.d7].forEach(r => {
+              drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose * r : null, hexToRgba(fCfg.colStepUp, 0.65), 1, [2, 3]);
+            });
+            [fCfg.dm2, fCfg.dm3, fCfg.dm5, fCfg.dm7].forEach(r => {
+              drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose * r : null, hexToRgba(fCfg.colStepDn, 0.65), 1, [2, 3]);
+            });
+          }
+
+          if (fCfg.enableUSMA) {
+            drawFlagshipSegLine(d => d.flagship?.usShort, fCfg.colUSShort, 1.25);
+            drawFlagshipSegLine(d => d.flagship?.usMed, fCfg.colUSMed, 1.35);
+            drawFlagshipSegLine(d => d.flagship?.usLong, fCfg.colUSLong, 1.45);
+          }
+
+          if (fCfg.enableRiverModule && fCfg.showRiverLines) {
+            drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sUpper : null, fCfg.colRiverSUpper, 1.15);
+            drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sLower : null, fCfg.colRiverSLower, 1.15);
+            drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lUpper : null, fCfg.colRiverLUpper, 1.25);
+            drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lLower : null, fCfg.colRiverLLower, 1.25);
+          }
+
+          if (fCfg.enableATR_TS) {
+            drawFlagshipSegLine(d => d.flagship?.atrTrail, d => (d.flagship?.atrTrend === 1 ? fCfg.colATRUp : fCfg.colATRDn), 1.5, [5, 2]);
+          }
+
+          if (fCfg.enableWMAReso) {
+            data.forEach((d, i) => {
+              const fl = d.flagship;
+              if (!fl) return;
+              if (fl.distBull || fl.condBull) {
+                ctx.fillStyle = fl.distBull ? fCfg.colDistBull : fCfg.colCondBull;
+                ctx.fillRect(getX(i) - 2, getMainY(d.low) + 4, 4, fl.distBull ? 5 : 3);
+              } else if (fl.distBear || fl.condBear) {
+                ctx.fillStyle = fl.distBear ? fCfg.colDistBear : fCfg.colCondBear;
+                ctx.fillRect(getX(i) - 2, getMainY(d.high) - 9, 4, fl.distBear ? 5 : 3);
+              }
+            });
+          }
+
+          // --- Layer 4: 雙河流買賣共振箭頭 (Plot68 / Plot69) ---
+          if (fCfg.enableRiverModule && fCfg.showRiverSignals) {
+            const offPct = (Number(fCfg.offsetPercent) || 1.5) / 100;
+            const posMode = Number(fCfg.plotPosMode) || 1;
+            data.forEach((d, i) => {
+              if (i < riverStartIdx || !d.flagship) return;
+              const fl = d.flagship;
+              const x = getX(i);
+              if (fl.finalEntry) {
+                const y = posMode === 1 ? getMainY(d.low * (1 - offPct)) : (mainTop + mainH - 12);
+                ctx.fillStyle = fCfg.colRiverBuy;
+                ctx.beginPath();
+                ctx.moveTo(x, y - 6); ctx.lineTo(x + 4.5, y + 2); ctx.lineTo(x - 4.5, y + 2);
+                ctx.closePath(); ctx.fill();
+              } else if (fl.finalExit) {
+                const y = posMode === 1 ? getMainY(d.high * (1 + offPct)) : (mainTop + mainH - 12);
+                ctx.fillStyle = fCfg.colRiverSell;
+                ctx.beginPath();
+                ctx.moveTo(x, y + 6); ctx.lineTo(x + 4.5, y - 2); ctx.lineTo(x - 4.5, y - 2);
+                ctx.closePath(); ctx.fill();
+              }
+            });
+          }
+        }
+
+        // --- Layer 5: 繪製 K 棒 (PlotK 置頂) ---
+        if (!fActive || fCfg.showPlotK !== false) {
+          const candleW = Math.max(1.5, Math.min(12, stepX * 0.68));
+          data.forEach((d, i) => {
+            const x = getX(i);
+            const isUp = d.close >= d.prevClose;
+            const color = isUp ? '#ef4444' : '#10b981';
+
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 1;
+
+            ctx.beginPath();
+            ctx.moveTo(x, getMainY(d.high));
+            ctx.lineTo(x, getMainY(d.low));
+            ctx.stroke();
+
+            const yOpen = getMainY(d.open);
+            const yClose = getMainY(d.close);
+            const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
+            ctx.fillRect(x - candleW / 2, Math.min(yOpen, yClose), candleW, bodyH);
+          });
+        }
 
         // 繪製 4 條可自訂 MA 均線
         state.maConfigs.forEach((maCfg, mIdx) => {
@@ -3798,6 +4520,7 @@
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
+      renderFlagshipDrawerUI();
       Object.keys(state.tfConfigs).forEach(tf => {
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
         if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}分`;
