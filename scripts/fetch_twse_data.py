@@ -853,13 +853,119 @@ def fetch_valuation_cached(code: str, market: str = "tse") -> dict[str, str]:
     return table.get(code, {})
 
 
+def fetch_taifex_tx_kline(days: int = 3650) -> list[dict[str, Any]]:
+    """Fetch real Taiwan Index Futures (TX) near-month continuous daily OHLCV via FinMind."""
+    start = (dt.date.today() - dt.timedelta(days=days)).strftime("%Y-%m-%d")
+    url = (
+        "https://api.finmindtrade.com/api/v4/data"
+        f"?dataset=TaiwanFuturesDaily&data_id=TX&start_date={start}"
+    )
+    payload = http_get_json(url, timeout=18)
+    by_date_pos: dict[str, list[dict[str, Any]]] = {}
+    by_date_all: dict[str, list[dict[str, Any]]] = {}
+    for row in payload.get("data", []):
+        c_date = str(row.get("contract_date", "")).strip()
+        if "/" in c_date or not c_date.isdigit():
+            continue
+        c_val = float(row.get("close") or 0)
+        o_val = float(row.get("open") or 0)
+        h_val = float(row.get("max") or 0)
+        l_val = float(row.get("min") or 0)
+        vol = int(row.get("volume") or 0)
+        if c_val <= 0 or o_val <= 0 or vol <= 0:
+            continue
+        d_str = str(row.get("date", "")).replace("-", "/")
+        sess = str(row.get("trading_session", ""))
+        item = {
+            "contract": c_date,
+            "open": o_val,
+            "high": h_val,
+            "low": l_val,
+            "close": c_val,
+            "volume": vol,
+            "sess": sess,
+        }
+        by_date_all.setdefault(d_str, []).append(item)
+        if sess == "position":
+            by_date_pos.setdefault(d_str, []).append(item)
+
+    bars: list[dict[str, Any]] = []
+    for d_str in sorted(by_date_all.keys()):
+        pos_list = by_date_pos.get(d_str) or []
+        all_list = by_date_all[d_str]
+        # Pick nearest-month contract with highest volume
+        ref_list = pos_list if pos_list else all_list
+        near_contract = sorted(ref_list, key=lambda x: (x["contract"], -x["volume"]))[0]["contract"]
+        matched = [x for x in all_list if x["contract"] == near_contract]
+        pos_row = next((x for x in matched if x["sess"] == "position"), matched[-1])
+        aft_row = next((x for x in matched if x["sess"] == "after_market"), None)
+
+        open_p = aft_row["open"] if aft_row else pos_row["open"]
+        high_p = max(x["high"] for x in matched)
+        low_p = min(x["low"] for x in matched)
+        close_p = pos_row["close"]
+        total_v = sum(x["volume"] for x in matched)
+        bars.append({
+            "date": d_str,
+            "shortDate": d_str[5:],
+            "open": round(open_p, 2),
+            "high": round(high_p, 2),
+            "low": round(low_p, 2),
+            "close": round(close_p, 2),
+            "volume": total_v,
+            "amount": 0,
+        })
+
+    for i, b in enumerate(bars):
+        b["prevClose"] = bars[i - 1]["close"] if i > 0 else b["open"]
+    return bars
+
+
 def fetch_single_stock(
     code: str,
     market: str = "tse",
     name: str = "",
     cache_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Fetch complete real historical, institutional, margin, and quarterly data for one stock."""
+    """Fetch complete real historical, institutional, margin, and quarterly data for one stock or futures."""
+    if market == "fut" or "*" in code or code.upper().startswith("FITX"):
+        bars = fetch_taifex_tx_kline()
+        now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+        payload = {
+            "meta": {
+                "code": code,
+                "name": name or "台指期近全",
+                "market": "fut",
+                "sector": "期貨 · TAIFEX",
+                "enName": f"{code} · {name or '台指期近全'}",
+                "pe": "-",
+                "yieldRate": "-",
+                "pb": "-",
+                "marginLimit": 0,
+                "marginBalance": 0,
+                "marginChange": 0,
+                "shortBalance": 0,
+                "shortChange": 0,
+                "quarters": [],
+                "grossMargin": [],
+                "opMargin": [],
+                "netMargin": [],
+                "source": "TAIFEX / FinMind 真實期貨資料",
+                "historyVersion": "max_adj_v1",
+                "updatedAt": now_iso,
+            },
+            "klineData": bars,
+            "inst40Data": [],
+            "margin20Data": [],
+        }
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            safe_code = code.replace("*", "_")
+            (cache_dir / f"{safe_code}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        return payload
+
     market = "otc" if market == "otc" else "tse"
     target_codes = {code}
 

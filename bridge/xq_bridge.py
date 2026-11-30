@@ -235,7 +235,10 @@ class LiveQuoteStore:
         self.subscribers: set[threading.Condition] = set()
 
     def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
-        market = "otc" if market == "otc" else "tse"
+        if market == "fut" or "*" in code or code.upper().startswith("FITX"):
+            market = "fut"
+        elif market != "otc":
+            market = "tse"
         with self.lock:
             for item in self.stocks:
                 if item["code"] == code:
@@ -343,9 +346,17 @@ def _poll_dde_once(
     trade_date = _last_trading_date_str()
     for stock in store.get_stocks():
         code = stock["code"]
-        suffix = "TWO" if stock.get("market") == "otc" else "TW"
-        prefix = f"{code}.{suffix}"
-        p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
+        mkt = stock.get("market")
+        if mkt == "fut" or "*" in code or code.upper().startswith("FITX"):
+            prefix = f"{code}.TF"
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
+            if p_val is None:
+                prefix = code
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
+        else:
+            suffix = "TWO" if mkt == "otc" else "TW"
+            prefix = f"{code}.{suffix}"
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         if p_val is None:
             continue
         fetched_any = True
@@ -599,7 +610,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             name = qs.get("name", [""])[0].strip()
-            if not code or not code.isalnum():
+            if not code or not all(ch.isalnum() or ch in "*&._-" for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             entry = self.store.ensure_subscribed(code, market, name)
@@ -611,13 +622,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             name = qs.get("name", [""])[0].strip()
-            if not code or not code.isalnum():
+            if not code or not all(ch.isalnum() or ch in "*&._-" for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             self.store.ensure_subscribed(code, market, name)
 
-            data_file = ROOT_DIR / "data" / f"{code}.json"
-            cache_file = ON_DEMAND_CACHE_DIR / f"{code}.json"
+            safe_code = code.replace("*", "_")
+            data_file = ROOT_DIR / "data" / f"{safe_code}.json"
+            cache_file = ON_DEMAND_CACHE_DIR / f"{safe_code}.json"
             with self._get_fetch_lock(code):
                 if data_file.exists():
                     try:

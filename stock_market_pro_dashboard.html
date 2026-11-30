@@ -1235,16 +1235,14 @@
               }));
               localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
             }
+            if (!state.queryHistory.some(s => s.code === 'FITXN*1')) {
+              state.queryHistory.push({ code: 'FITXN*1', name: '台指期近全', market: 'fut' });
+              localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
+            }
             if (!state.queryHistory.some(s => s.code === state.currentStockId)) {
               state.currentStockId = state.queryHistory[0]?.code || idx.stocks[0].code;
             }
-            document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
-        const active = btn.dataset.adj === state.priceAdjustMode;
-        btn.className = active
-          ? 'adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium'
-          : 'adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
-      });
-      renderQueryHistorySelector();
+            renderQueryHistorySelector();
           }
         }
       } catch (err) {
@@ -1257,10 +1255,10 @@
           if (resp.ok) {
             const dir = await resp.json();
             if (Array.isArray(dir.stocks) && dir.stocks.length) {
-              state.marketDirectory = dir.stocks;
+              state.marketDirectory = [{ code: 'FITXN*1', name: '台指期近全', market: 'fut' }, ...dir.stocks.filter(s => s.code !== 'FITXN*1')];
               state.marketByCode = {};
-              dir.stocks.forEach(s => { state.marketByCode[s.code] = s; });
-              document.getElementById('marketSearchInput').placeholder = `搜尋全市場 (${dir.stocks.length} 檔上市櫃/ETF)`;
+              state.marketDirectory.forEach(s => { state.marketByCode[s.code] = s; });
+              document.getElementById('marketSearchInput').placeholder = `搜尋全市場 (${state.marketDirectory.length} 檔上市櫃/ETF/期貨)`;
               break;
             }
           }
@@ -1281,12 +1279,13 @@
 
     async function loadStockData(stockId, marketHint = '', nameHint = '') {
       const info = state.marketByCode[stockId] || {};
-      const market = marketHint || info.market || 'tse';
-      const name = nameHint || info.name || stockId;
+      const isFut = marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX');
+      const market = isFut ? 'fut' : (marketHint || info.market || 'tse');
+      const name = nameHint || info.name || (isFut ? '台指期近全' : stockId);
       const reqSeq = ++state.loadSeq;
 
       state.isLoadingStock = true;
-      state.stockMeta = { code: stockId, name, sector: market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE', enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+      state.stockMeta = { code: stockId, name, sector: market === 'fut' ? '期貨 · TAIFEX' : (market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE'), enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
       state.klineData = [];
       state.inst40Data = [];
       state.margin20Data = [];
@@ -1299,7 +1298,8 @@
       fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
 
       let payload = null;
-      const staticUrl = `./data/${stockId}.json`;
+      const safeFile = stockId.replace(/\*/g, '_');
+      const staticUrl = `./data/${safeFile}.json`;
       const bridgeHistUrl = `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`;
 
       try {
