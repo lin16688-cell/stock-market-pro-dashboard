@@ -1763,7 +1763,7 @@
       const safeFile = stockId.replace(/\*/g, '_');
       const staticUrl = `./data/${safeFile}.json`;
       const bridgeHistUrl = `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`;
-      const intradayPromise = refreshIntradayFromBridge(stockId);
+      const intradayPromise = refreshIntradayFromBridge(stockId, market);
 
       if (!payload) {
         const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330'].includes(stockId);
@@ -2063,13 +2063,43 @@
       }
     }
 
-    async function refreshIntradayFromBridge(stockId) {
+    async function refreshIntradayFromBridge(stockId, market = 'tse') {
       try {
-        const resp = await fetch(`${state.bridgeUrl}/api/intraday?code=${encodeURIComponent(stockId)}`, { cache: 'no-store' });
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (Array.isArray(data.intraday)) {
-          state.intradayData = data.intraday;
+        const [intraResp, k1mResp] = await Promise.all([
+          fetch(`${state.bridgeUrl}/api/intraday?code=${encodeURIComponent(stockId)}`, { cache: 'no-store' }).catch(() => null),
+          fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=1`, { cache: 'no-store' }).catch(() => null),
+        ]);
+        const liveTicks = (intraResp && intraResp.ok) ? ((await intraResp.json()).intraday || []) : [];
+        const k1mBars = (k1mResp && k1mResp.ok) ? ((await k1mResp.json()).bars || []) : [];
+
+        const byTime = new Map();
+        if (k1mBars.length) {
+          const latestDay = String(k1mBars[k1mBars.length - 1].date).slice(0, 10);
+          const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay));
+          const lastBarPrev = state.klineData?.[state.klineData.length - 1]?.prevClose || state.liveQuote?.prevClose || todayBars[0]?.prevClose || todayBars[0]?.open;
+          let cumPV = 0, cumV = 0;
+          todayBars.forEach(b => {
+            const hhmm = String(b.date).slice(11, 16);
+            const v = b.volume || 0;
+            cumPV += b.close * v;
+            cumV += v;
+            byTime.set(hhmm, {
+              time: hhmm,
+              price: b.close,
+              close: b.close,
+              avgPrice: cumV > 0 ? Number((cumPV / cumV).toFixed(2)) : b.close,
+              volume: v,
+              prevClose: lastBarPrev,
+            });
+          });
+        }
+        liveTicks.forEach(t => {
+          if (t && t.time) byTime.set(String(t.time).slice(0, 5), t);
+        });
+
+        const merged = Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time));
+        if (merged.length) {
+          state.intradayData = merged;
           recalculateIndicators();
         }
       } catch (_e) {
@@ -5091,6 +5121,12 @@
       // 成交價線 (黃線) 與均價線 (綠線)
       drawSmoothLineFn(ctx, arr, getX, getY, d => d.avgPrice, '#22c55e', 1.15);
       drawSmoothLineFn(ctx, arr, getX, getY, d => d.price, '#facc15', 1.65);
+      if (arr.length === 1) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(getX(0), getY(arr[0].price), 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // 最高 / 最低箭頭標註 (紅最高 / 青藍最低)
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
