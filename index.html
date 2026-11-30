@@ -578,7 +578,19 @@
      */
 
     // 1. 股票中繼與即時連線設定 (嚴禁模擬假資料；歷史來自 TWSE/MOPS JSON，盤中來自本機 XQ Bridge / TWSE MIS)
-    const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:8765';
+    const DEFAULT_BRIDGE_URL = (() => {
+      try {
+        const qUrl = new URLSearchParams(window.location.search).get('bridge');
+        if (qUrl) {
+          localStorage.setItem('xq_bridge_url', qUrl);
+          return qUrl.replace(/\/+$/, '');
+        }
+      } catch (_e) {}
+      if (window.location.protocol === 'http:' && window.location.port === '8765') {
+        return window.location.origin;
+      }
+      return 'http://127.0.0.1:8765';
+    })();
     let bridgeEventSource = null;
 
     // 預設技術指標參數常數 (供一鍵重置使用)

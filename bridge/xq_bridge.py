@@ -821,7 +821,36 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in {"/", "/api/status", "/api/quotes"}:
+        if parsed.path in {"/", "/index.html", "/stock_market_pro_dashboard.html"}:
+            html_file = ROOT_DIR / "index.html"
+            if html_file.exists():
+                body = html_file.read_bytes()
+                self.send_response(200)
+                self._send_cors_headers()
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+        if parsed.path.startswith("/data/") and parsed.path.endswith(".json"):
+            rel_name = Path(urllib.parse.unquote(parsed.path[len("/data/"):])).name
+            data_file = ROOT_DIR / "data" / rel_name
+            if data_file.is_file():
+                body = data_file.read_bytes()
+                self.send_response(200)
+                self._send_cors_headers()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._send_json({"error": "Not found"}, status=404)
+            return
+
+        if parsed.path in {"/api/status", "/api/quotes"}:
             self._send_json(self.store.snapshot())
             return
 
@@ -1066,7 +1095,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="XQ Direct DDE + TWSE MIS Local Bridge")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--services", default="XQLite,XQ", help="Comma-separated DDE service names")
     parser.add_argument("--topic", default="Quote")
