@@ -876,6 +876,37 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from fetch_twse_data import fetch_yahoo_intraday_kline
 
                 bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min) if ("*" not in code and market != "fut") else []
+                if not bars:
+                    ticks = self.store.intraday_for(code)
+                    if ticks:
+                        trade_date = _last_trading_date_str()
+                        buckets: dict[str, dict[str, Any]] = {}
+                        for t in ticks:
+                            hhmm = str(t.get("time", ""))[:5]
+                            if ":" not in hhmm:
+                                continue
+                            hh, mm = hhmm.split(":", 1)
+                            tot = int(hh) * 60 + int(mm)
+                            slot = (tot // max(1, interval_min)) * max(1, interval_min)
+                            bh, bm = divmod(slot, 60)
+                            key = f"{trade_date} {bh:02d}:{bm:02d}"
+                            p = float(t.get("price") or t.get("close") or 0)
+                            v = int(t.get("volume") or 0)
+                            if key not in buckets:
+                                buckets[key] = {
+                                    "date": key,
+                                    "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}",
+                                    "open": p, "high": p, "low": p, "close": p, "volume": v,
+                                }
+                            else:
+                                bk = buckets[key]
+                                bk["high"] = max(bk["high"], p)
+                                bk["low"] = min(bk["low"], p)
+                                bk["close"] = p
+                                bk["volume"] += v
+                        bars = [buckets[k] for k in sorted(buckets.keys())]
+                        for idx, b in enumerate(bars):
+                            b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
                 self._send_json({"code": code, "interval": interval_min, "bars": bars})
             except Exception as err:  # noqa: BLE001
                 self._send_json({"code": code, "interval": interval_min, "bars": [], "error": str(err)})

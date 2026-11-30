@@ -1831,10 +1831,16 @@
 
       await applyKlineTimeframe();
       updateDataSourceBadge();
-      intradayPromise.then(() => {
-        if (reqSeq === state.loadSeq && state.instCardMode !== 'institutional') {
-          renderRightIntradayChart();
-          renderRightTickTape();
+      intradayPromise.then(async () => {
+        if (reqSeq === state.loadSeq) {
+          if (state.klineTimeframe.endsWith('m') && !state.klineData.length && state.intradayData.length) {
+            await applyKlineTimeframe();
+            renderMainFinancialChart();
+          }
+          if (state.instCardMode !== 'institutional') {
+            renderRightIntradayChart();
+            renderRightTickTape();
+          }
         }
       });
     }
@@ -2222,7 +2228,25 @@
           }
         }
 
-        if (state.klineData.length) {
+        if (!state.klineData.length && tf.endsWith('m') && inCashSession) {
+          const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
+          const bk = getMinuteBucketKey(quote.date, quote.time, mins);
+          state.klineData.push({
+            date: bk.fullKey,
+            shortDate: bk.shortKey,
+            open: quote.price,
+            high: quote.price,
+            low: quote.price,
+            close: quote.price,
+            volume: 0,
+            prevClose: quote.prevClose || quote.price,
+            maValues: [null, null, null, null]
+          });
+          state.visibleCount = 1;
+          state.viewEndIndex = 1;
+          recalculateIndicators();
+          updateChartTitleBadge();
+        } else if (state.klineData.length) {
           const last = state.klineData[state.klineData.length - 1];
           const wasAtEnd = state.viewEndIndex >= state.klineData.length;
           if (tf.endsWith('m')) {
