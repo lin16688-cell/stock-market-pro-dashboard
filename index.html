@@ -330,6 +330,7 @@
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
             <select id="instCardModeSelect" onchange="switchInstCardMode(this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-white focus:outline-none focus:border-terminal-accent cursor-pointer">
               <option value="institutional">三大法人買賣超 (張)</option>
+              <option value="xq_groups">XQ 報價組合</option>
               <option value="special">台股特別報價</option>
               <option value="watchlist">我的關注</option>
             </select>
@@ -428,6 +429,15 @@
             <span id="instWatchlistCount" class="font-mono text-amber-300">0 檔</span>
           </div>
           <div id="instWatchlistContainer" class="flex-1 min-h-0 overflow-y-auto space-y-1 bg-terminal-bg/70 border border-terminal-border rounded-lg p-1.5"></div>
+        </div>
+
+        <!-- 模式 D：XQ 報價組合 -->
+        <div id="xqGroupsBody" class="hidden flex-1 min-h-0 flex flex-col">
+          <div class="flex items-center justify-between gap-1.5 mb-1.5 shrink-0 text-[10px]">
+            <select id="xqGroupSelect" onchange="selectXqGroup(this.value)" class="flex-1 min-w-0 bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-[11px] font-medium text-amber-300 focus:outline-none focus:border-terminal-accent cursor-pointer"></select>
+            <button onclick="loadXqGroups(true)" class="px-2 py-1 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0">重整</button>
+          </div>
+          <div id="xqGroupList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-terminal-border rounded-lg px-1.5 py-1 text-xs"></div>
         </div>
       </div>
 
@@ -652,6 +662,9 @@
       instCardMode: 'institutional',
       specialQuoteTab: 'byVol',
       specialQuotesData: null,
+      xqGroups: [],
+      selectedXqGroupIdx: 0,
+      liveQuotesMap: {},
       instVisible: { foreign: true, trust: true, dealer: true },
       instHoverIdx: null,
       marginHoverIdx: null,
@@ -1144,11 +1157,13 @@
       const instBody = document.getElementById('instModeBody');
       const sqBody = document.getElementById('specialQuoteBody');
       const wlBody = document.getElementById('watchlistCardBody');
+      const xqBody = document.getElementById('xqGroupsBody');
       const badge = document.getElementById('instCumTotalBadge');
 
       instBody.classList.toggle('hidden', mode !== 'institutional');
       sqBody.classList.toggle('hidden', mode !== 'special');
       wlBody.classList.toggle('hidden', mode !== 'watchlist');
+      if (xqBody) xqBody.classList.toggle('hidden', mode !== 'xq_groups');
 
       if (mode === 'institutional') {
         badge.classList.remove('hidden');
@@ -1156,10 +1171,83 @@
       } else if (mode === 'special') {
         badge.classList.add('hidden');
         await loadSpecialQuotes();
+      } else if (mode === 'xq_groups') {
+        badge.classList.add('hidden');
+        await loadXqGroups();
       } else {
         badge.classList.add('hidden');
         renderInstCardWatchlist();
       }
+    }
+
+    async function loadXqGroups(forceRefresh = false) {
+      const listEl = document.getElementById('xqGroupList');
+      const selEl = document.getElementById('xqGroupSelect');
+      if (!listEl || !selEl) return;
+      if (state.xqGroups.length && !forceRefresh) {
+        renderXqGroupList();
+        return;
+      }
+      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">讀取 XQ 全球贏家報價組合中...</div>';
+      try {
+        const resp = await fetch(`${state.bridgeUrl}/api/xq_groups`, { cache: 'no-store' });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.ok && Array.isArray(data.groups) && data.groups.length) {
+            state.xqGroups = data.groups;
+            const defIdx = data.groups.findIndex(g => g.isDefault);
+            state.selectedXqGroupIdx = defIdx >= 0 ? defIdx : 0;
+            selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
+            selEl.value = String(state.selectedXqGroupIdx);
+            renderXqGroupList();
+            return;
+          }
+        }
+      } catch (_e) {}
+      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">無法讀取本機 XQ 報價組合<br/>請確認 bridge/xq_bridge.py 已啟動</div>';
+    }
+
+    function selectXqGroup(idxStr) {
+      state.selectedXqGroupIdx = Math.max(0, parseInt(idxStr, 10) || 0);
+      renderXqGroupList();
+    }
+
+    function renderXqGroupList() {
+      const listEl = document.getElementById('xqGroupList');
+      const grp = state.xqGroups[state.selectedXqGroupIdx];
+      if (!listEl || !grp) return;
+      listEl.innerHTML = grp.items.map(r => {
+        if (r.kind === 'header') {
+          return `<div class="px-1.5 py-0.5 text-[10px] font-bold text-amber-400 bg-slate-800/60 rounded mt-0.5">${r.label}</div>`;
+        }
+        const liveQ = state.liveQuotesMap[r.code];
+        const price = liveQ?.price ?? r.price;
+        const prev = liveQ?.prevClose ?? r.prevClose;
+        const vol = liveQ?.volume ?? r.volume;
+        let pctStr = '-';
+        let cls = 'text-slate-300';
+        if (price != null && prev > 0) {
+          const chg = price - prev;
+          const pct = (chg / prev) * 100;
+          cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+          pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+        }
+        const isCurrent = state.currentStockId === r.code;
+        const safeName = (r.name || r.code).replace(/'/g, "\\'");
+        return `
+          <div onclick="selectMarketStock('${r.code}', '${r.market}', '${safeName}'); renderXqGroupList();" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+            <div class="flex items-center gap-1 truncate min-w-0">
+              <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'}">${isCurrent ? '>>' : ''}</span>
+              <span class="font-mono font-bold text-white">${r.code}</span>
+              <span class="text-slate-300 truncate">${r.name}</span>
+            </div>
+            <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
+              <span class="${cls} font-semibold w-14 text-right">${price != null ? fmtNum(price, 2) : '-'}</span>
+              <span class="${cls} w-13 text-right">${pctStr}</span>
+              <span class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
+            </div>
+          </div>`;
+      }).join('');
     }
 
     async function loadSpecialQuotes(forceRefresh = false) {
@@ -1752,6 +1840,10 @@
           try {
             const payload = JSON.parse(evt.data);
             state.bridgeStatus = payload.status || null;
+            if (payload.quotes) {
+              Object.assign(state.liveQuotesMap, payload.quotes);
+              if (state.instCardMode === 'xq_groups') renderXqGroupList();
+            }
             const q = payload.quotes ? payload.quotes[state.currentStockId] : null;
             if (q) {
               applyLiveQuote(q);

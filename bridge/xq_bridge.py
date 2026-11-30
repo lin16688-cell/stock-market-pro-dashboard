@@ -639,6 +639,85 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"count": 0, "stocks": []})
             return
 
+        if parsed.path == "/api/xq_groups":
+            try:
+                import xml.etree.ElementTree as ET
+
+                xml_candidates = list(Path(r"C:\SysJust\XQLite\User").glob(r"*\Data\SymbolList.xml")) + list(
+                    Path(r"C:\SysJust\XQ\User").glob(r"*\Data\SymbolList.xml")
+                )
+                if not xml_candidates:
+                    self._send_json({"ok": False, "error": "找不到 XQ SymbolList.xml", "groups": []})
+                    return
+                xml_path = max(xml_candidates, key=lambda p: p.stat().st_mtime)
+                raw = xml_path.read_bytes().decode("big5", errors="replace")
+                raw = raw.replace("encoding='big5'", "encoding='utf-8'").replace('encoding="big5"', 'encoding="utf-8"')
+                root = ET.fromstring(raw)
+
+                # Load market directory for Chinese names
+                dir_map: dict[str, dict[str, str]] = {}
+                dir_file = ROOT_DIR / "data" / "market_directory.json"
+                if dir_file.exists():
+                    for s in json.loads(dir_file.read_text(encoding="utf-8")).get("stocks", []):
+                        dir_map[s["code"]] = s
+
+                # Merge live quotes + special quotes cache for prices
+                live_snap = self.store.snapshot().get("quotes", {})
+                sym_list_el = root.find(".//SymbolList")
+                default_idx = sym_list_el.attrib.get("DefaultIdx", "4") if sym_list_el is not None else "4"
+
+                groups = []
+                for lst in root.findall(".//List"):
+                    g_name = lst.attrib.get("Name", "").strip()
+                    g_sort = lst.attrib.get("SortIdx", "")
+                    val_str = lst.attrib.get("Value", "")
+                    tokens = [t.strip() for t in val_str.split(",") if t.strip()]
+                    rows = []
+                    for tok in tokens:
+                        if tok.endswith(":"):
+                            rows.append({"kind": "header", "label": tok[:-1]})
+                            continue
+                        if "." not in tok:
+                            continue
+                        sym_code, suffix = tok.rsplit(".", 1)
+                        if suffix.upper() not in {"TW", "TWO", "TF"}:
+                            continue
+                        if sym_code == "TSE":
+                            code, name, mkt = "TAIEX", "加權指數", "idx"
+                        elif sym_code == "OTC":
+                            code, name, mkt = "TPEx", "櫃買指數", "idx"
+                        elif suffix.upper() == "TF" or sym_code.startswith("FITX"):
+                            code, name, mkt = sym_code, ("台指期近全" if "FITXN" in sym_code else sym_code), "fut"
+                        else:
+                            code = sym_code
+                            d_info = dir_map.get(code, {})
+                            name = d_info.get("name", code)
+                            mkt = d_info.get("market", "otc" if suffix.upper() == "TWO" else "tse")
+                        q = live_snap.get(code)
+                        rows.append({
+                            "kind": "item",
+                            "code": code,
+                            "xqCode": tok,
+                            "name": name,
+                            "market": mkt,
+                            "price": q.get("price") if q else None,
+                            "prevClose": q.get("prevClose") if q else None,
+                            "volume": q.get("volume") if q else None,
+                        })
+                    if any(r["kind"] == "item" for r in rows):
+                        groups.append({
+                            "id": lst.attrib.get("ID", g_name),
+                            "name": g_name,
+                            "sortIdx": g_sort,
+                            "isDefault": g_sort == default_idx or "熱門股" in g_name,
+                            "items": rows,
+                        })
+
+                self._send_json({"ok": True, "source": str(xml_path), "groups": groups})
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "groups": []})
+            return
+
         if parsed.path == "/api/special_quotes":
             try:
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
