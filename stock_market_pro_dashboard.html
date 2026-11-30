@@ -1440,22 +1440,32 @@
       return groups;
     }
 
-    function aggregateIntradayTicksToBars(intraday, minutes) {
+    function getMinuteBucketKey(dateStr, timeStr, minutes) {
+      const mStep = Math.max(1, Number(minutes) || 5);
+      const parts = String(timeStr || '09:00').split(':');
+      const totalMin = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0);
+      const slotMin = 540 + Math.floor(Math.max(0, totalMin - 540) / mStep) * mStep;
+      const hh = String(Math.floor(slotMin / 60)).padStart(2, '0');
+      const mm = String(slotMin % 60).padStart(2, '0');
+      const d = dateStr || '今日';
+      return {
+        fullKey: `${d} ${hh}:${mm}`,
+        shortKey: `${d.length >= 10 ? d.slice(5) : d} ${hh}:${mm}`,
+      };
+    }
+
+    function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '') {
       if (!intraday || !intraday.length) return [];
       const mStep = Math.max(1, Number(minutes) || 5);
+      const dStr = tradeDate || state.liveQuote?.date || new Date().toISOString().slice(0, 10).replace(/-/g, '/');
       const buckets = new Map();
       for (const tick of intraday) {
-        const parts = String(tick.time || '09:00').split(':');
-        const totalMin = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0);
-        const slotMin = 540 + Math.floor(Math.max(0, totalMin - 540) / mStep) * mStep;
-        const hh = String(Math.floor(slotMin / 60)).padStart(2, '0');
-        const mm = String(slotMin % 60).padStart(2, '0');
-        const key = `${hh}:${mm}`;
+        const bkInfo = getMinuteBucketKey(dStr, tick.time, mStep);
         const price = tick.price ?? tick.close;
-        if (!buckets.has(key)) {
-          buckets.set(key, {
-            date: `今日 ${key}`,
-            shortDate: key,
+        if (!buckets.has(bkInfo.fullKey)) {
+          buckets.set(bkInfo.fullKey, {
+            date: bkInfo.fullKey,
+            shortDate: bkInfo.shortKey,
             open: price,
             high: price,
             low: price,
@@ -1464,7 +1474,7 @@
             maValues: [null, null, null, null],
           });
         } else {
-          const bk = buckets.get(key);
+          const bk = buckets.get(bkInfo.fullKey);
           bk.high = Math.max(bk.high, price);
           bk.low = Math.min(bk.low, price);
           bk.close = price;
@@ -1553,7 +1563,15 @@
             }
           } catch (_e) {}
           if (!series.length && state.intradayData.length) {
-            series = aggregateIntradayTicksToBars(state.intradayData, mins);
+            series = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
+          } else if (series.length && state.intradayData.length) {
+            const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
+            const byDate = new Map(series.map(b => [b.date, b]));
+            liveBars.forEach(lb => byDate.set(lb.date, lb));
+            series = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+            for (let i = 0; i < series.length; i++) {
+              series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
+            }
           }
         }
       }
@@ -1618,36 +1636,7 @@
       if (!state.stockMeta || state.stockMeta.code !== quote.code) return;
       state.liveQuote = quote;
 
-      // 1. 立即就地更新今日 K 棒 (不等待額外 HTTP 往返)
-      if (state.klineData.length && quote.date && quote.price !== null) {
-        const last = state.klineData[state.klineData.length - 1];
-        const qDateObj = new Date(quote.date.replace(/\//g, '-') + 'T00:00:00');
-        const isWeekday = qDateObj.getDay() >= 1 && qDateObj.getDay() <= 5;
-        if (quote.date === last.date || !isWeekday) {
-          last.close = quote.price;
-          last.high = Math.max(last.high, quote.high || quote.price);
-          last.low = Math.min(last.low, quote.low || quote.price);
-          if (quote.volume) last.volume = quote.volume;
-        } else if (quote.date > last.date && isWeekday) {
-          state.klineData.push({
-            date: quote.date,
-            shortDate: quote.date.slice(5),
-            open: quote.open || quote.price,
-            high: quote.high || quote.price,
-            low: quote.low || quote.price,
-            close: quote.price,
-            volume: quote.volume || 0,
-            prevClose: quote.prevClose || last.close,
-            maValues: [null, null, null, null]
-          });
-          state.viewEndIndex = state.klineData.length;
-        }
-        // 只針對可視範圍 + 暖身區間最後 400 根快速更新指標，避免 7000 根全重算卡頓
-        const tailStart = Math.max(0, state.klineData.length - 400);
-        computeSeriesIndicators(state.klineData.slice(tailStart));
-      }
-
-      // 2. 立即將跳動報價推入即時分時陣列
+      // 1. 將即時跳動報價推入即時分時陣列
       if (quote.price !== null && quote.time) {
         const hhmm = String(quote.time).slice(0, 5);
         const lastIn = state.intradayData[state.intradayData.length - 1];
@@ -1664,6 +1653,86 @@
             prevClose: quote.prevClose || quote.price,
           });
           computeSeriesIndicators(state.intradayData);
+        }
+      }
+
+      // 2. 同步更新原始日線與當前檢視週期的 K 棒（日/周/月 vs 分線分別處理）
+      if (quote.date && quote.price !== null) {
+        const qDateObj = new Date(quote.date.replace(/\//g, '-') + 'T00:00:00');
+        const isWeekday = qDateObj.getDay() >= 1 && qDateObj.getDay() <= 5;
+        const tf = state.klineTimeframe || '1D';
+
+        if (state.rawDailyKlineData.length) {
+          const rawLast = state.rawDailyKlineData[state.rawDailyKlineData.length - 1];
+          if (quote.date === rawLast.date || !isWeekday) {
+            rawLast.close = quote.price;
+            rawLast.high = Math.max(rawLast.high, quote.high || quote.price);
+            rawLast.low = Math.min(rawLast.low, quote.low || quote.price);
+            if (quote.volume) rawLast.volume = quote.volume;
+          } else if (quote.date > rawLast.date && isWeekday) {
+            state.rawDailyKlineData.push({
+              date: quote.date,
+              shortDate: quote.date.slice(5),
+              open: quote.open || quote.price,
+              high: quote.high || quote.price,
+              low: quote.low || quote.price,
+              close: quote.price,
+              volume: quote.volume || 0,
+              prevClose: quote.prevClose || rawLast.close,
+              maValues: [null, null, null, null]
+            });
+          }
+        }
+
+        if (state.klineData.length) {
+          const last = state.klineData[state.klineData.length - 1];
+          const wasAtEnd = state.viewEndIndex >= state.klineData.length;
+          if (tf.endsWith('m')) {
+            const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
+            const bk = getMinuteBucketKey(quote.date, quote.time, mins);
+            if (last.date === bk.fullKey) {
+              last.close = quote.price;
+              last.high = Math.max(last.high, quote.price);
+              last.low = Math.min(last.low, quote.price);
+            } else if (bk.fullKey > last.date) {
+              state.klineData.push({
+                date: bk.fullKey,
+                shortDate: bk.shortKey,
+                open: quote.price,
+                high: quote.price,
+                low: quote.price,
+                close: quote.price,
+                volume: 0,
+                prevClose: last.close,
+                maValues: [null, null, null, null]
+              });
+              if (wasAtEnd) state.viewEndIndex = state.klineData.length;
+              updateChartTitleBadge();
+            }
+          } else {
+            if (quote.date === last.date || !isWeekday || tf === '1W' || tf === '1M') {
+              last.close = quote.price;
+              last.high = Math.max(last.high, quote.high || quote.price);
+              last.low = Math.min(last.low, quote.low || quote.price);
+              if (quote.volume && tf === '1D') last.volume = quote.volume;
+            } else if (quote.date > last.date && isWeekday) {
+              state.klineData.push({
+                date: quote.date,
+                shortDate: quote.date.slice(5),
+                open: quote.open || quote.price,
+                high: quote.high || quote.price,
+                low: quote.low || quote.price,
+                close: quote.price,
+                volume: quote.volume || 0,
+                prevClose: quote.prevClose || last.close,
+                maValues: [null, null, null, null]
+              });
+              if (wasAtEnd) state.viewEndIndex = state.klineData.length;
+              updateChartTitleBadge();
+            }
+          }
+          const tailStart = Math.max(0, state.klineData.length - 400);
+          computeSeriesIndicators(state.klineData.slice(tailStart));
         }
       }
 
