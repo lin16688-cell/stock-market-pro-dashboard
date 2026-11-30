@@ -797,6 +797,7 @@
       liveQuotesMap: {},
       tickTape: [],
       innerOuter: { inner: 0, outer: 0, lastVol: null, lastPrice: null },
+      rightIntradayHoverIdx: null,
       instVisible: { foreign: true, trust: true, dealer: true },
       instHoverIdx: null,
       marginHoverIdx: null,
@@ -4803,6 +4804,39 @@
         renderMainFinancialChart();
       });
 
+      // 右側即時走勢圖十字查價線
+      const rightIntraCanvas = document.getElementById('rightIntradayCanvas');
+      if (rightIntraCanvas) {
+        rightIntraCanvas.style.cursor = 'crosshair';
+        rightIntraCanvas.addEventListener('mousemove', (e) => {
+          const arr = state.intradayData || [];
+          if (!arr.length) return;
+          const rect = rightIntraCanvas.getBoundingClientRect();
+          const padL = 44, padR = 10;
+          const plotW = Math.max(30, rect.width - padL - padR);
+          const relX = e.clientX - rect.left - padL;
+          if (relX < 0 || relX > plotW) {
+            state.rightIntradayHoverIdx = null;
+            renderRightIntradayChart();
+            return;
+          }
+          const targetMin = (relX / plotW) * 270;
+          let bestIdx = 0, bestDist = Infinity;
+          for (let i = 0; i < arr.length; i++) {
+            const parts = String(arr[i].time || '09:00').split(':');
+            const m = (parseInt(parts[0], 10) || 9) * 60 + (parseInt(parts[1], 10) || 0) - 540;
+            const d = Math.abs(m - targetMin);
+            if (d < bestDist) { bestDist = d; bestIdx = i; }
+          }
+          state.rightIntradayHoverIdx = bestIdx;
+          renderRightIntradayChart();
+        });
+        rightIntraCanvas.addEventListener('mouseleave', () => {
+          state.rightIntradayHoverIdx = null;
+          renderRightIntradayChart();
+        });
+      }
+
       // 三大法人圖表懸停
       const instCanvas = document.getElementById('institutionalCanvas');
       instCanvas.addEventListener('mousemove', (e) => {
@@ -4996,9 +5030,14 @@
       const prevClose = q?.prevClose || arr[0]?.prevClose || lastBar?.prevClose || lastBar?.close || 0;
       const lastPt = arr[arr.length - 1];
       const badgeEl = document.getElementById('rightIntradayBadge');
+      const hoverPt = (state.rightIntradayHoverIdx !== null && arr[state.rightIntradayHoverIdx]) ? arr[state.rightIntradayHoverIdx] : null;
       if (badgeEl) {
-        const avgP = lastPt?.avgPrice;
-        badgeEl.textContent = avgP ? `均價 ${fmtNum(avgP, 2)}` : '等待即時走勢';
+        if (hoverPt) {
+          badgeEl.textContent = `${hoverPt.time} 價:${fmtNum(hoverPt.price, 2)} 均:${fmtNum(hoverPt.avgPrice, 2)} 量:${fmtNum(hoverPt.volume)}`;
+        } else {
+          const avgP = lastPt?.avgPrice;
+          badgeEl.textContent = avgP ? `均價 ${fmtNum(avgP, 2)}` : '等待即時走勢';
+        }
       }
 
       // 內外盤統計 (優先使用即時逐筆累計，若尚未累積則由分時 K 棒漲跌量統計)
@@ -5167,6 +5206,41 @@
       ctx.textAlign = 'right';
       ctx.fillText(fmtNum(maxIO), padL - 4, ioTop + 9);
       ctx.fillText('0', padL - 4, ioTop + ioH - 1);
+
+      // 十字查價線 (貫穿走勢、分時量、內外盤三區)
+      if (hoverPt) {
+        const cx = getXByTime(hoverPt.time);
+        const cy = getY(hoverPt.price);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, padT);
+        ctx.lineTo(cx, ioTop + ioH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(padL, cy);
+        ctx.lineTo(padL + plotW, cy);
+        ctx.stroke();
+        ctx.restore();
+
+        // 左軸價位標籤
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(1, cy - 7, padL - 3, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(fmtNum(hoverPt.price, hoverPt.price >= 1000 ? 0 : 2), padL - 4, cy + 3);
+
+        // 底軸時間標籤
+        const tx = Math.max(padL + 18, Math.min(padL + plotW - 18, cx));
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(tx - 18, ioTop + ioH + 1, 36, 13);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.fillText(hoverPt.time, tx, ioTop + ioH + 10);
+      }
     }
 
     function renderRightTickTape() {
