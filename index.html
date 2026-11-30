@@ -686,15 +686,15 @@
     });
 
     const DEFAULT_TF_CONFIGS = {
-      '1M':  { label: '月線',   minutes: 0,  defaultBars: 240 },
-      '1W':  { label: '周線',   minutes: 0,  defaultBars: 240 },
-      '1D':  { label: '日線',   minutes: 0,  defaultBars: 240 },
-      '60m': { label: '60分線', minutes: 60, defaultBars: 240 },
-      '30m': { label: '30分線', minutes: 30, defaultBars: 240 },
-      '15m': { label: '15分線', minutes: 15, defaultBars: 240 },
-      '10m': { label: '10分線', minutes: 10, defaultBars: 240 },
-      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 240 },
-      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 240 },
+      '1M':  { label: '月線',   minutes: 0,  defaultBars: 120 },
+      '1W':  { label: '周線',   minutes: 0,  defaultBars: 120 },
+      '1D':  { label: '日線',   minutes: 0,  defaultBars: 120 },
+      '60m': { label: '60分線', minutes: 60, defaultBars: 60 },
+      '30m': { label: '30分線', minutes: 30, defaultBars: 60 },
+      '15m': { label: '15分線', minutes: 15, defaultBars: 60 },
+      '10m': { label: '10分線', minutes: 10, defaultBars: 60 },
+      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 60 },
+      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 60 },
     };
 
     const DEFAULT_PARAMS = {
@@ -713,7 +713,7 @@
 
     // 全局應用程式狀態
     const state = {
-      currentStockId: '2330',
+      currentStockId: localStorage.getItem('last_view_stock_v1') || '2330',
       stockMeta: null,
       isLoadingStock: false,
       loadSeq: 0,
@@ -722,12 +722,12 @@
       liveQuote: null,
       bridgeStatus: null,
       bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
-      chartMode: 'kline',       // 'kline' | 'intraday'
+      chartMode: localStorage.getItem('last_chart_mode_v1') || 'kline',       // 'kline' | 'intraday'
       klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
       priceAdjustMode: localStorage.getItem('kline_price_adjust_v1') || 'raw',
       tfConfigs: (() => {
         try {
-          const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v2') || 'null');
+          const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v3') || 'null');
           if (saved && typeof saved === 'object') {
             const merged = {};
             Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
@@ -1142,7 +1142,7 @@
       } else if (field === 'defaultBars') {
         cfg.defaultBars = Math.max(0, Math.min(5000, parseInt(val, 10) || 0));
       }
-      localStorage.setItem('kline_tf_configs_v2', JSON.stringify(state.tfConfigs));
+      localStorage.setItem('kline_tf_configs_v3', JSON.stringify(state.tfConfigs));
       renderTimeframeConfigUI();
       await applyKlineTimeframe();
       renderMainFinancialChart();
@@ -1155,7 +1155,7 @@
       state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
       localStorage.setItem('ma_configs_v1', JSON.stringify(state.maConfigs));
       localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
-      localStorage.setItem('kline_tf_configs_v2', JSON.stringify(state.tfConfigs));
+      localStorage.setItem('kline_tf_configs_v3', JSON.stringify(state.tfConfigs));
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
 
       applyLayoutRatios();
@@ -1573,8 +1573,9 @@
           if (data && data.ok && Array.isArray(data.groups) && data.groups.length) {
             state.xqGroups = data.groups;
             try { localStorage.setItem('xq_groups_cache_v1', JSON.stringify(data.groups)); } catch (_e) {}
+            const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
             const defIdx = data.groups.findIndex(g => g.isDefault);
-            state.selectedXqGroupIdx = defIdx >= 0 ? defIdx : 0;
+            state.selectedXqGroupIdx = savedXqIdx !== null ? Math.min(data.groups.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : (defIdx >= 0 ? defIdx : 0);
             selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
             selEl.value = String(state.selectedXqGroupIdx);
             renderXqGroupList();
@@ -1614,6 +1615,7 @@
 
     function selectXqGroup(idxStr) {
       state.selectedXqGroupIdx = Math.max(0, parseInt(idxStr, 10) || 0);
+      localStorage.setItem('last_xq_group_idx_v1', String(state.selectedXqGroupIdx));
       renderXqGroupList();
     }
 
@@ -1808,6 +1810,7 @@
     }
 
     async function loadStockData(stockId, marketHint = '', nameHint = '') {
+      localStorage.setItem('last_view_stock_v1', stockId);
       const info = state.marketByCode[stockId] || {};
       const isIdx = marketHint === 'idx' || info.market === 'idx' || ['TAIEX', 'TPEX', '^TWII'].includes(stockId.toUpperCase());
       const isFut = !isIdx && (marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX'));
@@ -2164,14 +2167,19 @@
 
       state.klineData = series;
       const total = series.length;
-      const targetBars = cfg.defaultBars > 0 ? Math.min(total, cfg.defaultBars) : total;
+      let prefBars = cfg.defaultBars;
+      try {
+        const savedMap = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || '{}');
+        if (savedMap[tf] !== undefined) prefBars = Number(savedMap[tf]);
+      } catch (_e) {}
+      const targetBars = prefBars > 0 ? Math.min(total, prefBars) : total;
       state.visibleCount = Math.max(1, targetBars);
       state.viewEndIndex = total;
       recalculateIndicators();
       updateChartTitleBadge();
       document.querySelectorAll('.range-btn').forEach(btn => {
         const b = Number(btn.dataset.bars);
-        const isMatch = (cfg.defaultBars <= 0 && b === 0) || (cfg.defaultBars > 0 && b === cfg.defaultBars);
+        const isMatch = (prefBars <= 0 && b === 0) || (prefBars > 0 && b === prefBars);
         btn.className = isMatch
           ? 'range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium'
           : 'range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
@@ -4644,6 +4652,7 @@
      */
     function switchChartMode(mode) {
       state.chartMode = mode;
+      localStorage.setItem('last_chart_mode_v1', mode);
       state.hoverIndex = null;
       document.getElementById('crosshairTooltip').classList.add('hidden');
 
@@ -4674,6 +4683,11 @@
       const total = state.klineData.length || 1;
       const reqBars = bars <= 0 ? total : bars;
       state.visibleCount = Math.min(total, Math.max(Math.min(20, total), reqBars));
+      try {
+        const map = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || '{}');
+        map[state.klineTimeframe || '1D'] = bars;
+        localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(map));
+      } catch (_e) {}
       if (state.viewEndIndex < state.visibleCount) {
         state.viewEndIndex = state.visibleCount;
       }
@@ -5572,6 +5586,7 @@
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
       updateHeaderAndSidePanels();
+      switchChartMode(state.chartMode);
       renderAllCharts();
       switchInstCardMode(state.instCardMode);
       connectLiveBridge();
