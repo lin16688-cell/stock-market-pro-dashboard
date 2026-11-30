@@ -17,6 +17,7 @@ from ctypes import wintypes
 import datetime as dt
 import json
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -74,6 +75,8 @@ class Win32DDEClient:
 
         self.hconv: ctypes.c_void_p | None = None
         self.service_name: str | None = None
+        self._str_handles: dict[str, ctypes.c_void_p] = {}
+        self._msg = wintypes.MSG()
 
     @staticmethod
     def _dde_callback(*_args: Any) -> int:
@@ -118,6 +121,39 @@ class Win32DDEClient:
         u.DdeGetData.restype = wintypes.DWORD
         u.DdeFreeDataHandle.argtypes = [ctypes.c_void_p]
         u.DdeFreeDataHandle.restype = wintypes.BOOL
+        u.PeekMessageW.argtypes = [
+            ctypes.POINTER(wintypes.MSG),
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.UINT,
+            wintypes.UINT,
+        ]
+        u.PeekMessageW.restype = wintypes.BOOL
+        u.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        u.TranslateMessage.restype = wintypes.BOOL
+        u.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        u.DispatchMessageW.restype = ctypes.c_ssize_t
+
+    def pump_messages(self, max_msgs: int = 64) -> None:
+        PM_REMOVE = 0x0001
+        for _ in range(max_msgs):
+            if not self.user32.PeekMessageW(ctypes.byref(self._msg), None, 0, 0, PM_REMOVE):
+                break
+            self.user32.TranslateMessage(ctypes.byref(self._msg))
+            self.user32.DispatchMessageW(ctypes.byref(self._msg))
+
+    def _get_str_handle(self, text: str) -> ctypes.c_void_p | None:
+        h = self._str_handles.get(text)
+        if h:
+            return h
+        h = self.user32.DdeCreateStringHandleW(self.id_inst, text, CP_WINUNICODE)
+        if h:
+            if len(self._str_handles) > 2048:
+                for old_h in self._str_handles.values():
+                    self.user32.DdeFreeStringHandle(self.id_inst, old_h)
+                self._str_handles.clear()
+            self._str_handles[text] = h
+        return h
 
     def connect(self, services: list[str], topic: str = "Quote") -> bool:
         self.disconnect()
@@ -140,42 +176,39 @@ class Win32DDEClient:
     def request_item(self, item: str, timeout_ms: int = 180) -> str | None:
         if not self.hconv:
             return None
-        h_item = self.user32.DdeCreateStringHandleW(self.id_inst, item, CP_WINUNICODE)
+        h_item = self._get_str_handle(item)
         if not h_item:
             return None
-        try:
-            for fmt in (CF_UNICODETEXT, CF_TEXT):
-                result_code = wintypes.DWORD(0)
-                h_data = self.user32.DdeClientTransaction(
-                    None,
-                    0,
-                    self.hconv,
-                    h_item,
-                    fmt,
-                    XTYP_REQUEST,
-                    timeout_ms,
-                    ctypes.byref(result_code),
-                )
-                if not h_data:
+        for fmt in (CF_UNICODETEXT, CF_TEXT):
+            result_code = wintypes.DWORD(0)
+            h_data = self.user32.DdeClientTransaction(
+                None,
+                0,
+                self.hconv,
+                h_item,
+                fmt,
+                XTYP_REQUEST,
+                timeout_ms,
+                ctypes.byref(result_code),
+            )
+            if not h_data:
+                continue
+            try:
+                size = self.user32.DdeGetData(h_data, None, 0, 0)
+                if size <= 0 or size > 65536:
                     continue
-                try:
-                    size = self.user32.DdeGetData(h_data, None, 0, 0)
-                    if size <= 0:
-                        continue
-                    buf = ctypes.create_string_buffer(size)
-                    self.user32.DdeGetData(h_data, buf, size, 0)
-                    raw_bytes = buf.raw
-                    if fmt == CF_UNICODETEXT:
-                        text = raw_bytes.decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
-                    else:
-                        text = raw_bytes.split(b"\x00", 1)[0].decode("cp950", errors="replace").strip()
-                    if text:
-                        return text
-                finally:
-                    self.user32.DdeFreeDataHandle(h_data)
-            return None
-        finally:
-            self.user32.DdeFreeStringHandle(self.id_inst, h_item)
+                buf = ctypes.create_string_buffer(size)
+                self.user32.DdeGetData(h_data, buf, size, 0)
+                raw_bytes = buf.raw
+                if fmt == CF_UNICODETEXT:
+                    text = raw_bytes.decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
+                else:
+                    text = raw_bytes.split(b"\x00", 1)[0].decode("cp950", errors="replace").strip()
+                if text:
+                    return text
+            finally:
+                self.user32.DdeFreeDataHandle(h_data)
+        return None
 
     def disconnect(self) -> None:
         if self.hconv:
@@ -186,6 +219,9 @@ class Win32DDEClient:
     def close(self) -> None:
         self.disconnect()
         if self.id_inst.value:
+            for h in self._str_handles.values():
+                self.user32.DdeFreeStringHandle(self.id_inst, h)
+            self._str_handles.clear()
             self.user32.DdeUninitialize(self.id_inst)
             self.id_inst = wintypes.DWORD(0)
 
@@ -356,7 +392,7 @@ def _poll_dde_once(
     focus_only: bool = False,
 ) -> tuple[bool, bool]:
     if not dde_client.hconv and dde_client.connect(store.dde_services, store.dde_topic):
-        print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}")
+        print(f"[DDE] Connected to {dde_client.service_name}|{store.dde_topic}", file=sys.stderr)
 
     if not dde_client.hconv:
         return False, was_dde_connected
@@ -420,8 +456,9 @@ def _poll_dde_once(
             store.record_tick(code, q)
 
     if fetched_any:
+        dde_client.pump_messages()
         if not was_dde_connected:
-            print(f"[DDE] Streaming live XQ quotes from {dde_client.service_name}|{store.dde_topic}")
+            print(f"[DDE] Streaming live XQ quotes from {dde_client.service_name}|{store.dde_topic}", file=sys.stderr)
         with store.lock:
             store.status.update(
                 {
@@ -436,7 +473,8 @@ def _poll_dde_once(
         return True, True
 
     if was_dde_connected:
-        print("[DDE] Connected but no quote fields returned; disconnecting")
+        print("[DDE] Connected but no quote fields returned; disconnecting", file=sys.stderr)
+    dde_client.pump_messages()
     dde_client.disconnect()
     return False, False
 
@@ -520,7 +558,185 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
             store.status["updatedAt"] = now_iso
 
 
+def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None:
+    """Isolated DDEML worker process: streams JSON quote snapshots on stdout."""
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    store = LiveQuoteStore(
+        stocks=cfg["stocks"],
+        dde_services=services,
+        dde_topic=topic,
+        enable_mis_fallback=False,
+    )
+    stop_event = threading.Event()
+
+    def _stdin_reader() -> None:
+        try:
+            for line in sys.stdin:
+                line = line.strip()
+                if not line:
+                    continue
+                cmd = json.loads(line)
+                if cmd.get("cmd") == "subscribe":
+                    store.ensure_subscribed(cmd["code"], cmd.get("market", "tse"), cmd.get("name", ""))
+        except Exception:
+            pass
+        finally:
+            stop_event.set()
+
+    threading.Thread(target=_stdin_reader, daemon=True).start()
+    dde_client = Win32DDEClient()
+    last_full_ts = 0.0
+    was_connected = False
+    try:
+        while not stop_event.is_set():
+            is_open = _is_market_open_tw()
+            now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+            do_full = (time.monotonic() - last_full_ts) >= (2.5 if is_open else 6.0)
+            ok, was_connected = _poll_dde_once(
+                dde_client, store, now_iso, was_connected, focus_only=not do_full
+            )
+            if ok:
+                if do_full:
+                    last_full_ts = time.monotonic()
+                snap = store.snapshot()
+                sys.stdout.write(json.dumps({"type": "dde_ok", "status": snap["status"], "quotes": snap["quotes"]}, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            else:
+                sys.stdout.write(json.dumps({"type": "dde_miss"}, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            sleep_sec = 0.25 if is_open else max(2.5, interval_sec)
+            stop_event.wait(sleep_sec)
+    finally:
+        dde_client.close()
+
+
 def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interval_sec: float) -> None:
+    if sys.platform == "win32":
+        last_mis_ts = 0.0
+        last_dde_ok_ts = 0.0
+        last_focus = store.focus_code
+        known_codes = {s["code"] for s in store.get_stocks()}
+        worker: subprocess.Popen[str] | None = None
+        worker_lock = threading.Lock()
+
+        def _spawn_worker() -> subprocess.Popen[str]:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            cmd = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--dde-worker",
+                "--services",
+                ",".join(store.dde_services),
+                "--topic",
+                store.dde_topic,
+                "--interval",
+                str(interval_sec),
+            ]
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=flags,
+            )
+            # Sync any dynamically subscribed stocks to new worker
+            with store.lock:
+                cur_stocks = list(store.stocks)
+                cur_focus = store.focus_code
+            if proc.stdin:
+                for s in cur_stocks:
+                    if s["code"] != cur_focus:
+                        proc.stdin.write(json.dumps({"cmd": "subscribe", "code": s["code"], "market": s.get("market", "tse"), "name": s.get("name", "")}, ensure_ascii=False) + "\n")
+                f_info = next((s for s in cur_stocks if s["code"] == cur_focus), None)
+                if f_info:
+                    proc.stdin.write(json.dumps({"cmd": "subscribe", "code": f_info["code"], "market": f_info.get("market", "tse"), "name": f_info.get("name", "")}, ensure_ascii=False) + "\n")
+                proc.stdin.flush()
+            return proc
+
+        def _reader_loop() -> None:
+            nonlocal worker, last_dde_ok_ts
+            while not stop_event.is_set():
+                try:
+                    with worker_lock:
+                        if worker is None or worker.poll() is not None:
+                            worker = _spawn_worker()
+                        proc = worker
+                    if not proc.stdout:
+                        stop_event.wait(0.5)
+                        continue
+                    line = proc.stdout.readline()
+                    if not line:
+                        with worker_lock:
+                            if worker is proc:
+                                try:
+                                    proc.kill()
+                                except Exception:
+                                    pass
+                                worker = None
+                        stop_event.wait(0.5)
+                        continue
+                    msg = json.loads(line)
+                    if msg.get("type") == "dde_ok":
+                        last_dde_ok_ts = time.monotonic()
+                        with store.lock:
+                            for code, q in msg.get("quotes", {}).items():
+                                store.quotes[code] = q
+                                store.record_tick(code, q)
+                            st = msg.get("status", {})
+                            for k in ("ddeConnected", "ddeService", "activeSource", "lastError", "updatedAt"):
+                                if k in st:
+                                    store.status[k] = st[k]
+                        store.notify()
+                except Exception:
+                    stop_event.wait(0.5)
+
+        threading.Thread(target=_reader_loop, daemon=True).start()
+
+        while not stop_event.is_set():
+            is_open = _is_market_open_tw()
+            now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+            with store.lock:
+                store.status["marketOpen"] = is_open
+                cur_focus = store.focus_code
+                cur_stocks = list(store.stocks)
+
+            if cur_focus != last_focus or any(s["code"] not in known_codes for s in cur_stocks):
+                last_focus = cur_focus
+                for s in cur_stocks:
+                    known_codes.add(s["code"])
+                with worker_lock:
+                    if worker and worker.poll() is None and worker.stdin:
+                        try:
+                            f_info = next((s for s in cur_stocks if s["code"] == cur_focus), {"code": cur_focus, "market": "tse", "name": cur_focus})
+                            worker.stdin.write(json.dumps({"cmd": "subscribe", "code": f_info["code"], "market": f_info.get("market", "tse"), "name": f_info.get("name", "")}, ensure_ascii=False) + "\n")
+                            worker.stdin.flush()
+                        except Exception:
+                            pass
+
+            dde_recent = (time.monotonic() - last_dde_ok_ts) < 4.0
+            if not dde_recent:
+                with store.lock:
+                    store.status["ddeConnected"] = False
+                    store.status["ddeService"] = None
+                mis_interval = 1.5 if is_open else 10.0
+                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= mis_interval):
+                    last_mis_ts = time.monotonic()
+                    _poll_mis_once(store, now_iso)
+
+            stop_event.wait(0.5)
+
+        with worker_lock:
+            if worker and worker.poll() is None:
+                try:
+                    worker.terminate()
+                except Exception:
+                    pass
+        return
+
     dde_client: Win32DDEClient | None = None
     if sys.platform == "win32":
         try:
@@ -854,11 +1070,16 @@ def main() -> None:
     parser.add_argument("--topic", default="Quote")
     parser.add_argument("--interval", type=float, default=1.0, help="Polling interval in seconds")
     parser.add_argument("--no-mis-fallback", action="store_true", help="Disable TWSE MIS fallback")
+    parser.add_argument("--dde-worker", action="store_true", help="Run isolated DDEML worker process")
     args = parser.parse_args()
+
+    services = [s.strip() for s in args.services.split(",") if s.strip()]
+    if args.dde_worker:
+        run_dde_worker(services, args.topic, args.interval)
+        return
 
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     stocks = cfg["stocks"]
-    services = [s.strip() for s in args.services.split(",") if s.strip()]
 
     store = LiveQuoteStore(
         stocks=stocks,

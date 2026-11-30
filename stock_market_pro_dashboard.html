@@ -2105,16 +2105,21 @@
       scheduleLiveChartRedraw();
     }
 
+    let _lastBridgeMsgTs = 0;
+    let _bridgeWatchdogTimer = null;
+
     function connectLiveBridge() {
       if (bridgeEventSource) {
         bridgeEventSource.close();
         bridgeEventSource = null;
       }
       document.getElementById('bridgeUrlInput').value = state.bridgeUrl;
+      _lastBridgeMsgTs = Date.now();
 
       try {
         bridgeEventSource = new EventSource(`${state.bridgeUrl}/api/stream`);
         bridgeEventSource.onmessage = (evt) => {
+          _lastBridgeMsgTs = Date.now();
           try {
             const payload = JSON.parse(evt.data);
             state.bridgeStatus = payload.status || null;
@@ -2131,12 +2136,22 @@
           } catch (_e) {}
         };
         bridgeEventSource.onerror = () => {
-          state.bridgeStatus = { activeSource: 'none', lastError: '本機 XQ Bridge 未連線' };
+          state.bridgeStatus = { activeSource: 'none', lastError: '本機 XQ Bridge 重連中...' };
           updateDataSourceBadge();
         };
       } catch (_e) {
         state.bridgeStatus = { activeSource: 'none', lastError: '無法建立本機 SSE 連線' };
         updateDataSourceBadge();
+      }
+
+      if (!_bridgeWatchdogTimer) {
+        _bridgeWatchdogTimer = setInterval(() => {
+          const dead = !bridgeEventSource || bridgeEventSource.readyState === EventSource.CLOSED;
+          const stale = Date.now() - _lastBridgeMsgTs > 15000;
+          if (dead || stale) {
+            connectLiveBridge();
+          }
+        }, 5000);
       }
     }
 
