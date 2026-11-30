@@ -725,6 +725,11 @@
         txt.className = 'text-sky-400 font-medium';
         txt.textContent = `TWSE MIS 官方即時 · ${modeTag} ${state.liveQuote?.time || ''}`;
         detail.textContent = bs.lastError || '使用 TWSE MIS 官方即時備援';
+      } else if (bs && bs.updatedAt) {
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+        txt.className = 'text-amber-300 font-medium';
+        txt.textContent = `已連本機 Bridge · ${bs.lastError || '等待 XQ DDE 連線'}`;
+        detail.textContent = bs.lastError || '等待 XQ DDE 連線';
       } else {
         dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
         txt.className = 'text-slate-300';

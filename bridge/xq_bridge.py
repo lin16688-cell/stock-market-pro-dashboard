@@ -459,7 +459,7 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
             f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=3.5).read().decode("utf-8")
+        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=6.0).read().decode("utf-8")
         payload = json.loads(raw)
         if payload.get("rtcode") != "0000":
             return
