@@ -2088,10 +2088,13 @@
         const liveTicks = (intraResp && intraResp.ok) ? ((await intraResp.json()).intraday || []) : [];
         const k1mBars = (k1mResp && k1mResp.ok) ? ((await k1mResp.json()).bars || []) : [];
 
+        const isFut = market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX');
+        const validHHMM = (t) => isFut || (t >= '09:00' && t <= '13:30');
+
         const byTime = new Map();
         if (k1mBars.length) {
           const latestDay = String(k1mBars[k1mBars.length - 1].date).slice(0, 10);
-          const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay));
+          const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay) && validHHMM(String(b.date).slice(11, 16)));
           const lastBarPrev = state.klineData?.[state.klineData.length - 1]?.prevClose || state.liveQuote?.prevClose || todayBars[0]?.prevClose || todayBars[0]?.open;
           let cumPV = 0, cumV = 0;
           todayBars.forEach(b => {
@@ -2110,7 +2113,8 @@
           });
         }
         liveTicks.forEach(t => {
-          if (t && t.time) byTime.set(String(t.time).slice(0, 5), t);
+          const hhmm = t && t.time ? String(t.time).slice(0, 5) : '';
+          if (hhmm && validHHMM(hhmm)) byTime.set(hhmm, t);
         });
 
         const merged = Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time));
@@ -2167,16 +2171,19 @@
         io.lastPrice = quote.price;
       }
 
-      // 1. 將即時跳動報價推入即時分時陣列
-      if (quote.price !== null && quote.time) {
-        const hhmm = String(quote.time).slice(0, 5);
+      // 1. 將即時跳動報價推入即時分時陣列 (現貨僅限 09:00~13:30，避免收盤後產生一字橫線)
+      const isFutQuote = quote.code.includes('*') || quote.code.toUpperCase().startsWith('FITX') || (state.stockMeta?.sector || '').includes('期貨');
+      const qHHMM = quote.time ? String(quote.time).slice(0, 5) : '';
+      const inCashSession = isFutQuote || (qHHMM >= '09:00' && qHHMM <= '13:30');
+
+      if (quote.price !== null && qHHMM && inCashSession) {
         const lastIn = state.intradayData[state.intradayData.length - 1];
-        if (lastIn && lastIn.time === hhmm) {
+        if (lastIn && lastIn.time === qHHMM) {
           lastIn.price = quote.price;
           lastIn.close = quote.price;
         } else {
           state.intradayData.push({
-            time: hhmm,
+            time: qHHMM,
             price: quote.price,
             close: quote.price,
             avgPrice: quote.price,
@@ -2219,26 +2226,30 @@
           const last = state.klineData[state.klineData.length - 1];
           const wasAtEnd = state.viewEndIndex >= state.klineData.length;
           if (tf.endsWith('m')) {
-            const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
-            const bk = getMinuteBucketKey(quote.date, quote.time, mins);
-            if (last.date === bk.fullKey) {
-              last.close = quote.price;
-              last.high = Math.max(last.high, quote.price);
-              last.low = Math.min(last.low, quote.price);
-            } else if (bk.fullKey > last.date) {
-              state.klineData.push({
-                date: bk.fullKey,
-                shortDate: bk.shortKey,
-                open: quote.price,
-                high: quote.price,
-                low: quote.price,
-                close: quote.price,
-                volume: 0,
-                prevClose: last.close,
-                maValues: [null, null, null, null]
-              });
-              if (wasAtEnd) state.viewEndIndex = state.klineData.length;
-              updateChartTitleBadge();
+            if (!inCashSession) {
+              // 現貨收盤後 (13:30 之後) 不再產生假橫盤分 K 棒
+            } else {
+              const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
+              const bk = getMinuteBucketKey(quote.date, quote.time, mins);
+              if (last.date === bk.fullKey) {
+                last.close = quote.price;
+                last.high = Math.max(last.high, quote.price);
+                last.low = Math.min(last.low, quote.price);
+              } else if (bk.fullKey > last.date) {
+                state.klineData.push({
+                  date: bk.fullKey,
+                  shortDate: bk.shortKey,
+                  open: quote.price,
+                  high: quote.price,
+                  low: quote.price,
+                  close: quote.price,
+                  volume: 0,
+                  prevClose: last.close,
+                  maValues: [null, null, null, null]
+                });
+                if (wasAtEnd) state.viewEndIndex = state.klineData.length;
+                updateChartTitleBadge();
+              }
             }
           } else {
             if (quote.date === last.date || !isWeekday || tf === '1W' || tf === '1M') {
