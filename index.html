@@ -598,6 +598,7 @@
 
     // 預設技術指標參數常數 (供一鍵重置使用)
     const DEFAULT_SUB_SLOT = () => ({
+      enabled: true,
       type: 'vol',
       vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b',
       vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8',
@@ -1045,9 +1046,12 @@
             </div>`;
         }
         return `
-          <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2">
+          <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2 ${slot.enabled === false ? 'opacity-60' : ''}">
             <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between gap-1">
-              <span>${slotTitles[idx]}</span>
+              <label class="flex items-center gap-1 cursor-pointer select-none">
+                <input type="checkbox" ${slot.enabled !== false ? 'checked' : ''} onchange="onSubSlotEnabledChange(${idx}, this.checked)" class="accent-sky-400 rounded cursor-pointer">
+                <span>${slotTitles[idx]}</span>
+              </label>
               <select onchange="onSubSlotTypeChange(${idx}, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10px] text-sky-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
                 <option value="vol" ${slot.type === 'vol' ? 'selected' : ''}>成交量(VOL)</option>
                 <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
@@ -1059,6 +1063,14 @@
             ${paramsHtml}
           </div>`;
       }).join('');
+    }
+
+    function onSubSlotEnabledChange(slotIdx, isEnabled) {
+      state.subSlots[slotIdx].enabled = Boolean(isEnabled);
+      localStorage.setItem('subchart_slots_v2', JSON.stringify(state.subSlots));
+      renderSubSlotsUI();
+      recalculateIndicators();
+      renderMainFinancialChart();
     }
 
     function onSubSlotTypeChange(slotIdx, newType) {
@@ -2377,6 +2389,7 @@
       }
 
       state.subSlots.forEach((slot, sIdx) => {
+        if (slot.enabled === false) return;
         if (slot.type === 'vol') {
           for (let i = 0; i < arr.length; i++) {
             arr[i].subData[sIdx] = {
@@ -3215,36 +3228,37 @@
       const gap = 4;
       const mainTop = 8;
       const rawRatios = state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17];
-      const rSum = rawRatios.reduce((a, b) => a + b, 0) || 1;
-      const totalPlotH = Math.max(80, usableH - mainTop - gap * 3 - 2);
-      const mainH = Math.max(24, Math.floor(totalPlotH * (rawRatios[0] / rSum)));
+      const enabledIndices = state.subSlots.map((s, i) => (s.enabled !== false ? i : -1)).filter(i => i >= 0);
+      const activeWeights = [rawRatios[0], ...enabledIndices.map(i => rawRatios[i + 1] || 0.16)];
+      const rSum = activeWeights.reduce((a, b) => a + b, 0) || 1;
+      const totalPlotH = Math.max(80, usableH - mainTop - gap * enabledIndices.length - 2);
+      const mainH = enabledIndices.length
+        ? Math.max(24, Math.floor(totalPlotH * (activeWeights[0] / rSum)))
+        : Math.max(40, usableH - mainTop - 2);
 
-      const sub1Top = mainTop + mainH + gap;
-      const sub1H = Math.max(16, Math.floor(totalPlotH * (rawRatios[1] / rSum)));
-
-      const sub2Top = sub1Top + sub1H + gap;
-      const sub2H = Math.max(16, Math.floor(totalPlotH * (rawRatios[2] / rSum)));
-
-      const sub3Top = sub2Top + sub2H + gap;
-      const sub3H = Math.max(16, usableH - sub3Top - 2);
-
-      state.chartSplitYs = [sub1Top - gap / 2, sub2Top - gap / 2, sub3Top - gap / 2];
-
-      const subSlots = [
-        { top: sub1Top, h: sub1H },
-        { top: sub2Top, h: sub2H },
-        { top: sub3Top, h: sub3H }
-      ];
+      const subSlots = [null, null, null];
+      const splitYs = [];
+      let curTop = mainTop + mainH + gap;
+      enabledIndices.forEach((slotIdx, pos) => {
+        splitYs.push(curTop - gap / 2);
+        const isLast = pos === enabledIndices.length - 1;
+        const h = isLast
+          ? Math.max(16, usableH - curTop - 2)
+          : Math.max(16, Math.floor(totalPlotH * (activeWeights[pos + 1] / rSum)));
+        subSlots[slotIdx] = { top: curTop, h };
+        curTop += h + gap;
+      });
+      state.chartSplitYs = splitYs;
 
       const stepX = plotW / data.length;
       const getX = (i) => padLeft + (i + 0.5) * stepX;
 
-      // 繪製四區外框
+      // 繪製主圖與已啟用副圖外框
       ctx.strokeStyle = '#232936';
       ctx.lineWidth = 1;
       [
         { top: mainTop, h: mainH },
-        ...subSlots
+        ...subSlots.filter(Boolean)
       ].forEach(sec => ctx.strokeRect(padLeft, sec.top, plotW, sec.h));
 
       // 拖曳或懸停圖框交界處時繪製高亮輔助線
