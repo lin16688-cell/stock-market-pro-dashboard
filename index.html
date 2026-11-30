@@ -1572,6 +1572,7 @@
           const data = await resp.json();
           if (data && data.ok && Array.isArray(data.groups) && data.groups.length) {
             state.xqGroups = data.groups;
+            try { localStorage.setItem('xq_groups_cache_v1', JSON.stringify(data.groups)); } catch (_e) {}
             const defIdx = data.groups.findIndex(g => g.isDefault);
             state.selectedXqGroupIdx = defIdx >= 0 ? defIdx : 0;
             selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
@@ -1581,7 +1582,34 @@
           }
         }
       } catch (_e) {}
-      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">無法讀取本機 XQ 報價組合<br/>請確認 bridge/xq_bridge.py 已啟動</div>';
+      // XQ 主機未開機時：改用上次快取的報價組合或內建精選個股，仍可點選查看歷史 K 線
+      try {
+        const cached = JSON.parse(localStorage.getItem('xq_groups_cache_v1') || 'null');
+        if (Array.isArray(cached) && cached.length) {
+          state.xqGroups = cached;
+          state.selectedXqGroupIdx = 0;
+          selEl.innerHTML = cached.map((g, i) => `<option value="${i}">${g.name} (離線快取)</option>`).join('');
+          selEl.value = '0';
+          renderXqGroupList();
+          return;
+        }
+      } catch (_e) {}
+      const fallbackItems = [
+        { kind: 'group', name: '離線精選 (XQ主機未開機)' },
+        ...(state.stocksIndexList || [
+          { code: 'TAIEX', name: '加權指數', market: 'idx' },
+          { code: 'TPEx', name: '櫃買指數', market: 'idx' },
+          { code: '2330', name: '台積電', market: 'tse' },
+          { code: '2317', name: '鴻海', market: 'tse' },
+          { code: '2454', name: '聯發科', market: 'tse' },
+          { code: '2303', name: '聯電', market: 'tse' },
+          { code: '0050', name: '元大台灣50', market: 'tse' },
+        ]).map(s => ({ kind: 'item', code: s.code, name: s.name, market: s.market || 'tse', price: s.close ?? null, prevClose: s.prevClose ?? null, volume: s.volume ?? null }))
+      ];
+      state.xqGroups = [{ name: '離線精選個股', isDefault: true, items: fallbackItems }];
+      state.selectedXqGroupIdx = 0;
+      selEl.innerHTML = `<option value="0">離線精選個股 (${fallbackItems.length - 1})</option>`;
+      renderXqGroupList();
     }
 
     function selectXqGroup(idxStr) {
@@ -1646,7 +1674,24 @@
           }
         }
       } catch (_e) {}
-      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">無法連線本機 Bridge (/api/special_quotes)<br/>請確認 bridge/xq_bridge.py 已啟動</div>';
+      // XQ 主機未開機時：以靜態預載清單建置離線特別報價排行
+      const baseList = (state.stocksIndexList || []).filter(s => s.close != null && s.prevClose > 0).map(s => {
+        const chg = s.close - s.prevClose;
+        const pct = (chg / s.prevClose) * 100;
+        return { code: s.code, name: s.name, market: s.market || 'tse', price: s.close, change: chg, changePct: pct, volume: s.volume || 0 };
+      });
+      if (baseList.length) {
+        state.specialQuotesData = {
+          ok: true,
+          source: '離線精選預載排行 (XQ主機未開機)',
+          byVol: [...baseList].sort((a, b) => b.volume - a.volume),
+          byGain: [...baseList].sort((a, b) => b.changePct - a.changePct),
+          byLoss: [...baseList].sort((a, b) => a.changePct - b.changePct),
+        };
+        renderSpecialQuotesBody();
+        return;
+      }
+      listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">目前為離線模式，請點選查詢列或搜尋個股查看日K線</div>';
     }
 
     function setSpecialQuoteTab(tab) {
@@ -1693,6 +1738,8 @@
         if (resp.ok) {
           const idx = await resp.json();
           if (Array.isArray(idx.stocks) && idx.stocks.length) {
+            state.stocksIndexList = idx.stocks;
+            state.stocksIndexSet = new Set(idx.stocks.map(s => s.code));
             if (!state.queryHistory.length) {
               state.queryHistory = idx.stocks.slice(0, state.queryHistoryLimit).map(s => ({
                 code: s.code,
@@ -1805,11 +1852,59 @@
         // 若靜態 JSON 不存在或仍為舊版截斷／無還原欄位資料，向本機 Bridge 取得完整全歷史資料庫
         if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1') {
           try {
-            const resp = await fetch(bridgeHistUrl);
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), 3500);
+            const resp = await fetch(bridgeHistUrl, { signal: ctrl.signal });
+            clearTimeout(tid);
             if (resp.ok) {
               const bridgePayload = await resp.json();
               if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
                 payload = bridgePayload;
+              }
+            }
+          } catch (_e) {}
+        }
+
+        // 若本機/遠端 XQ 主機皆未開機且無靜態 JSON，改向 FinMind 公開 CORS API 取得真實日線 OHLCV
+        if ((!payload || !payload.klineData) && !isFut) {
+          try {
+            const finId = stockId.toUpperCase() === 'TAIEX' ? 'TAIEX' : (stockId.toUpperCase() === 'TPEX' ? 'TPEx' : stockId);
+            const startDt = new Date(Date.now() - 420 * 86400000).toISOString().slice(0, 10);
+            const finUrl = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(finId)}&start_date=${startDt}`;
+            const fResp = await fetch(finUrl);
+            if (fResp.ok) {
+              const fJson = await fResp.json();
+              const rows = Array.isArray(fJson?.data) ? fJson.data : [];
+              if (rows.length) {
+                const kBars = rows.map((r, idx) => {
+                  const dStr = String(r.date).replace(/-/g, '/');
+                  const c = Number(r.close);
+                  const o = Number(r.open || c);
+                  const h = Number(r.max || c);
+                  const l = Number(r.min || c);
+                  const prevC = idx > 0 ? Number(rows[idx - 1].close) : (c - Number(r.spread || 0));
+                  const volLots = Math.round(Number(r.Trading_Volume || 0) / 1000);
+                  return {
+                    date: dStr, shortDate: dStr.slice(5),
+                    open: o, high: h, low: l, close: c,
+                    adjOpen: o, adjHigh: h, adjLow: l, adjClose: c,
+                    volume: volLots, amount: Number(r.Trading_money || 0),
+                    prevClose: prevC, adjPrevClose: prevC,
+                  };
+                });
+                payload = {
+                  meta: {
+                    code: stockId, name, sector: sectorText,
+                    enName: `${stockId} · ${name} (FinMind 公開日線)`,
+                    dataSource: 'FinMind / TWSE 公開真實日線 (XQ主機離線模式)',
+                    pe: '-', yieldRate: '-',
+                    marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0,
+                    quarters: [], grossMargin: [], opMargin: [], netMargin: [],
+                  },
+                  klineData: kBars,
+                  inst40Data: [],
+                  margin20Data: [],
+                };
               }
             }
           } catch (_e) {}
