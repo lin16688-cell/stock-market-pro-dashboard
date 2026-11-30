@@ -699,7 +699,7 @@
       subSlots: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem('subchart_slots_v2') || 'null');
-          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower'].includes(s.type))) {
+          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi'].includes(s.type))) {
             return saved.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
           }
         } catch (_e) {}
@@ -4522,9 +4522,9 @@
               <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)} 張</span></div>
               <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
-                <span class="text-sky-400">DIF:${item.dif.toFixed(1)}</span>
-                <span class="text-amber-400">DEM:${item.dea.toFixed(1)}</span>
-                <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1.toFixed(1)}</span>
+                <span class="text-sky-400">DIF:${item.dif != null ? item.dif.toFixed(1) : '-'}</span>
+                <span class="text-amber-400">DEM:${item.dea != null ? item.dea.toFixed(1) : '-'}</span>
+                <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span>
               </div>
             `;
           } else {
@@ -4536,7 +4536,7 @@
               <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>
-              <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1.toFixed(1)}</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span></div>
             `;
           }
         }
