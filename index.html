@@ -586,7 +586,10 @@
           return qUrl.replace(/\/+$/, '');
         }
       } catch (_e) {}
-      if (window.location.protocol === 'http:' && window.location.port === '8765') {
+      if (
+        (window.location.protocol === 'http:' && window.location.port === '8765') ||
+        (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))
+      ) {
         return window.location.origin;
       }
       return 'http://127.0.0.1:8765';
