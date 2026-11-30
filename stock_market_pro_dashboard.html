@@ -2349,6 +2349,13 @@
         ? state.hoverIndex
         : data.length - 1;
       const activeItem = data[activeIdx];
+      const prevItem = activeIdx > 0 ? data[activeIdx - 1] : null;
+      const diffArrow = (cur, prev) => {
+        if (cur === null || cur === undefined || prev === null || prev === undefined || isNaN(cur) || isNaN(prev)) return null;
+        if (cur > prev) return 'up';
+        if (cur < prev) return 'down';
+        return null;
+      };
 
       const drawVolSubchart = (volTop, volH, slot, sIdx) => {
         let maxVol = 0;
@@ -2362,12 +2369,13 @@
         const getVolY = (v) => volTop + volH - (v / maxVol) * innerH;
 
         const actSd = activeItem?.subData?.[sIdx] || {};
+        const prevSd = prevItem?.subData?.[sIdx] || {};
         const isUpAct = activeItem ? (state.chartMode === 'kline' ? activeItem.close >= activeItem.prevClose : activeItem.price >= activeItem.prevClose) : true;
         const volSegs = [
-          { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399' },
+          { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399', arrow: diffArrow(activeItem?.volume, prevItem?.volume) },
         ];
-        if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color });
-        if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color });
+        if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
+        if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
         drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, '成交量(VOL)', volSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
@@ -2401,11 +2409,12 @@
         ctx.stroke();
 
         const actSd = activeItem?.subData?.[sIdx] || {};
+        const prevSd = prevItem?.subData?.[sIdx] || {};
         const oscVal = actSd.osc ?? 0;
         drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
-          { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor },
-          { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor },
-          { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399' },
+          { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor, arrow: diffArrow(actSd.dif, prevSd.dif) },
+          { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor, arrow: diffArrow(actSd.dea, prevSd.dea) },
+          { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399', arrow: diffArrow(actSd.osc, prevSd.osc) },
         ], padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
         drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
@@ -2442,15 +2451,16 @@
         ctx.restore();
 
         const actSd = activeItem?.subData?.[sIdx] || {};
+        const prevSd = prevItem?.subData?.[sIdx] || {};
         const rsiParts = [];
         const rsiSegs = [];
         if (slot.rsi1Enabled) {
           rsiParts.push(`RSI${slot.rsi1Period}`);
-          rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: slot.rsi1Color });
+          rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: slot.rsi1Color, arrow: diffArrow(actSd.rsi1, prevSd.rsi1) });
         }
         if (slot.rsi2Enabled) {
           rsiParts.push(`RSI${slot.rsi2Period}`);
-          rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color });
+          rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color, arrow: diffArrow(actSd.rsi2, prevSd.rsi2) });
         }
         drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
@@ -2598,8 +2608,9 @@
           }
         });
 
-        // 副圖標題後直接顯示數值與狀態
+        // 副圖標題後直接顯示數值與狀態（含紅▲/綠▼增減箭頭）
         const actSd = activeItem?.subData?.[sIdx];
+        const prevSd = prevItem?.subData?.[sIdx] || {};
         const stateNames = {
           1: ['買盤', '#f87171'], 2: ['賣盤', '#34d399'],
           3: ['回檔', '#fbbf24'], 4: ['反彈', '#38bdf8'],
@@ -2609,10 +2620,11 @@
         };
         const towerSegs = [];
         if (actSd) {
-          towerSegs.push({ text: actSd.trend === 1 ? '多頭紅' : '空頭綠', color: actSd.trend === 1 ? '#f87171' : '#34d399' });
-          towerSegs.push({ text: `頂:${fmtNum(actSd.barTop, 1)} 底:${fmtNum(actSd.barBot, 1)}`, color: '#cbd5e1' });
-          if (slot.towerShowMA) towerSegs.push({ text: `MA${slot.towerMALen}:${actSd.tMA != null ? actSd.tMA.toFixed(1) : '-'}`, color: '#f59e0b' });
-          if (slot.towerShowTrendMA) towerSegs.push({ text: `MA${slot.towerTrendMALen}:${actSd.tTrendMA != null ? actSd.tTrendMA.toFixed(1) : '-'}`, color: '#e879f9' });
+          towerSegs.push({ text: actSd.trend === 1 ? '多頭紅' : '空頭綠', color: actSd.trend === 1 ? (slot.towerUpColor || '#f87171') : (slot.towerDownColor || '#34d399') });
+          towerSegs.push({ text: `頂:${fmtNum(actSd.barTop, 1)}`, color: '#cbd5e1', arrow: diffArrow(actSd.barTop, prevSd.barTop) });
+          towerSegs.push({ text: `底:${fmtNum(actSd.barBot, 1)}`, color: '#cbd5e1', arrow: diffArrow(actSd.barBot, prevSd.barBot) });
+          if (slot.towerShowMA) towerSegs.push({ text: `MA${slot.towerMALen}:${actSd.tMA != null ? actSd.tMA.toFixed(1) : '-'}`, color: slot.towerMAColor || '#f59e0b', arrow: diffArrow(actSd.tMA, prevSd.tMA) });
+          if (slot.towerShowTrendMA) towerSegs.push({ text: `MA${slot.towerTrendMALen}:${actSd.tTrendMA != null ? actSd.tTrendMA.toFixed(1) : '-'}`, color: slot.towerTrendMAColor || '#e879f9', arrow: diffArrow(actSd.tTrendMA, prevSd.tTrendMA) });
           const stInfo = stateNames[actSd.stateCode];
           if (stInfo) towerSegs.push({ text: `狀態:${stInfo[0]}`, color: stInfo[1] });
           if (actSd.flipRed) towerSegs.push({ text: '▲翻紅', color: '#ff4d6d' });
@@ -2740,11 +2752,17 @@
       ctx.font = '10px "JetBrains Mono", "Noto Sans TC", monospace';
       for (const seg of segments) {
         if (!seg || !seg.text) continue;
+        const arrowChar = seg.arrow === 'up' ? '▲' : (seg.arrow === 'down' ? '▼' : '');
+        const arrowW = arrowChar ? ctx.measureText(arrowChar).width + 1 : 0;
         const w = ctx.measureText(seg.text).width;
-        if (curX + w > maxX) break;
+        if (curX + w + arrowW > maxX) break;
         ctx.fillStyle = seg.color || '#cbd5e1';
         ctx.fillText(seg.text, curX, y);
-        curX += w + 8;
+        if (arrowChar) {
+          ctx.fillStyle = seg.arrow === 'up' ? '#ef4444' : '#10b981';
+          ctx.fillText(arrowChar, curX + w + 1, y);
+        }
+        curX += w + arrowW + 8;
       }
     }
 
