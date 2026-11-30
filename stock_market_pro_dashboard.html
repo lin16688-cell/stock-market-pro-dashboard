@@ -556,6 +556,29 @@
       towerShowOtherStates: true,
       towerShowBestMarks: true,
       towerFloorLen: 30,
+      bbpLen1: 5,
+      bbpLen2: 20,
+      bbpRsiLen: 5,
+      bbpRsiLen2: 20,
+      bbpRsiNeutral: 50,
+      bbpLookback: 20,
+      bbpShowPower: true,
+      bbpShowMarks: true,
+      bbpRsi1Color: '#e879f9',
+      bbpAsRsiColor: '#38bdf8',
+      bbpMidColor: '#64748b',
+      bbpRsi2Color: '#f59e0b',
+      bbpSyncColor: '#f43f5e',
+      bbpCommonBuyColor: '#fb7185',
+      bbpTrendColor: '#facc15',
+      bbpEntryColor: '#ef4444',
+      bbpExitColor: '#22c55e',
+      bbpBullPosColor: '#ef4444',
+      bbpBearPosColor: '#f97316',
+      bbpBearNegColor: '#10b981',
+      bbpBullNegColor: '#06b6d4',
+      bbpCond1Color: '#fbbf24',
+      bbpCond2Color: '#a855f7',
     });
 
     // 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
@@ -883,6 +906,41 @@
               </label>
               <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
             </div>`;
+        } else if (slot.type === 'bbp_rsi') {
+          const cCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+          const cNum = (k, t, v, min=1, max=200) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+          paramsHtml = `
+            <div class="space-y-1 font-mono text-[10px]">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${cNum('bbpLen1', '短E', slot.bbpLen1)}
+                ${cNum('bbpLen2', '長E', slot.bbpLen2)}
+                ${cNum('bbpRsiLen', 'R1', slot.bbpRsiLen)}
+                ${cNum('bbpRsiLen2', 'R2', slot.bbpRsiLen2)}
+                ${cNum('bbpRsiNeutral', '中軸', slot.bbpRsiNeutral, 10, 90)}
+                ${cNum('bbpLookback', '回測', slot.bbpLookback)}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowPower ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowPower', this.checked)" class="accent-rose-400 rounded"><span>牛熊柱</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowMarks', this.checked)" class="accent-amber-400 rounded"><span>訊號標註</span></label>
+                ${cCol('bbpRsi1Color', 'R1')}
+                ${cCol('bbpAsRsiColor', 'BBP')}
+                ${cCol('bbpRsi2Color', 'R長')}
+                ${cCol('bbpMidColor', '中軸')}
+                ${cCol('bbpSyncColor', '共振')}
+                ${cCol('bbpCommonBuyColor', '共買')}
+                ${cCol('bbpTrendColor', '多趨')}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+                ${cCol('bbpEntryColor', '多進')}
+                ${cCol('bbpExitColor', '空進')}
+                ${cCol('bbpBullPosColor', '多牛')}
+                ${cCol('bbpBearPosColor', '多熊')}
+                ${cCol('bbpBearNegColor', '空熊')}
+                ${cCol('bbpBullNegColor', '空牛')}
+                ${cCol('bbpCond1Color', '標1')}
+                ${cCol('bbpCond2Color', '標2')}
+              </div>
+            </div>`;
         } else {
           paramsHtml = `
             <div class="space-y-1 font-mono text-[10px]">
@@ -927,6 +985,7 @@
                 <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
                 <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
                 <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
+                <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
               </select>
             </div>
             ${paramsHtml}
@@ -2133,6 +2192,8 @@
           }
         } else if (slot.type === 'tower') {
           computeTowerSeries(arr, slot, sIdx);
+        } else if (slot.type === 'bbp_rsi') {
+          computeBbpRsiSeries(arr, slot, sIdx);
         }
       });
 
@@ -2419,6 +2480,87 @@
           sUpper, sLower, lUpper, lLower, mid1, mid2,
           isBullReso, isBearReso, finalEntry, finalExit, resoType,
           trendCode, atrTrail, atrTrend
+        };
+      }
+    }
+
+    function computeBbpRsiSeries(arr, slot, sIdx) {
+      if (!arr || !arr.length) return;
+      const len1 = Math.max(1, Number(slot.bbpLen1) || 5);
+      const len2 = Math.max(1, Number(slot.bbpLen2) || 20);
+      const rsiLen1 = Math.max(1, Number(slot.bbpRsiLen) || 5);
+      const rsiLen2 = Math.max(1, Number(slot.bbpRsiLen2) || 20);
+      const rsiNeutral = Number(slot.bbpRsiNeutral) || 50;
+      const lookback = Math.max(1, Number(slot.bbpLookback) || 20);
+
+      const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
+      calcRSI(tmpRsi, rsiLen1, 'r1');
+      calcRSI(tmpRsi, rsiLen2, 'r2');
+
+      const kEma = 2 / (len2 + 1);
+      const kBbpS = 2 / (len1 + 1);
+      const kBbpL = 2 / (len2 + 1);
+      let emaVal = arr[0].close ?? arr[0].price;
+      let bbpSAvg = 0, bbpLAvg = 0;
+      const bbpPctArr = new Array(arr.length);
+      const bullArr = new Array(arr.length);
+      const bearArr = new Array(arr.length);
+
+      for (let i = 0; i < arr.length; i++) {
+        const cur = arr[i];
+        const c = cur.close ?? cur.price;
+        const h = cur.high ?? c;
+        const l = cur.low ?? c;
+        emaVal = i === 0 ? c : (c * kEma + emaVal * (1 - kEma));
+        const bullP = h - emaVal;
+        const bearP = l - emaVal;
+        const bbpDiff = bullP + bearP;
+        bbpSAvg = i === 0 ? bbpDiff : (bbpDiff * kBbpS + bbpSAvg * (1 - kBbpS));
+        bbpLAvg = i === 0 ? bbpDiff : (bbpDiff * kBbpL + bbpLAvg * (1 - kBbpL));
+        const bbpPct = emaVal !== 0 ? (bbpDiff / emaVal) * 100 : 0;
+        bbpPctArr[i] = bbpPct;
+        bullArr[i] = bullP;
+        bearArr[i] = bearP;
+
+        let maxBBP = 0;
+        for (let j = Math.max(0, i - lookback + 1); j <= i; j++) {
+          maxBBP = Math.max(maxBBP, Math.abs(bbpPctArr[j]));
+        }
+        const autoSens = maxBBP !== 0 ? 40 / maxBBP : 1;
+        const bbpAsRsi = 50 + (bbpPct * autoSens);
+        const r1 = tmpRsi[i].r1;
+        const r2 = tmpRsi[i].r2;
+
+        const prevSd = i > 0 ? arr[i - 1].subData[sIdx] : null;
+        const prevBull = i > 0 ? bullArr[i - 1] : bullP;
+        const prevBbpAsRsi = prevSd ? prevSd.bbpAsRsi : bbpAsRsi;
+        const prevR1 = prevSd ? prevSd.rsi1 : r1;
+
+        const plot11 = r1 > 50 && bbpAsRsi > 50;
+        const plot12 = i > 0 && bullP > prevBull && r1 > 50 && bbpAsRsi > prevBbpAsRsi;
+        const plot14 = r1 > r2 && bbpAsRsi > 50;
+        const plot20 = i > 0 && c > emaVal && bbpAsRsi > 50 && bbpAsRsi > prevBbpAsRsi && r1 > rsiNeutral;
+        const plot21 = i > 0 && c < emaVal && bbpAsRsi < 50 && bbpAsRsi < prevBbpAsRsi && r1 < rsiNeutral;
+
+        const cond1 = i > 0 && (
+          ((r1 > prevR1) && (bbpAsRsi > prevBbpAsRsi)) ||
+          (((r1 > 50) || (bbpAsRsi > 50)) && (r1 > prevR1))
+        );
+        const cond2 = !cond1 && i > 0 && (
+          ((r1 > prevR1) && (bbpAsRsi > prevBbpAsRsi)) ||
+          (((r1 < 50) || (bbpAsRsi < 50)) && (r1 < prevR1))
+        );
+
+        arr[i].subData[sIdx] = {
+          rsi1: r1,
+          rsi2: r2,
+          bbpAsRsi,
+          bullPower: bullP,
+          bearPower: bearP,
+          bbpSAvg,
+          bbpLAvg,
+          plot11, plot12, plot14, plot20, plot21,
+          cond1, cond2,
         };
       }
     }
@@ -3525,11 +3667,116 @@
         drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
       };
 
+      const drawBbpRsiSubchart = (subTop, subH, slot, sIdx) => {
+        const headerPad = 16;
+        const innerTop = subTop + headerPad;
+        const innerH = Math.max(16, subH - headerPad - 4);
+        const minY = -15, maxY = 100;
+        const getBY = (v) => innerTop + innerH - ((v - minY) / (maxY - minY)) * innerH;
+
+        // 50 中軸線 (Plot3) 與 0 軸參考線
+        const yMid = getBY(Number(slot.bbpRsiNeutral) || 50);
+        const yZero = getBY(0);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = slot.bbpMidColor || '#64748b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yMid); ctx.lineTo(padLeft + plotW, yMid);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(100,116,139,0.4)';
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yZero); ctx.lineTo(padLeft + plotW, yZero);
+        ctx.stroke();
+        ctx.restore();
+
+        // Plot31~34: 多空牛熊市力量柱 (依目前可見最大絕對值正規化至 [-22, +22] 以避免壓縮 RSI 刻度)
+        if (slot.bbpShowPower !== false) {
+          let maxPow = 0;
+          data.forEach(d => {
+            const sd = d.subData?.[sIdx];
+            if (!sd) return;
+            maxPow = Math.max(maxPow, Math.abs(sd.bullPower || 0), Math.abs(sd.bearPower || 0));
+          });
+          maxPow = maxPow || 1;
+          const pScale = 22 / maxPow;
+          const pw = Math.max(1.2, Math.min(8, stepX * 0.55));
+          data.forEach((d, i) => {
+            const sd = d.subData?.[sIdx];
+            if (!sd) return;
+            const x = getX(i) - pw / 2;
+            const drawPowBar = (val, col) => {
+              const yVal = getBY(val * pScale);
+              ctx.fillStyle = col;
+              ctx.fillRect(x, Math.min(yZero, yVal), pw, Math.max(1.2, Math.abs(yVal - yZero)));
+            };
+            if (sd.bullPower > 0) drawPowBar(sd.bullPower, slot.bbpBullPosColor || '#ef4444');
+            if (sd.bearPower > 0) drawPowBar(sd.bearPower, slot.bbpBearPosColor || '#f97316');
+            if (sd.bearPower < 0) drawPowBar(sd.bearPower, slot.bbpBearNegColor || '#10b981');
+            if (sd.bullPower < 0) drawPowBar(sd.bullPower, slot.bbpBullNegColor || '#06b6d4');
+          });
+        }
+
+        // Plot1 (RSI-1), Plot2 (自動縮放BBP), Plot4 (RSI-長)
+        drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.rsi2, slot.bbpRsi2Color || '#f59e0b', 1.2);
+        drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.bbpAsRsi, slot.bbpAsRsiColor || '#38bdf8', 1.5);
+        drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.rsi1, slot.bbpRsi1Color || '#e879f9', 1.5);
+
+        // Plot11, 12, 14, 20, 21, 41, 42 狀態與進出場標註
+        if (slot.bbpShowMarks !== false) {
+          data.forEach((d, i) => {
+            const sd = d.subData?.[sIdx];
+            if (!sd) return;
+            const x = getX(i);
+            const dot = (yVal, col, r = 2.1) => {
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(x, getBY(yVal), r, 0, Math.PI * 2);
+              ctx.fill();
+            };
+            if (sd.plot11) dot(10, slot.bbpSyncColor || '#f43f5e', 1.8);
+            if (sd.plot12) dot(20, slot.bbpCommonBuyColor || '#fb7185', 2.0);
+            if (sd.plot14) dot(30, slot.bbpTrendColor || '#facc15', 1.8);
+            if (sd.plot20) {
+              const y = getBY(20);
+              ctx.fillStyle = slot.bbpEntryColor || '#ef4444';
+              ctx.beginPath();
+              ctx.moveTo(x, y - 4); ctx.lineTo(x + 3.2, y + 2); ctx.lineTo(x - 3.2, y + 2);
+              ctx.closePath(); ctx.fill();
+            }
+            if (sd.plot21) {
+              const y = getBY(0);
+              ctx.fillStyle = slot.bbpExitColor || '#22c55e';
+              ctx.beginPath();
+              ctx.moveTo(x, y + 4); ctx.lineTo(x + 3.2, y - 2); ctx.lineTo(x - 3.2, y - 2);
+              ctx.closePath(); ctx.fill();
+            }
+            if (sd.cond1) dot(40, slot.bbpCond1Color || '#fbbf24', 2.0);
+            else if (sd.cond2) dot(-10, slot.bbpCond2Color || '#a855f7', 2.0);
+          });
+        }
+
+        // 副圖標題與即時數值列
+        const actSd = activeItem?.subData?.[sIdx] || {};
+        const prevSd = prevItem?.subData?.[sIdx] || {};
+        const segs = [
+          { text: `RSI1(${slot.bbpRsiLen}):${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: slot.bbpRsi1Color, arrow: diffArrow(actSd.rsi1, prevSd.rsi1) },
+          { text: `BBP:${actSd.bbpAsRsi != null ? actSd.bbpAsRsi.toFixed(1) : '-'}`, color: slot.bbpAsRsiColor, arrow: diffArrow(actSd.bbpAsRsi, prevSd.bbpAsRsi) },
+          { text: `RSI長(${slot.bbpRsiLen2}):${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.bbpRsi2Color, arrow: diffArrow(actSd.rsi2, prevSd.rsi2) },
+        ];
+        if (actSd.plot20) segs.push({ text: '多進', color: slot.bbpEntryColor });
+        if (actSd.plot21) segs.push({ text: '空進', color: slot.bbpExitColor });
+        if (actSd.cond1) segs.push({ text: '標1', color: slot.bbpCond1Color });
+        else if (actSd.cond2) segs.push({ text: '標2', color: slot.bbpCond2Color });
+        drawSubchartHeader(ctx, padLeft + 6, subTop + 11, `BBP+RSI(${slot.bbpLen1},${slot.bbpLen2})`, segs);
+      };
+
       const subchartRenderers = {
         vol: drawVolSubchart,
         macd: drawMacdSubchart,
         rsi: drawRsiSubchart,
-        tower: drawTowerSubchart
+        tower: drawTowerSubchart,
+        bbp_rsi: drawBbpRsiSubchart
       };
       state.subSlots.forEach((slotCfg, idx) => {
         const rectSlot = subSlots[idx];
