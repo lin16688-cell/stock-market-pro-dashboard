@@ -1041,7 +1041,7 @@
               <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
             </div>`;
         } else if (slot.type === 'bbp_rsi') {
-          const cCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+          const cCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
           const cNum = (k, t, v, min=1, max=200) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
           paramsHtml = `
             <div class="space-y-1 font-mono text-[10px]">
@@ -1155,13 +1155,15 @@
       renderMainFinancialChart();
     }
 
-    function onSubSlotParamChange(slotIdx, field, val) {
+    function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
       const slot = state.subSlots[slotIdx];
-      if (field.endsWith('Enabled') || field.startsWith('towerShow')) {
+      if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow')) {
         slot[field] = Boolean(val);
+      } else if (field === 'tfLevel') {
+        slot[field] = String(val || 'auto');
       } else if (field.endsWith('Color')) {
         slot[field] = String(val);
-        renderSubSlotsUI();
+        if (!skipRebuild) renderSubSlotsUI();
       } else {
         const bounds = {
           vma1Period: [1, 240, 5], vma2Period: [1, 240, 10],
@@ -1170,6 +1172,9 @@
           towerLen: [1, 60, 3], towerMode: [1, 3, 1],
           towerMALen: [1, 120, 5], towerTrendMALen: [1, 240, 20],
           towerFloorLen: [5, 120, 30],
+          bbpLen1: [1, 120, 5], bbpLen2: [1, 240, 20],
+          bbpRsiLen: [2, 120, 5], bbpRsiLen2: [2, 240, 20],
+          bbpRsiNeutral: [10, 90, 50], bbpLookback: [1, 120, 10],
         }[field] || [1, 240, 5];
         slot[field] = Math.max(bounds[0], Math.min(bounds[1], parseInt(val, 10) || bounds[2]));
       }
