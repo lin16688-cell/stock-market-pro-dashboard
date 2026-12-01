@@ -4624,6 +4624,7 @@
 
       // 確保所有直線 (vline) 貫穿主圖與所有副圖指標最上層
       if (state.chartMode === 'kline') {
+        const startIdxMain = state.lastMainScale?.startIdx ?? Math.max(0, state.viewEndIndex - state.visibleCount);
         const fullArr = state.klineData || [];
         const dateToFullIdx = new Map();
         for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
@@ -5579,7 +5580,7 @@
             if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
             if (distSeg(relX, relY, x1, y1, x2, y2) <= 8) return { item, handle: 'move' };
           } else if (item.type === 'vline') {
-            if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop && relY <= sc.mainTop + sc.mainH) return { item, handle: 'move' };
+            if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop) return { item, handle: 'move' };
           } else if (item.type === 'hline') {
             if (Math.abs(relY - y1) <= 7 && relX >= sc.padLeft && relX <= sc.padLeft + sc.plotW) return { item, handle: 'move' };
           } else if (item.type === 'square') {
