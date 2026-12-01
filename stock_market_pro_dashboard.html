@@ -4627,14 +4627,21 @@
         const fullArr = state.klineData || [];
         const dateToFullIdx = new Map();
         for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
-        const resolveVLineX = (dStr, fb) => {
-          const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
-          return getX(fi - startIdxMain);
+        const getContrastText = (hex) => {
+          const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+          if (!m) return '#0b0e14';
+          const n = parseInt(m[1], 16);
+          const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+          return (r * 299 + g * 587 + b * 114) / 1000 > 145 ? '#0b0e14' : '#ffffff';
         };
         const drawFullVLine = (item, isPreview = false) => {
+          const fi = item.date1 && dateToFullIdx.has(item.date1) ? dateToFullIdx.get(item.date1) : (item.idx1 ?? 0);
+          const vx = getX(fi - startIdxMain);
+          if (vx < padLeft || vx > padLeft + plotW) return;
           ctx.save();
           const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
-          ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+          const lineCol = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+          ctx.strokeStyle = lineCol;
           ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
           if (isPreview) {
             ctx.globalAlpha = 0.65;
@@ -4642,11 +4649,24 @@
           } else if (isEraserHover) {
             ctx.setLineDash([5, 3]);
           }
-          const vx = resolveVLineX(item.date1, item.idx1);
           ctx.beginPath();
           ctx.moveTo(vx, mainTop);
           ctx.lineTo(vx, usableH);
           ctx.stroke();
+
+          // 底部時間軸加上日期/時間標記
+          const lbl = fullArr[fi]?.date || item.date1 || '';
+          if (lbl) {
+            ctx.setLineDash([]);
+            ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+            const boxW = Math.max(54, Math.ceil(ctx.measureText(lbl).width + 10));
+            const boxX = Math.max(padLeft, Math.min(padLeft + plotW - boxW, vx - boxW / 2));
+            ctx.fillStyle = lineCol;
+            ctx.fillRect(boxX, usableH + 2, boxW, 16);
+            ctx.fillStyle = getContrastText(lineCol);
+            ctx.textAlign = 'center';
+            ctx.fillText(lbl, boxX + boxW / 2, usableH + 13);
+          }
           ctx.restore();
         };
         (state.chartDrawings[getDrawingKey()] || []).forEach(it => {
