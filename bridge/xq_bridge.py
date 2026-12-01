@@ -259,7 +259,9 @@ class LiveQuoteStore:
         self.quotes: dict[str, dict[str, Any]] = {}
         self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in stocks}
         self.intraday_date: dict[str, str] = {}
+        self.intraday_session: dict[str, str] = {}
         self.cum_pv: dict[str, float] = {}
+        self.cum_vol: dict[str, float] = {}
         self.last_total_vol: dict[str, float] = {}
         self._last_intraday_save_ts: float = 0.0
         self._load_today_intraday_cache()
@@ -290,10 +292,34 @@ class LiveQuoteStore:
                 self.intraday.update(data["intraday"])
             if isinstance(data.get("intraday_date"), dict):
                 self.intraday_date.update(data["intraday_date"])
+            if isinstance(data.get("intraday_session"), dict):
+                self.intraday_session.update(data["intraday_session"])
             if isinstance(data.get("cum_pv"), dict):
                 self.cum_pv.update(data["cum_pv"])
+            if isinstance(data.get("cum_vol"), dict):
+                self.cum_vol.update(data["cum_vol"])
             if isinstance(data.get("last_total_vol"), dict):
                 self.last_total_vol.update(data["last_total_vol"])
+            # 清理舊版截斷快取造成的異常爆表 avgPrice，還原真實量價累積均價
+            for code, bars in list(self.intraday.items()):
+                if not bars:
+                    continue
+                fixed_pv = 0.0
+                fixed_v = 0.0
+                dirty = False
+                for b in bars:
+                    p = float(b.get("price") or b.get("close") or 0)
+                    ap = float(b.get("avgPrice") or 0)
+                    v = float(b.get("volume") or 0)
+                    if p > 0 and (ap <= 0 or abs(ap - p) > p * 0.25):
+                        dirty = True
+                    fixed_pv += p * v
+                    fixed_v += v
+                    if dirty and fixed_v > 0:
+                        b["avgPrice"] = round(fixed_pv / fixed_v, 2)
+                if dirty or code not in self.cum_vol:
+                    self.cum_pv[code] = fixed_pv
+                    self.cum_vol[code] = fixed_v
         except Exception:
             pass
 
@@ -307,7 +333,9 @@ class LiveQuoteStore:
             payload = {
                 "intraday": self.intraday,
                 "intraday_date": self.intraday_date,
+                "intraday_session": self.intraday_session,
                 "cum_pv": self.cum_pv,
+                "cum_vol": self.cum_vol,
                 "last_total_vol": self.last_total_vol,
             }
             p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -349,46 +377,92 @@ class LiveQuoteStore:
         price = quote.get("price")
         prev_close = quote.get("prevClose")
         total_vol = quote.get("volume") or 0
-        if price is None or prev_close is None:
+        if price is None or prev_close is None or price <= 0:
             return
         now_hhmm = quote.get("time", "")[:5] or dt.datetime.now().strftime("%H:%M")
         q_date = str(quote.get("date") or "")
         is_fut = "*" in code or code.upper().startswith("FITX")
         if not is_fut and not ("09:00" <= now_hhmm <= "13:31"):
             return
-        if q_date and self.intraday_date.get(code) and self.intraday_date[code] != q_date:
+        if is_fut and not ("08:40" <= now_hhmm <= "13:50" or now_hhmm >= "15:00" or now_hhmm <= "05:05"):
+            return
+
+        sess_kind = ("day" if "08:40" <= now_hhmm <= "13:50" else "night") if is_fut else "day"
+        prev_sess = self.intraday_session.get(code)
+        prev_date = self.intraday_date.get(code)
+        session_switched = False
+        if is_fut:
+            if prev_sess and prev_sess != sess_kind:
+                session_switched = True
+            elif q_date and prev_date and prev_date != q_date and not (sess_kind == "night" and now_hhmm <= "05:05"):
+                session_switched = True
+        elif q_date and prev_date and prev_date != q_date:
+            session_switched = True
+
+        if session_switched:
             self.intraday[code] = []
             self.cum_pv[code] = 0.0
+            self.cum_vol[code] = 0.0
             self.last_total_vol.pop(code, None)
+
         if q_date:
             self.intraday_date[code] = q_date
+        self.intraday_session[code] = sess_kind
 
         prev_tot = self.last_total_vol.get(code, total_vol)
-        delta_vol = max(0.0, float(total_vol) - float(prev_tot))
+        delta_vol = max(0.0, float(total_vol) - float(prev_tot)) if float(total_vol) >= float(prev_tot) else float(total_vol)
         self.last_total_vol[code] = float(total_vol)
 
+        def _ord(hhmm_s: str) -> int:
+            try:
+                hh, mm = int(hhmm_s[:2]), int(hhmm_s[3:5])
+                return (hh + 24) * 60 + mm if (is_fut and sess_kind == "night" and hh < 6) else (hh * 60 + mm)
+            except Exception:
+                return 0
+
         series = self.intraday[code]
-        if series and now_hhmm < series[-1]["time"]:
-            # 若外部備援來源時間戳落後於最新分鐘，更新既有該分鐘或忽略，避免時間倒退重複
+        if series and _ord(now_hhmm) < _ord(series[-1]["time"]):
             target = next((b for b in reversed(series) if b["time"] == now_hhmm), None)
             if target is not None:
                 target["price"] = price
                 target["close"] = price
                 target["volume"] = int(round(target["volume"] + delta_vol))
             return
+
         if series and series[-1]["time"] == now_hhmm:
             bar = series[-1]
             bar["price"] = price
             bar["close"] = price
             bar["volume"] = int(round(bar["volume"] + delta_vol))
             self.cum_pv[code] = self.cum_pv.get(code, 0.0) + price * delta_vol
-            cum_v = sum(b["volume"] for b in series) or 1
-            bar["avgPrice"] = round(self.cum_pv[code] / cum_v, 2) if self.cum_pv[code] > 0 else price
+            self.cum_vol[code] = self.cum_vol.get(code, 0.0) + delta_vol
+            cum_v = self.cum_vol.get(code, 0.0)
+            avg_p = round(self.cum_pv[code] / cum_v, 2) if cum_v > 0 else price
+            if abs(avg_p - price) > price * 0.25:
+                s_pv = sum(float(b.get("price") or price) * float(b.get("volume") or 0) for b in series)
+                s_v = sum(float(b.get("volume") or 0) for b in series)
+                if s_v > 0:
+                    self.cum_pv[code] = s_pv
+                    self.cum_vol[code] = s_v
+                    avg_p = round(s_pv / s_v, 2)
+                else:
+                    avg_p = price
+            bar["avgPrice"] = avg_p
         else:
             init_vol = delta_vol if series else float(total_vol)
             self.cum_pv[code] = self.cum_pv.get(code, 0.0) + price * init_vol
-            cum_v = sum(b["volume"] for b in series) + init_vol
+            self.cum_vol[code] = self.cum_vol.get(code, 0.0) + init_vol
+            cum_v = self.cum_vol.get(code, 0.0)
             avg_p = round(self.cum_pv[code] / cum_v, 2) if cum_v > 0 else price
+            if abs(avg_p - price) > price * 0.25:
+                s_pv = sum(float(b.get("price") or price) * float(b.get("volume") or 0) for b in series) + price * delta_vol
+                s_v = sum(float(b.get("volume") or 0) for b in series) + delta_vol
+                if s_v > 0:
+                    self.cum_pv[code] = s_pv
+                    self.cum_vol[code] = s_v
+                    avg_p = round(s_pv / s_v, 2)
+                else:
+                    avg_p = price
             series.append(
                 {
                     "time": now_hhmm,
@@ -399,7 +473,7 @@ class LiveQuoteStore:
                     "prevClose": prev_close,
                 }
             )
-            if len(series) > 300:
+            if len(series) > 960:
                 del series[0]
         self._maybe_save_today_intraday_cache()
 
@@ -543,6 +617,9 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None =
                 continue
             t_str = str(row[0]).zfill(6)
             hh, mm = int(t_str[:2]), int(t_str[2:4])
+            # 過濾掉晚上 15:00 後卻仍殘留在 TAIFEX 夜盤 API 裡的當日凌晨 (00:00~05:59) 舊盤尾巴
+            if mkt_type == "1" and hh < 6 and hhmm_now >= 1400:
+                continue
             tot = hh * 60 + mm
             slot = (tot // m_step) * m_step
             bh, bm = divmod(slot, 60)
@@ -557,6 +634,7 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None =
                     "date": key_str,
                     "shortDate": f"{date_str[5:]} {bh:02d}:{bm:02d}",
                     "open": o, "high": h, "low": l, "close": c, "volume": v,
+                    "session": "day" if mkt_type == "0" else "night",
                 }
             else:
                 bk = buckets[bkey]

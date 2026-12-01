@@ -2452,18 +2452,40 @@
         const k1mBars = (k1mResp && k1mResp.ok) ? ((await k1mResp.json()).bars || []) : [];
 
         const isFut = market === 'fut' || stockId.includes('*') || stockId.toUpperCase().startsWith('FITX');
-        const validHHMM = (t) => isFut || (t >= '09:00' && t <= '13:30');
+        const twNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+        const twHHMM = twNow.getHours() * 100 + twNow.getMinutes();
+        const wantNight = isFut && (twHHMM >= 1450 || twHHMM < 600);
+        const validHHMM = (t) => {
+          if (!t || !t.includes(':')) return false;
+          if (!isFut) return t >= '09:00' && t <= '13:30';
+          if (wantNight) {
+            if (twHHMM >= 1450) return t >= '15:00' && t <= '23:59';
+            return t >= '15:00' || t <= '05:05';
+          }
+          return t >= '08:45' && t <= '13:45';
+        };
+        const sessionOrder = (t) => {
+          const [h, m] = String(t || '00:00').split(':').map(Number);
+          const tot = (h || 0) * 60 + (m || 0);
+          return (wantNight && h < 6) ? (tot + 1440) : tot;
+        };
 
         const byTime = new Map();
         const todayStr = state.liveQuote?.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
         if (k1mBars.length) {
           const latestDay = String(k1mBars[k1mBars.length - 1].date).slice(0, 10);
-          // 僅當 1 分 K 為「今日」資料，或尚未有任何今日即時跳動時才使用，避免開盤初期混入昨日 09:04~13:30 K 棒
-          if (latestDay === todayStr || !liveTicks.length) {
-            const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay) && validHHMM(String(b.date).slice(11, 16)));
-            const lastBarPrev = state.klineData?.[state.klineData.length - 1]?.prevClose || state.liveQuote?.prevClose || todayBars[0]?.prevClose || todayBars[0]?.open;
+          if (latestDay === todayStr || !liveTicks.length || wantNight) {
+            const sessionBars = k1mBars.filter(b => {
+              const dStr = String(b.date || '');
+              const hhmm = dStr.slice(11, 16);
+              if (!validHHMM(hhmm)) return false;
+              if (wantNight && b.session) return b.session === 'night';
+              if (isFut && !wantNight && b.session) return b.session === 'day';
+              return wantNight ? true : dStr.startsWith(latestDay);
+            });
+            const refPrevClose = state.liveQuote?.prevClose || state.klineData?.[state.klineData.length - 1]?.prevClose || sessionBars[0]?.prevClose || sessionBars[0]?.open;
             let cumPV = 0, cumV = 0;
-            todayBars.forEach(b => {
+            sessionBars.forEach(b => {
               const hhmm = String(b.date).slice(11, 16);
               const v = b.volume || 0;
               cumPV += b.close * v;
@@ -2474,18 +2496,37 @@
                 close: b.close,
                 avgPrice: cumV > 0 ? Number((cumPV / cumV).toFixed(2)) : b.close,
                 volume: v,
-                prevClose: lastBarPrev,
+                prevClose: refPrevClose,
               });
             });
           }
         }
         liveTicks.forEach(t => {
           const hhmm = t && t.time ? String(t.time).slice(0, 5) : '';
-          if (hhmm && validHHMM(hhmm)) byTime.set(hhmm, t);
+          if (hhmm && validHHMM(hhmm)) {
+            const existing = byTime.get(hhmm);
+            const p = Number(t.price || t.close || 0);
+            let ap = Number(t.avgPrice || 0);
+            if (!(ap > 0 && p > 0 && Math.abs(ap - p) < p * 0.25)) {
+              ap = existing?.avgPrice || p;
+            }
+            byTime.set(hhmm, { ...t, price: p, close: p, avgPrice: ap });
+          }
         });
 
-        const merged = Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time));
+        const merged = Array.from(byTime.values()).sort((a, b) => sessionOrder(a.time) - sessionOrder(b.time));
+        // 若合併資料中有任何 avgPrice 偏差過大（舊快取污染），重算平滑量價加權均線
         if (merged.length) {
+          const hasCorruptAvg = merged.some(m => !m.avgPrice || Math.abs(m.avgPrice - m.price) > m.price * 0.25);
+          if (hasCorruptAvg) {
+            let rPV = 0, rV = 0;
+            merged.forEach(m => {
+              const v = m.volume || 1;
+              rPV += m.price * v;
+              rV += v;
+              m.avgPrice = Number((rPV / rV).toFixed(2));
+            });
+          }
           state.intradayData = merged;
           recalculateIndicators();
         }
@@ -2538,22 +2579,30 @@
         io.lastPrice = quote.price;
       }
 
-      // 1. 將即時跳動報價推入即時分時陣列 (現貨僅限 09:00~13:30，避免收盤後產生一字橫線)
+      // 1. 將即時跳動報價推入即時分時陣列 (現貨僅限 09:00~13:30，期貨依日/夜盤別不混雜)
       const isFutQuote = quote.code.includes('*') || quote.code.toUpperCase().startsWith('FITX') || (state.stockMeta?.sector || '').includes('期貨');
       const qHHMM = quote.time ? String(quote.time).slice(0, 5) : '';
-      const inCashSession = isFutQuote || (qHHMM >= '09:00' && qHHMM <= '13:30');
+      const inCashSession = isFutQuote
+        ? (qHHMM >= '08:45' && qHHMM <= '13:45') || qHHMM >= '15:00' || qHHMM <= '05:05'
+        : (qHHMM >= '09:00' && qHHMM <= '13:30');
 
-      if (quote.price !== null && qHHMM && inCashSession) {
+      if (quote.price !== null && quote.price > 0 && qHHMM && inCashSession) {
         const lastIn = state.intradayData[state.intradayData.length - 1];
         if (lastIn && lastIn.time === qHHMM) {
           lastIn.price = quote.price;
           lastIn.close = quote.price;
+          if (!(lastIn.avgPrice > 0 && Math.abs(lastIn.avgPrice - quote.price) < quote.price * 0.25)) {
+            lastIn.avgPrice = quote.price;
+          }
         } else {
+          const prevAvg = (lastIn && lastIn.avgPrice > 0 && Math.abs(lastIn.avgPrice - quote.price) < quote.price * 0.25)
+            ? lastIn.avgPrice
+            : quote.price;
           state.intradayData.push({
             time: qHHMM,
             price: quote.price,
             close: quote.price,
-            avgPrice: quote.price,
+            avgPrice: prevAvg,
             volume: 0,
             prevClose: quote.prevClose || quote.price,
           });
@@ -5939,7 +5988,9 @@
           const arr = state.intradayData || [];
           if (!arr.length) return;
           const rect = rightIntraCanvas.getBoundingClientRect();
-          const padL = 44, padR = 10;
+          const lastBar = state.klineData[state.klineData.length - 1];
+          const pc = state.liveQuote?.prevClose || arr[0]?.prevClose || lastBar?.prevClose || lastBar?.close || 0;
+          const padL = pc >= 10000 ? 52 : 44, padR = 10;
           const plotW = Math.max(30, rect.width - padL - padR);
           const relX = clientX - rect.left - padL;
           if (relX < 0 || relX > plotW) {
@@ -6221,7 +6272,7 @@
         return;
       }
 
-      const padL = 44, padR = 10, padT = 8, padB = 16;
+      const padL = prevClose >= 10000 ? 52 : 44, padR = 10, padT = 8, padB = 16;
       const plotW = Math.max(30, W - padL - padR);
       const totalH = Math.max(60, H - padT - padB);
       const priceH = Math.floor(totalH * 0.56);
@@ -6251,12 +6302,14 @@
       let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
       let cumOut = 0, cumIn = 0;
       const ioSeries = arr.map((d, idx) => {
-        maxDiff = Math.max(maxDiff, Math.abs(d.price - prevClose), Math.abs((d.avgPrice || d.price) - prevClose));
-        if (d.price > hiVal) { hiVal = d.price; hiIdx = idx; }
-        if (d.price < loVal) { loVal = d.price; loIdx = idx; }
+        const p = Number(d.price) || prevClose;
+        const ap = (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? Number(d.avgPrice) : p;
+        maxDiff = Math.max(maxDiff, Math.abs(p - prevClose), Math.abs(ap - prevClose));
+        if (p > hiVal) { hiVal = p; hiIdx = idx; }
+        if (p < loVal) { loVal = p; loIdx = idx; }
         maxVol = Math.max(maxVol, d.volume || 0);
         const prevP = idx > 0 ? arr[idx - 1].price : prevClose;
-        if (d.price >= prevP) cumOut += (d.volume || 0);
+        if (p >= prevP) cumOut += (d.volume || 0);
         else cumIn += (d.volume || 0);
         return { time: d.time, outV: cumOut, inV: cumIn };
       });
@@ -6275,8 +6328,10 @@
       const timeMarks = isNightSession ? [
         { min: 0, label: '15' },
         { min: 180, label: '18' },
-        { min: 360, label: '21' },
+        { min: 300, label: '20' },
+        { min: 420, label: '22' },
         { min: 540, label: '00' },
+        { min: 660, label: '02' },
         { min: 840, label: '05:00' },
       ] : [
         { min: 0, label: '9' },
@@ -6323,7 +6378,7 @@
       ctx.beginPath(); ctx.moveTo(padL, yPrev); ctx.lineTo(padL + plotW, yPrev); ctx.stroke();
 
       // 成交價線 (黃線) 與均價線 (綠線)
-      drawSmoothLineFn(ctx, arr, getX, getY, d => d.avgPrice, '#22c55e', 1.15);
+      drawSmoothLineFn(ctx, arr, getX, getY, d => (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? d.avgPrice : d.price, '#22c55e', 1.15);
       drawSmoothLineFn(ctx, arr, getX, getY, d => d.price, '#facc15', 1.65);
       if (arr.length === 1) {
         ctx.fillStyle = '#facc15';
