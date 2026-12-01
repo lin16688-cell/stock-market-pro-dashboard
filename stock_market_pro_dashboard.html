@@ -306,7 +306,7 @@
           <button type="button" data-tool="hline" onclick="setDrawTool('hline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">橫線─</button>
           <button type="button" data-tool="trendline" onclick="setDrawTool('trendline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">斜線╱</button>
           <button type="button" data-tool="circle" onclick="setDrawTool('circle')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">圓圈○</button>
-          <button type="button" data-tool="square" onclick="setDrawTool('square')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">方形□</button>
+          <button type="button" data-tool="square" onclick="setDrawTool('square')" title="可自由拖曳成任意長方形或正方形" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">方形□</button>
           <button type="button" data-tool="arrow_up" onclick="setDrawTool('arrow_up')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-red-400 border border-terminal-border hover:text-red-300 font-bold">↑箭頭</button>
           <button type="button" data-tool="arrow_down" onclick="setDrawTool('arrow_down')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-emerald-400 border border-terminal-border hover:text-emerald-300 font-bold">↓箭頭</button>
           <button type="button" data-tool="eraser" onclick="setDrawTool('eraser')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-amber-300 border border-terminal-border hover:text-amber-200">橡皮擦</button>
@@ -318,11 +318,11 @@
           </label>
           <label class="flex items-center gap-1 text-slate-300">
             <span>線粗</span>
-            <input id="drawWidthInput" type="number" min="1" max="10" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            <input id="drawWidthInput" type="number" min="1" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <label class="flex items-center gap-1 text-slate-300">
             <span>大小</span>
-            <input id="drawSizeInput" type="number" min="8" max="80" step="2" value="18" oninput="updateDrawStyle()" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            <input id="drawSizeInput" type="number" min="8" step="2" value="18" oninput="updateDrawStyle()" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <span id="drawHintText" class="text-[10px] text-amber-300 hidden sm:inline"></span>
           <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
@@ -1287,14 +1287,14 @@
       const hint = document.getElementById('drawHintText');
       if (hint) {
         const hints = {
-          pointer: '點選線條/圖形可拖曳移動、拖曳控點縮放或即時改色',
-          vline: '移動預覽，點擊放置直線',
-          hline: '移動預覽，點擊放置橫線',
+          pointer: '點選已畫好的線條/圖形即可即時預覽修改、拖曳移動或縮放',
+          vline: '移動預覽，點擊放置直線（點既有圖形可直接修改）',
+          hline: '移動預覽，點擊放置橫線（點既有圖形可直接修改）',
           trendline: '按住拖曳或兩點點擊畫斜線 (右鍵/Esc取消)',
-          circle: '點擊放置，或按住拖曳即時縮放大小',
-          square: '點擊放置，或按住拖曳即時縮放大小',
-          arrow_up: '點擊放置，或按住拖曳即時縮放大小',
-          arrow_down: '點擊放置，或按住拖曳即時縮放大小',
+          circle: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
+          square: '按住拖曳可畫任意長方形/正方形，不限大小（點既有圖形可直接修改）',
+          arrow_up: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
+          arrow_down: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
           eraser: '點選欲刪除的單一線條或圖形即可移除',
         };
         hint.textContent = hints[tool] || '';
@@ -1307,8 +1307,8 @@
       const wid = Number(document.getElementById('drawWidthInput')?.value);
       const sz = Number(document.getElementById('drawSizeInput')?.value);
       if (col) state.drawColor = col;
-      if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.min(10, Math.max(1, wid));
-      if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.min(80, Math.max(8, sz));
+      if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.max(1, wid);
+      if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.max(8, sz);
       if (state.selectedDrawingId) {
         const list = state.chartDrawings[getDrawingKey()] || [];
         const sel = list.find(d => d.id === state.selectedDrawingId);
@@ -3974,10 +3974,11 @@
         const renderDrawingItem = (item, isPreview = false) => {
           ctx.save();
           const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
-          const isSelected = !isPreview && state.drawTool === 'pointer' && item.id === state.selectedDrawingId;
+          const isSelected = !isPreview && state.drawTool !== 'eraser' && item.id === state.selectedDrawingId;
+          const isHover = !isPreview && state.drawTool !== 'eraser' && !isSelected && item.id === state.hoveredDrawingId;
           ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
           ctx.fillStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
-          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
+          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : (isHover ? 1 : 0));
           if (isPreview) {
             ctx.globalAlpha = 0.65;
             ctx.setLineDash([4, 4]);
@@ -3987,6 +3988,14 @@
           const sz = Math.max(8, Number(item.size) || 18);
           const x1 = resolveDrawX(item.date1, item.idx1);
           const y1 = getMainY(item.price1);
+          const hasDualSquare = item.type === 'square' && (item.date2 !== undefined || item.idx2 !== undefined) && item.price2 !== undefined;
+          let sqMinX = x1 - sz / 2, sqMaxX = x1 + sz / 2, sqMinY = y1 - sz / 2, sqMaxY = y1 + sz / 2;
+          if (hasDualSquare) {
+            const x2 = resolveDrawX(item.date2, item.idx2);
+            const y2 = getMainY(item.price2);
+            sqMinX = Math.min(x1, x2); sqMaxX = Math.max(x1, x2);
+            sqMinY = Math.min(y1, y2); sqMaxY = Math.max(y1, y2);
+          }
           if (item.type === 'vline') {
             ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, mainTop + mainH); ctx.stroke();
           } else if (item.type === 'hline') {
@@ -4003,7 +4012,7 @@
           } else if (item.type === 'circle') {
             ctx.beginPath(); ctx.arc(x1, y1, sz / 2, 0, Math.PI * 2); ctx.stroke();
           } else if (item.type === 'square') {
-            ctx.strokeRect(x1 - sz / 2, y1 - sz / 2, sz, sz);
+            ctx.strokeRect(sqMinX, sqMinY, Math.max(4, sqMaxX - sqMinX), Math.max(4, sqMaxY - sqMinY));
           } else if (item.type === 'arrow_up') {
             const h = sz, w = sz * 0.68, stemW = Math.max(2, Math.min(w * 0.34, ctx.lineWidth + 1.5));
             ctx.beginPath();
@@ -4049,6 +4058,15 @@
               drawHandle(x1, mainTop + mainH * 0.5);
             } else if (item.type === 'hline') {
               drawHandle(padLeft + plotW * 0.5, y1);
+            } else if (item.type === 'square') {
+              ctx.setLineDash([3, 3]);
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(sqMinX - 2, sqMinY - 2, Math.max(4, sqMaxX - sqMinX) + 4, Math.max(4, sqMaxY - sqMinY) + 4);
+              drawHandle(sqMinX, sqMinY, '#facc15');
+              drawHandle(sqMaxX, sqMinY, '#facc15');
+              drawHandle(sqMinX, sqMaxY, '#facc15');
+              drawHandle(sqMaxX, sqMaxY, '#facc15');
             } else {
               ctx.setLineDash([3, 3]);
               ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
@@ -4071,7 +4089,7 @@
             date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
             color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
           }, true);
-        } else if (state.drawTool !== 'pointer' && state.drawTool !== 'eraser' && state.drawPreviewPoint) {
+        } else if (state.drawTool !== 'pointer' && state.drawTool !== 'eraser' && !state.hoveredDrawingId && state.drawPreviewPoint) {
           renderDrawingItem({
             type: state.drawTool,
             date1: state.drawPreviewPoint.date, idx1: state.drawPreviewPoint.idx, price1: state.drawPreviewPoint.price,
@@ -5375,17 +5393,51 @@
         if (state.drawTool !== 'pointer') return;
         toggleCrosshair(e.clientX);
       });
-      const getMainDataPoint = (clientX, clientY) => {
+      const getMainDataPoint = (clientX, clientY, allowOutside = false) => {
         const sc = state.lastMainScale;
         if (!sc || state.chartMode !== 'kline' || !state.klineData.length) return null;
         const rect = mainCanvas.getBoundingClientRect();
-        const relX = clientX - rect.left;
-        const relY = clientY - rect.top;
-        if (relX < sc.padLeft || relX > sc.padLeft + sc.plotW || relY < sc.mainTop || relY > sc.mainTop + sc.mainH) return null;
+        let relX = clientX - rect.left;
+        let relY = clientY - rect.top;
+        if (!allowOutside && (relX < sc.padLeft || relX > sc.padLeft + sc.plotW || relY < sc.mainTop || relY > sc.mainTop + sc.mainH)) return null;
+        if (allowOutside) {
+          relX = Math.min(sc.padLeft + sc.plotW, Math.max(sc.padLeft, relX));
+          relY = Math.min(sc.mainTop + sc.mainH, Math.max(sc.mainTop, relY));
+        }
         const visIdx = Math.min(sc.dataLen - 1, Math.max(0, Math.floor((relX - sc.padLeft) / sc.stepX)));
         const fullIdx = Math.min(state.klineData.length - 1, Math.max(0, sc.startIdx + visIdx));
         const price = sc.minP + (1 - (relY - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
         return { idx: fullIdx, date: state.klineData[fullIdx]?.date || '', price, relX, relY };
+      };
+      const getRectBounds = (item, sc, fullArr) => {
+        const dateToFullIdx = new Map();
+        for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+        const toX = (dStr, fb) => {
+          const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
+          return sc.padLeft + (fi - sc.startIdx + 0.5) * sc.stepX;
+        };
+        const toY = (val) => sc.mainTop + sc.mainH - ((val - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
+        const x1 = toX(item.date1, item.idx1), y1 = toY(item.price1);
+        const sz = Math.max(8, Number(item.size) || 18);
+        const hasDual = (item.date2 !== undefined || item.idx2 !== undefined) && item.price2 !== undefined;
+        if (hasDual) {
+          const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
+          return { x1, y1, x2, y2, minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minY: Math.min(y1, y2), maxY: Math.max(y1, y2), hasDual: true };
+        }
+        return { x1, y1, x2: x1 + sz / 2, y2: y1 + sz / 2, minX: x1 - sz / 2, maxX: x1 + sz / 2, minY: y1 - sz / 2, maxY: y1 + sz / 2, hasDual: false };
+      };
+      const ensureSquareDualPoints = (item, sc, fullArr) => {
+        if ((item.date2 !== undefined || item.idx2 !== undefined) && item.price2 !== undefined) return;
+        const sz = Math.max(8, Number(item.size) || 18);
+        const cx = sc.padLeft + ((item.idx1 ?? 0) - sc.startIdx + 0.5) * sc.stepX;
+        const cy = sc.mainTop + sc.mainH - ((item.price1 - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
+        const px1 = cx - sz / 2, py1 = cy - sz / 2;
+        const px2 = cx + sz / 2, py2 = cy + sz / 2;
+        const toIdx = (px) => Math.min(fullArr.length - 1, Math.max(0, sc.startIdx + Math.floor((px - sc.padLeft) / sc.stepX)));
+        const toPrice = (py) => sc.minP + (1 - (py - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
+        const i1 = toIdx(px1), i2 = toIdx(px2);
+        item.idx1 = i1; item.date1 = fullArr[i1]?.date || item.date1; item.price1 = toPrice(py1);
+        item.idx2 = i2; item.date2 = fullArr[i2]?.date || item.date1; item.price2 = toPrice(py2);
       };
       const hitTestDrawing = (relX, relY) => {
         const sc = state.lastMainScale;
@@ -5418,6 +5470,17 @@
             if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop && relY <= sc.mainTop + sc.mainH) return { item, handle: 'move' };
           } else if (item.type === 'hline') {
             if (Math.abs(relY - y1) <= 7 && relX >= sc.padLeft && relX <= sc.padLeft + sc.plotW) return { item, handle: 'move' };
+          } else if (item.type === 'square') {
+            const b = getRectBounds(item, sc, fullArr);
+            if (item.id === state.selectedDrawingId) {
+              if (Math.hypot(relX - b.minX, relY - b.minY) <= 9) return { item, handle: 'sq_tl' };
+              if (Math.hypot(relX - b.maxX, relY - b.minY) <= 9) return { item, handle: 'sq_tr' };
+              if (Math.hypot(relX - b.minX, relY - b.maxY) <= 9) return { item, handle: 'sq_bl' };
+              if (Math.hypot(relX - b.maxX, relY - b.maxY) <= 9) return { item, handle: 'sq_br' };
+            }
+            if (relX >= b.minX - 6 && relX <= b.maxX + 6 && relY >= b.minY - 6 && relY <= b.maxY + 6) {
+              return { item, handle: 'move' };
+            }
           } else {
             if (item.id === state.selectedDrawingId && Math.hypot(relX - (x1 + sz / 2 + 2), relY - (y1 + sz / 2 + 2)) <= 9) {
               return { item, handle: 'resize' };
@@ -5455,11 +5518,26 @@
           }
           return;
         }
-        if (state.drawTool === 'pointer') {
+        // 在非兩點斜線的第二點狀態下，滑鼠點擊已畫好的圖形即可直接選取、即時預覽修改與拖曳/縮放
+        const isPendingSecondLinePt = state.drawTool === 'trendline' && state.drawPendingPoint;
+        if (!isPendingSecondLinePt) {
           const hit = hitTestDrawing(pt.relX, pt.relY);
           if (hit) {
             state.selectedDrawingId = hit.item.id;
             syncInputsToItem(hit.item);
+            if (hit.item.type === 'square' && hit.handle.startsWith('sq_')) {
+              const sc = state.lastMainScale;
+              const fullArr = state.klineData || [];
+              ensureSquareDualPoints(hit.item, sc, fullArr);
+              const b = getRectBounds(hit.item, sc, fullArr);
+              const px1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_bl') ? b.maxX : b.minX;
+              const py1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_tr') ? b.maxY : b.minY;
+              const anchorIdx = Math.min(fullArr.length - 1, Math.max(0, sc.startIdx + Math.floor((px1 - sc.padLeft) / sc.stepX)));
+              const anchorPrice = sc.minP + (1 - (py1 - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
+              hit.item.idx1 = anchorIdx;
+              hit.item.date1 = fullArr[anchorIdx]?.date || hit.item.date1;
+              hit.item.price1 = anchorPrice;
+            }
             state.drawDragState = {
               mode: hit.handle,
               item: hit.item,
@@ -5467,7 +5545,11 @@
               orig: { ...hit.item },
             };
             renderMainFinancialChart();
-          } else if (state.selectedDrawingId) {
+            return;
+          }
+        }
+        if (state.drawTool === 'pointer') {
+          if (state.selectedDrawingId) {
             state.selectedDrawingId = null;
             renderMainFinancialChart();
           }
@@ -5486,12 +5568,14 @@
               },
             };
           } else {
-            state.chartDrawings[k].push({
+            const newItem = {
               id: Date.now(), type: 'trendline',
               date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
               date2: pt.date, idx2: pt.idx, price2: pt.price,
               color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
-            });
+            };
+            state.chartDrawings[k].push(newItem);
+            state.selectedDrawingId = newItem.id;
             state.drawPendingPoint = null;
             state.drawPreviewPoint = null;
             localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
@@ -5500,14 +5584,19 @@
           return;
         }
         if (['circle', 'square', 'arrow_up', 'arrow_down'].includes(state.drawTool)) {
+          const draft = {
+            id: Date.now(), type: state.drawTool,
+            date1: pt.date, idx1: pt.idx, price1: pt.price,
+            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+          };
+          if (state.drawTool === 'square') {
+            draft.date2 = pt.date; draft.idx2 = pt.idx; draft.price2 = pt.price;
+            draft._isDragged = false;
+          }
           state.drawDragState = {
             mode: 'create_shape',
             startPt: pt,
-            draftItem: {
-              id: Date.now(), type: state.drawTool,
-              date1: pt.date, idx1: pt.idx, price1: pt.price,
-              color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
-            },
+            draftItem: draft,
           };
           renderMainFinancialChart();
           return;
@@ -5538,29 +5627,43 @@
         }
       });
       mainCanvas.addEventListener('mousemove', (e) => {
-        const pt = getMainDataPoint(e.clientX, e.clientY);
+        const pt = getMainDataPoint(e.clientX, e.clientY, !!state.drawDragState);
         if (state.drawDragState && pt) {
           const ds = state.drawDragState;
           const fullArr = state.klineData || [];
           const clampIdx = (i) => Math.min(fullArr.length - 1, Math.max(0, i));
           if (ds.mode === 'create_shape') {
-            const dist = Math.hypot(pt.relX - ds.startPt.relX, pt.relY - ds.startPt.relY);
-            if (dist > 6) {
-              const newSz = Math.min(120, Math.max(8, Math.round(dist * 1.6)));
-              ds.draftItem.size = newSz;
-              state.drawShapeSize = newSz;
-              const sInp = document.getElementById('drawSizeInput');
-              if (sInp) sInp.value = newSz;
+            if (ds.draftItem.type === 'square') {
+              const dist = Math.hypot(pt.relX - ds.startPt.relX, pt.relY - ds.startPt.relY);
+              if (dist > 4) {
+                ds.draftItem._isDragged = true;
+                ds.draftItem.date2 = pt.date;
+                ds.draftItem.idx2 = pt.idx;
+                ds.draftItem.price2 = pt.price;
+              }
+            } else {
+              const dist = Math.hypot(pt.relX - ds.startPt.relX, pt.relY - ds.startPt.relY);
+              if (dist > 4) {
+                const newSz = Math.max(8, Math.round(dist * 2));
+                ds.draftItem.size = newSz;
+                state.drawShapeSize = newSz;
+                const sInp = document.getElementById('drawSizeInput');
+                if (sInp) sInp.value = newSz;
+              }
             }
           } else if (ds.mode === 'create_line') {
             ds.draftItem.date2 = pt.date;
             ds.draftItem.idx2 = pt.idx;
             ds.draftItem.price2 = pt.price;
+          } else if (ds.mode.startsWith('sq_')) {
+            ds.item.date2 = pt.date;
+            ds.item.idx2 = pt.idx;
+            ds.item.price2 = pt.price;
           } else if (ds.mode === 'resize') {
             const sc = state.lastMainScale;
             const cx = sc.padLeft + (ds.orig.idx1 - sc.startIdx + 0.5) * sc.stepX;
             const cy = sc.mainTop + sc.mainH - ((ds.orig.price1 - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
-            const newSz = Math.min(120, Math.max(8, Math.round(Math.max(Math.abs(pt.relX - cx), Math.abs(pt.relY - cy)) * 2)));
+            const newSz = Math.max(8, Math.round(Math.max(Math.abs(pt.relX - cx), Math.abs(pt.relY - cy)) * 2));
             ds.item.size = newSz;
             state.drawShapeSize = newSz;
             const sInp = document.getElementById('drawSizeInput');
@@ -5576,7 +5679,7 @@
             ds.item.idx1 = ni1;
             ds.item.date1 = fullArr[ni1]?.date || ds.orig.date1;
             ds.item.price1 = ds.orig.price1 + dPrice;
-            if (ds.item.type === 'trendline') {
+            if (ds.item.type === 'trendline' || (ds.item.type === 'square' && ds.orig.price2 !== undefined)) {
               const ni2 = clampIdx((ds.orig.idx2 ?? 0) + dIdx);
               ds.item.idx2 = ni2;
               ds.item.date2 = fullArr[ni2]?.date || ds.orig.date2;
@@ -5586,17 +5689,21 @@
           renderMainFinancialChart();
           return;
         }
-        if (state.drawTool === 'eraser' && pt) {
+        if (pt) {
           const hit = hitTestDrawing(pt.relX, pt.relY);
           const nextHover = hit ? hit.item.id : null;
-          if (nextHover !== state.hoveredDrawingId) {
-            state.hoveredDrawingId = nextHover;
+          if (state.drawTool === 'eraser') {
             mainCanvas.style.cursor = nextHover ? 'pointer' : 'not-allowed';
+          } else if (hit) {
+            mainCanvas.style.cursor = (hit.handle === 'resize' || hit.handle.startsWith('sq_')) ? 'nwse-resize' : 'move';
+          } else {
+            mainCanvas.style.cursor = state.drawTool === 'pointer' ? 'crosshair' : 'cell';
+          }
+          if (nextHover !== state.hoveredDrawingId || (state.drawTool !== 'pointer' && state.drawTool !== 'eraser')) {
+            state.hoveredDrawingId = nextHover;
+            state.drawPreviewPoint = state.drawTool !== 'pointer' && state.drawTool !== 'eraser' ? pt : null;
             renderMainFinancialChart();
           }
-        } else if (state.drawTool !== 'pointer' && pt) {
-          state.drawPreviewPoint = pt;
-          renderMainFinancialChart();
         }
       });
       window.addEventListener('mouseup', () => {
@@ -5606,6 +5713,12 @@
         const k = getDrawingKey();
         if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
         if (ds.mode === 'create_shape') {
+          if (ds.draftItem.type === 'square') {
+            if (!ds.draftItem._isDragged) {
+              delete ds.draftItem.date2; delete ds.draftItem.idx2; delete ds.draftItem.price2;
+            }
+            delete ds.draftItem._isDragged;
+          }
           state.chartDrawings[k].push(ds.draftItem);
           state.selectedDrawingId = ds.draftItem.id;
         } else if (ds.mode === 'create_line') {
