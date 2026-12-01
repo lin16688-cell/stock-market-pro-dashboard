@@ -325,6 +325,7 @@
             <input id="drawSizeInput" type="number" min="8" step="2" value="18" oninput="updateDrawStyle()" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <span id="drawHintText" class="text-[10px] text-amber-300 hidden sm:inline"></span>
+          <button type="button" onclick="duplicateSelectedDrawing()" title="複製目前選取的線條或圖形 (Ctrl+D)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30">複製</button>
           <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
           <button type="button" onclick="clearCurrentDrawings()" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30">清除本圖</button>
         </div>
@@ -1319,6 +1320,43 @@
           localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
         }
       }
+      renderMainFinancialChart();
+    }
+
+    function duplicateSelectedDrawing(sourceItem = null) {
+      const k = getDrawingKey();
+      const list = state.chartDrawings[k];
+      if (!Array.isArray(list) || !list.length) return;
+      const src = sourceItem || list.find(d => d.id === state.selectedDrawingId);
+      if (!src) {
+        const hint = document.getElementById('drawHintText');
+        if (hint) hint.textContent = '請先滑鼠點選要複製的線條或圖形';
+        return;
+      }
+      const fullArr = state.klineData || [];
+      const maxIdx = Math.max(0, fullArr.length - 1);
+      const sc = state.lastMainScale;
+      const priceSpan = sc ? Math.max(1e-4, sc.maxP - sc.minP) : Math.max(1, (src.price1 || 100) * 0.05);
+      const dPrice = src.type === 'vline' ? 0 : -priceSpan * 0.035;
+      const stepIdx = src.type === 'hline' ? 0 : Math.max(1, Math.round((sc?.dataLen || 60) * 0.03));
+      const copy = { ...src, id: Date.now() + Math.floor(Math.random() * 1000) };
+      if (fullArr.length && copy.idx1 !== undefined) {
+        const maxOriginalIdx = (copy.idx2 !== undefined) ? Math.max(copy.idx1, copy.idx2) : copy.idx1;
+        const dir = (maxOriginalIdx + stepIdx <= maxIdx) ? 1 : -1;
+        const ni1 = Math.min(maxIdx, Math.max(0, copy.idx1 + dir * stepIdx));
+        copy.idx1 = ni1;
+        copy.date1 = fullArr[ni1]?.date || copy.date1;
+        if (copy.idx2 !== undefined) {
+          const ni2 = Math.min(maxIdx, Math.max(0, copy.idx2 + dir * stepIdx));
+          copy.idx2 = ni2;
+          copy.date2 = fullArr[ni2]?.date || copy.date2;
+        }
+      }
+      if (copy.price1 !== undefined) copy.price1 = copy.price1 + dPrice;
+      if (copy.price2 !== undefined) copy.price2 = copy.price2 + dPrice;
+      list.push(copy);
+      state.selectedDrawingId = copy.id;
+      localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
       renderMainFinancialChart();
     }
 
@@ -5218,6 +5256,19 @@
           state.selectedDrawingId = null;
           localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
           renderMainFinancialChart();
+        } else if ((e.ctrlKey || e.metaKey) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+          const lk = e.key.toLowerCase();
+          if (lk === 'd' && state.selectedDrawingId) {
+            e.preventDefault();
+            duplicateSelectedDrawing();
+          } else if (lk === 'c' && state.selectedDrawingId) {
+            const list = state.chartDrawings[getDrawingKey()] || [];
+            const sel = list.find(d => d.id === state.selectedDrawingId);
+            if (sel) state.copiedDrawingItem = { ...sel };
+          } else if (lk === 'v' && state.copiedDrawingItem) {
+            e.preventDefault();
+            duplicateSelectedDrawing(state.copiedDrawingItem);
+          }
         }
       });
 
