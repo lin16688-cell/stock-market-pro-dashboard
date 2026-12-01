@@ -2213,25 +2213,29 @@
         const validHHMM = (t) => isFut || (t >= '09:00' && t <= '13:30');
 
         const byTime = new Map();
+        const todayStr = state.liveQuote?.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
         if (k1mBars.length) {
           const latestDay = String(k1mBars[k1mBars.length - 1].date).slice(0, 10);
-          const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay) && validHHMM(String(b.date).slice(11, 16)));
-          const lastBarPrev = state.klineData?.[state.klineData.length - 1]?.prevClose || state.liveQuote?.prevClose || todayBars[0]?.prevClose || todayBars[0]?.open;
-          let cumPV = 0, cumV = 0;
-          todayBars.forEach(b => {
-            const hhmm = String(b.date).slice(11, 16);
-            const v = b.volume || 0;
-            cumPV += b.close * v;
-            cumV += v;
-            byTime.set(hhmm, {
-              time: hhmm,
-              price: b.close,
-              close: b.close,
-              avgPrice: cumV > 0 ? Number((cumPV / cumV).toFixed(2)) : b.close,
-              volume: v,
-              prevClose: lastBarPrev,
+          // 僅當 1 分 K 為「今日」資料，或尚未有任何今日即時跳動時才使用，避免開盤初期混入昨日 09:04~13:30 K 棒
+          if (latestDay === todayStr || !liveTicks.length) {
+            const todayBars = k1mBars.filter(b => String(b.date).startsWith(latestDay) && validHHMM(String(b.date).slice(11, 16)));
+            const lastBarPrev = state.klineData?.[state.klineData.length - 1]?.prevClose || state.liveQuote?.prevClose || todayBars[0]?.prevClose || todayBars[0]?.open;
+            let cumPV = 0, cumV = 0;
+            todayBars.forEach(b => {
+              const hhmm = String(b.date).slice(11, 16);
+              const v = b.volume || 0;
+              cumPV += b.close * v;
+              cumV += v;
+              byTime.set(hhmm, {
+                time: hhmm,
+                price: b.close,
+                close: b.close,
+                avgPrice: cumV > 0 ? Number((cumPV / cumV).toFixed(2)) : b.close,
+                volume: v,
+                prevClose: lastBarPrev,
+              });
             });
-          });
+          }
         }
         liveTicks.forEach(t => {
           const hhmm = t && t.time ? String(t.time).slice(0, 5) : '';

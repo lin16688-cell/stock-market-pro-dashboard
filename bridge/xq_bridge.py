@@ -258,6 +258,7 @@ class LiveQuoteStore:
         self.focus_code: str = stocks[0]["code"] if stocks else "2330"
         self.quotes: dict[str, dict[str, Any]] = {}
         self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in stocks}
+        self.intraday_date: dict[str, str] = {}
         self.cum_pv: dict[str, float] = {}
         self.last_total_vol: dict[str, float] = {}
         self.status: dict[str, Any] = {
@@ -310,9 +311,16 @@ class LiveQuoteStore:
         if price is None or prev_close is None:
             return
         now_hhmm = quote.get("time", "")[:5] or dt.datetime.now().strftime("%H:%M")
+        q_date = str(quote.get("date") or "")
         is_fut = "*" in code or code.upper().startswith("FITX")
         if not is_fut and not ("09:00" <= now_hhmm <= "13:31"):
             return
+        if q_date and self.intraday_date.get(code) and self.intraday_date[code] != q_date:
+            self.intraday[code] = []
+            self.cum_pv[code] = 0.0
+            self.last_total_vol.pop(code, None)
+        if q_date:
+            self.intraday_date[code] = q_date
 
         prev_tot = self.last_total_vol.get(code, total_vol)
         delta_vol = max(0.0, float(total_vol) - float(prev_tot))
