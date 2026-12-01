@@ -5,9 +5,9 @@
     "market": "tse",
     "sector": "上市 · 半導體",
     "enName": "MediaTek · 聯發科技",
-    "pe": "64.3x",
-    "yieldRate": "1.34%",
-    "pb": "13.71x",
+    "pe": "66.9x",
+    "yieldRate": "1.29%",
+    "pb": "14.28x",
     "marginLimit": 401230,
     "marginBalance": 10622,
     "marginChange": -564,
@@ -54,229 +54,9 @@
       16.78
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-11-30T21:56:24+08:00"
+    "updatedAt": "2026-12-01T18:59:29+08:00"
   },
   "klineData": [
-    {
-      "date": "2025/05/02",
-      "shortDate": "05/02",
-      "open": 1370.0,
-      "high": 1370.0,
-      "low": 1290.0,
-      "close": 1300.0,
-      "volume": 17916,
-      "amount": 23509378545,
-      "prevClose": 1370.0
-    },
-    {
-      "date": "2025/05/05",
-      "shortDate": "05/05",
-      "open": 1310.0,
-      "high": 1335.0,
-      "low": 1290.0,
-      "close": 1295.0,
-      "volume": 7474,
-      "amount": 9747478020,
-      "prevClose": 1300.0
-    },
-    {
-      "date": "2025/05/06",
-      "shortDate": "05/06",
-      "open": 1295.0,
-      "high": 1300.0,
-      "low": 1275.0,
-      "close": 1280.0,
-      "volume": 7890,
-      "amount": 10117638665,
-      "prevClose": 1295.0
-    },
-    {
-      "date": "2025/05/07",
-      "shortDate": "05/07",
-      "open": 1285.0,
-      "high": 1300.0,
-      "low": 1265.0,
-      "close": 1275.0,
-      "volume": 6120,
-      "amount": 7833289070,
-      "prevClose": 1280.0
-    },
-    {
-      "date": "2025/05/08",
-      "shortDate": "05/08",
-      "open": 1285.0,
-      "high": 1305.0,
-      "low": 1275.0,
-      "close": 1290.0,
-      "volume": 6305,
-      "amount": 8138686536,
-      "prevClose": 1275.0
-    },
-    {
-      "date": "2025/05/09",
-      "shortDate": "05/09",
-      "open": 1295.0,
-      "high": 1325.0,
-      "low": 1280.0,
-      "close": 1325.0,
-      "volume": 6740,
-      "amount": 8816540890,
-      "prevClose": 1290.0
-    },
-    {
-      "date": "2025/05/12",
-      "shortDate": "05/12",
-      "open": 1320.0,
-      "high": 1325.0,
-      "low": 1305.0,
-      "close": 1315.0,
-      "volume": 5354,
-      "amount": 7050780685,
-      "prevClose": 1325.0
-    },
-    {
-      "date": "2025/05/13",
-      "shortDate": "05/13",
-      "open": 1350.0,
-      "high": 1365.0,
-      "low": 1345.0,
-      "close": 1355.0,
-      "volume": 10309,
-      "amount": 13956016690,
-      "prevClose": 1315.0
-    },
-    {
-      "date": "2025/05/14",
-      "shortDate": "05/14",
-      "open": 1370.0,
-      "high": 1375.0,
-      "low": 1345.0,
-      "close": 1360.0,
-      "volume": 6787,
-      "amount": 9238538490,
-      "prevClose": 1355.0
-    },
-    {
-      "date": "2025/05/15",
-      "shortDate": "05/15",
-      "open": 1365.0,
-      "high": 1380.0,
-      "low": 1350.0,
-      "close": 1370.0,
-      "volume": 5861,
-      "amount": 8027559070,
-      "prevClose": 1360.0
-    },
-    {
-      "date": "2025/05/16",
-      "shortDate": "05/16",
-      "open": 1365.0,
-      "high": 1375.0,
-      "low": 1360.0,
-      "close": 1365.0,
-      "volume": 3651,
-      "amount": 4984158740,
-      "prevClose": 1370.0
-    },
-    {
-      "date": "2025/05/19",
-      "shortDate": "05/19",
-      "open": 1345.0,
-      "high": 1350.0,
-      "low": 1310.0,
-      "close": 1310.0,
-      "volume": 7592,
-      "amount": 10048326155,
-      "prevClose": 1365.0
-    },
-    {
-      "date": "2025/05/20",
-      "shortDate": "05/20",
-      "open": 1330.0,
-      "high": 1350.0,
-      "low": 1315.0,
-      "close": 1315.0,
-      "volume": 5953,
-      "amount": 7911812063,
-      "prevClose": 1310.0
-    },
-    {
-      "date": "2025/05/21",
-      "shortDate": "05/21",
-      "open": 1325.0,
-      "high": 1345.0,
-      "low": 1320.0,
-      "close": 1340.0,
-      "volume": 4524,
-      "amount": 6053389365,
-      "prevClose": 1315.0
-    },
-    {
-      "date": "2025/05/22",
-      "shortDate": "05/22",
-      "open": 1325.0,
-      "high": 1340.0,
-      "low": 1320.0,
-      "close": 1325.0,
-      "volume": 3389,
-      "amount": 4503198930,
-      "prevClose": 1340.0
-    },
-    {
-      "date": "2025/05/23",
-      "shortDate": "05/23",
-      "open": 1335.0,
-      "high": 1340.0,
-      "low": 1310.0,
-      "close": 1315.0,
-      "volume": 4462,
-      "amount": 5879825325,
-      "prevClose": 1325.0
-    },
-    {
-      "date": "2025/05/26",
-      "shortDate": "05/26",
-      "open": 1305.0,
-      "high": 1305.0,
-      "low": 1275.0,
-      "close": 1280.0,
-      "volume": 7956,
-      "amount": 10251122085,
-      "prevClose": 1315.0
-    },
-    {
-      "date": "2025/05/27",
-      "shortDate": "05/27",
-      "open": 1280.0,
-      "high": 1290.0,
-      "low": 1270.0,
-      "close": 1280.0,
-      "volume": 6608,
-      "amount": 8471750200,
-      "prevClose": 1280.0
-    },
-    {
-      "date": "2025/05/28",
-      "shortDate": "05/28",
-      "open": 1300.0,
-      "high": 1305.0,
-      "low": 1270.0,
-      "close": 1280.0,
-      "volume": 8817,
-      "amount": 11272137395,
-      "prevClose": 1280.0
-    },
-    {
-      "date": "2025/05/29",
-      "shortDate": "05/29",
-      "open": 1285.0,
-      "high": 1305.0,
-      "low": 1260.0,
-      "close": 1260.0,
-      "volume": 20206,
-      "amount": 25707789050,
-      "prevClose": 1280.0
-    },
     {
       "date": "2025/06/02",
       "shortDate": "06/02",
@@ -286,7 +66,7 @@
       "close": 1260.0,
       "volume": 11220,
       "amount": 14031392770,
-      "prevClose": 1260.0
+      "prevClose": 1250.0
     },
     {
       "date": "2025/06/03",
@@ -4313,17 +4093,20 @@
       "volume": 14201,
       "amount": 55855164575,
       "prevClose": 3680.0
+    },
+    {
+      "date": "2026/12/01",
+      "shortDate": "12/01",
+      "open": 4070.0,
+      "high": 4200.0,
+      "low": 4025.0,
+      "close": 4160.0,
+      "volume": 12753,
+      "amount": 52538561710,
+      "prevClose": 3995.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "10/01",
-      "fullDate": "2026/10/01",
-      "foreign": -572,
-      "trust": 33,
-      "dealer": 74,
-      "total": -465
-    },
     {
       "date": "10/02",
       "fullDate": "2026/10/02",
@@ -4635,6 +4418,14 @@
       "trust": 654,
       "dealer": -59,
       "total": 2012
+    },
+    {
+      "date": "12/01",
+      "fullDate": "2026/12/01",
+      "foreign": 1220,
+      "trust": 924,
+      "dealer": -134,
+      "total": 2010
     }
   ],
   "margin20Data": [

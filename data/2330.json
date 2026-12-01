@@ -54,229 +54,9 @@
       51.08
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-11-30T21:56:24+08:00"
+    "updatedAt": "2026-12-01T18:59:29+08:00"
   },
   "klineData": [
-    {
-      "date": "2025/05/02",
-      "shortDate": "05/02",
-      "open": 938.0,
-      "high": 950.0,
-      "low": 932.0,
-      "close": 950.0,
-      "volume": 48129,
-      "amount": 45206565214,
-      "prevClose": 938.0
-    },
-    {
-      "date": "2025/05/05",
-      "shortDate": "05/05",
-      "open": 956.0,
-      "high": 957.0,
-      "low": 923.0,
-      "close": 938.0,
-      "volume": 56516,
-      "amount": 53055259965,
-      "prevClose": 950.0
-    },
-    {
-      "date": "2025/05/06",
-      "shortDate": "05/06",
-      "open": 916.0,
-      "high": 930.0,
-      "low": 916.0,
-      "close": 920.0,
-      "volume": 43359,
-      "amount": 40011158770,
-      "prevClose": 938.0
-    },
-    {
-      "date": "2025/05/07",
-      "shortDate": "05/07",
-      "open": 925.0,
-      "high": 932.0,
-      "low": 911.0,
-      "close": 928.0,
-      "volume": 39022,
-      "amount": 36011806469,
-      "prevClose": 920.0
-    },
-    {
-      "date": "2025/05/08",
-      "shortDate": "05/08",
-      "open": 933.0,
-      "high": 939.0,
-      "low": 918.0,
-      "close": 918.0,
-      "volume": 30778,
-      "amount": 28602519292,
-      "prevClose": 928.0
-    },
-    {
-      "date": "2025/05/09",
-      "shortDate": "05/09",
-      "open": 938.0,
-      "high": 949.0,
-      "low": 934.0,
-      "close": 949.0,
-      "volume": 40879,
-      "amount": 38557125038,
-      "prevClose": 918.0
-    },
-    {
-      "date": "2025/05/12",
-      "shortDate": "05/12",
-      "open": 954.0,
-      "high": 962.0,
-      "low": 952.0,
-      "close": 957.0,
-      "volume": 25668,
-      "amount": 24554284001,
-      "prevClose": 949.0
-    },
-    {
-      "date": "2025/05/13",
-      "shortDate": "05/13",
-      "open": 990.0,
-      "high": 990.0,
-      "low": 969.0,
-      "close": 969.0,
-      "volume": 50961,
-      "amount": 49747284080,
-      "prevClose": 957.0
-    },
-    {
-      "date": "2025/05/14",
-      "shortDate": "05/14",
-      "open": 990.0,
-      "high": 999.0,
-      "low": 988.0,
-      "close": 999.0,
-      "volume": 55062,
-      "amount": 54697821594,
-      "prevClose": 969.0
-    },
-    {
-      "date": "2025/05/15",
-      "shortDate": "05/15",
-      "open": 1000.0,
-      "high": 1000.0,
-      "low": 993.0,
-      "close": 993.0,
-      "volume": 28518,
-      "amount": 28422046465,
-      "prevClose": 999.0
-    },
-    {
-      "date": "2025/05/16",
-      "shortDate": "05/16",
-      "open": 991.0,
-      "high": 998.0,
-      "low": 989.0,
-      "close": 998.0,
-      "volume": 18079,
-      "amount": 17966857712,
-      "prevClose": 993.0
-    },
-    {
-      "date": "2025/05/19",
-      "shortDate": "05/19",
-      "open": 993.0,
-      "high": 994.0,
-      "low": 980.0,
-      "close": 984.0,
-      "volume": 21937,
-      "amount": 21653317847,
-      "prevClose": 998.0
-    },
-    {
-      "date": "2025/05/20",
-      "shortDate": "05/20",
-      "open": 991.0,
-      "high": 994.0,
-      "low": 978.0,
-      "close": 978.0,
-      "volume": 24318,
-      "amount": 23922516474,
-      "prevClose": 984.0
-    },
-    {
-      "date": "2025/05/21",
-      "shortDate": "05/21",
-      "open": 986.0,
-      "high": 999.0,
-      "low": 983.0,
-      "close": 990.0,
-      "volume": 27677,
-      "amount": 27418826043,
-      "prevClose": 978.0
-    },
-    {
-      "date": "2025/05/22",
-      "shortDate": "05/22",
-      "open": 988.0,
-      "high": 988.0,
-      "low": 979.0,
-      "close": 982.0,
-      "volume": 19671,
-      "amount": 19321581490,
-      "prevClose": 990.0
-    },
-    {
-      "date": "2025/05/23",
-      "shortDate": "05/23",
-      "open": 993.0,
-      "high": 993.0,
-      "low": 975.0,
-      "close": 984.0,
-      "volume": 23744,
-      "amount": 23343468899,
-      "prevClose": 982.0
-    },
-    {
-      "date": "2025/05/26",
-      "shortDate": "05/26",
-      "open": 975.0,
-      "high": 984.0,
-      "low": 975.0,
-      "close": 976.0,
-      "volume": 20907,
-      "amount": 20460682166,
-      "prevClose": 984.0
-    },
-    {
-      "date": "2025/05/27",
-      "shortDate": "05/27",
-      "open": 971.0,
-      "high": 975.0,
-      "low": 961.0,
-      "close": 965.0,
-      "volume": 29844,
-      "amount": 28842510221,
-      "prevClose": 976.0
-    },
-    {
-      "date": "2025/05/28",
-      "shortDate": "05/28",
-      "open": 984.0,
-      "high": 985.0,
-      "low": 967.0,
-      "close": 967.0,
-      "volume": 31930,
-      "amount": 31118692765,
-      "prevClose": 965.0
-    },
-    {
-      "date": "2025/05/29",
-      "shortDate": "05/29",
-      "open": 986.0,
-      "high": 986.0,
-      "low": 967.0,
-      "close": 967.0,
-      "volume": 64850,
-      "amount": 62982593605,
-      "prevClose": 967.0
-    },
     {
       "date": "2025/06/02",
       "shortDate": "06/02",
@@ -286,7 +66,7 @@
       "close": 946.0,
       "volume": 40608,
       "amount": 38643155297,
-      "prevClose": 967.0
+      "prevClose": 958.0
     },
     {
       "date": "2025/06/03",
@@ -4313,17 +4093,20 @@
       "volume": 67300,
       "amount": 152485849836,
       "prevClose": 2180.0
+    },
+    {
+      "date": "2026/12/01",
+      "shortDate": "12/01",
+      "open": 2270.0,
+      "high": 2335.0,
+      "low": 2270.0,
+      "close": 2280.0,
+      "volume": 40250,
+      "amount": 92405821913,
+      "prevClose": 2280.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "10/01",
-      "fullDate": "2026/10/01",
-      "foreign": 3091,
-      "trust": 596,
-      "dealer": 602,
-      "total": 4289
-    },
     {
       "date": "10/02",
       "fullDate": "2026/10/02",
@@ -4635,6 +4418,14 @@
       "trust": 1242,
       "dealer": 145,
       "total": 5051
+    },
+    {
+      "date": "12/01",
+      "fullDate": "2026/12/01",
+      "foreign": -1149,
+      "trust": -569,
+      "dealer": 187,
+      "total": -1531
     }
   ],
   "margin20Data": [
