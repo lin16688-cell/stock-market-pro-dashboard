@@ -469,7 +469,7 @@ class LiveQuoteStore:
                     "price": price,
                     "close": price,
                     "avgPrice": avg_p,
-                    "volume": int(round(delta_vol if series else min(init_vol, total_vol))),
+                    "volume": int(round(delta_vol)),
                     "prevClose": prev_close,
                 }
             )
