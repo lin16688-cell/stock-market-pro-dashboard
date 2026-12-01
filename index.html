@@ -2600,6 +2600,14 @@
       }
     }
 
+    function calcPartialSMA(arr, idx, period) {
+      const p = Math.max(1, period);
+      const start = Math.max(0, idx - p + 1);
+      let sum = 0;
+      for (let j = start; j <= idx; j++) sum += arr[j].close;
+      return sum / (idx - start + 1);
+    }
+
     function calcWMA(arr, idx, period) {
       if (idx < period - 1 || period <= 0) return null;
       let sum = 0, wSum = 0;
@@ -2803,9 +2811,9 @@
         const distBear = condBear && stTrend === -1 && cur.close < wma9;
         prevEmaDiff = emaDiff;
 
-        // 6. Double SMA/EMA River
-        const rvSma1 = calcSMA(arr, i, len1, 'close') ?? cur.close;
-        const rvSma2 = calcSMA(arr, i, len2, 'close') ?? cur.close;
+        // 6. Double SMA/EMA River (資料不足期數時以可用根數平滑均值計算，避免第 Len2 根突跳斷層)
+        const rvSma1 = calcPartialSMA(arr, i, len1);
+        const rvSma2 = calcPartialSMA(arr, i, len2);
         rvEma1 = cur.close * rk1 + rvEma1 * (1 - rk1);
         rvEma2 = cur.close * rk2 + rvEma2 * (1 - rk2);
         const mid1 = (rvSma1 + rvEma1) / 2;
