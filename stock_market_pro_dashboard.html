@@ -309,19 +309,20 @@
           <button type="button" data-tool="square" onclick="setDrawTool('square')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">方形□</button>
           <button type="button" data-tool="arrow_up" onclick="setDrawTool('arrow_up')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-red-400 border border-terminal-border hover:text-red-300 font-bold">↑箭頭</button>
           <button type="button" data-tool="arrow_down" onclick="setDrawTool('arrow_down')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-emerald-400 border border-terminal-border hover:text-emerald-300 font-bold">↓箭頭</button>
+          <button type="button" data-tool="eraser" onclick="setDrawTool('eraser')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-amber-300 border border-terminal-border hover:text-amber-200">橡皮擦</button>
         </div>
         <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
           <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
             <span>顏色</span>
-            <input id="drawColorInput" type="color" value="#facc15" onchange="updateDrawStyle()" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" />
+            <input id="drawColorInput" type="color" value="#facc15" oninput="updateDrawStyle()" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" />
           </label>
           <label class="flex items-center gap-1 text-slate-300">
             <span>線粗</span>
-            <input id="drawWidthInput" type="number" min="1" max="10" step="1" value="2" onchange="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            <input id="drawWidthInput" type="number" min="1" max="10" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <label class="flex items-center gap-1 text-slate-300">
             <span>大小</span>
-            <input id="drawSizeInput" type="number" min="8" max="60" step="2" value="18" onchange="updateDrawStyle()" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            <input id="drawSizeInput" type="number" min="8" max="80" step="2" value="18" oninput="updateDrawStyle()" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <span id="drawHintText" class="text-[10px] text-amber-300 hidden sm:inline"></span>
           <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
@@ -866,6 +867,9 @@
       drawShapeSize: 18,
       drawPendingPoint: null,
       drawPreviewPoint: null,
+      selectedDrawingId: null,
+      hoveredDrawingId: null,
+      drawDragState: null,
       lastMainScale: null,
       chartDrawings: (() => {
         try {
@@ -1283,14 +1287,15 @@
       const hint = document.getElementById('drawHintText');
       if (hint) {
         const hints = {
-          pointer: '',
-          vline: '點一下畫直線',
-          hline: '點一下畫橫線',
-          trendline: '點起點再點終點畫斜線 (右鍵/Esc取消)',
-          circle: '點一下放置圓圈',
-          square: '點一下放置方形',
-          arrow_up: '點一下放置向上箭頭',
-          arrow_down: '點一下放置向下箭頭',
+          pointer: '點選線條/圖形可拖曳移動、拖曳控點縮放或即時改色',
+          vline: '移動預覽，點擊放置直線',
+          hline: '移動預覽，點擊放置橫線',
+          trendline: '按住拖曳或兩點點擊畫斜線 (右鍵/Esc取消)',
+          circle: '點擊放置，或按住拖曳即時縮放大小',
+          square: '點擊放置，或按住拖曳即時縮放大小',
+          arrow_up: '點擊放置，或按住拖曳即時縮放大小',
+          arrow_down: '點擊放置，或按住拖曳即時縮放大小',
+          eraser: '點選欲刪除的單一線條或圖形即可移除',
         };
         hint.textContent = hints[tool] || '';
       }
@@ -1303,7 +1308,18 @@
       const sz = Number(document.getElementById('drawSizeInput')?.value);
       if (col) state.drawColor = col;
       if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.min(10, Math.max(1, wid));
-      if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.min(60, Math.max(8, sz));
+      if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.min(80, Math.max(8, sz));
+      if (state.selectedDrawingId) {
+        const list = state.chartDrawings[getDrawingKey()] || [];
+        const sel = list.find(d => d.id === state.selectedDrawingId);
+        if (sel) {
+          if (col) sel.color = state.drawColor;
+          sel.lineWidth = state.drawLineWidth;
+          sel.size = state.drawShapeSize;
+          localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+        }
+      }
+      renderMainFinancialChart();
     }
 
     function undoLastDrawing() {
@@ -3957,10 +3973,17 @@
         };
         const renderDrawingItem = (item, isPreview = false) => {
           ctx.save();
-          ctx.strokeStyle = item.color || '#facc15';
-          ctx.fillStyle = item.color || '#facc15';
-          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2);
-          if (isPreview) ctx.setLineDash([4, 4]);
+          const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
+          const isSelected = !isPreview && state.drawTool === 'pointer' && item.id === state.selectedDrawingId;
+          ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+          ctx.fillStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
+          if (isPreview) {
+            ctx.globalAlpha = 0.65;
+            ctx.setLineDash([4, 4]);
+          } else if (isEraserHover) {
+            ctx.setLineDash([5, 3]);
+          }
           const sz = Math.max(8, Number(item.size) || 18);
           const x1 = resolveDrawX(item.date1, item.idx1);
           const y1 = getMainY(item.price1);
@@ -4008,15 +4031,50 @@
             ctx.fill();
             ctx.stroke();
           }
+          if (isSelected) {
+            const drawHandle = (hx, hy, fill = '#38bdf8') => {
+              ctx.setLineDash([]);
+              ctx.fillStyle = fill;
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.2;
+              ctx.fillRect(hx - 4, hy - 4, 8, 8);
+              ctx.strokeRect(hx - 4, hy - 4, 8, 8);
+            };
+            if (item.type === 'trendline') {
+              const x2 = resolveDrawX(item.date2, item.idx2);
+              const y2 = getMainY(item.price2);
+              drawHandle(x1, y1);
+              drawHandle(x2, y2);
+            } else if (item.type === 'vline') {
+              drawHandle(x1, mainTop + mainH * 0.5);
+            } else if (item.type === 'hline') {
+              drawHandle(padLeft + plotW * 0.5, y1);
+            } else {
+              ctx.setLineDash([3, 3]);
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x1 - sz / 2 - 2, y1 - sz / 2 - 2, sz + 4, sz + 4);
+              drawHandle(x1, y1, '#38bdf8');
+              drawHandle(x1 + sz / 2 + 2, y1 + sz / 2 + 2, '#facc15');
+            }
+          }
           ctx.restore();
         };
         const savedList = state.chartDrawings[getDrawingKey()] || [];
         savedList.forEach(item => renderDrawingItem(item, false));
-        if (state.drawTool === 'trendline' && state.drawPendingPoint && state.drawPreviewPoint) {
+        if (state.drawDragState && state.drawDragState.draftItem) {
+          renderDrawingItem(state.drawDragState.draftItem, true);
+        } else if (state.drawTool === 'trendline' && state.drawPendingPoint && state.drawPreviewPoint) {
           renderDrawingItem({
             type: 'trendline',
             date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
             date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
+            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+          }, true);
+        } else if (state.drawTool !== 'pointer' && state.drawTool !== 'eraser' && state.drawPreviewPoint) {
+          renderDrawingItem({
+            type: state.drawTool,
+            date1: state.drawPreviewPoint.date, idx1: state.drawPreviewPoint.idx, price1: state.drawPreviewPoint.price,
             color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
           }, true);
         }
@@ -5124,13 +5182,24 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           closeStockContextMenu();
-          if (state.drawPendingPoint) {
+          if (state.drawPendingPoint || state.drawDragState) {
             state.drawPendingPoint = null;
             state.drawPreviewPoint = null;
+            state.drawDragState = null;
+            renderMainFinancialChart();
+          } else if (state.selectedDrawingId) {
+            state.selectedDrawingId = null;
             renderMainFinancialChart();
           } else if (state.drawTool !== 'pointer') {
             setDrawTool('pointer');
           }
+        } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedDrawingId && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+          const k = getDrawingKey();
+          const list = state.chartDrawings[k] || [];
+          state.chartDrawings[k] = list.filter(d => d.id !== state.selectedDrawingId);
+          state.selectedDrawingId = null;
+          localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+          renderMainFinancialChart();
         }
       });
 
@@ -5316,19 +5385,106 @@
         const visIdx = Math.min(sc.dataLen - 1, Math.max(0, Math.floor((relX - sc.padLeft) / sc.stepX)));
         const fullIdx = Math.min(state.klineData.length - 1, Math.max(0, sc.startIdx + visIdx));
         const price = sc.minP + (1 - (relY - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
-        return { idx: fullIdx, date: state.klineData[fullIdx]?.date || '', price };
+        return { idx: fullIdx, date: state.klineData[fullIdx]?.date || '', price, relX, relY };
       };
-      mainCanvas.addEventListener('click', (e) => {
-        if (state.drawTool === 'pointer' || state.hoverChartSplitter !== null) return;
+      const hitTestDrawing = (relX, relY) => {
+        const sc = state.lastMainScale;
+        if (!sc || state.chartMode !== 'kline') return null;
+        const fullArr = state.klineData || [];
+        const dateToFullIdx = new Map();
+        for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+        const toX = (dStr, fb) => {
+          const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
+          return sc.padLeft + (fi - sc.startIdx + 0.5) * sc.stepX;
+        };
+        const toY = (val) => sc.mainTop + sc.mainH - ((val - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
+        const distSeg = (px, py, x1, y1, x2, y2) => {
+          const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+          if (len2 === 0) return Math.hypot(px - x1, py - y1);
+          const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+          return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+        };
+        const list = state.chartDrawings[getDrawingKey()] || [];
+        for (let i = list.length - 1; i >= 0; i--) {
+          const item = list[i];
+          const x1 = toX(item.date1, item.idx1), y1 = toY(item.price1);
+          const sz = Math.max(8, Number(item.size) || 18);
+          if (item.type === 'trendline') {
+            const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
+            if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
+            if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
+            if (distSeg(relX, relY, x1, y1, x2, y2) <= 8) return { item, handle: 'move' };
+          } else if (item.type === 'vline') {
+            if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop && relY <= sc.mainTop + sc.mainH) return { item, handle: 'move' };
+          } else if (item.type === 'hline') {
+            if (Math.abs(relY - y1) <= 7 && relX >= sc.padLeft && relX <= sc.padLeft + sc.plotW) return { item, handle: 'move' };
+          } else {
+            if (item.id === state.selectedDrawingId && Math.hypot(relX - (x1 + sz / 2 + 2), relY - (y1 + sz / 2 + 2)) <= 9) {
+              return { item, handle: 'resize' };
+            }
+            if (Math.abs(relX - x1) <= sz / 2 + 6 && Math.abs(relY - y1) <= sz / 2 + 6) return { item, handle: 'move' };
+          }
+        }
+        return null;
+      };
+      const syncInputsToItem = (item) => {
+        if (!item) return;
+        const cInp = document.getElementById('drawColorInput');
+        const wInp = document.getElementById('drawWidthInput');
+        const sInp = document.getElementById('drawSizeInput');
+        if (cInp && item.color) { cInp.value = item.color; state.drawColor = item.color; }
+        if (wInp && item.lineWidth) { wInp.value = item.lineWidth; state.drawLineWidth = item.lineWidth; }
+        if (sInp && item.size) { sInp.value = item.size; state.drawShapeSize = item.size; }
+      };
+
+      mainCanvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || state.hoverChartSplitter !== null) return;
         const pt = getMainDataPoint(e.clientX, e.clientY);
         if (!pt) return;
         const k = getDrawingKey();
         if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
+
+        if (state.drawTool === 'eraser') {
+          const hit = hitTestDrawing(pt.relX, pt.relY);
+          if (hit) {
+            state.chartDrawings[k] = state.chartDrawings[k].filter(d => d.id !== hit.item.id);
+            if (state.selectedDrawingId === hit.item.id) state.selectedDrawingId = null;
+            state.hoveredDrawingId = null;
+            localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+            renderMainFinancialChart();
+          }
+          return;
+        }
+        if (state.drawTool === 'pointer') {
+          const hit = hitTestDrawing(pt.relX, pt.relY);
+          if (hit) {
+            state.selectedDrawingId = hit.item.id;
+            syncInputsToItem(hit.item);
+            state.drawDragState = {
+              mode: hit.handle,
+              item: hit.item,
+              startPt: pt,
+              orig: { ...hit.item },
+            };
+            renderMainFinancialChart();
+          } else if (state.selectedDrawingId) {
+            state.selectedDrawingId = null;
+            renderMainFinancialChart();
+          }
+          return;
+        }
         if (state.drawTool === 'trendline') {
           if (!state.drawPendingPoint) {
-            state.drawPendingPoint = pt;
-            state.drawPreviewPoint = pt;
-            renderMainFinancialChart();
+            state.drawDragState = {
+              mode: 'create_line',
+              startPt: pt,
+              draftItem: {
+                id: Date.now(), type: 'trendline',
+                date1: pt.date, idx1: pt.idx, price1: pt.price,
+                date2: pt.date, idx2: pt.idx, price2: pt.price,
+                color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+              },
+            };
           } else {
             state.chartDrawings[k].push({
               id: Date.now(), type: 'trendline',
@@ -5341,22 +5497,40 @@
             localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
             renderMainFinancialChart();
           }
-        } else {
-          state.chartDrawings[k].push({
-            id: Date.now(), type: state.drawTool,
-            date1: pt.date, idx1: pt.idx, price1: pt.price,
-            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
-          });
-          localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
-          renderMainFinancialChart();
+          return;
         }
+        if (['circle', 'square', 'arrow_up', 'arrow_down'].includes(state.drawTool)) {
+          state.drawDragState = {
+            mode: 'create_shape',
+            startPt: pt,
+            draftItem: {
+              id: Date.now(), type: state.drawTool,
+              date1: pt.date, idx1: pt.idx, price1: pt.price,
+              color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+            },
+          };
+          renderMainFinancialChart();
+          return;
+        }
+        // vline / hline: 單擊放置
+        const newItem = {
+          id: Date.now(), type: state.drawTool,
+          date1: pt.date, idx1: pt.idx, price1: pt.price,
+          color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+        };
+        state.chartDrawings[k].push(newItem);
+        state.selectedDrawingId = newItem.id;
+        localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+        renderMainFinancialChart();
       });
+
       mainCanvas.addEventListener('contextmenu', (e) => {
         if (state.drawTool !== 'pointer') {
           e.preventDefault();
-          if (state.drawPendingPoint) {
+          if (state.drawPendingPoint || state.drawDragState) {
             state.drawPendingPoint = null;
             state.drawPreviewPoint = null;
+            state.drawDragState = null;
             renderMainFinancialChart();
           } else {
             setDrawTool('pointer');
@@ -5364,10 +5538,93 @@
         }
       });
       mainCanvas.addEventListener('mousemove', (e) => {
-        if (state.drawTool === 'trendline' && state.drawPendingPoint) {
-          const pt = getMainDataPoint(e.clientX, e.clientY);
-          if (pt) state.drawPreviewPoint = pt;
+        const pt = getMainDataPoint(e.clientX, e.clientY);
+        if (state.drawDragState && pt) {
+          const ds = state.drawDragState;
+          const fullArr = state.klineData || [];
+          const clampIdx = (i) => Math.min(fullArr.length - 1, Math.max(0, i));
+          if (ds.mode === 'create_shape') {
+            const dist = Math.hypot(pt.relX - ds.startPt.relX, pt.relY - ds.startPt.relY);
+            if (dist > 6) {
+              const newSz = Math.min(120, Math.max(8, Math.round(dist * 1.6)));
+              ds.draftItem.size = newSz;
+              state.drawShapeSize = newSz;
+              const sInp = document.getElementById('drawSizeInput');
+              if (sInp) sInp.value = newSz;
+            }
+          } else if (ds.mode === 'create_line') {
+            ds.draftItem.date2 = pt.date;
+            ds.draftItem.idx2 = pt.idx;
+            ds.draftItem.price2 = pt.price;
+          } else if (ds.mode === 'resize') {
+            const sc = state.lastMainScale;
+            const cx = sc.padLeft + (ds.orig.idx1 - sc.startIdx + 0.5) * sc.stepX;
+            const cy = sc.mainTop + sc.mainH - ((ds.orig.price1 - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
+            const newSz = Math.min(120, Math.max(8, Math.round(Math.max(Math.abs(pt.relX - cx), Math.abs(pt.relY - cy)) * 2)));
+            ds.item.size = newSz;
+            state.drawShapeSize = newSz;
+            const sInp = document.getElementById('drawSizeInput');
+            if (sInp) sInp.value = newSz;
+          } else if (ds.mode === 'p1') {
+            ds.item.date1 = pt.date; ds.item.idx1 = pt.idx; ds.item.price1 = pt.price;
+          } else if (ds.mode === 'p2') {
+            ds.item.date2 = pt.date; ds.item.idx2 = pt.idx; ds.item.price2 = pt.price;
+          } else if (ds.mode === 'move') {
+            const dIdx = pt.idx - ds.startPt.idx;
+            const dPrice = pt.price - ds.startPt.price;
+            const ni1 = clampIdx((ds.orig.idx1 ?? 0) + dIdx);
+            ds.item.idx1 = ni1;
+            ds.item.date1 = fullArr[ni1]?.date || ds.orig.date1;
+            ds.item.price1 = ds.orig.price1 + dPrice;
+            if (ds.item.type === 'trendline') {
+              const ni2 = clampIdx((ds.orig.idx2 ?? 0) + dIdx);
+              ds.item.idx2 = ni2;
+              ds.item.date2 = fullArr[ni2]?.date || ds.orig.date2;
+              ds.item.price2 = ds.orig.price2 + dPrice;
+            }
+          }
+          renderMainFinancialChart();
+          return;
         }
+        if (state.drawTool === 'eraser' && pt) {
+          const hit = hitTestDrawing(pt.relX, pt.relY);
+          const nextHover = hit ? hit.item.id : null;
+          if (nextHover !== state.hoveredDrawingId) {
+            state.hoveredDrawingId = nextHover;
+            mainCanvas.style.cursor = nextHover ? 'pointer' : 'not-allowed';
+            renderMainFinancialChart();
+          }
+        } else if (state.drawTool !== 'pointer' && pt) {
+          state.drawPreviewPoint = pt;
+          renderMainFinancialChart();
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        if (!state.drawDragState) return;
+        const ds = state.drawDragState;
+        state.drawDragState = null;
+        const k = getDrawingKey();
+        if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
+        if (ds.mode === 'create_shape') {
+          state.chartDrawings[k].push(ds.draftItem);
+          state.selectedDrawingId = ds.draftItem.id;
+        } else if (ds.mode === 'create_line') {
+          const dist = Math.hypot(
+            (ds.draftItem.idx2 - ds.draftItem.idx1),
+            (ds.draftItem.price2 - ds.draftItem.price1)
+          );
+          if (dist < 1e-6) {
+            // 單純點擊起點：進入兩點點擊模式
+            state.drawPendingPoint = ds.startPt;
+            state.drawPreviewPoint = ds.startPt;
+            renderMainFinancialChart();
+            return;
+          }
+          state.chartDrawings[k].push(ds.draftItem);
+          state.selectedDrawingId = ds.draftItem.id;
+        }
+        localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+        renderMainFinancialChart();
       });
       mainCanvas.addEventListener('wheel', (e) => {
         if (state.chartMode !== 'kline' || !state.klineData.length) return;
