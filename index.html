@@ -1866,8 +1866,21 @@
           } catch (_e) {}
         }
 
-        // 若靜態 JSON 不存在或仍為舊版截斷／無還原欄位資料，向本機 Bridge 取得完整全歷史資料庫
-        if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1') {
+        // 若靜態 JSON 不存在、為舊版截斷、或最後日期落後於前一完成交易日，向本機 Bridge 取得最新全歷史資料庫
+        const expectedLatestDaily = (() => {
+          const d = new Date(Date.now() + 8 * 3600000);
+          const hhmm = d.getUTCHours() * 100 + d.getUTCMinutes();
+          if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+          else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() - 2);
+          else if (hhmm < 1430) {
+            d.setUTCDate(d.getUTCDate() - 1);
+            while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+          }
+          return d.toISOString().slice(0, 10).replace(/-/g, '/');
+        })();
+        const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
+        const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
+        if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1' || isStaticStale) {
           try {
             const ctrl = new AbortController();
             const tid = setTimeout(() => ctrl.abort(), 3500);

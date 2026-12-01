@@ -432,6 +432,22 @@ def _last_trading_date_str() -> str:
     return d.strftime("%Y/%m/%d")
 
 
+def _expected_latest_daily_date_str() -> str:
+    """Return latest completed TWSE trading date (yesterday's close if before 14:30, else today)."""
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now = dt.datetime.now(tz_tw)
+    d = now.date()
+    if d.weekday() == 5:
+        d -= dt.timedelta(days=1)
+    elif d.weekday() == 6:
+        d -= dt.timedelta(days=2)
+    elif now.hour * 100 + now.minute < 1430:
+        d -= dt.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= dt.timedelta(days=1)
+    return d.strftime("%Y/%m/%d")
+
+
 def _is_market_open_tw() -> bool:
     """Check whether TW stock (08:45-13:45) or futures night session (15:00-05:00) is active."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
@@ -1261,24 +1277,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
             safe_code = code.replace("*", "_")
             data_file = ROOT_DIR / "data" / f"{safe_code}.json"
             cache_file = ON_DEMAND_CACHE_DIR / f"{safe_code}.json"
+            expected_date = _expected_latest_daily_date_str()
+            stale_fallback = None
             with self._get_fetch_lock(code):
-                if data_file.exists():
-                    try:
-                        data_payload = json.loads(data_file.read_text(encoding="utf-8"))
-                        if data_payload.get("meta", {}).get("historyVersion") == "max_adj_v1" and len(data_payload.get("klineData", [])) > 0:
-                            self._send_json(data_payload)
-                            return
-                    except Exception:  # noqa: BLE001
-                        pass
-                if cache_file.exists():
-                    try:
-                        cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
-                        is_max = cached_payload.get("meta", {}).get("historyVersion") == "max_adj_v1"
-                        if is_max and len(cached_payload.get("klineData", [])) > 0:
-                            self._send_json(cached_payload)
-                            return
-                    except Exception:  # noqa: BLE001
-                        pass
+                for fp in (cache_file, data_file):
+                    if fp.exists():
+                        try:
+                            p_obj = json.loads(fp.read_text(encoding="utf-8"))
+                            kd = p_obj.get("klineData", [])
+                            if p_obj.get("meta", {}).get("historyVersion") == "max_adj_v1" and kd:
+                                if str(kd[-1].get("date", "")) >= expected_date:
+                                    self._send_json(p_obj)
+                                    return
+                                if stale_fallback is None:
+                                    stale_fallback = p_obj
+                        except Exception:  # noqa: BLE001
+                            pass
 
                 try:
                     sys.path.insert(0, str(ROOT_DIR / "scripts"))
@@ -1290,9 +1304,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         name=name,
                         cache_dir=ON_DEMAND_CACHE_DIR,
                     )
+                    if data_file.exists() and payload.get("klineData"):
+                        try:
+                            data_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                        except Exception:
+                            pass
                     self._send_json(payload)
                 except Exception as err:  # noqa: BLE001
-                    self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
+                    if stale_fallback is not None:
+                        self._send_json(stale_fallback)
+                    else:
+                        self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
             return
 
         if parsed.path == "/api/stream":
