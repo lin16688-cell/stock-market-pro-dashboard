@@ -327,6 +327,14 @@ class LiveQuoteStore:
         self.last_total_vol[code] = float(total_vol)
 
         series = self.intraday[code]
+        if series and now_hhmm < series[-1]["time"]:
+            # 若外部備援來源時間戳落後於最新分鐘，更新既有該分鐘或忽略，避免時間倒退重複
+            target = next((b for b in reversed(series) if b["time"] == now_hhmm), None)
+            if target is not None:
+                target["price"] = price
+                target["close"] = price
+                target["volume"] = int(round(target["volume"] + delta_vol))
+            return
         if series and series[-1]["time"] == now_hhmm:
             bar = series[-1]
             bar["price"] = price
@@ -960,35 +968,47 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     bars = fetch_taifex_intraday_kline(interval_min=interval_min)
                 else:
                     bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
-                if not bars:
-                    ticks = self.store.intraday_for(code)
-                    if ticks:
-                        trade_date = _last_trading_date_str()
-                        buckets: dict[str, dict[str, Any]] = {}
-                        for t in ticks:
-                            hhmm = str(t.get("time", ""))[:5]
-                            if ":" not in hhmm:
-                                continue
-                            hh, mm = hhmm.split(":", 1)
-                            tot = int(hh) * 60 + int(mm)
-                            slot = (tot // max(1, interval_min)) * max(1, interval_min)
-                            bh, bm = divmod(slot, 60)
-                            key = f"{trade_date} {bh:02d}:{bm:02d}"
-                            p = float(t.get("price") or t.get("close") or 0)
-                            v = int(t.get("volume") or 0)
-                            if key not in buckets:
-                                buckets[key] = {
-                                    "date": key,
-                                    "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}",
-                                    "open": p, "high": p, "low": p, "close": p, "volume": v,
-                                }
+                # 將本機 XQ DDE 即時記錄的今日分時合併補齊至最新分鐘，消除 Yahoo 延遲造成的漏 K 棒
+                ticks = self.store.intraday_for(code)
+                if ticks:
+                    trade_date = _last_trading_date_str()
+                    m_step = max(1, int(interval_min or 5))
+                    live_buckets: dict[str, dict[str, Any]] = {}
+                    for t in ticks:
+                        hhmm = str(t.get("time", ""))[:5]
+                        if ":" not in hhmm:
+                            continue
+                        hh, mm = hhmm.split(":", 1)
+                        tot = int(hh) * 60 + int(mm)
+                        slot = (tot // m_step) * m_step
+                        bh, bm = divmod(slot, 60)
+                        key = f"{trade_date} {bh:02d}:{bm:02d}"
+                        p = float(t.get("price") or t.get("close") or 0)
+                        v = int(t.get("volume") or 0)
+                        if key not in live_buckets:
+                            live_buckets[key] = {
+                                "date": key,
+                                "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}",
+                                "open": p, "high": p, "low": p, "close": p, "volume": v,
+                            }
+                        else:
+                            bk = live_buckets[key]
+                            bk["high"] = max(bk["high"], p)
+                            bk["low"] = min(bk["low"], p)
+                            bk["close"] = p
+                            bk["volume"] += v
+                    if live_buckets:
+                        by_date = {b["date"]: b for b in bars}
+                        for k, lb in live_buckets.items():
+                            if k in by_date:
+                                ex = by_date[k]
+                                ex["high"] = max(ex["high"], lb["high"])
+                                ex["low"] = min(ex["low"], lb["low"])
+                                ex["close"] = lb["close"]
+                                ex["volume"] = max(ex["volume"], lb["volume"])
                             else:
-                                bk = buckets[key]
-                                bk["high"] = max(bk["high"], p)
-                                bk["low"] = min(bk["low"], p)
-                                bk["close"] = p
-                                bk["volume"] += v
-                        bars = [buckets[k] for k in sorted(buckets.keys())]
+                                by_date[k] = lb
+                        bars = [by_date[k] for k in sorted(by_date.keys())]
                         for idx, b in enumerate(bars):
                             b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
                 self._send_json({"code": code, "interval": interval_min, "bars": bars})

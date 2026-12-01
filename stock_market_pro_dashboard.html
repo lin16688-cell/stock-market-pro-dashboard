@@ -2136,8 +2136,9 @@
       } else {
         const mins = Math.max(1, Number(cfg.minutes) || 5);
         const cacheKey = `${state.currentStockId}_${tf}_${mins}`;
-        if (state.intradayKlineCache[cacheKey] && state.intradayKlineCache[cacheKey].length >= 15) {
-          series = state.intradayKlineCache[cacheKey].map(b => ({ ...b, maValues: [null, null, null, null] }));
+        const cachedEntry = state.intradayKlineCache[cacheKey];
+        if (cachedEntry && (Date.now() - cachedEntry.ts < 20000) && cachedEntry.bars.length >= 15) {
+          series = cachedEntry.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
         } else {
           const info = state.marketByCode[state.currentStockId] || {};
           const market = info.market || 'tse';
@@ -2146,21 +2147,31 @@
             if (resp.ok) {
               const payload = await resp.json();
               if (Array.isArray(payload.bars) && payload.bars.length) {
-                state.intradayKlineCache[cacheKey] = payload.bars;
+                state.intradayKlineCache[cacheKey] = { ts: Date.now(), bars: payload.bars };
                 series = payload.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
               }
             }
           } catch (_e) {}
-          if (!series.length && state.intradayData.length) {
-            series = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
-          } else if (series.length && state.intradayData.length) {
-            const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
-            const byDate = new Map(series.map(b => [b.date, b]));
-            liveBars.forEach(lb => byDate.set(lb.date, lb));
-            series = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-            for (let i = 0; i < series.length; i++) {
-              series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
+        }
+        if (!series.length && state.intradayData.length) {
+          series = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
+        } else if (series.length && state.intradayData.length) {
+          const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
+          const byDate = new Map(series.map(b => [b.date, b]));
+          liveBars.forEach(lb => {
+            const ex = byDate.get(lb.date);
+            if (ex) {
+              ex.high = Math.max(ex.high, lb.high);
+              ex.low = Math.min(ex.low, lb.low);
+              ex.close = lb.close;
+              ex.volume = Math.max(ex.volume || 0, lb.volume || 0);
+            } else {
+              byDate.set(lb.date, lb);
             }
+          });
+          series = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+          for (let i = 0; i < series.length; i++) {
+            series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
           }
         }
       }
