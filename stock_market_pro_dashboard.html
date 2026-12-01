@@ -4035,7 +4035,7 @@
             sqMinY = Math.min(y1, y2); sqMaxY = Math.max(y1, y2);
           }
           if (item.type === 'vline') {
-            ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, mainTop + mainH); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, usableH); ctx.stroke();
           } else if (item.type === 'hline') {
             ctx.beginPath(); ctx.moveTo(padLeft, y1); ctx.lineTo(padLeft + plotW, y1); ctx.stroke();
             ctx.fillRect(padLeft + plotW + 2, y1 - 7, padRight - 4, 14);
@@ -4621,6 +4621,47 @@
           ctx.restore();
         }
       });
+
+      // 確保所有直線 (vline) 貫穿主圖與所有副圖指標最上層
+      if (state.chartMode === 'kline') {
+        const fullArr = state.klineData || [];
+        const dateToFullIdx = new Map();
+        for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+        const resolveVLineX = (dStr, fb) => {
+          const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
+          return getX(fi - startIdxMain);
+        };
+        const drawFullVLine = (item, isPreview = false) => {
+          ctx.save();
+          const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
+          ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
+          if (isPreview) {
+            ctx.globalAlpha = 0.65;
+            ctx.setLineDash([4, 4]);
+          } else if (isEraserHover) {
+            ctx.setLineDash([5, 3]);
+          }
+          const vx = resolveVLineX(item.date1, item.idx1);
+          ctx.beginPath();
+          ctx.moveTo(vx, mainTop);
+          ctx.lineTo(vx, usableH);
+          ctx.stroke();
+          ctx.restore();
+        };
+        (state.chartDrawings[getDrawingKey()] || []).forEach(it => {
+          if (it.type === 'vline') drawFullVLine(it, false);
+        });
+        if (state.drawTool === 'vline' && !state.hoveredDrawingId && !state.drawDragState && state.drawPreviewPoint) {
+          drawFullVLine({
+            type: 'vline',
+            date1: state.drawPreviewPoint.date,
+            idx1: state.drawPreviewPoint.idx,
+            color: state.drawColor,
+            lineWidth: state.drawLineWidth,
+          }, true);
+        }
+      }
 
       // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
       updateMainLegend(activeItem);
