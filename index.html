@@ -871,6 +871,7 @@
       selectedDrawingId: null,
       hoveredDrawingId: null,
       drawDragState: null,
+      crosshairLocked: false,
       lastMainScale: null,
       chartDrawings: (() => {
         try {
@@ -4681,8 +4682,8 @@
 
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = 'rgba(209, 212, 220, 0.65)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = state.crosshairLocked ? 'rgba(56, 189, 248, 0.85)' : 'rgba(209, 212, 220, 0.65)';
+        ctx.lineWidth = state.crosshairLocked ? 1.3 : 1;
         // 垂直十字線貫穿四圖
         ctx.beginPath();
         ctx.moveTo(cx, mainTop);
@@ -5355,8 +5356,9 @@
       const mainCanvas = document.getElementById('financialCanvas');
       const tooltip = document.getElementById('crosshairTooltip');
 
-      const handlePointerMove = (clientX) => {
+      const handlePointerMove = (clientX, forceUpdate = false) => {
         if (!state.crosshairEnabled) return;
+        if (state.crosshairLocked && !forceUpdate) return;
         const rect = mainCanvas.getBoundingClientRect();
         const padLeft = 12;
         const padRight = rect.width < 640 ? 54 : 68;
@@ -5399,7 +5401,7 @@
             const chg = item.close - item.prevClose;
             const chgPct = (chg / item.prevClose) * 100;
             const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-            document.getElementById('ttDate').textContent = `${item.date} (日K)`;
+            document.getElementById('ttDate').textContent = `${item.date} (日K)${state.crosshairLocked ? ' 📌已固定' : ''}`;
             document.getElementById('ttBody').innerHTML = `
               <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, 1)}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
@@ -5416,7 +5418,7 @@
             const chg = item.price - item.prevClose;
             const chgPct = (chg / item.prevClose) * 100;
             const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-            document.getElementById('ttDate').textContent = `盤中 ${item.time}`;
+            document.getElementById('ttDate').textContent = `盤中 ${item.time}${state.crosshairLocked ? ' 📌已固定' : ''}`;
             document.getElementById('ttBody').innerHTML = `
               <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
@@ -5476,22 +5478,27 @@
         state.hoverChartSplitter = hitSplitter;
         mainCanvas.style.cursor = hitSplitter !== null ? 'ns-resize' : 'crosshair';
         if (hitSplitter !== null) {
-          state.hoverIndex = null;
-          tooltip.classList.add('hidden');
-          renderMainFinancialChart();
+          if (!state.crosshairLocked) {
+            state.hoverIndex = null;
+            tooltip.classList.add('hidden');
+            renderMainFinancialChart();
+          }
           return;
         }
         handlePointerMove(e.clientX);
       });
       mainCanvas.addEventListener('mouseleave', () => {
-        state.hoverIndex = null;
         state.hoverChartSplitter = null;
         mainCanvas.style.cursor = 'crosshair';
-        tooltip.classList.add('hidden');
+        if (!state.crosshairLocked) {
+          state.hoverIndex = null;
+          tooltip.classList.add('hidden');
+        }
         renderMainFinancialChart();
       });
       mainCanvas.addEventListener('dblclick', (e) => {
         if (state.drawTool !== 'pointer') return;
+        state.crosshairLocked = false;
         toggleCrosshair(e.clientX);
       });
       const getMainDataPoint = (clientX, clientY, allowOutside = false) => {
@@ -5604,7 +5611,13 @@
       mainCanvas.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || state.hoverChartSplitter !== null) return;
         const pt = getMainDataPoint(e.clientX, e.clientY);
-        if (!pt) return;
+        if (!pt) {
+          if (state.drawTool === 'pointer' && state.crosshairEnabled) {
+            state.crosshairLocked = !state.crosshairLocked;
+            handlePointerMove(e.clientX, true);
+          }
+          return;
+        }
         const k = getDrawingKey();
         if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
 
@@ -5653,6 +5666,11 @@
           if (state.selectedDrawingId) {
             state.selectedDrawingId = null;
             renderMainFinancialChart();
+            return;
+          }
+          if (state.crosshairEnabled) {
+            state.crosshairLocked = !state.crosshairLocked;
+            handlePointerMove(e.clientX, true);
           }
           return;
         }
