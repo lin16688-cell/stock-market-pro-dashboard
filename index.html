@@ -872,6 +872,7 @@
       hoveredDrawingId: null,
       drawDragState: null,
       crosshairLocked: false,
+      crosshairAnchor: null,
       lastMainScale: null,
       chartDrawings: (() => {
         try {
@@ -3629,6 +3630,34 @@
         return;
       }
 
+      // 若十字游標已固定，依定錨的日期/時間重新對應當前縮放與時間軸範圍的相對索引
+      if (state.crosshairEnabled && state.crosshairLocked && state.crosshairAnchor) {
+        const anc = state.crosshairAnchor;
+        if (state.chartMode === 'kline' && anc.mode === 'kline') {
+          const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+          let fullIdx = anc.date ? state.klineData.findIndex(d => d.date === anc.date) : -1;
+          if (fullIdx < 0 && anc.fullIdx !== undefined) fullIdx = anc.fullIdx;
+          const relIdx = fullIdx - startIdx;
+          if (relIdx >= 0 && relIdx < data.length) {
+            state.hoverIndex = relIdx;
+          } else {
+            state.hoverIndex = null;
+            const tt = document.getElementById('crosshairTooltip');
+            if (tt) tt.classList.add('hidden');
+          }
+        } else if (state.chartMode === 'intraday' && anc.mode === 'intraday') {
+          let idx = anc.time ? data.findIndex(d => d.time === anc.time) : -1;
+          if (idx < 0 && anc.idx !== undefined) idx = anc.idx;
+          if (idx >= 0 && idx < data.length) {
+            state.hoverIndex = idx;
+          } else {
+            state.hoverIndex = null;
+            const tt = document.getElementById('crosshairTooltip');
+            if (tt) tt.classList.add('hidden');
+          }
+        }
+      }
+
       // X 軸嚴格對齊配置
       const padLeft = 12;
       const padRight = W < 640 ? 54 : 68;
@@ -4712,6 +4741,20 @@
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
         ctx.fillText(lbl, cx, usableH + 14);
+
+        if (state.crosshairLocked) {
+          const tt = document.getElementById('crosshairTooltip');
+          if (tt) {
+            tt.classList.remove('hidden');
+            if (cx - padLeft < plotW * 0.45) {
+              tt.style.left = 'auto';
+              tt.style.right = `${padRight + 12}px`;
+            } else {
+              tt.style.right = 'auto';
+              tt.style.left = '16px';
+            }
+          }
+        }
       }
     }
 
@@ -5388,6 +5431,12 @@
         }
 
         if (item) {
+          if (state.chartMode === 'kline') {
+            const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+            state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx: startIdx + idx };
+          } else {
+            state.crosshairAnchor = { mode: 'intraday', time: item.time, idx };
+          }
           tooltip.classList.remove('hidden');
           if (relX < plotW * 0.45) {
             tooltip.style.left = 'auto';
@@ -5499,6 +5548,7 @@
       mainCanvas.addEventListener('dblclick', (e) => {
         if (state.drawTool !== 'pointer') return;
         state.crosshairLocked = false;
+        state.crosshairAnchor = null;
         toggleCrosshair(e.clientX);
       });
       const getMainDataPoint = (clientX, clientY, allowOutside = false) => {
