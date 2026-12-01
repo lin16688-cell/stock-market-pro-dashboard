@@ -609,6 +609,7 @@
     const DEFAULT_SUB_SLOT = () => ({
       enabled: true,
       type: 'vol',
+      tfLevel: 'auto',
       vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b',
       vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8',
       macdFast: 12, macdSlow: 26, macdSignal: 9,
@@ -1061,13 +1062,21 @@
                 <input type="checkbox" ${slot.enabled !== false ? 'checked' : ''} onchange="onSubSlotEnabledChange(${idx}, this.checked)" class="accent-sky-400 rounded cursor-pointer">
                 <span>${slotTitles[idx]}</span>
               </label>
-              <select onchange="onSubSlotTypeChange(${idx}, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10px] text-sky-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <div class="flex items-center gap-1">
+                <select onchange="onSubSlotParamChange(${idx}, 'tfLevel', this.value)" title="副圖指標級別 (可獨立切換周線/月線)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-amber-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
+                  <option value="auto" ${(slot.tfLevel || 'auto') === 'auto' ? 'selected' : ''}>隨主圖</option>
+                  <option value="1D" ${slot.tfLevel === '1D' ? 'selected' : ''}>日線</option>
+                  <option value="1W" ${slot.tfLevel === '1W' ? 'selected' : ''}>周線</option>
+                  <option value="1M" ${slot.tfLevel === '1M' ? 'selected' : ''}>月線</option>
+                </select>
+                <select onchange="onSubSlotTypeChange(${idx}, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10px] text-sky-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
                 <option value="vol" ${slot.type === 'vol' ? 'selected' : ''}>成交量(VOL)</option>
                 <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
                 <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
                 <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
                 <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
               </select>
+              </div>
             </div>
             ${paramsHtml}
           </div>`;
@@ -2528,6 +2537,48 @@
       computeSeriesIndicators(state.intradayData);
     }
 
+    function computeSingleSubSlot(targetArr, slot, sIdx) {
+      if (!targetArr || !targetArr.length) return;
+      if (slot.type === 'vol') {
+        for (let i = 0; i < targetArr.length; i++) {
+          targetArr[i].subData[sIdx] = {
+            vma1: slot.vma1Enabled ? calcSMA(targetArr, i, slot.vma1Period, 'volume') : null,
+            vma2: slot.vma2Enabled ? calcSMA(targetArr, i, slot.vma2Period, 'volume') : null,
+          };
+        }
+      } else if (slot.type === 'macd') {
+        const kFast = 2 / (slot.macdFast + 1);
+        const kSlow = 2 / (slot.macdSlow + 1);
+        const kSig = 2 / (slot.macdSignal + 1);
+        let emaFast = targetArr[0].close;
+        let emaSlow = targetArr[0].close;
+        let dea = 0;
+        for (let i = 0; i < targetArr.length; i++) {
+          const c = targetArr[i].close;
+          emaFast = c * kFast + emaFast * (1 - kFast);
+          emaSlow = c * kSlow + emaSlow * (1 - kSlow);
+          const dif = emaFast - emaSlow;
+          dea = dif * kSig + dea * (1 - kSig);
+          const osc = (dif - dea) * 2;
+          targetArr[i].subData[sIdx] = { dif, dea, osc };
+          targetArr[i].dif = dif;
+          targetArr[i].dea = dea;
+        }
+      } else if (slot.type === 'rsi') {
+        const tmp = targetArr.map(d => ({ close: d.close }));
+        calcRSI(tmp, slot.rsi1Period, 'r1');
+        calcRSI(tmp, slot.rsi2Period, 'r2');
+        for (let i = 0; i < targetArr.length; i++) {
+          targetArr[i].subData[sIdx] = { rsi1: tmp[i].r1, rsi2: tmp[i].r2 };
+          targetArr[i].rsi1 = tmp[i].r1;
+        }
+      } else if (slot.type === 'tower') {
+        computeTowerSeries(targetArr, slot, sIdx);
+      } else if (slot.type === 'bbp_rsi') {
+        computeBbpRsiSeries(targetArr, slot, sIdx);
+      }
+    }
+
     function computeSeriesIndicators(arr) {
       if (!arr || !arr.length) return;
 
@@ -2538,45 +2589,45 @@
         arr[i].subData = [{}, {}, {}];
       }
 
+      const getWeekMonKey = (dateStr) => {
+        const dStr = String(dateStr || '').slice(0, 10);
+        const dtObj = new Date(dStr.replace(/\//g, '-') + 'T00:00:00');
+        if (isNaN(dtObj.getTime())) return dStr;
+        const day = dtObj.getDay() || 7;
+        dtObj.setDate(dtObj.getDate() - day + 1);
+        return `${dtObj.getFullYear()}/${String(dtObj.getMonth() + 1).padStart(2, '0')}/${String(dtObj.getDate()).padStart(2, '0')}`;
+      };
+
       state.subSlots.forEach((slot, sIdx) => {
         if (slot.enabled === false) return;
-        if (slot.type === 'vol') {
-          for (let i = 0; i < arr.length; i++) {
-            arr[i].subData[sIdx] = {
-              vma1: slot.vma1Enabled ? calcSMA(arr, i, slot.vma1Period, 'volume') : null,
-              vma2: slot.vma2Enabled ? calcSMA(arr, i, slot.vma2Period, 'volume') : null,
-            };
-          }
-        } else if (slot.type === 'macd') {
-          const kFast = 2 / (slot.macdFast + 1);
-          const kSlow = 2 / (slot.macdSlow + 1);
-          const kSig = 2 / (slot.macdSignal + 1);
-          let emaFast = arr[0].close;
-          let emaSlow = arr[0].close;
-          let dea = 0;
-          for (let i = 0; i < arr.length; i++) {
-            const c = arr[i].close;
-            emaFast = c * kFast + emaFast * (1 - kFast);
-            emaSlow = c * kSlow + emaSlow * (1 - kSlow);
-            const dif = emaFast - emaSlow;
-            dea = dif * kSig + dea * (1 - kSig);
-            const osc = (dif - dea) * 2;
-            arr[i].subData[sIdx] = { dif, dea, osc };
-            arr[i].dif = dif;
-            arr[i].dea = dea;
-          }
-        } else if (slot.type === 'rsi') {
-          const tmp = arr.map(d => ({ close: d.close }));
-          calcRSI(tmp, slot.rsi1Period, 'r1');
-          calcRSI(tmp, slot.rsi2Period, 'r2');
-          for (let i = 0; i < arr.length; i++) {
-            arr[i].subData[sIdx] = { rsi1: tmp[i].r1, rsi2: tmp[i].r2 };
-            arr[i].rsi1 = tmp[i].r1;
-          }
-        } else if (slot.type === 'tower') {
-          computeTowerSeries(arr, slot, sIdx);
-        } else if (slot.type === 'bbp_rsi') {
-          computeBbpRsiSeries(arr, slot, sIdx);
+        const tfLvl = slot.tfLevel || 'auto';
+        const isMainKline = arr === state.klineData;
+        if (!isMainKline || tfLvl === 'auto' || tfLvl === state.klineTimeframe || !state.rawDailyKlineData.length) {
+          computeSingleSubSlot(arr, slot, sIdx);
+          return;
+        }
+        // 跨週期副圖：以真實日線聚合出對應日/周/月級別指標，再對齊映射至主圖每根 K 棒
+        const dailySrc = getAdjustedDailySeries();
+        let srcBars = dailySrc;
+        if (tfLvl === '1W') srcBars = aggregateDailyToWeekly(dailySrc);
+        else if (tfLvl === '1M') srcBars = aggregateDailyToMonthly(dailySrc);
+        if (!srcBars.length) {
+          computeSingleSubSlot(arr, slot, sIdx);
+          return;
+        }
+        srcBars.forEach(b => { b.subData = [{}, {}, {}]; });
+        computeSingleSubSlot(srcBars, slot, sIdx);
+
+        const byKey = new Map();
+        srcBars.forEach(b => {
+          const k = tfLvl === '1W' ? getWeekMonKey(b.date) : (tfLvl === '1M' ? String(b.date).slice(0, 7) : String(b.date).slice(0, 10));
+          byKey.set(k, b.subData[sIdx]);
+        });
+        const fallbackSd = srcBars[srcBars.length - 1].subData[sIdx];
+        for (let i = 0; i < arr.length; i++) {
+          const dStr = String(arr[i].date || '');
+          const k = tfLvl === '1W' ? getWeekMonKey(dStr) : (tfLvl === '1M' ? dStr.slice(0, 7) : dStr.slice(0, 10));
+          arr[i].subData[sIdx] = byKey.get(k) || fallbackSd || {};
         }
       });
 
@@ -3860,7 +3911,8 @@
         const actSd = activeItem?.subData?.[sIdx] || {};
         const prevSd = prevItem?.subData?.[sIdx] || {};
         const oscVal = actSd.osc ?? 0;
-        drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
+        const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `${tfTag}MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
           { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor, arrow: diffArrow(actSd.dif, prevSd.dif) },
           { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor, arrow: diffArrow(actSd.dea, prevSd.dea) },
           { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399', arrow: diffArrow(actSd.osc, prevSd.osc) },
@@ -3911,7 +3963,8 @@
           rsiParts.push(`RSI${slot.rsi2Period}`);
           rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color, arrow: diffArrow(actSd.rsi2, prevSd.rsi2) });
         }
-        drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
+        const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `${tfTag}RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
         drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
 
@@ -4205,7 +4258,8 @@
         if (actSd.plot14) segs.push({ text: '多頭趨勢:30', color: slot.bbpTrendColor });
         if (actSd.plot20) segs.push({ text: '多進', color: slot.bbpEntryColor });
         if (actSd.plot21) segs.push({ text: '空進', color: slot.bbpExitColor });
-        drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
+        const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
       };
 
       const subchartRenderers = {
