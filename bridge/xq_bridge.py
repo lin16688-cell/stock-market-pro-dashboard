@@ -445,8 +445,8 @@ def _is_market_open_tw() -> bool:
     return False
 
 
-def fetch_taifex_intraday_kline(interval_min: int = 5, spot_only: bool = False) -> list[dict[str, Any]]:
-    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session for TXF, or TXF-S for TAIEX)."""
+def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None = None) -> list[dict[str, Any]]:
+    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session for TXF, or TXF-S/GTF-S for indices)."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     hhmm_now = now.hour * 100 + now.minute
@@ -455,11 +455,11 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_only: bool = False) 
     m_step = max(1, int(interval_min or 5))
     buckets: dict[tuple[int, str], dict[str, Any]] = {}
 
-    if spot_only:
+    if spot_symbol:
         try:
             req2 = urllib.request.Request(
                 "https://mis.taifex.com.tw/futures/api/getChartData1M",
-                data=json.dumps({"SymbolID": "TXF-S"}).encode("utf-8"),
+                data=json.dumps({"SymbolID": spot_symbol}).encode("utf-8"),
                 headers=headers,
             )
             d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=5).read().decode("utf-8", "replace"))
@@ -1047,8 +1047,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     bars = fetch_taifex_intraday_kline(interval_min=interval_min)
                 else:
                     bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
-                    if code.upper() in {"TAIEX", "^TWII"}:
-                        spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_only=True)
+                    spot_sym = "TXF-S" if code.upper() in {"TAIEX", "^TWII"} else ("GTF-S" if code.upper() in {"TPEX", "^TWOII"} else None)
+                    if spot_sym:
+                        spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_symbol=spot_sym)
                         if spot_bars:
                             by_d = {b["date"]: b for b in bars}
                             for sb in spot_bars:
