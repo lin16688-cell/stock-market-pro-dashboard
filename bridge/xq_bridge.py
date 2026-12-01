@@ -1046,8 +1046,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 if "*" in code or market == "fut":
                     bars = fetch_taifex_intraday_kline(interval_min=interval_min)
                 else:
-                    bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
                     spot_sym = "TXF-S" if code.upper() in {"TAIEX", "^TWII"} else ("GTF-S" if code.upper() in {"TPEX", "^TWOII"} else None)
+                    try:
+                        bars = [] if spot_sym == "GTF-S" else fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
+                    except Exception:
+                        bars = []
                     if spot_sym:
                         spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_symbol=spot_sym)
                         if spot_bars:
