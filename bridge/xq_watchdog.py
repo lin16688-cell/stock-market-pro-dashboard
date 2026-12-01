@@ -29,11 +29,13 @@ def is_port_open(host: str, port: int) -> bool:
 def is_xq_running() -> tuple[bool, bool]:
     """Returns (running, is_elevated)."""
     try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         out = subprocess.check_output(
             ["tasklist", "/FI", "IMAGENAME eq daqxqlite.exe", "/FO", "CSV", "/NH"],
             text=True,
             encoding="cp950",
             errors="ignore",
+            creationflags=flags,
         )
     except Exception:
         return False, False
