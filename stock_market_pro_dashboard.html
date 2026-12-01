@@ -247,8 +247,12 @@
           </span>
         </div>
 
-        <!-- 右上角：主圖旗艦指標 + 均線與副圖參數設定按鈕 + 重置按鈕 -->
-        <div class="flex items-center gap-1.5">
+        <!-- 右上角：畫線工具 + 主圖旗艦指標 + 均線與副圖參數設定按鈕 + 重置按鈕 -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="toggleDrawToolbarBtn" onclick="toggleDrawToolbar()" class="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
+            <span>✎ 畫線工具</span>
+            <span id="drawToolbarArrow" class="text-[10px]">▼</span>
+          </button>
           <button id="toggleFlagshipBtn" onclick="toggleFlagshipDrawer()" class="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
             <span>主圖旗艦指標</span>
             <span id="flagshipDrawerArrow" class="text-[10px]">▼</span>
@@ -293,6 +297,37 @@
 
       <!-- 可摺疊式「主圖旗艦指標系統 (全方位動能共振 + 雙均線河流圖 + ATR軌道 + 趨勢區塊)」設定抽屜 -->
       <div id="flagshipDrawer" class="hidden bg-[#0c1018] border-b border-amber-500/30 px-3 py-2 text-xs shrink-0 max-h-[44vh] overflow-y-auto"></div>
+
+      <!-- 可摺疊式「自行畫線與圖形標記工具列」 -->
+      <div id="drawToolbarDrawer" class="hidden bg-[#0e141f] border-b border-emerald-500/30 px-3 py-1.5 text-xs shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1" id="drawToolButtons">
+          <button type="button" data-tool="pointer" onclick="setDrawTool('pointer')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium">指標</button>
+          <button type="button" data-tool="vline" onclick="setDrawTool('vline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">直線│</button>
+          <button type="button" data-tool="hline" onclick="setDrawTool('hline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">橫線─</button>
+          <button type="button" data-tool="trendline" onclick="setDrawTool('trendline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">斜線╱</button>
+          <button type="button" data-tool="circle" onclick="setDrawTool('circle')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">圓圈○</button>
+          <button type="button" data-tool="square" onclick="setDrawTool('square')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">方形□</button>
+          <button type="button" data-tool="arrow_up" onclick="setDrawTool('arrow_up')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-red-400 border border-terminal-border hover:text-red-300 font-bold">↑箭頭</button>
+          <button type="button" data-tool="arrow_down" onclick="setDrawTool('arrow_down')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-emerald-400 border border-terminal-border hover:text-emerald-300 font-bold">↓箭頭</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+          <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
+            <span>顏色</span>
+            <input id="drawColorInput" type="color" value="#facc15" onchange="updateDrawStyle()" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" />
+          </label>
+          <label class="flex items-center gap-1 text-slate-300">
+            <span>線粗</span>
+            <input id="drawWidthInput" type="number" min="1" max="10" step="1" value="2" onchange="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+          </label>
+          <label class="flex items-center gap-1 text-slate-300">
+            <span>大小</span>
+            <input id="drawSizeInput" type="number" min="8" max="60" step="2" value="18" onchange="updateDrawStyle()" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+          </label>
+          <span id="drawHintText" class="text-[10px] text-amber-300 hidden sm:inline"></span>
+          <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
+          <button type="button" onclick="clearCurrentDrawings()" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30">清除本圖</button>
+        </div>
+      </div>
 
       <!-- 即時 OHLCV 與均線動態數值圖例列 -->
       <div id="mainLegend" class="px-3.5 py-1.5 bg-terminal-bg/60 border-b border-terminal-border/70 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-mono tabular-nums">
@@ -824,6 +859,20 @@
       tickTape: [],
       innerOuter: { inner: 0, outer: 0, lastVol: null, lastPrice: null },
       rightIntradayHoverIdx: null,
+      drawDrawerOpen: false,
+      drawTool: 'pointer',
+      drawColor: '#facc15',
+      drawLineWidth: 2,
+      drawShapeSize: 18,
+      drawPendingPoint: null,
+      drawPreviewPoint: null,
+      lastMainScale: null,
+      chartDrawings: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('chart_drawings_v1') || '{}');
+          return (saved && typeof saved === 'object') ? saved : {};
+        } catch (_e) { return {}; }
+      })(),
       instVisible: { foreign: true, trust: true, dealer: true },
       instHoverIdx: null,
       marginHoverIdx: null,
@@ -1195,6 +1244,86 @@
         drawer.classList.add('hidden');
         arrow.textContent = '▼';
       }
+      renderMainFinancialChart();
+    }
+
+    function getDrawingKey() {
+      return `${state.currentStockId}_${state.klineTimeframe || '1D'}`;
+    }
+
+    function toggleDrawToolbar() {
+      state.drawDrawerOpen = !state.drawDrawerOpen;
+      const drawer = document.getElementById('drawToolbarDrawer');
+      const arrow = document.getElementById('drawToolbarArrow');
+      if (drawer) drawer.classList.toggle('hidden', !state.drawDrawerOpen);
+      if (arrow) arrow.textContent = state.drawDrawerOpen ? '▲' : '▼';
+      if (!state.drawDrawerOpen) setDrawTool('pointer');
+      renderMainFinancialChart();
+    }
+
+    function setDrawTool(tool) {
+      state.drawTool = tool;
+      state.drawPendingPoint = null;
+      state.drawPreviewPoint = null;
+      if (tool === 'arrow_up') {
+        state.drawColor = '#ef4444';
+        const inp = document.getElementById('drawColorInput');
+        if (inp) inp.value = '#ef4444';
+      } else if (tool === 'arrow_down') {
+        state.drawColor = '#22c55e';
+        const inp = document.getElementById('drawColorInput');
+        if (inp) inp.value = '#22c55e';
+      }
+      document.querySelectorAll('#drawToolButtons .draw-tool-btn').forEach(btn => {
+        const active = btn.dataset.tool === tool;
+        btn.className = active
+          ? 'draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
+          : `draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg border border-terminal-border ${btn.dataset.tool === 'arrow_up' ? 'text-red-400 font-bold' : (btn.dataset.tool === 'arrow_down' ? 'text-emerald-400 font-bold' : 'text-slate-300 hover:text-white')}`;
+      });
+      const hint = document.getElementById('drawHintText');
+      if (hint) {
+        const hints = {
+          pointer: '',
+          vline: '點一下畫直線',
+          hline: '點一下畫橫線',
+          trendline: '點起點再點終點畫斜線 (右鍵/Esc取消)',
+          circle: '點一下放置圓圈',
+          square: '點一下放置方形',
+          arrow_up: '點一下放置向上箭頭',
+          arrow_down: '點一下放置向下箭頭',
+        };
+        hint.textContent = hints[tool] || '';
+      }
+      renderMainFinancialChart();
+    }
+
+    function updateDrawStyle() {
+      const col = document.getElementById('drawColorInput')?.value;
+      const wid = Number(document.getElementById('drawWidthInput')?.value);
+      const sz = Number(document.getElementById('drawSizeInput')?.value);
+      if (col) state.drawColor = col;
+      if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.min(10, Math.max(1, wid));
+      if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.min(60, Math.max(8, sz));
+    }
+
+    function undoLastDrawing() {
+      const k = getDrawingKey();
+      const list = state.chartDrawings[k];
+      if (Array.isArray(list) && list.length) {
+        list.pop();
+        localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+        renderMainFinancialChart();
+      }
+    }
+
+    function clearCurrentDrawings() {
+      const k = getDrawingKey();
+      if (state.chartDrawings[k]) {
+        delete state.chartDrawings[k];
+        localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+      }
+      state.drawPendingPoint = null;
+      state.drawPreviewPoint = null;
       renderMainFinancialChart();
     }
 
@@ -3795,6 +3924,85 @@
           drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
         });
 
+        // 紀錄主圖座標換算資訊供畫線工具使用
+        const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
+        state.lastMainScale = { minP, maxP, mainTop, mainH, padLeft, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
+
+        // --- Layer 6: 使用者自訂畫線與圖形標記 ---
+        const fullArr = state.klineData || [];
+        const dateToFullIdx = new Map();
+        for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+        const resolveDrawX = (dateStr, fallbackIdx) => {
+          const fullIdx = dateStr && dateToFullIdx.has(dateStr) ? dateToFullIdx.get(dateStr) : (fallbackIdx ?? 0);
+          const relIdx = fullIdx - startIdxMain;
+          return getX(relIdx);
+        };
+        const renderDrawingItem = (item, isPreview = false) => {
+          ctx.save();
+          ctx.strokeStyle = item.color || '#facc15';
+          ctx.fillStyle = item.color || '#facc15';
+          ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2);
+          if (isPreview) ctx.setLineDash([4, 4]);
+          const sz = Math.max(8, Number(item.size) || 18);
+          const x1 = resolveDrawX(item.date1, item.idx1);
+          const y1 = getMainY(item.price1);
+          if (item.type === 'vline') {
+            ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, mainTop + mainH); ctx.stroke();
+          } else if (item.type === 'hline') {
+            ctx.beginPath(); ctx.moveTo(padLeft, y1); ctx.lineTo(padLeft + plotW, y1); ctx.stroke();
+            ctx.fillRect(padLeft + plotW + 2, y1 - 7, padRight - 4, 14);
+            ctx.fillStyle = '#0b0e14';
+            ctx.font = 'bold 9px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(fmtNum(item.price1, 1), padLeft + plotW + 5, y1 + 3);
+          } else if (item.type === 'trendline') {
+            const x2 = resolveDrawX(item.date2, item.idx2);
+            const y2 = getMainY(item.price2);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          } else if (item.type === 'circle') {
+            ctx.beginPath(); ctx.arc(x1, y1, sz / 2, 0, Math.PI * 2); ctx.stroke();
+          } else if (item.type === 'square') {
+            ctx.strokeRect(x1 - sz / 2, y1 - sz / 2, sz, sz);
+          } else if (item.type === 'arrow_up') {
+            const h = sz, w = sz * 0.68, stemW = Math.max(2, Math.min(w * 0.34, ctx.lineWidth + 1.5));
+            ctx.beginPath();
+            ctx.moveTo(x1, y1 - h * 0.55);
+            ctx.lineTo(x1 + w * 0.5, y1);
+            ctx.lineTo(x1 + stemW * 0.5, y1);
+            ctx.lineTo(x1 + stemW * 0.5, y1 + h * 0.45);
+            ctx.lineTo(x1 - stemW * 0.5, y1 + h * 0.45);
+            ctx.lineTo(x1 - stemW * 0.5, y1);
+            ctx.lineTo(x1 - w * 0.5, y1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else if (item.type === 'arrow_down') {
+            const h = sz, w = sz * 0.68, stemW = Math.max(2, Math.min(w * 0.34, ctx.lineWidth + 1.5));
+            ctx.beginPath();
+            ctx.moveTo(x1, y1 + h * 0.55);
+            ctx.lineTo(x1 + w * 0.5, y1);
+            ctx.lineTo(x1 + stemW * 0.5, y1);
+            ctx.lineTo(x1 + stemW * 0.5, y1 - h * 0.45);
+            ctx.lineTo(x1 - stemW * 0.5, y1 - h * 0.45);
+            ctx.lineTo(x1 - stemW * 0.5, y1);
+            ctx.lineTo(x1 - w * 0.5, y1);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        };
+        const savedList = state.chartDrawings[getDrawingKey()] || [];
+        savedList.forEach(item => renderDrawingItem(item, false));
+        if (state.drawTool === 'trendline' && state.drawPendingPoint && state.drawPreviewPoint) {
+          renderDrawingItem({
+            type: 'trendline',
+            date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
+            date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
+            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+          }, true);
+        }
+
       } else {
         // 即時走勢圖模式
         const prevClose = data[0].prevClose;
@@ -4896,7 +5104,16 @@
         }
       });
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeStockContextMenu();
+        if (e.key === 'Escape') {
+          closeStockContextMenu();
+          if (state.drawPendingPoint) {
+            state.drawPendingPoint = null;
+            state.drawPreviewPoint = null;
+            renderMainFinancialChart();
+          } else if (state.drawTool !== 'pointer') {
+            setDrawTool('pointer');
+          }
+        }
       });
 
       // 右鍵開啟「加入我的關注 / 取消我的關注」下拉選單
@@ -5068,7 +5285,71 @@
         renderMainFinancialChart();
       });
       mainCanvas.addEventListener('dblclick', (e) => {
+        if (state.drawTool !== 'pointer') return;
         toggleCrosshair(e.clientX);
+      });
+      const getMainDataPoint = (clientX, clientY) => {
+        const sc = state.lastMainScale;
+        if (!sc || state.chartMode !== 'kline' || !state.klineData.length) return null;
+        const rect = mainCanvas.getBoundingClientRect();
+        const relX = clientX - rect.left;
+        const relY = clientY - rect.top;
+        if (relX < sc.padLeft || relX > sc.padLeft + sc.plotW || relY < sc.mainTop || relY > sc.mainTop + sc.mainH) return null;
+        const visIdx = Math.min(sc.dataLen - 1, Math.max(0, Math.floor((relX - sc.padLeft) / sc.stepX)));
+        const fullIdx = Math.min(state.klineData.length - 1, Math.max(0, sc.startIdx + visIdx));
+        const price = sc.minP + (1 - (relY - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
+        return { idx: fullIdx, date: state.klineData[fullIdx]?.date || '', price };
+      };
+      mainCanvas.addEventListener('click', (e) => {
+        if (state.drawTool === 'pointer' || state.hoverChartSplitter !== null) return;
+        const pt = getMainDataPoint(e.clientX, e.clientY);
+        if (!pt) return;
+        const k = getDrawingKey();
+        if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
+        if (state.drawTool === 'trendline') {
+          if (!state.drawPendingPoint) {
+            state.drawPendingPoint = pt;
+            state.drawPreviewPoint = pt;
+            renderMainFinancialChart();
+          } else {
+            state.chartDrawings[k].push({
+              id: Date.now(), type: 'trendline',
+              date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
+              date2: pt.date, idx2: pt.idx, price2: pt.price,
+              color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+            });
+            state.drawPendingPoint = null;
+            state.drawPreviewPoint = null;
+            localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+            renderMainFinancialChart();
+          }
+        } else {
+          state.chartDrawings[k].push({
+            id: Date.now(), type: state.drawTool,
+            date1: pt.date, idx1: pt.idx, price1: pt.price,
+            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+          });
+          localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+          renderMainFinancialChart();
+        }
+      });
+      mainCanvas.addEventListener('contextmenu', (e) => {
+        if (state.drawTool !== 'pointer') {
+          e.preventDefault();
+          if (state.drawPendingPoint) {
+            state.drawPendingPoint = null;
+            state.drawPreviewPoint = null;
+            renderMainFinancialChart();
+          } else {
+            setDrawTool('pointer');
+          }
+        }
+      });
+      mainCanvas.addEventListener('mousemove', (e) => {
+        if (state.drawTool === 'trendline' && state.drawPendingPoint) {
+          const pt = getMainDataPoint(e.clientX, e.clientY);
+          if (pt) state.drawPreviewPoint = pt;
+        }
       });
       mainCanvas.addEventListener('wheel', (e) => {
         if (state.chartMode !== 'kline' || !state.klineData.length) return;
