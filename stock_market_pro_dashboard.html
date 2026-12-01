@@ -4435,18 +4435,6 @@
               ctx.closePath();
               ctx.fill();
             }
-            if (sd.isBestTakeProfitFirst) {
-              ctx.fillStyle = '#c084fc';
-              ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
-              ctx.textAlign = 'center';
-              ctx.fillText('利', x, Math.max(innerTop + 8, yTop - 3));
-            }
-            if (sd.isBestClearSellFirst) {
-              ctx.fillStyle = '#22c55e';
-              ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
-              ctx.textAlign = 'center';
-              ctx.fillText('清', x, floorY - 4);
-            }
           }
         });
 
