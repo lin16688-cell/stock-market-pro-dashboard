@@ -444,7 +444,16 @@
             <select id="xqGroupSelect" onchange="selectXqGroup(this.value)" class="flex-1 min-w-0 bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-[11px] font-medium text-amber-300 focus:outline-none focus:border-terminal-accent cursor-pointer"></select>
             <button onclick="loadXqGroups(true)" class="px-2 py-1 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0">重整</button>
           </div>
-          <div id="xqGroupList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-terminal-border rounded-lg px-1.5 py-1 text-xs"></div>
+          <div class="flex items-center justify-between px-2 py-0.5 text-[10px] font-mono text-terminal-muted border-b border-terminal-border/70 bg-terminal-bg/90 rounded-t-lg shrink-0">
+            <span class="truncate">代碼 / 商品</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="w-14 text-right">成交</span>
+              <span class="w-14 text-right">漲跌</span>
+              <span class="w-12 text-right">漲幅%</span>
+              <span class="w-12 text-right">總量</span>
+            </div>
+          </div>
+          <div id="xqGroupList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-t-0 border-terminal-border rounded-b-lg px-1.5 py-1 text-xs"></div>
         </div>
       </div>
 
@@ -1631,12 +1640,16 @@
         const price = liveQ?.price ?? r.price;
         const prev = liveQ?.prevClose ?? r.prevClose;
         const vol = liveQ?.volume ?? r.volume;
+        let chgStr = '-';
         let pctStr = '-';
         let cls = 'text-slate-300';
         if (price != null && prev > 0) {
           const chg = price - prev;
           const pct = (chg / prev) * 100;
-          cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+          cls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-300');
+          const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '=');
+          const dec = Math.abs(chg) >= 100 ? 0 : 2;
+          chgStr = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
           pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
         }
         const isCurrent = state.currentStockId === r.code;
@@ -1648,9 +1661,10 @@
               <span class="font-mono font-bold text-white">${r.code}</span>
               <span class="text-slate-300 truncate">${r.name}</span>
             </div>
-            <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
-              <span class="${cls} font-semibold w-14 text-right">${price != null ? fmtNum(price, 2) : '-'}</span>
-              <span class="${cls} w-13 text-right">${pctStr}</span>
+            <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+              <span class="${cls} font-semibold w-14 text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
+              <span class="${cls} w-14 text-right">${chgStr}</span>
+              <span class="${cls} w-12 text-right">${pctStr}</span>
               <span class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
             </div>
           </div>`;
