@@ -6519,12 +6519,101 @@
       } catch (_e) {}
     }
 
+    function saveUiViewState() {
+      try {
+        const snapshot = {
+          paramDrawerOpen: Boolean(state.paramDrawerOpen),
+          flagshipDrawerOpen: Boolean(state.flagshipDrawerOpen),
+          drawDrawerOpen: Boolean(state.drawDrawerOpen),
+          drawTool: state.drawTool || 'pointer',
+          drawColor: state.drawColor || '#facc15',
+          drawLineWidth: Number(state.drawLineWidth) || 2,
+          drawShapeSize: Number(state.drawShapeSize) || 18,
+          crosshairEnabled: Boolean(state.crosshairEnabled),
+          crosshairLocked: Boolean(state.crosshairLocked),
+          crosshairAnchor: state.crosshairAnchor || null,
+          selectedXqGroupIdx: Number(state.selectedXqGroupIdx) || 0,
+          specialQuoteTab: state.specialQuoteTab || 'byVol',
+          instVisible: state.instVisible || { foreign: true, trust: true, dealer: true },
+          instMaEnabled: document.getElementById('instMaEnabled')?.checked ?? true,
+          instMaPeriod: document.getElementById('instMaPeriod')?.value ?? '5',
+        };
+        localStorage.setItem('dashboard_ui_view_state_v1', JSON.stringify(snapshot));
+        if (state.klineData && state.klineData.length) {
+          localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, state.klineData.length - state.viewEndIndex)));
+        }
+      } catch (_e) {}
+    }
+
+    function applySavedUiViewStatePreLoad() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('dashboard_ui_view_state_v1') || 'null');
+        if (!saved || typeof saved !== 'object') return;
+        state.paramDrawerOpen = Boolean(saved.paramDrawerOpen);
+        document.getElementById('indicatorParamDrawer')?.classList.toggle('hidden', !state.paramDrawerOpen);
+        const pArr = document.getElementById('paramDrawerArrow');
+        if (pArr) pArr.textContent = state.paramDrawerOpen ? '▲' : '▼';
+
+        state.flagshipDrawerOpen = Boolean(saved.flagshipDrawerOpen);
+        document.getElementById('flagshipDrawer')?.classList.toggle('hidden', !state.flagshipDrawerOpen);
+        const fArr = document.getElementById('flagshipDrawerArrow');
+        if (fArr) fArr.textContent = state.flagshipDrawerOpen ? '▲' : '▼';
+
+        state.drawDrawerOpen = Boolean(saved.drawDrawerOpen);
+        document.getElementById('drawToolbarDrawer')?.classList.toggle('hidden', !state.drawDrawerOpen);
+        const dArr = document.getElementById('drawToolbarArrow');
+        if (dArr) dArr.textContent = state.drawDrawerOpen ? '▲' : '▼';
+
+        if (saved.drawColor) state.drawColor = saved.drawColor;
+        if (saved.drawLineWidth) state.drawLineWidth = Number(saved.drawLineWidth) || 2;
+        if (saved.drawShapeSize) state.drawShapeSize = Number(saved.drawShapeSize) || 18;
+        const cInp = document.getElementById('drawColorInput');
+        const wInp = document.getElementById('drawWidthInput');
+        const sInp = document.getElementById('drawSizeInput');
+        if (cInp) cInp.value = state.drawColor;
+        if (wInp) wInp.value = state.drawLineWidth;
+        if (sInp) sInp.value = state.drawShapeSize;
+        if (saved.drawTool) setDrawTool(saved.drawTool);
+
+        if (saved.crosshairEnabled !== undefined) state.crosshairEnabled = Boolean(saved.crosshairEnabled);
+        state.crosshairLocked = Boolean(saved.crosshairLocked);
+        state.crosshairAnchor = saved.crosshairAnchor || null;
+        const chBadge = document.getElementById('crosshairStatusBadge');
+        if (chBadge) {
+          chBadge.textContent = state.crosshairEnabled ? '十字游標: 開 (雙擊切換)' : '十字游標: 關 (雙擊切換)';
+          chBadge.className = state.crosshairEnabled
+            ? 'hidden md:inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px]'
+            : 'hidden md:inline-flex items-center px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]';
+        }
+
+        if (typeof saved.selectedXqGroupIdx === 'number') state.selectedXqGroupIdx = saved.selectedXqGroupIdx;
+        if (saved.specialQuoteTab) state.specialQuoteTab = saved.specialQuoteTab;
+        if (saved.instVisible && typeof saved.instVisible === 'object') {
+          state.instVisible = { ...state.instVisible, ...saved.instVisible };
+          ['foreign', 'trust', 'dealer'].forEach(k => {
+            const btn = document.getElementById(`leg-inst-${k}`);
+            if (btn) btn.classList.toggle('opacity-40', !state.instVisible[k]);
+          });
+        }
+        const instMaChk = document.getElementById('instMaEnabled');
+        const instMaPer = document.getElementById('instMaPeriod');
+        if (instMaChk && saved.instMaEnabled !== undefined) instMaChk.checked = Boolean(saved.instMaEnabled);
+        if (instMaPer && saved.instMaPeriod) instMaPer.value = String(saved.instMaPeriod);
+      } catch (_e) {}
+    }
+
+    window.addEventListener('beforeunload', saveUiViewState);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveUiViewState();
+    });
+
     window.onload = async function() {
       applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
       renderFlagshipDrawerUI();
+      applySavedUiViewStatePreLoad();
       Object.keys(state.tfConfigs).forEach(tf => {
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
         if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}分`;
@@ -6548,6 +6637,12 @@
       await resolveSmartBridgeUrl();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
+      const minEnd = state.visibleCount;
+      const maxEnd = state.klineData.length;
+      const sliderEl = document.getElementById('timeSlider');
+      if (sliderEl && maxEnd > minEnd) {
+        sliderEl.value = Math.round(((state.viewEndIndex - minEnd) / (maxEnd - minEnd)) * 100);
+      }
       updateHeaderAndSidePanels();
       switchChartMode(state.chartMode);
       renderAllCharts();
