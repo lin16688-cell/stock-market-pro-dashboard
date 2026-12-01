@@ -261,6 +261,8 @@ class LiveQuoteStore:
         self.intraday_date: dict[str, str] = {}
         self.cum_pv: dict[str, float] = {}
         self.last_total_vol: dict[str, float] = {}
+        self._last_intraday_save_ts: float = 0.0
+        self._load_today_intraday_cache()
         self.status: dict[str, Any] = {
             "ddeConnected": False,
             "ddeService": None,
@@ -272,6 +274,45 @@ class LiveQuoteStore:
             "updatedAt": None,
         }
         self.subscribers: set[threading.Condition] = set()
+
+    def _today_cache_path(self) -> Path:
+        ON_DEMAND_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y%m%d")
+        return ON_DEMAND_CACHE_DIR / f"intraday_{today}.json"
+
+    def _load_today_intraday_cache(self) -> None:
+        p = self._today_cache_path()
+        if not p.exists():
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data.get("intraday"), dict):
+                self.intraday.update(data["intraday"])
+            if isinstance(data.get("intraday_date"), dict):
+                self.intraday_date.update(data["intraday_date"])
+            if isinstance(data.get("cum_pv"), dict):
+                self.cum_pv.update(data["cum_pv"])
+            if isinstance(data.get("last_total_vol"), dict):
+                self.last_total_vol.update(data["last_total_vol"])
+        except Exception:
+            pass
+
+    def _maybe_save_today_intraday_cache(self) -> None:
+        now = time.monotonic()
+        if now - self._last_intraday_save_ts < 15.0:
+            return
+        self._last_intraday_save_ts = now
+        try:
+            p = self._today_cache_path()
+            payload = {
+                "intraday": self.intraday,
+                "intraday_date": self.intraday_date,
+                "cum_pv": self.cum_pv,
+                "last_total_vol": self.last_total_vol,
+            }
+            p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
 
     def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
         if market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
@@ -360,6 +401,7 @@ class LiveQuoteStore:
             )
             if len(series) > 300:
                 del series[0]
+        self._maybe_save_today_intraday_cache()
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -403,8 +445,8 @@ def _is_market_open_tw() -> bool:
     return False
 
 
-def fetch_taifex_intraday_kline(interval_min: int = 5) -> list[dict[str, Any]]:
-    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session) for front-month TXF."""
+def fetch_taifex_intraday_kline(interval_min: int = 5, spot_only: bool = False) -> list[dict[str, Any]]:
+    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session for TXF, or TXF-S for TAIEX)."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     hhmm_now = now.hour * 100 + now.minute
@@ -412,6 +454,43 @@ def fetch_taifex_intraday_kline(interval_min: int = 5) -> list[dict[str, Any]]:
     trade_date = _last_trading_date_str()
     m_step = max(1, int(interval_min or 5))
     buckets: dict[tuple[int, str], dict[str, Any]] = {}
+
+    if spot_only:
+        try:
+            req2 = urllib.request.Request(
+                "https://mis.taifex.com.tw/futures/api/getChartData1M",
+                data=json.dumps({"SymbolID": "TXF-S"}).encode("utf-8"),
+                headers=headers,
+            )
+            d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=5).read().decode("utf-8", "replace"))
+            for row in d2.get("RtData", {}).get("Ticks", []):
+                if len(row) < 5:
+                    continue
+                t_str = str(row[0]).zfill(6)
+                hh, mm = int(t_str[:2]), int(t_str[2:4])
+                if not ("09:00" <= f"{hh:02d}:{mm:02d}" <= "13:35"):
+                    continue
+                tot = hh * 60 + mm
+                slot = (tot // m_step) * m_step
+                bh, bm = divmod(slot, 60)
+                key_str = f"{trade_date} {bh:02d}:{bm:02d}"
+                o, h, l, c = float(row[1]), float(row[2]), float(row[3]), float(row[4])
+                v = int(float(row[5] or 0)) if len(row) > 5 else 0
+                bkey = (slot, key_str)
+                if bkey not in buckets:
+                    buckets[bkey] = {"date": key_str, "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}", "open": o, "high": h, "low": l, "close": c, "volume": v}
+                else:
+                    bk = buckets[bkey]
+                    bk["high"] = max(bk["high"], h)
+                    bk["low"] = min(bk["low"], l)
+                    bk["close"] = c
+                    bk["volume"] += v
+            bars = [buckets[k] for k in sorted(buckets.keys())]
+            for idx, b in enumerate(bars):
+                b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
+            return bars
+        except Exception:
+            return []
 
     for mkt_type in ("0", "1"):
         sym_id = None
@@ -968,6 +1047,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     bars = fetch_taifex_intraday_kline(interval_min=interval_min)
                 else:
                     bars = fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
+                    if code.upper() in {"TAIEX", "^TWII"}:
+                        spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_only=True)
+                        if spot_bars:
+                            by_d = {b["date"]: b for b in bars}
+                            for sb in spot_bars:
+                                by_d[sb["date"]] = sb
+                            bars = [by_d[k] for k in sorted(by_d.keys())]
+                            for idx, b in enumerate(bars):
+                                b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
                 # 將本機 XQ DDE 即時記錄的今日分時合併補齊至最新分鐘，消除 Yahoo 延遲造成的漏 K 棒
                 ticks = self.store.intraday_for(code)
                 if ticks:
