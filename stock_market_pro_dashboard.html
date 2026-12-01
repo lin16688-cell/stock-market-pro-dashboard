@@ -2666,6 +2666,24 @@
       computeSeriesIndicators(state.intradayData);
     }
 
+    function getAdjustedDailySeries() {
+      const raw = state.rawDailyKlineData || [];
+      if (!raw.length) return [];
+      const slice = raw.length > 1800 ? raw.slice(-1800) : raw;
+      const isAdj = state.priceAdjustMode === 'adj';
+      return slice.map(b => ({
+        date: b.date,
+        shortDate: b.shortDate || String(b.date || '').slice(5),
+        open: isAdj ? (b.adjOpen ?? b.open) : b.open,
+        high: isAdj ? (b.adjHigh ?? b.high) : b.high,
+        low: isAdj ? (b.adjLow ?? b.low) : b.low,
+        close: isAdj ? (b.adjClose ?? b.close) : b.close,
+        prevClose: isAdj ? (b.adjPrevClose ?? b.prevClose) : b.prevClose,
+        volume: b.volume || 0,
+        maValues: [null, null, null, null],
+      }));
+    }
+
     function computeSingleSubSlot(targetArr, slot, sIdx) {
       if (!targetArr || !targetArr.length) return;
       if (slot.type === 'vol') {
