@@ -2662,7 +2662,7 @@
           if (!state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 600) {
             state._lastLiveIndTs = nowTs;
             const tailStart = Math.max(0, state.klineData.length - 400);
-            computeSeriesIndicators(state.klineData.slice(tailStart));
+            computeSeriesIndicators(state.klineData.slice(tailStart), true);
             if (state.flagshipCfg?.enableSystem) computeFlagshipIndicators(state.klineData);
           }
         }
@@ -2787,7 +2787,7 @@
       }
     }
 
-    function computeSeriesIndicators(arr) {
+    function computeSeriesIndicators(arr, isMainSeries = (arr === state.klineData)) {
       if (!arr || !arr.length) return;
 
       for (let i = 0; i < arr.length; i++) {
@@ -2809,7 +2809,7 @@
       state.subSlots.forEach((slot, sIdx) => {
         if (slot.enabled === false) return;
         const tfLvl = slot.tfLevel || 'auto';
-        const isMainKline = arr === state.klineData;
+        const isMainKline = Boolean(isMainSeries);
         if (!isMainKline || tfLvl === 'auto' || tfLvl === state.klineTimeframe || !state.rawDailyKlineData.length) {
           computeSingleSubSlot(arr, slot, sIdx);
           return;
