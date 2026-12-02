@@ -98,29 +98,29 @@
     <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
       
       <!-- 左側：個股選單、即時報價與模式切換 -->
-      <div class="flex flex-wrap items-center gap-3 sm:gap-5">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-sm">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
             TW
           </div>
           <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-base sm:text-lg rounded-md px-2 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[180px]">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-sm sm:text-base rounded-md px-1.5 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[165px]">
                 <option value="2330">2330 台積電</option>
                 <option value="2317">2317 鴻海</option>
                 <option value="2454">2454 聯發科</option>
               </select>
               <div class="relative">
-                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-40 sm:w-52 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:border-terminal-accent" />
+                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-32 sm:w-44 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-[11px] rounded-md px-2 py-1 focus:outline-none focus:border-terminal-accent" />
                 <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
               </div>
               <!-- 我的關注擴充卡片 -->
               <div id="watchlistCardWrap" class="relative">
-                <button id="watchlistToggleBtn" type="button" onclick="toggleWatchlistPanel()" title="展開/收合「我的關注」清單（在股號/名稱按滑鼠右鍵可加入）" class="flex items-center gap-1.5 bg-terminal-bg/95 hover:bg-slate-800/90 border border-amber-500/40 rounded-md px-2.5 py-1 text-xs transition-colors cursor-pointer">
+                <button id="watchlistToggleBtn" type="button" onclick="toggleWatchlistPanel()" title="展開/收合「我的關注」清單（在股號/名稱按滑鼠右鍵可加入）" class="flex items-center gap-1 bg-terminal-bg/95 hover:bg-slate-800/90 border border-amber-500/40 rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer">
                   <span class="text-amber-400">★</span>
-                  <span class="font-semibold text-slate-200">我的關注</span>
-                  <span id="watchlistCountBadge" class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
-                  <span class="text-[10px] text-terminal-muted">▼</span>
+                  <span class="font-semibold text-slate-200">關注</span>
+                  <span id="watchlistCountBadge" class="px-1 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
+                  <span class="text-[9px] text-terminal-muted">▼</span>
                 </button>
                 <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-1.5rem)] bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
                   <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2">
@@ -155,30 +155,30 @@
           </div>
         </div>
 
-        <div class="hidden sm:block h-8 w-px bg-terminal-border"></div>
+        <div class="hidden sm:block h-7 w-px bg-terminal-border"></div>
 
         <!-- 即時成交價與漲跌幅 (台股紅漲綠跌) -->
-        <div class="flex items-baseline gap-3">
-          <span id="hdrPrice" class="font-mono text-2xl sm:text-3xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
-          <div class="flex flex-col font-mono text-xs sm:text-sm font-semibold tabular-nums">
+        <div class="flex items-baseline gap-2">
+          <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
+          <div class="flex flex-col font-mono text-[11px] font-semibold tabular-nums leading-tight">
             <span id="hdrChange" class="text-terminal-up flex items-center gap-0.5">▲ +25.0</span>
             <span id="hdrChangePct" class="text-terminal-up">(+2.40%)</span>
           </div>
         </div>
 
         <!-- 圖表模式切換按鈕 (即時走勢 vs 1年日K線) -->
-        <div class="flex items-center bg-terminal-bg p-1 rounded-lg border border-terminal-border ml-auto sm:ml-2">
-          <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white">
-            即時走勢圖
+        <div class="flex items-center bg-terminal-bg p-0.5 rounded-lg border border-terminal-border ml-auto sm:ml-1 shrink-0">
+          <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap">
+            即時走勢
           </button>
-          <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow">
-            日K線圖 (1年)
+          <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap">
+            日K線圖
           </button>
         </div>
       </div>
 
       <!-- 右側：開高低收、成交量、成交值、本益比、殖利率 -->
-      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-3.5 bg-terminal-bg/70 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 text-xs tabular-nums">
+      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2.5 bg-terminal-bg/70 px-2.5 py-1 rounded-lg border border-terminal-border/80 text-[11px] tabular-nums shrink-0">
         <div>
           <div class="text-terminal-muted text-[11px]">開盤</div>
           <div id="hdrOpen" class="font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
@@ -223,78 +223,78 @@
     <section id="leftChartSection" style="flex: 0 0 66.7%;" class="desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部 XQ 風雙列圖表資訊與週期工具列 -->
-      <div class="px-2.5 py-1.5 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-2">
+      <div class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
         <!-- 左側：日期＋星期幾框 (隨十字游標即時連動) -->
-        <div id="xqDateWeekdayBox" class="bg-[#080b11] border border-terminal-border/90 rounded-md px-2.5 py-1 flex items-center justify-center shrink-0 min-w-[132px] sm:min-w-[146px] font-mono text-sm sm:text-[15px] font-bold text-white tracking-tight tabular-nums select-none">
+        <div id="xqDateWeekdayBox" class="bg-[#080b11] border border-terminal-border/90 rounded-md px-2 py-1 flex items-center justify-center shrink-0 min-w-[116px] sm:min-w-[126px] font-mono text-xs sm:text-sm font-bold text-white tracking-tight tabular-nums select-none whitespace-nowrap">
           --/--/--(-)
         </div>
 
         <!-- 右側雙列區：上排商品/週期/日期/開高低收量漲跌；下排分段週期鈕＋圖表操作按鈕 -->
         <div class="flex-1 min-w-0 flex flex-col justify-between gap-1">
           <!-- 第一列 -->
-          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs font-mono tabular-nums">
-            <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-tight">
+          <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums">
+            <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
               <span class="text-slate-400">載入K線資訊中...</span>
             </div>
-            <span id="chartTitleBadge" class="text-[11px] font-medium text-slate-300 flex items-center gap-1.5 shrink-0">
+            <span id="chartTitleBadge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
               <span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>
-              日線圖
+              日線
             </span>
           </div>
 
           <!-- 第二列 -->
-          <div class="flex flex-wrap items-center justify-between gap-1.5">
-            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <div class="flex flex-wrap items-center gap-1 text-[11px]">
               <!-- 分段式週期切換列 (1~60分 / 日 / 週 / 月) -->
               <div id="klineTimeframeControls" class="inline-flex flex-wrap items-center divide-x divide-terminal-border/80 bg-[#080b11] rounded border border-terminal-border overflow-hidden">
-                <button onclick="setKlineTimeframe('1m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1m" title="1分線">1</button>
-                <button onclick="setKlineTimeframe('3m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="3m" title="3分線">3</button>
-                <button onclick="setKlineTimeframe('5m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="5m" title="5分線">5</button>
-                <button onclick="setKlineTimeframe('10m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="10m" title="10分線">10</button>
-                <button onclick="setKlineTimeframe('15m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="15m" title="15分線">15</button>
-                <button onclick="setKlineTimeframe('30m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="30m" title="30分線">30</button>
-                <button onclick="setKlineTimeframe('60m')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="60m" title="60分線">60</button>
-                <button onclick="setKlineTimeframe('1D')" class="tf-btn px-2 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors" data-tf="1D" title="日線圖">日</button>
-                <button onclick="setKlineTimeframe('1W')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1W" title="週線圖">週</button>
-                <button onclick="setKlineTimeframe('1M')" class="tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1M" title="月線圖">月</button>
+                <button onclick="setKlineTimeframe('1m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1m" title="1分線">1</button>
+                <button onclick="setKlineTimeframe('3m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="3m" title="3分線">3</button>
+                <button onclick="setKlineTimeframe('5m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="5m" title="5分線">5</button>
+                <button onclick="setKlineTimeframe('10m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="10m" title="10分線">10</button>
+                <button onclick="setKlineTimeframe('15m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="15m" title="15分線">15</button>
+                <button onclick="setKlineTimeframe('30m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="30m" title="30分線">30</button>
+                <button onclick="setKlineTimeframe('60m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="60m" title="60分線">60</button>
+                <button onclick="setKlineTimeframe('1D')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors" data-tf="1D" title="日線圖">日</button>
+                <button onclick="setKlineTimeframe('1W')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1W" title="週線圖">週</button>
+                <button onclick="setKlineTimeframe('1M')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1M" title="月線圖">月</button>
               </div>
               <!-- 原始值 / 還原值 切換 -->
               <div id="priceAdjustControls" class="flex items-center gap-0.5 bg-[#080b11] p-0.5 rounded border border-terminal-border">
-                <button onclick="setPriceAdjustMode('raw')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium" data-adj="raw" title="未還原除權息之原始價格">原始值</button>
-                <button onclick="setPriceAdjustMode('adj')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-adj="adj" title="依真實還原收盤價等比調整之還原權息價格">還原值</button>
+                <button onclick="setPriceAdjustMode('raw')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium" data-adj="raw" title="未還原除權息之原始價格">原始</button>
+                <button onclick="setPriceAdjustMode('adj')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-adj="adj" title="依真實還原收盤價等比調整之還原權息價格">還原</button>
               </div>
               <!-- 區間快捷鍵 -->
               <div id="klineRangeControls" class="flex items-center gap-0.5">
-                <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60">60根</button>
-                <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120">120根</button>
-                <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240">240根</button>
-                <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="0">全部</button>
+                <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60" title="顯示 60 根 K 棒">60</button>
+                <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120" title="顯示 120 根 K 棒">120</button>
+                <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240" title="顯示 240 根 K 棒">240</button>
+                <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="0" title="顯示全部歷史資料">全部</button>
               </div>
-              <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none" title="在 K 線圖上左鍵連點兩下也可切換">
-                十字游標: 開 (雙擊切換)
+              <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none whitespace-nowrap" title="在 K 線圖上左鍵連點兩下也可切換十字游標">
+                十字:開
               </span>
             </div>
 
             <!-- 右上角：畫線工具 + 主圖旗艦指標 + 均線與副圖參數設定按鈕 + 重置按鈕 -->
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button id="toggleDrawToolbarBtn" onclick="toggleDrawToolbar()" class="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
-                <span>✎ 畫線工具</span>
-                <span id="drawToolbarArrow" class="text-[10px]">▼</span>
+            <div class="flex flex-wrap items-center gap-1">
+              <button id="toggleDrawToolbarBtn" onclick="toggleDrawToolbar()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all whitespace-nowrap" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
+                <span>✎畫線</span>
+                <span id="drawToolbarArrow" class="text-[9px]">▼</span>
               </button>
-              <button id="toggleFlagshipBtn" onclick="toggleFlagshipDrawer()" class="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
-                <span>主圖旗艦指標</span>
-                <span id="flagshipDrawerArrow" class="text-[10px]">▼</span>
+              <button id="toggleFlagshipBtn" onclick="toggleFlagshipDrawer()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all whitespace-nowrap" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
+                <span>旗艦指標</span>
+                <span id="flagshipDrawerArrow" class="text-[9px]">▼</span>
               </button>
-              <button id="toggleParamPanelBtn" onclick="toggleParamDrawer()" class="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
-                <span>均線與副圖參數設定</span>
-                <span id="paramDrawerArrow" class="text-[10px]">▼</span>
+              <button id="toggleParamPanelBtn" onclick="toggleParamDrawer()" class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all whitespace-nowrap" title="均線與副圖參數設定">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+                <span>均線/副圖</span>
+                <span id="paramDrawerArrow" class="text-[9px]">▼</span>
               </button>
               <div id="resetPresetWrap" class="relative inline-flex items-center">
-                <button type="button" id="resetDefaultBtn" onclick="resetAllIndicatorParams()" class="px-2 py-0.5 rounded-l text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all" title="還原所有均線、主圖旗艦指標與副圖預設參數">
-                  恢復預設參數
+                <button type="button" id="resetDefaultBtn" onclick="resetAllIndicatorParams()" class="px-1.5 py-0.5 rounded-l text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all whitespace-nowrap" title="還原所有均線、主圖旗艦指標與副圖預設參數">
+                  重設預設
                 </button>
-                <button type="button" id="resetPresetMenuToggle" onclick="toggleResetPresetMenu(event)" class="px-1.5 py-0.5 rounded-r text-[10px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-l-0 border-terminal-border transition-all" title="展開預設參數選項">
+                <button type="button" id="resetPresetMenuToggle" onclick="toggleResetPresetMenu(event)" class="px-1 py-0.5 rounded-r text-[9px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-l-0 border-terminal-border transition-all" title="展開預設參數選項">
                   ▼
                 </button>
                 <div id="resetPresetMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 py-1 text-xs">
@@ -2854,8 +2854,8 @@
       document.querySelectorAll('#klineTimeframeControls .tf-btn').forEach(btn => {
         const active = btn.dataset.tf === tf;
         btn.className = active
-          ? 'tf-btn px-2 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors'
-          : 'tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors';
+          ? 'tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors'
+          : 'tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors';
       });
       renderTimeframeConfigUI();
       await applyKlineTimeframe();
@@ -2975,10 +2975,10 @@
       if (!badge) return;
       if (state.chartMode === 'kline') {
         const total = state.klineData.length;
-        const adjTag = state.priceAdjustMode === 'adj' ? '還原值' : '原始值';
-        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>${adjTag} · ${state.visibleCount}/${total}筆`;
+        const adjTag = state.priceAdjustMode === 'adj' ? '還原' : '原始';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>${adjTag} ${state.visibleCount}/${total}`;
       } else {
-        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>即時走勢 (09:00-13:30)`;
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>即時走勢`;
       }
     }
 
@@ -4212,7 +4212,7 @@
         const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
 
         hdrPrice.textContent = fmtNum(curPrice, 1);
-        hdrPrice.className = `font-mono text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${colorClass}`;
+        hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight ${colorClass}`;
         hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, 1)}`;
         hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
         hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
@@ -6230,14 +6230,14 @@
       const scrollBar = document.getElementById('scrollControlBar');
 
       if (mode === 'kline') {
-        btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
-        btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
+        btnKline.className = 'px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap';
+        btnIntraday.className = 'px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap';
         updateChartTitleBadge();
         rangeControls.classList.remove('opacity-40', 'pointer-events-none');
         scrollBar.classList.remove('opacity-40', 'pointer-events-none');
       } else {
-        btnIntraday.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all bg-terminal-accent text-white shadow';
-        btnKline.className = 'px-3 py-1.5 rounded-md text-xs font-medium transition-all text-terminal-muted hover:text-white';
+        btnIntraday.className = 'px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap';
+        btnKline.className = 'px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap';
         updateChartTitleBadge();
         rangeControls.classList.add('opacity-40', 'pointer-events-none');
         scrollBar.classList.add('opacity-40', 'pointer-events-none');
@@ -6283,14 +6283,14 @@
       const badge = document.getElementById('crosshairStatusBadge');
       const tooltip = document.getElementById('crosshairTooltip');
       if (state.crosshairEnabled) {
-        badge.className = 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none';
-        badge.textContent = '十字游標: 開 (雙擊切換)';
+        badge.className = 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none whitespace-nowrap';
+        badge.textContent = '十字:開';
         if (clientX !== null) {
           document.getElementById('financialCanvas').dispatchEvent(new MouseEvent('mousemove', { clientX }));
         }
       } else {
-        badge.className = 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none';
-        badge.textContent = '十字游標: 關 (雙擊切換)';
+        badge.className = 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none whitespace-nowrap';
+        badge.textContent = '十字:關';
         state.hoverIndex = null;
         tooltip.classList.add('hidden');
         renderMainFinancialChart();
@@ -7749,10 +7749,10 @@
         state.crosshairAnchor = saved.crosshairAnchor || null;
         const chBadge = document.getElementById('crosshairStatusBadge');
         if (chBadge) {
-          chBadge.textContent = state.crosshairEnabled ? '十字游標: 開 (雙擊切換)' : '十字游標: 關 (雙擊切換)';
+          chBadge.textContent = state.crosshairEnabled ? '十字:開' : '十字:關';
           chBadge.className = state.crosshairEnabled
-            ? 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 select-none'
-            : 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none';
+            ? 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 select-none whitespace-nowrap'
+            : 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none whitespace-nowrap';
         }
 
         if (typeof saved.selectedXqGroupIdx === 'number') state.selectedXqGroupIdx = saved.selectedXqGroupIdx;
@@ -7801,8 +7801,8 @@
         if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}`;
         if (btn) {
           btn.className = tf === state.klineTimeframe
-            ? 'tf-btn px-2 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors'
-            : 'tf-btn px-2 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors';
+            ? 'tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors'
+            : 'tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors';
         }
       });
       document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
