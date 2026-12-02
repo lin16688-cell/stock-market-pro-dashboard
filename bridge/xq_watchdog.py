@@ -71,17 +71,28 @@ def is_xq_running() -> tuple[bool, bool]:
 
 
 def launch_bridge(elevated: bool) -> None:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        res = subprocess.run(
+            ["schtasks", "/Run", "/TN", r"\XQ_Stock_Bridge"],
+            capture_output=True,
+            text=True,
+            creationflags=flags,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            return
+    except Exception:
+        pass
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    exe = str(pyw if pyw.exists() else sys.executable)
+    script = str(BRIDGE_DIR / "xq_bridge.py")
     if elevated:
-        # Request elevation to match elevated XQ process
         ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", str(BAT_PATH), None, str(BRIDGE_DIR), 7
+            None, "runas", exe, f'"{script}"', str(BRIDGE_DIR), 0
         )
     else:
-        subprocess.Popen(
-            ["cmd", "/c", "start", "/min", "", str(BAT_PATH)],
-            cwd=str(BRIDGE_DIR),
-            shell=False,
-        )
+        subprocess.Popen([exe, script], cwd=str(BRIDGE_DIR), creationflags=flags)
 
 
 def main() -> None:
