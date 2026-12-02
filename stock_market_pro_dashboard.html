@@ -4398,9 +4398,20 @@
 
       const subSlots = [null, null, null];
       const splitYs = [];
+      const splitList = [];
+      const sectionRatioIndices = [0, ...enabledIndices.map(i => i + 1)];
       let curTop = mainTop + mainH + gap;
+      let cumW = 0;
       enabledIndices.forEach((slotIdx, pos) => {
-        splitYs.push(curTop - gap / 2);
+        const sy = curTop - gap / 2;
+        splitYs.push(sy);
+        splitList.push({
+          y: sy,
+          topRatioIdx: sectionRatioIndices[pos],
+          botRatioIdx: sectionRatioIndices[pos + 1],
+          cumWeightBefore: cumW,
+        });
+        cumW += activeWeights[pos];
         const isLast = pos === enabledIndices.length - 1;
         const h = isLast
           ? Math.max(16, usableH - curTop - 2)
@@ -4409,6 +4420,7 @@
         curTop += h + gap;
       });
       state.chartSplitYs = splitYs;
+      state.chartSplitMeta = { top: mainTop, totalH: totalPlotH, rSum, splits: splitList };
 
       const stepX = plotW / data.length;
       const getX = (i) => padLeft + (i + 0.5) * stepX;
@@ -6331,19 +6343,21 @@
       });
       window.addEventListener('mousemove', (e) => {
         if (state.activeChartSplitter === null) return;
-        const rect = mainCanvas.getBoundingClientRect();
-        const usableH = Math.max(180, rect.height - 22);
-        const relY = e.clientY - rect.top;
-        const ratios = [...state.layoutRatios.chartHeights];
+        const meta = state.chartSplitMeta;
         const idx = state.activeChartSplitter;
-        const minTop = idx === 0 ? 0.22 : 0.08;
-        const minBot = 0.08;
-        const cumBefore = ratios.slice(0, idx).reduce((a, b) => a + b, 0);
-        const pairSum = ratios[idx] + ratios[idx + 1];
-        const targetRatio = (relY / usableH) - cumBefore;
-        const clampedTop = Math.max(minTop, Math.min(pairSum - minBot, targetRatio));
-        ratios[idx] = Number(clampedTop.toFixed(4));
-        ratios[idx + 1] = Number((pairSum - clampedTop).toFixed(4));
+        const split = meta?.splits?.[idx];
+        if (!meta || !split) return;
+        const rect = mainCanvas.getBoundingClientRect();
+        const relY = e.clientY - rect.top;
+        const ratios = [...(state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17])];
+        const pairSum = (ratios[split.topRatioIdx] || 0.16) + (ratios[split.botRatioIdx] || 0.16);
+        const frac = (relY - meta.top) / Math.max(1, meta.totalH);
+        const targetTopWeight = frac * meta.rSum - split.cumWeightBefore;
+        const minTop = split.topRatioIdx === 0 ? meta.rSum * 0.18 : meta.rSum * 0.07;
+        const minBot = meta.rSum * 0.07;
+        const clampedTop = Math.max(minTop, Math.min(pairSum - minBot, targetTopWeight));
+        ratios[split.topRatioIdx] = Number(clampedTop.toFixed(4));
+        ratios[split.botRatioIdx] = Number((pairSum - clampedTop).toFixed(4));
         state.layoutRatios.chartHeights = ratios;
         renderMainFinancialChart();
       });
@@ -6361,7 +6375,7 @@
         const relY = e.clientY - rect.top;
         let hitSplitter = null;
         for (let i = 0; i < (state.chartSplitYs || []).length; i++) {
-          if (Math.abs(relY - state.chartSplitYs[i]) <= 6) {
+          if (Math.abs(relY - state.chartSplitYs[i]) <= 8) {
             hitSplitter = i;
             break;
           }
