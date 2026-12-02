@@ -3763,10 +3763,28 @@
         }
       }
 
-      // 2. 同步更新原始日線與當前檢視週期的 K 棒（日/周/月 vs 分線分別處理）
+      // 2. 同步更新原始日線與當前檢視週期的 K 棒（日/周/月 vs 分線分別處理；未開盤或盤前重複快照不得提前新增明日 K 棒）
       if (quote.date && quote.price !== null) {
         const qDateObj = new Date(quote.date.replace(/\//g, '-') + 'T00:00:00');
         const isWeekday = qDateObj.getDay() >= 1 && qDateObj.getDay() <= 5;
+        const twNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+        const twDateStr = `${twNow.getFullYear()}/${String(twNow.getMonth() + 1).padStart(2, '0')}/${String(twNow.getDate()).padStart(2, '0')}`;
+        const twHHMM = `${String(twNow.getHours()).padStart(2, '0')}:${String(twNow.getMinutes()).padStart(2, '0')}`;
+        const marketOpenedForNewBar = isGlobalQuote
+          ? true
+          : (isFutQuote
+            ? (quote.date < twDateStr || (quote.date === twDateStr && (twHHMM <= '05:05' || twHHMM >= '08:45')))
+            : (quote.date < twDateStr || (quote.date === twDateStr && twHHMM >= '09:00')));
+        const rawLastForDup = state.rawDailyKlineData.length ? state.rawDailyKlineData[state.rawDailyKlineData.length - 1] : null;
+        const isSameOhlcvAsLast = Boolean(
+          rawLastForDup &&
+          Number(quote.open || quote.price) === Number(rawLastForDup.open) &&
+          Number(quote.high || quote.price) === Number(rawLastForDup.high) &&
+          Number(quote.low || quote.price) === Number(rawLastForDup.low) &&
+          Number(quote.price) === Number(rawLastForDup.close) &&
+          Number(quote.volume || 0) === Number(rawLastForDup.volume || 0)
+        );
+        const canPushNewDailyBar = isWeekday && marketOpenedForNewBar && !isSameOhlcvAsLast && (isGlobalQuote || Number(quote.volume || 0) > 0);
         const tf = state.klineTimeframe || '1D';
 
         if (state.rawDailyKlineData.length) {
@@ -3776,7 +3794,7 @@
             rawLast.high = Math.max(rawLast.high, quote.high || quote.price);
             rawLast.low = Math.min(rawLast.low, quote.low || quote.price);
             if (quote.volume) rawLast.volume = quote.volume;
-          } else if (quote.date > rawLast.date && isWeekday) {
+          } else if (quote.date > rawLast.date && canPushNewDailyBar) {
             state.rawDailyKlineData.push({
               date: quote.date,
               shortDate: quote.date.slice(5),
@@ -3844,7 +3862,7 @@
               last.high = Math.max(last.high, quote.high || quote.price);
               last.low = Math.min(last.low, quote.low || quote.price);
               if (quote.volume && tf === '1D') last.volume = quote.volume;
-            } else if (quote.date > last.date && isWeekday) {
+            } else if (quote.date > last.date && canPushNewDailyBar) {
               state.klineData.push({
                 date: quote.date,
                 shortDate: quote.date.slice(5),

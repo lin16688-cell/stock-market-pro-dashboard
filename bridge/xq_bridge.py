@@ -503,12 +503,20 @@ def request_first_float(dde_client: Win32DDEClient, prefix: str, fields: list[st
     return None
 
 
-def _last_trading_date_str() -> str:
-    d = dt.date.today()
+def _last_trading_date_str(is_fut: bool = False) -> str:
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now = dt.datetime.now(tz_tw)
+    d = now.date()
+    hhmm = now.hour * 100 + now.minute
     if d.weekday() == 5:
         d -= dt.timedelta(days=1)
     elif d.weekday() == 6:
         d -= dt.timedelta(days=2)
+    elif (not is_fut and hhmm < 900) or (is_fut and 505 < hhmm < 845):
+        # 尚未開盤前（現貨 <09:00、期貨 05:05~08:45），報價仍屬前一交易日，避免凌晨提前多出一根未開盤 K 棒
+        d -= dt.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= dt.timedelta(days=1)
     return d.strftime("%Y/%m/%d")
 
 
@@ -864,7 +872,8 @@ def _poll_dde_once(
         return False, was_dde_connected
 
     fetched_any = False
-    trade_date = _last_trading_date_str()
+    cash_trade_date = _last_trading_date_str(is_fut=False)
+    fut_trade_date = _last_trading_date_str(is_fut=True)
     all_stocks = store.get_stocks()
     target_stocks = [s for s in all_stocks if s["code"] == store.focus_code][:1] if focus_only else all_stocks
     if not target_stocks:
@@ -905,6 +914,7 @@ def _poll_dde_once(
         bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
         ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
 
+        is_fut_item = mkt == "fut" or "*" in code or code.upper().startswith("FITX")
         q = {
             "code": code,
             "name": stock["name"],
@@ -917,8 +927,8 @@ def _poll_dde_once(
             "amount": amt_val,
             "bid": bid_val,
             "ask": ask_val,
-            "time": dt.datetime.now().strftime("%H:%M:%S"),
-            "date": trade_date,
+            "time": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S"),
+            "date": fut_trade_date if is_fut_item else cash_trade_date,
             "source": "xq_dde",
         }
         with store.lock:
