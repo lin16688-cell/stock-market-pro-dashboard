@@ -2752,10 +2752,11 @@
         })();
         const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
         const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
-        if (!payload || !payload.klineData || payload.meta?.historyVersion !== 'max_adj_v1' || isStaticStale) {
+        const expectedHistVer = isFut ? 'max_fut_v2' : 'max_adj_v1';
+        if (!payload || !payload.klineData || payload.meta?.historyVersion !== expectedHistVer || isStaticStale) {
           try {
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 3500);
+            const tid = setTimeout(() => ctrl.abort(), isFut ? 30000 : 8000);
             const resp = await fetch(bridgeHistUrl, { signal: ctrl.signal });
             clearTimeout(tid);
             if (resp.ok) {
@@ -3456,9 +3457,8 @@
     function getAdjustedDailySeries() {
       const raw = state.rawDailyKlineData || [];
       if (!raw.length) return [];
-      const slice = raw.length > 1800 ? raw.slice(-1800) : raw;
       const isAdj = state.priceAdjustMode === 'adj';
-      return slice.map(b => ({
+      return raw.map(b => ({
         date: b.date,
         shortDate: b.shortDate || String(b.date || '').slice(5),
         open: isAdj ? (b.adjOpen ?? b.open) : b.open,
@@ -3467,6 +3467,7 @@
         close: isAdj ? (b.adjClose ?? b.close) : b.close,
         prevClose: isAdj ? (b.adjPrevClose ?? b.prevClose) : b.prevClose,
         volume: b.volume || 0,
+        amount: b.amount || 0,
         maValues: [null, null, null, null],
       }));
     }

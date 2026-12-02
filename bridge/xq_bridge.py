@@ -1409,6 +1409,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             data_file = ROOT_DIR / "data" / f"{safe_code}.json"
             cache_file = ON_DEMAND_CACHE_DIR / f"{safe_code}.json"
             expected_date = _expected_latest_daily_date_str()
+            is_fut = market == "fut" or "*" in code or code.upper().startswith("FITX")
+            expected_hist_ver = "max_fut_v2" if is_fut else "max_adj_v1"
             stale_fallback = None
             with self._get_fetch_lock(code):
                 for fp in (cache_file, data_file):
@@ -1416,7 +1418,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         try:
                             p_obj = json.loads(fp.read_text(encoding="utf-8"))
                             kd = p_obj.get("klineData", [])
-                            if p_obj.get("meta", {}).get("historyVersion") == "max_adj_v1" and kd:
+                            if p_obj.get("meta", {}).get("historyVersion") == expected_hist_ver and kd:
                                 if str(kd[-1].get("date", "")) >= expected_date:
                                     self._send_json(p_obj)
                                     return

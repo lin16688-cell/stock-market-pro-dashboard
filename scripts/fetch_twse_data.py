@@ -861,14 +861,14 @@ def fetch_valuation_cached(code: str, market: str = "tse") -> dict[str, str]:
     return table.get(code, {})
 
 
-def fetch_taifex_tx_kline(days: int = 3650) -> list[dict[str, Any]]:
+def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
     """Fetch real Taiwan Index Futures (TX) near-month continuous daily OHLCV via FinMind."""
-    start = (dt.date.today() - dt.timedelta(days=days)).strftime("%Y-%m-%d")
+    start = "1998-07-21" if days <= 0 else (dt.date.today() - dt.timedelta(days=days)).strftime("%Y-%m-%d")
     url = (
         "https://api.finmindtrade.com/api/v4/data"
         f"?dataset=TaiwanFuturesDaily&data_id=TX&start_date={start}"
     )
-    payload = http_get_json(url, timeout=18)
+    payload = http_get_json(url, timeout=35)
     by_date_pos: dict[str, list[dict[str, Any]]] = {}
     by_date_all: dict[str, list[dict[str, Any]]] = {}
     for row in payload.get("data", []):
@@ -1034,7 +1034,7 @@ def fetch_single_stock(
                 "opMargin": [],
                 "netMargin": [],
                 "source": "TAIFEX / FinMind 真實期貨資料",
-                "historyVersion": "max_adj_v1",
+                "historyVersion": "max_fut_v2",
                 "updatedAt": now_iso,
             },
             "klineData": bars,
