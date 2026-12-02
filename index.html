@@ -909,14 +909,40 @@
       '1M':  { label: '月線',   minutes: 0,  defaultBars: 120 },
       '1W':  { label: '周線',   minutes: 0,  defaultBars: 120 },
       '1D':  { label: '日線',   minutes: 0,  defaultBars: 120 },
-      '60m': { label: '60分線', minutes: 60, defaultBars: 60 },
-      '30m': { label: '30分線', minutes: 30, defaultBars: 60 },
-      '15m': { label: '15分線', minutes: 15, defaultBars: 60 },
-      '10m': { label: '10分線', minutes: 10, defaultBars: 60 },
-      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 60 },
-      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 60 },
-      '1m':  { label: '1分線',  minutes: 1,  defaultBars: 60 },
+      '60m': { label: '60分線', minutes: 60, defaultBars: 240 },
+      '30m': { label: '30分線', minutes: 30, defaultBars: 240 },
+      '15m': { label: '15分線', minutes: 15, defaultBars: 240 },
+      '10m': { label: '10分線', minutes: 10, defaultBars: 240 },
+      '5m':  { label: '5分線',  minutes: 5,  defaultBars: 240 },
+      '3m':  { label: '3分線',  minutes: 3,  defaultBars: 240 },
+      '1m':  { label: '1分線',  minutes: 1,  defaultBars: 270 },
     };
+
+    function migrateMinuteDefaultBarsOnce(tfCfgObj) {
+      if (localStorage.getItem('kline_tf_min_expanded_v1') === '1') return false;
+      let changed = false;
+      ['1m', '3m', '5m', '10m', '15m', '30m', '60m'].forEach(k => {
+        if (tfCfgObj[k] && Number(tfCfgObj[k].defaultBars) === 60) {
+          tfCfgObj[k].defaultBars = DEFAULT_TF_CONFIGS[k].defaultBars;
+          changed = true;
+        }
+      });
+      try {
+        const vb = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || 'null');
+        if (vb && typeof vb === 'object') {
+          let vbChanged = false;
+          ['1m', '3m', '5m', '10m', '15m', '30m', '60m'].forEach(k => {
+            if (Number(vb[k]) === 60) {
+              vb[k] = DEFAULT_TF_CONFIGS[k].defaultBars;
+              vbChanged = true;
+            }
+          });
+          if (vbChanged) localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(vb));
+        }
+      } catch (_e) {}
+      localStorage.setItem('kline_tf_min_expanded_v1', '1');
+      return changed;
+    }
 
     const DEFAULT_PARAMS = {
       maConfigs: [
@@ -954,6 +980,7 @@
             Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
               merged[k] = { ...DEFAULT_TF_CONFIGS[k], ...(saved[k] || {}) };
             });
+            migrateMinuteDefaultBarsOnce(merged);
             return merged;
           }
         } catch (_e) {}
@@ -1088,6 +1115,7 @@
       'kline_tf_v1',
       'kline_price_adjust_v1',
       'kline_tf_configs_v3',
+      'kline_tf_min_expanded_v1',
       'last_crosshair_enabled_v1',
       'last_visible_bars_by_tf_v1',
       'last_view_end_offset_v1',
@@ -1176,6 +1204,7 @@
           Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
             state.tfConfigs[k] = { ...DEFAULT_TF_CONFIGS[k], ...(tfCfg[k] || {}) };
           });
+          migrateMinuteDefaultBarsOnce(state.tfConfigs);
         }
       } catch (_e) {}
       try {
@@ -1737,7 +1766,7 @@
           <span>預設顯示K棒數 (0=全部資料)</span>
           <input type="number" value="${cfg.defaultBars}" min="0" max="5000" onchange="updateTimeframeConfig('${tf}', 'defaultBars', this.value)" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
         </label>
-        <span class="text-[10px] text-terminal-muted">日/周/月線以原始資料庫完整長度聚合顯示，分線由本機 Bridge / 即時分時聚合</span>
+        <span class="text-[10px] text-terminal-muted">日/周/月線以完整歷史資料庫聚合；期指分線由 TAIFEX 歷史+即時逐筆聚合，ETF/個股分線由 Yahoo+本機歷史快取聚合</span>
       `;
     }
 
@@ -1749,7 +1778,9 @@
         cfg.label = `${cfg.minutes}分線`;
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
         if (btn) btn.textContent = `${cfg.minutes}`;
-        delete state.intradayKlineCache[`${state.currentStockId}_${tf}`];
+        Object.keys(state.intradayKlineCache).forEach(k => {
+          if (k.startsWith(`${state.currentStockId}_${tf}_`)) delete state.intradayKlineCache[k];
+        });
       } else if (field === 'defaultBars') {
         cfg.defaultBars = Math.max(0, Math.min(5000, parseInt(val, 10) || 0));
       }
@@ -3045,7 +3076,14 @@
           series = cachedEntry.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
         } else {
           const info = state.marketByCode[state.currentStockId] || {};
-          const market = info.market || 'tse';
+          const qInfo = state.liveQuotesMap[state.currentStockId] || {};
+          const sec = String(state.stockMeta?.sector || '');
+          const codeU = String(state.currentStockId || '').toUpperCase();
+          const market = (codeU.includes('*') || codeU.startsWith('FITX') || sec.includes('期貨'))
+            ? 'fut'
+            : ((['TAIEX', 'TPEX', '^TWII'].includes(codeU) || sec.includes('指數'))
+              ? 'idx'
+              : (sec.includes('上櫃') ? 'otc' : (info.market || qInfo.market || 'tse')));
           try {
             const resp = await fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(state.currentStockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store' });
             if (resp.ok) {
@@ -3121,7 +3159,7 @@
       try {
         const [intraResp, k1mResp] = await Promise.all([
           fetch(`${state.bridgeUrl}/api/intraday?code=${encodeURIComponent(stockId)}`, { cache: 'no-store' }).catch(() => null),
-          fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=1`, { cache: 'no-store' }).catch(() => null),
+          fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=1&today_only=1`, { cache: 'no-store' }).catch(() => null),
         ]);
         const liveTicks = (intraResp && intraResp.ok) ? ((await intraResp.json()).intraday || []) : [];
         const k1mBars = (k1mResp && k1mResp.ok) ? ((await k1mResp.json()).bars || []) : [];
@@ -5809,11 +5847,14 @@
 
         // 底部時間高亮框
         const lbl = state.chartMode === 'kline' ? activeItem.date : activeItem.time;
+        ctx.font = '10px "JetBrains Mono", monospace';
+        const lblW = Math.max(68, Math.ceil(ctx.measureText(lbl).width + 12));
+        const lblX = Math.max(padLeft, Math.min(padLeft + plotW - lblW, cx - lblW / 2));
         ctx.fillStyle = '#2962ff';
-        ctx.fillRect(cx - 34, usableH + 2, 68, 17);
+        ctx.fillRect(lblX, usableH + 2, lblW, 17);
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
-        ctx.fillText(lbl, cx, usableH + 14);
+        ctx.fillText(lbl, lblX + lblW / 2, usableH + 14);
 
         if (state.crosshairLocked) {
           const tt = document.getElementById('crosshairTooltip');

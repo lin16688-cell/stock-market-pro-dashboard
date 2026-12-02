@@ -643,28 +643,11 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     return bars
 
 
-def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int = 5) -> list[dict[str, Any]]:
-    """Fetch real intraday K-line bars from Yahoo Finance and aggregate if needed."""
-    if code.upper() in {"TAIEX", "^TWII"}:
-        y_sym = "^TWII"
-    else:
-        suffix = "TWO" if market == "otc" else "TW"
-        y_sym = f"{code}.{suffix}"
-    interval_min = max(1, int(interval_min))
-    if interval_min in {5, 15, 30, 60}:
-        y_int = f"{interval_min}m"
-        y_range = "1y" if interval_min == 60 else "60d"
-        agg_min = None
-    elif interval_min % 5 == 0:
-        y_int = "5m"
-        y_range = "60d"
-        agg_min = interval_min
-    else:
-        y_int = "1m"
-        y_range = "7d"
-        agg_min = interval_min
+_MINUTE_CACHE_LOCK = threading.Lock()
 
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?range={y_range}&interval={y_int}"
+
+def _fetch_yahoo_chart_raw(y_sym: str, query: str) -> list[dict[str, Any]]:
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?{query}"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -677,8 +660,7 @@ def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
 
-    tz_tw = dt.timezone(dt.timedelta(hours=8))
-    raw_bars: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for i, ts in enumerate(timestamps):
         o = opens[i] if i < len(opens) else None
         h = highs[i] if i < len(highs) else None
@@ -687,39 +669,137 @@ def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int
         v = volumes[i] if i < len(volumes) else 0
         if None in (ts, o, h, l, c):
             continue
-        dt_tw = dt.datetime.fromtimestamp(ts, tz_tw)
-        raw_bars.append({
-            "dt": dt_tw,
-            "open": round(float(o), 2),
-            "high": round(float(h), 2),
-            "low": round(float(l), 2),
-            "close": round(float(c), 2),
-            "volume": int(round(float(v or 0) / 1000.0)),
+        out.append({
+            "ts": int(ts),
+            "o": round(float(o), 2),
+            "h": round(float(h), 2),
+            "l": round(float(l), 2),
+            "c": round(float(c), 2),
+            "v": int(round(float(v or 0) / 1000.0)),
         })
+    return out
 
-    if not raw_bars:
+
+def fetch_yahoo_intraday_kline(
+    code: str,
+    market: str = "tse",
+    interval_min: int = 5,
+    today_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Fetch real intraday K-line bars from Yahoo Finance (max multi-day/year ranges + local rolling cache)."""
+    is_idx = code.upper() in {"TAIEX", "^TWII"}
+    if is_idx:
+        sym_candidates = ["^TWII"]
+    else:
+        primary_sfx = "TWO" if market == "otc" else "TW"
+        alt_sfx = "TW" if market == "otc" else "TWO"
+        sym_candidates = [f"{code}.{primary_sfx}", f"{code}.{alt_sfx}"]
+
+    interval_min = max(1, int(interval_min))
+    if interval_min >= 60 and interval_min % 60 == 0:
+        y_int = "60m"
+        y_range = "5d" if today_only else "730d"
+        agg_min = None if interval_min == 60 else interval_min
+    elif interval_min in {5, 15, 30}:
+        y_int = f"{interval_min}m"
+        y_range = "5d" if today_only else "60d"
+        agg_min = None
+    elif interval_min % 5 == 0:
+        y_int = "5m"
+        y_range = "5d" if today_only else "60d"
+        agg_min = interval_min
+    else:
+        y_int = "1m"
+        y_range = "2d" if today_only else "8d"
+        agg_min = None if interval_min == 1 else interval_min
+
+    fetched_map: dict[int, dict[str, Any]] = {}
+    used_sym = sym_candidates[0]
+    for cand_sym in sym_candidates:
+        if y_int == "1m" and not today_only:
+            now_sec = int(time.time())
+            queries = [
+                f"period1={now_sec - 28 * 86400}&period2={now_sec - 21 * 86400}&interval=1m",
+                f"period1={now_sec - 21 * 86400}&period2={now_sec - 14 * 86400}&interval=1m",
+                f"period1={now_sec - 14 * 86400}&period2={now_sec - 7 * 86400}&interval=1m",
+                "range=8d&interval=1m",
+            ]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                futs = [pool.submit(_fetch_yahoo_chart_raw, cand_sym, q) for q in queries]
+                for fut in futs:
+                    try:
+                        for row in fut.result():
+                            fetched_map[row["ts"]] = row
+                    except Exception:
+                        pass
+        else:
+            try:
+                for row in _fetch_yahoo_chart_raw(cand_sym, f"range={y_range}&interval={y_int}"):
+                    fetched_map[row["ts"]] = row
+            except Exception:
+                pass
+        if fetched_map:
+            used_sym = cand_sym
+            break
+
+    safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
+    cache_dir = DATA_DIR / "cache_on_demand" / "minute_history"
+    cache_file = cache_dir / f"{safe_sym}_{y_int}.json"
+    merged_map: dict[int, dict[str, Any]] = {}
+    if not today_only:
+        with _MINUTE_CACHE_LOCK:
+            if cache_file.exists():
+                try:
+                    cached_rows = json.loads(cache_file.read_text(encoding="utf-8"))
+                    if isinstance(cached_rows, list):
+                        for row in cached_rows:
+                            if isinstance(row, dict) and "ts" in row:
+                                merged_map[int(row["ts"])] = row
+                except Exception:
+                    merged_map = {}
+            prev_len = len(merged_map)
+            merged_map.update(fetched_map)
+            max_keep = 15000 if y_int == "1m" else 12000
+            sorted_ts = sorted(merged_map.keys())
+            if len(sorted_ts) > max_keep:
+                sorted_ts = sorted_ts[-max_keep:]
+            final_rows = [merged_map[t] for t in sorted_ts]
+            if fetched_map and (len(final_rows) >= prev_len or not cache_file.exists()):
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    tmp_file = cache_dir / f"{safe_sym}_{y_int}.tmp"
+                    tmp_file.write_text(json.dumps(final_rows, separators=(",", ":")), encoding="utf-8")
+                    tmp_file.replace(cache_file)
+                except Exception:
+                    pass
+    else:
+        final_rows = [fetched_map[t] for t in sorted(fetched_map.keys())]
+
+    if not final_rows:
         return []
 
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
     if agg_min is None:
-        out = []
-        for idx, b in enumerate(raw_bars):
-            d_str = b["dt"].strftime("%Y/%m/%d %H:%M")
+        out: list[dict[str, Any]] = []
+        for idx, b in enumerate(final_rows):
+            dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
+            d_str = dt_tw.strftime("%Y/%m/%d %H:%M")
             out.append({
                 "date": d_str,
-                "shortDate": b["dt"].strftime("%m/%d %H:%M"),
-                "open": b["open"],
-                "high": b["high"],
-                "low": b["low"],
-                "close": b["close"],
-                "volume": b["volume"],
-                "prevClose": raw_bars[idx - 1]["close"] if idx > 0 else b["open"],
+                "shortDate": dt_tw.strftime("%m/%d %H:%M"),
+                "open": b["o"],
+                "high": b["h"],
+                "low": b["l"],
+                "close": b["c"],
+                "volume": b["v"],
+                "prevClose": final_rows[idx - 1]["c"] if idx > 0 else b["o"],
             })
         return out
 
     buckets: dict[str, dict[str, Any]] = {}
     order: list[str] = []
-    for b in raw_bars:
-        dt_tw = b["dt"]
+    for b in final_rows:
+        dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
         total_min = dt_tw.hour * 60 + dt_tw.minute
         market_open = 9 * 60
         slot_start = market_open + ((max(0, total_min - market_open)) // agg_min) * agg_min
@@ -730,18 +810,18 @@ def fetch_yahoo_intraday_kline(code: str, market: str = "tse", interval_min: int
             buckets[key] = {
                 "date": key,
                 "shortDate": f"{dt_tw.strftime('%m/%d')} {hh:02d}:{mm:02d}",
-                "open": b["open"],
-                "high": b["high"],
-                "low": b["low"],
-                "close": b["close"],
-                "volume": b["volume"],
+                "open": b["o"],
+                "high": b["h"],
+                "low": b["l"],
+                "close": b["c"],
+                "volume": b["v"],
             }
         else:
             bk = buckets[key]
-            bk["high"] = max(bk["high"], b["high"])
-            bk["low"] = min(bk["low"], b["low"])
-            bk["close"] = b["close"]
-            bk["volume"] += b["volume"]
+            bk["high"] = max(bk["high"], b["h"])
+            bk["low"] = min(bk["low"], b["l"])
+            bk["close"] = b["c"]
+            bk["volume"] += b["v"]
 
     out = [buckets[k] for k in order]
     for idx, b in enumerate(out):

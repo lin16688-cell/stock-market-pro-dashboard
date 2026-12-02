@@ -12,9 +12,11 @@ so both local files and GitHub Pages HTTPS dashboards can consume live data.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import ctypes
 from ctypes import wintypes
 import datetime as dt
+import io
 import json
 import ssl
 import subprocess
@@ -23,6 +25,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -535,17 +538,176 @@ def _is_market_open_tw() -> bool:
     return False
 
 
-def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None = None) -> list[dict[str, Any]]:
-    """Fetch official TAIFEX 1-minute OHLCV bars (day + night session for TXF, or TXF-S/GTF-S for indices)."""
+_TAIFEX_1M_LOCK = threading.Lock()
+_TAIFEX_HIST_CACHE: tuple[float, list[dict[str, Any]]] | None = None
+
+
+def _prev_weekday_str(d: dt.date) -> str:
+    prev = d - dt.timedelta(days=1)
+    while prev.weekday() >= 5:
+        prev -= dt.timedelta(days=1)
+    return prev.strftime("%Y/%m/%d")
+
+
+def _parse_taifex_zip_1m(zip_bytes: bytes) -> list[dict[str, Any]]:
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        names = zf.namelist()
+        if not names:
+            return []
+        lines = zf.open(names[0]).read().decode("cp950", errors="replace").splitlines()
+
+    exp_counts: dict[str, int] = {}
+    raw_ticks: list[tuple[str, str, str, float, int]] = []
+    for line in lines[1:]:
+        parts = line.split(",")
+        if len(parts) < 6:
+            continue
+        sym = parts[1].strip()
+        if sym != "TX":
+            continue
+        exp = parts[2].strip()
+        if not exp or "/" in exp:
+            continue
+        d_raw = parts[0].strip()
+        t_raw = parts[3].strip().zfill(6)
+        if len(d_raw) != 8 or len(t_raw) < 4:
+            continue
+        try:
+            price = float(parts[4].strip())
+            qty = int(float(parts[5].strip() or 0))
+        except ValueError:
+            continue
+        if price <= 0:
+            continue
+        exp_counts[exp] = exp_counts.get(exp, 0) + 1
+        raw_ticks.append((d_raw, exp, t_raw[:4], price, qty))
+
+    if not raw_ticks or not exp_counts:
+        return []
+    dominant_exp = max(exp_counts, key=lambda k: exp_counts[k])
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for d_raw, exp, hhmm4, price, qty in raw_ticks:
+        if exp != dominant_exp:
+            continue
+        hh, mm = hhmm4[:2], hhmm4[2:4]
+        key = f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]} {hh}:{mm}"
+        bk = buckets.get(key)
+        if bk is None:
+            buckets[key] = {
+                "d": key,
+                "o": price,
+                "h": price,
+                "l": price,
+                "c": price,
+                "v": qty,
+                "s": "day" if "08:45" <= f"{hh}:{mm}" <= "13:45" else "night",
+            }
+        else:
+            if price > bk["h"]:
+                bk["h"] = price
+            if price < bk["l"]:
+                bk["l"] = price
+            bk["c"] = price
+            bk["v"] += qty
+
+    out = [buckets[k] for k in sorted(buckets.keys())]
+    for bk in out:
+        bk["v"] = max(1, bk["v"] // 2)
+    return out
+
+
+def _load_or_fetch_taifex_day_1m(day_obj: dt.date) -> list[dict[str, Any]]:
+    cache_dir = ON_DEMAND_CACHE_DIR / "taifex_1m"
+    ymd = day_obj.strftime("%Y%m%d")
+    day_file = cache_dir / f"{ymd}.json"
+    empty_file = cache_dir / f"{ymd}.empty"
+
+    if day_file.exists():
+        try:
+            return json.loads(day_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    if empty_file.exists():
+        return []
+
+    url = f"https://www.taifex.com.tw/file/taifex/Dailydownload/DailydownloadCSV/Daily_{day_obj.strftime('%Y_%m_%d')}.zip"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        data = urllib.request.urlopen(req, context=SSL_CTX, timeout=12).read()
+        bars = _parse_taifex_zip_1m(data)
+        if bars:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp = cache_dir / f"{ymd}.tmp"
+            tmp.write_text(json.dumps(bars, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(day_file)
+        return bars
+    except urllib.error.HTTPError as err:
+        if err.code == 404 and day_obj < (dt.date.today() - dt.timedelta(days=1)):
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                empty_file.write_text("404", encoding="utf-8")
+            except Exception:
+                pass
+        return []
+    except Exception:
+        return []
+
+
+def fetch_taifex_historical_1m(days_back: int = 45) -> list[dict[str, Any]]:
+    global _TAIFEX_HIST_CACHE
+    now_mono = time.monotonic()
+    with _TAIFEX_1M_LOCK:
+        if _TAIFEX_HIST_CACHE and (now_mono - _TAIFEX_HIST_CACHE[0]) < 60.0:
+            return _TAIFEX_HIST_CACHE[1]
+
+        tz_tw = dt.timezone(dt.timedelta(hours=8))
+        now_tw = dt.datetime.now(tz_tw)
+        today = now_tw.date()
+        end_offset = 0 if (now_tw.hour * 100 + now_tw.minute) >= 1530 else 1
+        target_days = [
+            today - dt.timedelta(days=off)
+            for off in range(days_back, end_offset - 1, -1)
+            if (today - dt.timedelta(days=off)).weekday() < 5
+        ]
+
+        day_results: list[list[dict[str, Any]]] = [[] for _ in target_days]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {pool.submit(_load_or_fetch_taifex_day_1m, d): idx for idx, d in enumerate(target_days)}
+            for fut in concurrent.futures.as_completed(futs):
+                idx = futs[fut]
+                try:
+                    day_results[idx] = fut.result() or []
+                except Exception:
+                    day_results[idx] = []
+
+        merged: dict[str, dict[str, Any]] = {}
+        for bars in day_results:
+            for b in bars:
+                merged[b["d"]] = b
+        out = [merged[k] for k in sorted(merged.keys())]
+        _TAIFEX_HIST_CACHE = (time.monotonic(), out)
+        return out
+
+
+def fetch_taifex_intraday_kline(
+    interval_min: int = 5,
+    spot_symbol: str | None = None,
+    today_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Fetch official TAIFEX 1-minute OHLCV bars (multi-day ZIP history + live day/night session)."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     hhmm_now = now.hour * 100 + now.minute
     headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
-    trade_date = _last_trading_date_str()
+    trade_date_str = _last_trading_date_str()
+    trade_date_obj = dt.datetime.strptime(trade_date_str, "%Y/%m/%d").date()
+    prev_trade_date_str = _prev_weekday_str(trade_date_obj)
     m_step = max(1, int(interval_min or 5))
-    buckets: dict[tuple[int, str], dict[str, Any]] = {}
 
     if spot_symbol:
+        buckets: dict[tuple[int, str], dict[str, Any]] = {}
         try:
             req2 = urllib.request.Request(
                 "https://mis.taifex.com.tw/futures/api/getChartData1M",
@@ -563,12 +725,12 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None =
                 tot = hh * 60 + mm
                 slot = (tot // m_step) * m_step
                 bh, bm = divmod(slot, 60)
-                key_str = f"{trade_date} {bh:02d}:{bm:02d}"
+                key_str = f"{trade_date_str} {bh:02d}:{bm:02d}"
                 o, h, l, c = float(row[1]), float(row[2]), float(row[3]), float(row[4])
                 v = int(float(row[5] or 0)) if len(row) > 5 else 0
                 bkey = (slot, key_str)
                 if bkey not in buckets:
-                    buckets[bkey] = {"date": key_str, "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}", "open": o, "high": h, "low": l, "close": c, "volume": v}
+                    buckets[bkey] = {"date": key_str, "shortDate": f"{trade_date_str[5:]} {bh:02d}:{bm:02d}", "open": o, "high": h, "low": l, "close": c, "volume": v}
                 else:
                     bk = buckets[bkey]
                     bk["high"] = max(bk["high"], h)
@@ -581,6 +743,11 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None =
             return bars
         except Exception:
             return []
+
+    raw_1m: dict[str, dict[str, Any]] = {}
+    if not today_only:
+        for hb in fetch_taifex_historical_1m(days_back=45):
+            raw_1m[hb["d"]] = hb
 
     for mkt_type in ("0", "1"):
         sym_id = None
@@ -620,30 +787,61 @@ def fetch_taifex_intraday_kline(interval_min: int = 5, spot_symbol: str | None =
             # 過濾掉晚上 15:00 後卻仍殘留在 TAIFEX 夜盤 API 裡的當日凌晨 (00:00~05:59) 舊盤尾巴
             if mkt_type == "1" and hh < 6 and hhmm_now >= 1400:
                 continue
-            tot = hh * 60 + mm
-            slot = (tot // m_step) * m_step
-            bh, bm = divmod(slot, 60)
-            # 日盤 08:45~13:45 排前，夜盤 15:00~23:59 接續，00:00~05:59 (+1440) 排最後
-            slot_order = (slot + 1440) if (mkt_type == "1" and bh < 6) else slot
-            date_str = now.strftime("%Y/%m/%d") if (mkt_type == "1" and hh < 6 and hhmm_now < 600) else trade_date
-            key_str = f"{date_str} {bh:02d}:{bm:02d}"
-            o, h, l, c, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), int(float(row[5] or 0))
-            bkey = (slot_order, key_str)
-            if bkey not in buckets:
-                buckets[bkey] = {
-                    "date": key_str,
-                    "shortDate": f"{date_str[5:]} {bh:02d}:{bm:02d}",
-                    "open": o, "high": h, "low": l, "close": c, "volume": v,
-                    "session": "day" if mkt_type == "0" else "night",
-                }
+            if mkt_type == "1":
+                if hh < 6:
+                    date_str = now.strftime("%Y/%m/%d") if hhmm_now < 600 else trade_date_str
+                else:
+                    date_str = now.strftime("%Y/%m/%d") if hhmm_now >= 1430 else prev_trade_date_str
             else:
-                bk = buckets[bkey]
-                bk["high"] = max(bk["high"], h)
-                bk["low"] = min(bk["low"], l)
-                bk["close"] = c
-                bk["volume"] += v
+                date_str = trade_date_str
 
-    bars = [buckets[k] for k in sorted(buckets.keys())]
+            key_str = f"{date_str} {hh:02d}:{mm:02d}"
+            o, h, l, c, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), int(float(row[5] or 0))
+            raw_1m[key_str] = {
+                "d": key_str,
+                "o": o,
+                "h": h,
+                "l": l,
+                "c": c,
+                "v": v,
+                "s": "day" if mkt_type == "0" else "night",
+            }
+
+    if not raw_1m:
+        return []
+
+    agg_buckets: dict[str, dict[str, Any]] = {}
+    for k in sorted(raw_1m.keys()):
+        b = raw_1m[k]
+        date_part, hm_part = b["d"].split(" ", 1)
+        hh, mm = int(hm_part[:2]), int(hm_part[3:5])
+        tot = hh * 60 + mm
+        slot = (tot // m_step) * m_step
+        bh, bm = divmod(slot, 60)
+        bkey = f"{date_part} {bh:02d}:{bm:02d}"
+        cur = agg_buckets.get(bkey)
+        if cur is None:
+            agg_buckets[bkey] = {
+                "date": bkey,
+                "shortDate": f"{date_part[5:]} {bh:02d}:{bm:02d}",
+                "open": b["o"],
+                "high": b["h"],
+                "low": b["l"],
+                "close": b["c"],
+                "volume": b["v"],
+                "session": b.get("s", "day"),
+            }
+        else:
+            if b["h"] > cur["high"]:
+                cur["high"] = b["h"]
+            if b["l"] < cur["low"]:
+                cur["low"] = b["l"]
+            cur["close"] = b["c"]
+            cur["volume"] += b["v"]
+
+    bars = [agg_buckets[k] for k in sorted(agg_buckets.keys())]
+    if m_step == 1 and not today_only and len(bars) > 12000:
+        bars = bars[-12000:]
     for idx, b in enumerate(bars):
         b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
     return bars
@@ -1183,6 +1381,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             interval_min = int(qs.get("interval", ["5"])[0].strip() or "5")
+            today_only = qs.get("today_only", ["0"])[0].strip() == "1"
             if not code or not all(ch.isalnum() or ch in {"*", "-", "_", "^"} for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
@@ -1190,16 +1389,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
                 from fetch_twse_data import fetch_yahoo_intraday_kline
 
-                if "*" in code or market == "fut":
-                    bars = fetch_taifex_intraday_kline(interval_min=interval_min)
+                is_fut = "*" in code or market == "fut" or code.upper().startswith("FITX")
+                if is_fut:
+                    bars = fetch_taifex_intraday_kline(interval_min=interval_min, today_only=today_only)
                 else:
                     spot_sym = "TXF-S" if code.upper() in {"TAIEX", "^TWII"} else ("GTF-S" if code.upper() in {"TPEX", "^TWOII"} else None)
                     try:
-                        bars = [] if spot_sym == "GTF-S" else fetch_yahoo_intraday_kline(code=code, market=market, interval_min=interval_min)
+                        bars = [] if spot_sym == "GTF-S" else fetch_yahoo_intraday_kline(
+                            code=code, market=market, interval_min=interval_min, today_only=today_only
+                        )
                     except Exception:
                         bars = []
                     if spot_sym:
-                        spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_symbol=spot_sym)
+                        spot_bars = fetch_taifex_intraday_kline(interval_min=interval_min, spot_symbol=spot_sym, today_only=today_only)
                         if spot_bars:
                             by_d = {b["date"]: b for b in bars}
                             for sb in spot_bars:
@@ -1210,25 +1412,36 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 # 將本機 XQ DDE 即時記錄的今日分時合併補齊至最新分鐘，消除 Yahoo 延遲造成的漏 K 棒
                 ticks = self.store.intraday_for(code)
                 if ticks:
+                    tz_tw = dt.timezone(dt.timedelta(hours=8))
+                    now_tw = dt.datetime.now(tz_tw)
+                    hhmm_now = now_tw.hour * 100 + now_tw.minute
                     trade_date = _last_trading_date_str()
+                    prev_trade_date = _prev_weekday_str(dt.datetime.strptime(trade_date, "%Y/%m/%d").date())
                     m_step = max(1, int(interval_min or 5))
                     live_buckets: dict[str, dict[str, Any]] = {}
                     for t in ticks:
                         hhmm = str(t.get("time", ""))[:5]
                         if ":" not in hhmm:
                             continue
-                        hh, mm = hhmm.split(":", 1)
-                        tot = int(hh) * 60 + int(mm)
+                        hh_i, mm_i = int(hhmm.split(":", 1)[0]), int(hhmm.split(":", 1)[1])
+                        tot = hh_i * 60 + mm_i
                         slot = (tot // m_step) * m_step
                         bh, bm = divmod(slot, 60)
-                        key = f"{trade_date} {bh:02d}:{bm:02d}"
+                        if is_fut and hh_i >= 15 and hhmm_now < 1430:
+                            tick_date = prev_trade_date
+                        elif is_fut and hh_i < 6 and hhmm_now < 600:
+                            tick_date = now_tw.strftime("%Y/%m/%d")
+                        else:
+                            tick_date = trade_date
+                        key = f"{tick_date} {bh:02d}:{bm:02d}"
                         p = float(t.get("price") or t.get("close") or 0)
                         v = int(t.get("volume") or 0)
                         if key not in live_buckets:
                             live_buckets[key] = {
                                 "date": key,
-                                "shortDate": f"{trade_date[5:]} {bh:02d}:{bm:02d}",
+                                "shortDate": f"{tick_date[5:]} {bh:02d}:{bm:02d}",
                                 "open": p, "high": p, "low": p, "close": p, "volume": v,
+                                "session": ("day" if "08:45" <= hhmm <= "13:45" else "night") if is_fut else "day",
                             }
                         else:
                             bk = live_buckets[key]
