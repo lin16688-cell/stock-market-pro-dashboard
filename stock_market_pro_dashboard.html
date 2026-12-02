@@ -2730,7 +2730,7 @@
       const intradayPromise = refreshIntradayFromBridge(stockId, market);
 
       if (!payload) {
-        const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330'].includes(stockId);
+        const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330', 'FITXN*1'].includes(stockId);
         if (hasStatic) {
           try {
             const resp = await fetch(staticUrl);
