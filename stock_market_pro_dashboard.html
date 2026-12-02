@@ -125,7 +125,7 @@
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-sm sm:text-base rounded-md px-1.5 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[165px]">
+              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-sm rounded-md px-1.5 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[190px]">
                 <option value="2330">2330 台積電</option>
                 <option value="2317">2317 鴻海</option>
                 <option value="2454">2454 聯發科</option>
@@ -155,15 +155,12 @@
               </div>
               <span id="stockSectorBadge" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu">上市 · 半導體</span>
             </div>
-            <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-2">
-              <span id="stockEnName" title="右鍵點擊可加入「我的關注」" class="cursor-context-menu">載入中...</span>
-              <span id="queryCacheBadge" class="text-[10px] font-mono text-slate-400 bg-slate-800/70 px-1.5 py-0.2 rounded">暫存 0/150</span>
-              <span id="dataSourceBadge" class="inline-flex items-center gap-1 text-slate-300">
-                <span id="dataSourceDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span id="stockEnName" title="右鍵點擊可加入「我的關注」" class="hidden cursor-context-menu truncate max-w-[220px]"></span>
+              <button id="dataSourceBadge" type="button" onclick="toggleBridgeBar()" title="點擊展開/收合 XQ 即時橋接連線設定" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-terminal-bg/80 border border-terminal-border/80 hover:border-terminal-accent text-[11px] text-slate-300 transition-colors cursor-pointer">
+                <span id="dataSourceDot" class="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0"></span>
                 <span id="dataSourceText">TWSE / MOPS 載入中</span>
-              </span>
-              <button id="bridgeConfigToggle" onclick="toggleBridgeBar()" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border hover:border-terminal-accent text-[10px] text-sky-400 transition-colors">
-                XQ 即時橋接
+                <span class="text-[10px] text-sky-400/90">⚙</span>
               </button>
             </div>
             <div id="bridgeConfigBar" class="hidden mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -186,19 +183,19 @@
           </div>
         </div>
 
-        <!-- 圖表模式切換按鈕 (即時走勢 vs 1年日K線) -->
+        <!-- 圖表模式切換按鈕 (即時走勢 vs K線圖) -->
         <div class="flex items-center bg-terminal-bg p-0.5 rounded-lg border border-terminal-border ml-auto sm:ml-1 shrink-0">
           <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap">
             即時走勢
           </button>
           <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap">
-            日K線圖
+            K線圖
           </button>
         </div>
       </div>
 
-      <!-- 右側（向中靠攏）：開高低收、成交量、成交值、本益比、殖利率 + 字型縮放 -->
-      <div id="headerMetricsCard" data-fs-card="headerMetricsCard" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5 bg-terminal-bg/75 px-3.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
+      <!-- 右側（向中靠攏）：開高低昨收、總量與適用基本面指標 + 字型縮放 -->
+      <div id="headerMetricsCard" data-fs-card="headerMetricsCard" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-3 sm:gap-x-3.5 gap-y-1.5 bg-terminal-bg/75 px-3 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
         <div>
           <div class="hm-label text-terminal-muted">開盤</div>
           <div id="hdrOpen" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
@@ -215,23 +212,23 @@
           <div class="hm-label text-terminal-muted">昨收</div>
           <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
         </div>
-        <div>
-          <div class="hm-label text-terminal-muted">總量(張)</div>
+        <div id="hdrMetricVolWrap">
+          <div id="hdrVolumeLabel" class="hm-label text-terminal-muted">總量(張)</div>
           <div id="hdrVolume" class="hm-val font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
         </div>
-        <div>
+        <div id="hdrMetricAmtWrap">
           <div class="hm-label text-terminal-muted">成交值(億)</div>
           <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
         </div>
-        <div>
+        <div id="hdrMetricPEWrap">
           <div class="hm-label text-terminal-muted">本益比(PE)</div>
           <div id="hdrPE" class="hm-val font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
         </div>
-        <div>
+        <div id="hdrMetricYieldWrap">
           <div class="hm-label text-terminal-muted">殖利率</div>
           <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
         </div>
-        <div class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2.5">
+        <div class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2">
           <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
             <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
             <button type="button" onclick="adjustCardFont('headerMetricsCard', 0)" data-fs-badge="headerMetricsCard" class="hidden px-1 py-1 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
@@ -1428,34 +1425,44 @@
     }
 
     function updateDataSourceBadge() {
+      const badge = document.getElementById('dataSourceBadge');
       const dot = document.getElementById('dataSourceDot');
       const txt = document.getElementById('dataSourceText');
       const detail = document.getElementById('bridgeStatusDetail');
       const bs = state.bridgeStatus;
       const modeTag = bs && bs.marketOpen ? '開盤高頻(XQ優先)' : '非開盤(XQ輔助)';
+      const tStr = state.liveQuote?.time || '';
 
       if (bs && bs.activeSource === 'xq_dde') {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
         txt.className = 'text-emerald-400 font-medium';
-        txt.textContent = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag} ${state.liveQuote?.time || ''}`;
-        detail.textContent = `已連線 XQ 全球贏家 DDE (${modeTag})`;
+        txt.textContent = `XQ 即時${tStr ? ' · ' + tStr : ''}`;
+        const fullMsg = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}`;
+        detail.textContent = fullMsg;
+        if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
       } else if (bs && bs.activeSource === 'twse_mis') {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse shrink-0';
         txt.className = 'text-sky-400 font-medium';
-        txt.textContent = `TWSE MIS 官方即時 · ${modeTag} ${state.liveQuote?.time || ''}`;
-        detail.textContent = bs.lastError || '使用 TWSE MIS 官方即時備援';
+        txt.textContent = `MIS 即時${tStr ? ' · ' + tStr : ''}`;
+        const fullMsg = bs.lastError || `TWSE MIS 官方即時備援 · ${modeTag}`;
+        detail.textContent = fullMsg;
+        if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
       } else if (bs && bs.updatedAt) {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0';
         txt.className = 'text-amber-300 font-medium';
-        txt.textContent = `已連本機 Bridge · ${bs.lastError || '等待 XQ DDE 連線'}`;
-        detail.textContent = bs.lastError || '等待 XQ DDE 連線';
+        txt.textContent = 'Bridge 待連線';
+        const fullMsg = bs.lastError || '等待 XQ DDE 連線';
+        detail.textContent = fullMsg;
+        if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
       } else {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0';
         txt.className = 'text-slate-300';
         const latestBar = state.klineData[state.klineData.length - 1];
         const dateTag = latestBar ? latestBar.date : '無資料';
-        txt.textContent = `TWSE/MOPS 盤後真實資料 (${dateTag}) · 未連本機即時橋接`;
-        detail.textContent = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
+        txt.textContent = `盤後資料 (${dateTag})`;
+        const fullMsg = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
+        detail.textContent = fullMsg;
+        if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
       }
     }
 
@@ -2352,10 +2359,7 @@
           sel.value = state.currentStockId;
         }
       }
-      const cacheBadge = document.getElementById('queryCacheBadge');
-      if (cacheBadge) {
-        cacheBadge.textContent = `暫存 ${state.queryHistory.length}/${state.queryHistoryLimit}`;
-      }
+      sel.title = `查詢暫存 ${state.queryHistory.length}/${state.queryHistoryLimit} · 右鍵點擊將目前個股加入「我的關注」`;
     }
 
     function toggleWatchlistPanel(forceState = null) {
@@ -4800,7 +4804,24 @@
       const curVol = q ? q.volume : (lastBar ? lastBar.volume : null);
 
       document.getElementById('stockSectorBadge').textContent = cfg.sector || '-';
-      document.getElementById('stockEnName').textContent = cfg.enName || '-';
+      const enEl = document.getElementById('stockEnName');
+      if (enEl) {
+        const rawEn = String(cfg.enName || '').trim();
+        const codeStr = String(cfg.code || state.currentStockId || '').trim();
+        const nameStr = String(cfg.name || '').trim();
+        const cleanedEn = rawEn
+          .replace(new RegExp(`^${codeStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*·\\s*`, 'i'), '')
+          .replace(/\s*\(FinMind.*\)$/i, '')
+          .trim();
+        const isRedundantEn = !cleanedEn || cleanedEn === '-' || cleanedEn === codeStr || cleanedEn === nameStr || cleanedEn === `${codeStr} · ${nameStr}`;
+        if (isRedundantEn) {
+          enEl.textContent = '';
+          enEl.classList.add('hidden');
+        } else {
+          enEl.textContent = cleanedEn;
+          enEl.classList.remove('hidden');
+        }
+      }
       updateDataSourceBadge();
 
       const hdrPrice = document.getElementById('hdrPrice');
@@ -4848,23 +4869,46 @@
       elLow.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
 
       document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, dec);
+      const volLabelEl = document.getElementById('hdrVolumeLabel');
+      const volWrap = document.getElementById('hdrMetricVolWrap');
+      const amtWrap = document.getElementById('hdrMetricAmtWrap');
+      const peWrap = document.getElementById('hdrMetricPEWrap');
+      const yieldWrap = document.getElementById('hdrMetricYieldWrap');
+      const peText = cfg.pe && cfg.pe !== '-' ? cfg.pe : '-';
+      const yieldText = cfg.yieldRate && cfg.yieldRate !== '-' ? cfg.yieldRate : '-';
+
       if (isIdx) {
         // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
         const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
+        if (volLabelEl) volLabelEl.textContent = '成交量';
         document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
+        if (volWrap) volWrap.classList.toggle('hidden', Boolean(q || !curVol));
         document.getElementById('hdrAmount').textContent = fmtNum(idxAmtYi, 1);
+        if (amtWrap) amtWrap.classList.remove('hidden');
+        if (peWrap) peWrap.classList.add('hidden');
+        if (yieldWrap) yieldWrap.classList.add('hidden');
       } else if (isGlobal || isFut) {
+        if (volLabelEl) volLabelEl.textContent = isFut ? '總量(口)' : '成交量';
         document.getElementById('hdrVolume').textContent = curVol ? fmtNum(curVol) : '-';
+        if (volWrap) volWrap.classList.toggle('hidden', !curVol);
         document.getElementById('hdrAmount').textContent = '-';
+        if (amtWrap) amtWrap.classList.add('hidden');
+        if (peWrap) peWrap.classList.add('hidden');
+        if (yieldWrap) yieldWrap.classList.add('hidden');
       } else {
+        if (volLabelEl) volLabelEl.textContent = '總量(張)';
         document.getElementById('hdrVolume').textContent = fmtNum(curVol);
+        if (volWrap) volWrap.classList.remove('hidden');
         const estAmt = (q || !lastBar?.amount)
           ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
           : lastBar.amount / 100000000;
         document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
+        if (amtWrap) amtWrap.classList.remove('hidden');
+        if (peWrap) peWrap.classList.toggle('hidden', peText === '-');
+        if (yieldWrap) yieldWrap.classList.toggle('hidden', yieldText === '-');
       }
-      document.getElementById('hdrPE').textContent = cfg.pe || '-';
-      document.getElementById('hdrYield').textContent = cfg.yieldRate || '-';
+      document.getElementById('hdrPE').textContent = peText;
+      document.getElementById('hdrYield').textContent = yieldText;
       if (state.instCardMode !== 'institutional') {
         renderRightIntradayChart();
         renderRightTickTape();
@@ -4872,13 +4916,14 @@
 
       // --- 渲染三大法人並列摘要卡片 ---
       const recent20Inst = state.inst40Data.slice(-20);
+      const cumBadge = document.getElementById('instCumTotalBadge');
+      const hideCumBadge = state.instCardMode !== 'institutional';
       if (recent20Inst.length) {
         const latestInst = recent20Inst[recent20Inst.length - 1];
         const cum20Total = recent20Inst.reduce((acc, d) => acc + d.total, 0);
 
-        const cumBadge = document.getElementById('instCumTotalBadge');
         cumBadge.textContent = `20日合計: ${fmtSigned(cum20Total)}`;
-        cumBadge.className = `text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
+        cumBadge.className = `${hideCumBadge ? 'hidden ' : ''}text-[11px] font-mono px-2 py-0.5 rounded font-semibold shrink-0 ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
 
         const calcStreak = (key) => {
           let count = 0;
@@ -4913,7 +4958,8 @@
           `;
         }).join('');
       } else {
-        document.getElementById('instCumTotalBadge').textContent = '無資料';
+        cumBadge.textContent = '無資料';
+        cumBadge.className = `${hideCumBadge ? 'hidden ' : ''}text-[11px] font-mono px-2 py-0.5 rounded font-semibold shrink-0 bg-slate-800 text-slate-400`;
         document.getElementById('institutionalCards').innerHTML = '<div class="col-span-3 text-xs text-terminal-muted py-2">尚無三大法人資料</div>';
       }
 
@@ -6410,11 +6456,6 @@
       const isIdx = (meta.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeUpper);
       const isGlobal = !isIdx && ((meta.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[code] || codeUpper.startsWith('^') || codeUpper.includes('=') || codeUpper.includes('-USD'));
       const isFut = !isIdx && !isGlobal && ((meta.sector || '').includes('期貨') || codeUpper.includes('*') || codeUpper.startsWith('FITX'));
-      const symbolLabel = codeUpper === 'TAIEX' || codeUpper === '^TWII'
-        ? '加權指數(TSE)'
-        : (codeUpper === 'TPEX'
-          ? '櫃買指數(OTC)'
-          : (meta.name && meta.name !== code ? `${meta.name}(${code})` : code));
 
       if (state.chartMode === 'kline') {
         const tf = state.klineTimeframe || '1D';
@@ -6452,9 +6493,8 @@
 
         if (readoutEl) {
           readoutEl.innerHTML = `
-            <span class="font-bold text-white">${symbolLabel}</span>
-            <span class="text-slate-200 font-semibold">${tfLabel}</span>
-            <span class="text-slate-200">${dw.dateOnly}${dw.timeOnly ? ' ' + dw.timeOnly : ''}</span>
+            <span class="text-sky-300 font-semibold">${tfLabel}</span>
+            ${dw.timeOnly ? `<span class="text-slate-200">${dw.timeOnly}</span>` : ''}
             <span class="text-slate-400">開 <b class="${pCol(item.open)}">${fmtNum(item.open, dec)}</b></span>
             <span class="text-slate-400">高 <b class="${pCol(item.high)}">${fmtNum(item.high, dec)}</b></span>
             <span class="text-slate-400">低 <b class="${pCol(item.low)}">${fmtNum(item.low, dec)}</b></span>
@@ -6487,15 +6527,16 @@
         const cCls = isUp ? 'text-terminal-up' : 'text-terminal-down';
         const chg = item.price - prevC;
         const chgPct = prevC ? (chg / prevC) * 100 : 0;
+        const dec = isGlobal ? getPriceDecimals(code, item.price) : (isIdx ? 2 : 1);
+        const unitLabel = isGlobal ? '' : (isFut ? ' 口' : ' 張');
         if (readoutEl) {
           readoutEl.innerHTML = `
-            <span class="font-bold text-white">${symbolLabel}</span>
             <span class="text-emerald-300 font-semibold">即時走勢</span>
             <span class="text-slate-200">${item.time}</span>
-            <span class="text-slate-400">成交 <b class="${cCls}">${fmtNum(item.price, isIdx ? 2 : 1)}</b></span>
-            <span class="text-amber-400">均價 <b>${fmtNum(item.avgPrice, isIdx ? 2 : 1)}</b></span>
-            <span class="text-slate-400">單量 <b class="text-slate-100">${fmtNum(item.volume)} ${isFut ? '口' : '張'}</b></span>
-            <b class="${cCls}">${chg > 0 ? '+' : ''}${fmtNum(chg, isIdx ? 2 : 1)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)</b>
+            <span class="text-slate-400">成交 <b class="${cCls}">${fmtNum(item.price, dec)}</b></span>
+            <span class="text-amber-400">均價 <b>${fmtNum(item.avgPrice, dec)}</b></span>
+            <span class="text-slate-400">單量 <b class="text-slate-100">${fmtNum(item.volume)}${unitLabel}</b></span>
+            <b class="${cCls}">${chg > 0 ? '+' : ''}${fmtNum(chg, dec)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)</b>
           `;
         }
         if (legendEl) {
