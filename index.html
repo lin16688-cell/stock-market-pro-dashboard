@@ -3128,6 +3128,11 @@
       const defaultName = isIdx ? (codeU === 'TPEX' ? '櫃買指數(上櫃)' : '加權指數(上市)') : (isGlobal ? (gInfo?.name || stockId) : (isFut ? '台指期近全' : stockId));
       const name = nameHint || info.name || gInfo?.name || defaultName;
       const reqSeq = ++state.loadSeq;
+      if (state._loadAbortCtrl) {
+        try { state._loadAbortCtrl.abort(); } catch (_e) {}
+      }
+      const loadAbort = new AbortController();
+      state._loadAbortCtrl = loadAbort;
 
       state.isLoadingStock = true;
       const sectorText = market === 'idx'
@@ -3136,18 +3141,14 @@
           ? `國際行情 · ${gInfo?.categoryLabel || 'Global'}`
           : (market === 'fut' ? '期貨 · TAIFEX' : (market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE')));
       state.stockMeta = { code: stockId, name, sector: sectorText, enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
-      state.klineData = [];
-      state.inst40Data = [];
-      state.margin20Data = [];
-      state.intradayData = [];
-      const cachedGQuote = isGlobal ? state.globalQuotesMap[stockId] : null;
+      const cachedGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];
       state.liveQuote = (cachedGQuote && cachedGQuote.price != null) ? {
         code: stockId,
         price: cachedGQuote.price,
         prevClose: cachedGQuote.prevClose,
-        open: cachedGQuote.open,
-        high: cachedGQuote.high,
-        low: cachedGQuote.low,
+        open: cachedGQuote.open ?? cachedGQuote.price,
+        high: cachedGQuote.high ?? cachedGQuote.price,
+        low: cachedGQuote.low ?? cachedGQuote.price,
         volume: cachedGQuote.volume,
         time: cachedGQuote.time || '',
         date: cachedGQuote.date || '',
@@ -3155,10 +3156,31 @@
       state.tickTape = [];
       state.innerOuter = { inner: 0, outer: 0, lastVol: null, lastPrice: null };
       updateHeaderAndSidePanels();
-      renderAllCharts();
 
-      document.getElementById('dataSourceText').textContent = `載入 ${stockId} ${name} 真實資料中...`;
-      fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`).catch(() => {});
+      document.getElementById('dataSourceText').textContent = `載入 ${stockId} ${name}...`;
+      fetch(`${state.bridgeUrl}/api/subscribe?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`, { signal: loadAbort.signal }).catch(() => {});
+
+      const curTf = state.klineTimeframe || '1D';
+      if (curTf.endsWith('m')) {
+        const mins = Math.max(1, Number(state.tfConfigs[curTf]?.minutes) || 5);
+        const mkKey = `${stockId}_${curTf}_${mins}`;
+        const mkCached = state.intradayKlineCache[mkKey];
+        if (!mkCached || (Date.now() - mkCached.ts >= 60000) || mkCached.bars.length < 15) {
+          state._minuteKlinePromise = {
+            key: mkKey,
+            promise: fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store', signal: loadAbort.signal })
+              .then(r => (r.ok ? r.json() : null))
+              .then(pl => {
+                if (pl && Array.isArray(pl.bars) && pl.bars.length) {
+                  state.intradayKlineCache[mkKey] = { ts: Date.now(), bars: pl.bars };
+                  return pl.bars;
+                }
+                return null;
+              })
+              .catch(() => null),
+          };
+        }
+      }
 
       let payload = state.stockPayloadCache[stockId] || null;
       const safeFile = stockId.replace(/\*/g, '_');
@@ -3167,42 +3189,54 @@
       const intradayPromise = refreshIntradayFromBridge(stockId, market);
 
       if (!payload) {
-        const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330', 'FITXN*1'].includes(stockId);
-        if (hasStatic) {
+        const preferBridgeFirst = window.location.port === '8765' || Boolean(state.bridgeStatus?.updatedAt);
+        const tryFetchBridge = async () => {
           try {
-            const resp = await fetch(staticUrl);
-            if (resp.ok) payload = await resp.json();
-          } catch (_e) {}
-        }
-
-        // 若靜態 JSON 不存在、為舊版截斷、或最後日期落後於前一完成交易日，向本機 Bridge 取得最新全歷史資料庫
-        const expectedLatestDaily = (() => {
-          const d = new Date(Date.now() + 8 * 3600000);
-          const hhmm = d.getUTCHours() * 100 + d.getUTCMinutes();
-          if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
-          else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() - 2);
-          else if (hhmm < 1430) {
-            d.setUTCDate(d.getUTCDate() - 1);
-            while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
-          }
-          return d.toISOString().slice(0, 10).replace(/-/g, '/');
-        })();
-        const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
-        const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
-        const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v2' : 'max_adj_v1');
-        if (!payload || !payload.klineData || payload.meta?.historyVersion !== expectedHistVer || isStaticStale) {
-          try {
-            const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), isFut ? 30000 : 8000);
-            const resp = await fetch(bridgeHistUrl, { signal: ctrl.signal });
+            const tid = setTimeout(() => loadAbort.abort(), isFut ? 30000 : 20000);
+            const resp = await fetch(bridgeHistUrl, { signal: loadAbort.signal });
             clearTimeout(tid);
             if (resp.ok) {
               const bridgePayload = await resp.json();
               if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
-                payload = bridgePayload;
+                return bridgePayload;
               }
             }
           } catch (_e) {}
+          return null;
+        };
+
+        if (preferBridgeFirst) {
+          payload = await tryFetchBridge();
+        }
+
+        if (!payload && (reqSeq === state.loadSeq)) {
+          const hasStatic = state.stocksIndexSet.has(stockId) || ['TAIEX', 'TPEx', '2330', 'FITXN*1'].includes(stockId);
+          if (hasStatic) {
+            try {
+              const resp = await fetch(staticUrl, { signal: loadAbort.signal });
+              if (resp.ok) payload = await resp.json();
+            } catch (_e) {}
+          }
+          if (!preferBridgeFirst) {
+            const expectedLatestDaily = (() => {
+              const d = new Date(Date.now() + 8 * 3600000);
+              const hhmm = d.getUTCHours() * 100 + d.getUTCMinutes();
+              if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+              else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() - 2);
+              else if (hhmm < 1430) {
+                d.setUTCDate(d.getUTCDate() - 1);
+                while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+              }
+              return d.toISOString().slice(0, 10).replace(/-/g, '/');
+            })();
+            const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
+            const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
+            const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v2' : 'max_adj_v1');
+            if (!payload || !payload.klineData || payload.meta?.historyVersion !== expectedHistVer || isStaticStale) {
+              const bp = await tryFetchBridge();
+              if (bp) payload = bp;
+            }
+          }
         }
 
         // 若本機/遠端 XQ 主機皆未開機且無靜態 JSON，改向 FinMind 公開 CORS API 取得真實日線 OHLCV（台股限定）
@@ -3252,7 +3286,7 @@
 
         if (payload && payload.klineData) {
           const keys = Object.keys(state.stockPayloadCache);
-          if (keys.length >= 25) delete state.stockPayloadCache[keys[0]];
+          if (keys.length >= 60) delete state.stockPayloadCache[keys[0]];
           state.stockPayloadCache[stockId] = payload;
         }
       }
@@ -3270,15 +3304,15 @@
       state.rawDailyKlineData = payload.klineData.map(b => ({ ...b, maValues: [null, null, null, null] }));
       state.inst40Data = payload.inst40Data || [];
       state.margin20Data = payload.margin20Data || [];
+      const latestGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];
       state.intradayData = [];
-      const latestGQuote = isGlobal ? state.globalQuotesMap[stockId] : null;
       state.liveQuote = (latestGQuote && latestGQuote.price != null) ? {
         code: stockId,
         price: latestGQuote.price,
         prevClose: latestGQuote.prevClose,
-        open: latestGQuote.open,
-        high: latestGQuote.high,
-        low: latestGQuote.low,
+        open: latestGQuote.open ?? latestGQuote.price,
+        high: latestGQuote.high ?? latestGQuote.price,
+        low: latestGQuote.low ?? latestGQuote.price,
         volume: latestGQuote.volume,
         time: latestGQuote.time || '',
         date: latestGQuote.date || '',
@@ -3489,9 +3523,17 @@
         const mins = Math.max(1, Number(cfg.minutes) || 5);
         const cacheKey = `${state.currentStockId}_${tf}_${mins}`;
         const cachedEntry = state.intradayKlineCache[cacheKey];
-        if (cachedEntry && (Date.now() - cachedEntry.ts < 20000) && cachedEntry.bars.length >= 15) {
+        if (cachedEntry && (Date.now() - cachedEntry.ts < 60000) && cachedEntry.bars.length >= 15) {
           series = cachedEntry.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
-        } else {
+        } else if (state._minuteKlinePromise && state._minuteKlinePromise.key === cacheKey) {
+          const pRef = state._minuteKlinePromise;
+          state._minuteKlinePromise = null;
+          const prefetchedBars = await pRef.promise;
+          if (Array.isArray(prefetchedBars) && prefetchedBars.length) {
+            series = prefetchedBars.map(b => ({ ...b, maValues: [null, null, null, null] }));
+          }
+        }
+        if (!series.length) {
           const info = state.marketByCode[state.currentStockId] || {};
           const qInfo = state.liveQuotesMap[state.currentStockId] || {};
           const gInfo = GLOBAL_QUOTES_META[state.currentStockId] || state.globalQuotesMap[state.currentStockId] || null;

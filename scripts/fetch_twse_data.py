@@ -473,15 +473,16 @@ def parse_mops_t163sb06(
 
 
 _MOPS_LOCK = threading.Lock()
+_MOPS_MEM_CACHE: dict[str, tuple[float, dict[tuple[int, int], dict[str, dict[str, float]]]]] = {}
+_MOPS_TTL_SEC = 6 * 3600.0
 _VALUATION_LOCK = threading.Lock()
 _VALUATION_CACHE: dict[str, tuple[float, dict[str, dict[str, str]]]] = {}
 _VALUATION_TTL_SEC = 3600.0
 
 
-def fetch_quarterly_margins(
-    target_codes: set[str], market: str = "tse"
-) -> dict[str, dict[str, Any]]:
-    typek = "otc" if market == "otc" else "sii"
+def _refresh_mops_cache_worker(typek: str, q_list: list[tuple[int, int]]) -> None:
+    """Background/sync MOPS quarterly margin cache updater."""
+    latest_two = set(q_list[-2:])
     with _MOPS_LOCK:
         cache: dict[str, Any] = {}
         if MOPS_CACHE_PATH.exists():
@@ -490,10 +491,7 @@ def fetch_quarterly_margins(
             except Exception:  # noqa: BLE001
                 cache = {}
 
-        q_list = recent_quarters_roc(12)
-        latest_two = set(q_list[-2:])
         cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
-
         for roc_year, season in q_list:
             q_key = f"{typek}_{roc_year}Q{season}"
             legacy_key = f"{roc_year}Q{season}"
@@ -501,23 +499,21 @@ def fetch_quarterly_margins(
             if cached_q is not None and cached_q.get("_full") and (roc_year, season) not in latest_two:
                 cum_by_quarter[(roc_year, season)] = cached_q
                 continue
-
             try:
                 parsed = parse_mops_t163sb06(roc_year, season, typek)
             except Exception as err:  # noqa: BLE001
                 print(f"[WARN] MOPS {q_key}: {err}")
                 parsed = cached_q or {}
-
             if parsed:
                 merged = dict(cached_q or {})
                 merged.update(parsed)
                 cache[q_key] = merged
                 cum_by_quarter[(roc_year, season)] = merged
-            time.sleep(0.4)
+            time.sleep(0.15)
 
         if typek == "sii":
             try:
-                openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L")
+                openapi_rows = http_get_json("https://openapi.twse.com.tw/v1/opendata/t187ap17_L", timeout=10)
                 for row in openapi_rows:
                     code = str(row.get("公司代號", "")).strip()
                     if not code:
@@ -537,8 +533,56 @@ def fetch_quarterly_margins(
             except Exception as err:  # noqa: BLE001
                 print(f"[WARN] OpenAPI t187ap17_L: {err}")
 
+        cache[f"_refreshed_at_{typek}"] = time.time()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        MOPS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        _MOPS_MEM_CACHE[typek] = (time.monotonic(), cum_by_quarter)
+
+
+def fetch_quarterly_margins(
+    target_codes: set[str], market: str = "tse"
+) -> dict[str, dict[str, Any]]:
+    # ETF (00xxx) 與無企業財報代碼不查詢 MOPS 季報三率，避免阻塞
+    if target_codes and all(str(c).startswith("00") for c in target_codes):
+        return {c: {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []} for c in target_codes}
+
+    typek = "otc" if market == "otc" else "sii"
+    q_list = recent_quarters_roc(12)
+    now_mono = time.monotonic()
+    cum_by_quarter: dict[tuple[int, int], dict[str, dict[str, float]]] | None = None
+
+    with _MOPS_LOCK:
+        mem_hit = _MOPS_MEM_CACHE.get(typek)
+        if mem_hit and (now_mono - mem_hit[0]) < _MOPS_TTL_SEC:
+            cum_by_quarter = mem_hit[1]
+        elif MOPS_CACHE_PATH.exists():
+            try:
+                cache = json.loads(MOPS_CACHE_PATH.read_text(encoding="utf-8"))
+                disk_cum: dict[tuple[int, int], dict[str, dict[str, float]]] = {}
+                for roc_year, season in q_list:
+                    q_key = f"{typek}_{roc_year}Q{season}"
+                    legacy_key = f"{roc_year}Q{season}"
+                    cached_q = cache.get(q_key) or (cache.get(legacy_key) if typek == "sii" else None)
+                    if cached_q:
+                        disk_cum[(roc_year, season)] = cached_q
+                if disk_cum:
+                    cum_by_quarter = disk_cum
+                    _MOPS_MEM_CACHE[typek] = (now_mono, disk_cum)
+                    last_refresh = float(cache.get(f"_refreshed_at_{typek}") or 0)
+                    if (time.time() - last_refresh) >= _MOPS_TTL_SEC:
+                        # 已有快取可立即回傳，過期資料改於背景非同步更新，不拖慢點選回應
+                        threading.Thread(
+                            target=_refresh_mops_cache_worker,
+                            args=(typek, q_list),
+                            daemon=True,
+                        ).start()
+            except Exception:  # noqa: BLE001
+                cum_by_quarter = None
+
+    if cum_by_quarter is None:
+        _refresh_mops_cache_worker(typek, q_list)
+        with _MOPS_LOCK:
+            cum_by_quarter = (_MOPS_MEM_CACHE.get(typek) or (0.0, {}))[1]
 
     result: dict[str, dict[str, Any]] = {}
     sorted_qs = sorted(cum_by_quarter.keys())
@@ -1109,7 +1153,7 @@ def fetch_single_stock(
             cache_dir.mkdir(parents=True, exist_ok=True)
             safe_code = re.sub(r"[^A-Za-z0-9._-]", "_", code)
             (cache_dir / f"{safe_code}.json").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
             )
         return payload
 
@@ -1149,7 +1193,7 @@ def fetch_single_stock(
         if cache_dir is not None:
             cache_dir.mkdir(parents=True, exist_ok=True)
             (cache_dir / f"{norm_code}.json").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
             )
         return payload
 
@@ -1187,25 +1231,26 @@ def fetch_single_stock(
             cache_dir.mkdir(parents=True, exist_ok=True)
             safe_code = code.replace("*", "_")
             (cache_dir / f"{safe_code}.json").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
             )
         return payload
 
     market = "otc" if market == "otc" else "tse"
     target_codes = {code}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         f_bars = pool.submit(fetch_yahoo_kline, code, market)
         f_inst = pool.submit(fetch_finmind_inst40, code)
         f_marg = pool.submit(fetch_finmind_margin20, code)
         f_val = pool.submit(fetch_valuation_cached, code, market)
+        f_mops = pool.submit(fetch_quarterly_margins, target_codes, market)
         bars = f_bars.result()
         inst40 = f_inst.result()
         margin20 = f_marg.result()
         val_info = f_val.result()
-    q_info = fetch_quarterly_margins(target_codes, market=market).get(
-        code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
-    )
+        q_info = f_mops.result().get(
+            code, {"quarters": [], "grossMargin": [], "opMargin": [], "netMargin": []}
+        )
 
     latest_m = margin20[-1] if margin20 else {}
     now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
@@ -1239,7 +1284,7 @@ def fetch_single_stock(
     if cache_dir is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)
         (cache_dir / f"{code}.json").write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
         )
     return payload
 

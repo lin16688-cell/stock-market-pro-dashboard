@@ -279,6 +279,7 @@ class LiveQuoteStore:
             "updatedAt": None,
         }
         self.subscribers: set[threading.Condition] = set()
+        self.focus_event: threading.Event = threading.Event()
 
     def _today_cache_path(self) -> Path:
         ON_DEMAND_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -356,9 +357,12 @@ class LiveQuoteStore:
         elif market != "otc":
             market = "tse"
         with self.lock:
+            changed = self.focus_code != code
             self.focus_code = code
             for item in self.stocks:
                 if item["code"] == code:
+                    if changed:
+                        self.focus_event.set()
                     return item
             entry = {"code": code, "name": name or code, "market": market}
             self.stocks.insert(0, entry)
@@ -366,6 +370,7 @@ class LiveQuoteStore:
             if len(self.stocks) > 20:
                 removed = self.stocks.pop()
                 self.intraday.pop(removed["code"], None)
+            self.focus_event.set()
             return entry
 
     def get_stocks(self) -> list[dict[str, Any]]:
@@ -644,21 +649,25 @@ def _load_or_fetch_taifex_day_1m(day_obj: dt.date) -> list[dict[str, Any]]:
 
     url = f"https://www.taifex.com.tw/file/taifex/Dailydownload/DailydownloadCSV/Daily_{day_obj.strftime('%Y_%m_%d')}.zip"
     headers = {"User-Agent": "Mozilla/5.0"}
+    is_old_day = day_obj < (dt.date.today() - dt.timedelta(days=2))
     try:
         req = urllib.request.Request(url, headers=headers)
-        data = urllib.request.urlopen(req, context=SSL_CTX, timeout=12).read()
+        data = urllib.request.urlopen(req, context=SSL_CTX, timeout=5).read()
         bars = _parse_taifex_zip_1m(data)
         if bars:
             cache_dir.mkdir(parents=True, exist_ok=True)
             tmp = cache_dir / f"{ymd}.tmp"
             tmp.write_text(json.dumps(bars, separators=(",", ":")), encoding="utf-8")
             tmp.replace(day_file)
+        elif is_old_day:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            empty_file.write_text("empty", encoding="utf-8")
         return bars
     except urllib.error.HTTPError as err:
-        if err.code == 404 and day_obj < (dt.date.today() - dt.timedelta(days=1)):
+        if err.code in (404, 410) and is_old_day:
             try:
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                empty_file.write_text("404", encoding="utf-8")
+                empty_file.write_text(str(err.code), encoding="utf-8")
             except Exception:
                 pass
         return []
@@ -670,7 +679,7 @@ def fetch_taifex_historical_1m(days_back: int = 45) -> list[dict[str, Any]]:
     global _TAIFEX_HIST_CACHE
     now_mono = time.monotonic()
     with _TAIFEX_1M_LOCK:
-        if _TAIFEX_HIST_CACHE and (now_mono - _TAIFEX_HIST_CACHE[0]) < 60.0:
+        if _TAIFEX_HIST_CACHE and (now_mono - _TAIFEX_HIST_CACHE[0]) < 900.0:
             return _TAIFEX_HIST_CACHE[1]
 
         tz_tw = dt.timezone(dt.timedelta(hours=8))
@@ -1087,7 +1096,8 @@ def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None
                 sys.stdout.write(json.dumps({"type": "dde_miss"}, ensure_ascii=False) + "\n")
                 sys.stdout.flush()
             sleep_sec = 0.25 if is_open else max(2.5, interval_sec)
-            stop_event.wait(sleep_sec)
+            if store.focus_event.wait(timeout=sleep_sec):
+                store.focus_event.clear()
     finally:
         dde_client.close()
 
@@ -1209,7 +1219,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     last_mis_ts = time.monotonic()
                     _poll_mis_once(store, now_iso)
 
-            stop_event.wait(0.5)
+            if store.focus_event.wait(timeout=0.5):
+                store.focus_event.clear()
 
         with worker_lock:
             if worker and worker.poll() is None:
@@ -1256,7 +1267,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     _poll_mis_once(store, now_iso)
 
             sleep_sec = 0.25 if is_open else max(2.5, interval_sec)
-            stop_event.wait(sleep_sec)
+            if store.focus_event.wait(timeout=sleep_sec):
+                store.focus_event.clear()
     finally:
         if dde_client is not None:
             dde_client.close()
@@ -1270,6 +1282,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
     fetch_locks_guard = threading.Lock()
     fetch_locks: dict[str, threading.Lock] = {}
     user_settings_lock = threading.Lock()
+    _resp_cache_lock = threading.Lock()
+    _hist_bytes_cache: dict[tuple[str, str, str], tuple[float, bytes]] = {}
+    _kline_m_bytes_cache: dict[tuple[str, str, int, bool], tuple[float, bytes]] = {}
 
     @classmethod
     def _get_fetch_lock(cls, code: str) -> threading.Lock:
@@ -1325,8 +1340,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
         self._send_json({"error": "Not found"}, status=404)
 
-    def _send_json(self, obj: Any, status: int = 200) -> None:
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    def _send_json_bytes(self, body: bytes, status: int = 200) -> None:
         self.send_response(status)
         self._send_cors_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1334,6 +1348,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_json(self, obj: Any, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self._send_json_bytes(body, status=status)
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
@@ -1402,6 +1420,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if not code or not all(ch.isalnum() or ch in {"*", "-", "_", "^", "="} for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
+            mk_cache_key = (code, market, interval_min, today_only)
+            with BridgeHandler._resp_cache_lock:
+                mk_hit = BridgeHandler._kline_m_bytes_cache.get(mk_cache_key)
+                if mk_hit and (time.monotonic() - mk_hit[0]) < 15.0:
+                    self._send_json_bytes(mk_hit[1])
+                    return
             try:
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
                 from fetch_twse_data import fetch_yahoo_intraday_kline
@@ -1480,7 +1504,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         bars = [by_date[k] for k in sorted(by_date.keys())]
                         for idx, b in enumerate(bars):
                             b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
-                self._send_json({"code": code, "interval": interval_min, "bars": bars})
+                body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                with BridgeHandler._resp_cache_lock:
+                    if len(BridgeHandler._kline_m_bytes_cache) >= 48:
+                        oldest_k = min(BridgeHandler._kline_m_bytes_cache, key=lambda k: BridgeHandler._kline_m_bytes_cache[k][0])
+                        BridgeHandler._kline_m_bytes_cache.pop(oldest_k, None)
+                    BridgeHandler._kline_m_bytes_cache[mk_cache_key] = (time.monotonic(), body_bytes)
+                self._send_json_bytes(body_bytes)
             except Exception as err:  # noqa: BLE001
                 self._send_json({"code": code, "interval": interval_min, "bars": [], "error": str(err)})
             return
@@ -1667,16 +1697,29 @@ class BridgeHandler(BaseHTTPRequestHandler):
             is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
             expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
             expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v1")
+            mem_key = (code, expected_hist_ver, expected_date)
+            with BridgeHandler._resp_cache_lock:
+                mem_hit = BridgeHandler._hist_bytes_cache.get(mem_key)
+                if mem_hit and (time.monotonic() - mem_hit[0]) < 300.0:
+                    self._send_json_bytes(mem_hit[1])
+                    return
+
             stale_fallback = None
             with self._get_fetch_lock(code):
                 for fp in (cache_file, data_file):
                     if fp.exists():
                         try:
-                            p_obj = json.loads(fp.read_text(encoding="utf-8"))
+                            raw_bytes = fp.read_bytes()
+                            p_obj = json.loads(raw_bytes.decode("utf-8"))
                             kd = p_obj.get("klineData", [])
                             if p_obj.get("meta", {}).get("historyVersion") == expected_hist_ver and kd:
                                 if str(kd[-1].get("date", "")) >= expected_date:
-                                    self._send_json(p_obj)
+                                    with BridgeHandler._resp_cache_lock:
+                                        if len(BridgeHandler._hist_bytes_cache) >= 32:
+                                            oldest_k = min(BridgeHandler._hist_bytes_cache, key=lambda k: BridgeHandler._hist_bytes_cache[k][0])
+                                            BridgeHandler._hist_bytes_cache.pop(oldest_k, None)
+                                        BridgeHandler._hist_bytes_cache[mem_key] = (time.monotonic(), raw_bytes)
+                                    self._send_json_bytes(raw_bytes)
                                     return
                                 if stale_fallback is None:
                                     stale_fallback = p_obj
@@ -1695,10 +1738,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     )
                     if data_file.exists() and payload.get("klineData"):
                         try:
-                            data_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                            data_file.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
                         except Exception:
                             pass
-                    self._send_json(payload)
+                    body_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                    if payload.get("klineData"):
+                        with BridgeHandler._resp_cache_lock:
+                            if len(BridgeHandler._hist_bytes_cache) >= 32:
+                                oldest_k = min(BridgeHandler._hist_bytes_cache, key=lambda k: BridgeHandler._hist_bytes_cache[k][0])
+                                BridgeHandler._hist_bytes_cache.pop(oldest_k, None)
+                            BridgeHandler._hist_bytes_cache[mem_key] = (time.monotonic(), body_bytes)
+                    self._send_json_bytes(body_bytes)
                 except Exception as err:  # noqa: BLE001
                     if stale_fallback is not None:
                         self._send_json(stale_fallback)
@@ -1766,6 +1816,25 @@ def main() -> None:
         daemon=True,
     )
     poller.start()
+
+    def _prewarm_caches() -> None:
+        stop_event.wait(1.0)
+        if stop_event.is_set():
+            return
+        try:
+            fetch_taifex_historical_1m()
+        except Exception:
+            pass
+        try:
+            sys.path.insert(0, str(ROOT_DIR / "scripts"))
+            from fetch_twse_data import fetch_quarterly_margins, fetch_valuation_cached
+
+            fetch_valuation_cached("2330", "tse")
+            fetch_quarterly_margins({"2330"}, "tse")
+        except Exception:
+            pass
+
+    threading.Thread(target=_prewarm_caches, daemon=True).start()
 
     BridgeHandler.store = store
     server = ThreadingHTTPServer((args.host, args.port), BridgeHandler)
