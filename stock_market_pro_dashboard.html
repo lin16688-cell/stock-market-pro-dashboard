@@ -57,6 +57,21 @@
       #rightCard2.desktop-viewport-lock { height: auto; min-height: 0; }
     }
     .tabular-nums { font-variant-numeric: tabular-nums; }
+    [data-fs-card] { --fs: 1; }
+    [data-fs-card] .hm-label { font-size: calc(12px * var(--fs)); line-height: 1.25; }
+    [data-fs-card] .hm-val { font-size: calc(15px * var(--fs)); line-height: 1.2; }
+    [data-fs-card] .text-\[9px\] { font-size: calc(9px * var(--fs)); line-height: calc(13px * var(--fs)); }
+    [data-fs-card] .text-\[10px\] { font-size: calc(10px * var(--fs)); line-height: calc(14px * var(--fs)); }
+    [data-fs-card] .text-\[11px\] { font-size: calc(11px * var(--fs)); line-height: calc(15px * var(--fs)); }
+    [data-fs-card] .text-xs { font-size: calc(12px * var(--fs)); line-height: calc(16px * var(--fs)); }
+    [data-fs-card] .text-sm,
+    [data-fs-card] .sm\:text-sm { font-size: calc(14px * var(--fs)); line-height: calc(20px * var(--fs)); }
+    [data-fs-card] .text-base,
+    [data-fs-card] .sm\:text-base { font-size: calc(16px * var(--fs)); line-height: calc(22px * var(--fs)); }
+    [data-fs-card="rightCard0"] .w-14 { width: calc(3.5rem * var(--fs)); }
+    [data-fs-card="rightCard0"] .w-12 { width: calc(3rem * var(--fs)); }
+    [data-fs-card] .card-fs-ctrl,
+    [data-fs-card] .card-fs-ctrl * { font-size: 11px !important; line-height: 1 !important; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0b0e14; }
     ::-webkit-scrollbar-thumb { background: #2a3246; border-radius: 3px; }
@@ -95,10 +110,10 @@
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
   <header class="bg-terminal-panel border-b border-terminal-border px-3 py-1 lg:px-3.5 z-30 shadow-lg shrink-0">
-    <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
+    <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-center gap-2 xl:gap-5">
       
       <!-- 左側：個股選單、即時報價與模式切換 -->
-      <div class="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+      <div class="min-w-0 max-w-full flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <div class="flex items-center gap-2">
           <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
             TW
@@ -177,39 +192,46 @@
         </div>
       </div>
 
-      <!-- 右側：開高低收、成交量、成交值、本益比、殖利率 -->
-      <div class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 bg-terminal-bg/70 px-2.5 py-1 rounded-lg border border-terminal-border/80 text-[11px] tabular-nums shrink-0 whitespace-nowrap">
+      <!-- 右側（向中靠攏）：開高低收、成交量、成交值、本益比、殖利率 + 字型縮放 -->
+      <div id="headerMetricsCard" data-fs-card="headerMetricsCard" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5 bg-terminal-bg/75 px-3.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
         <div>
-          <div class="text-terminal-muted text-[11px]">開盤</div>
-          <div id="hdrOpen" class="font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
+          <div class="hm-label text-terminal-muted">開盤</div>
+          <div id="hdrOpen" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">最高</div>
-          <div id="hdrHigh" class="font-mono font-semibold text-terminal-up mt-0.5">1,070.0</div>
+          <div class="hm-label text-terminal-muted">最高</div>
+          <div id="hdrHigh" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,070.0</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">最低</div>
-          <div id="hdrLow" class="font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
+          <div class="hm-label text-terminal-muted">最低</div>
+          <div id="hdrLow" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">昨收</div>
-          <div id="hdrPrevClose" class="font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
+          <div class="hm-label text-terminal-muted">昨收</div>
+          <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">總量(張)</div>
-          <div id="hdrVolume" class="font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
+          <div class="hm-label text-terminal-muted">總量(張)</div>
+          <div id="hdrVolume" class="hm-val font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">成交值(億)</div>
-          <div id="hdrAmount" class="font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
+          <div class="hm-label text-terminal-muted">成交值(億)</div>
+          <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">本益比(PE)</div>
-          <div id="hdrPE" class="font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
+          <div class="hm-label text-terminal-muted">本益比(PE)</div>
+          <div id="hdrPE" class="hm-val font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
         </div>
         <div>
-          <div class="text-terminal-muted text-[11px]">殖利率</div>
-          <div id="hdrYield" class="font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
+          <div class="hm-label text-terminal-muted">殖利率</div>
+          <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
+        </div>
+        <div class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2.5">
+          <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
+            <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+            <button type="button" onclick="adjustCardFont('headerMetricsCard', 0)" data-fs-badge="headerMetricsCard" class="hidden px-1 py-1 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+            <button type="button" onclick="adjustCardFont('headerMetricsCard', 1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+          </span>
         </div>
       </div>
 
@@ -220,7 +242,7 @@
   <main id="dashboardMainGrid" class="desktop-viewport-lock flex-1 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 flex flex-col lg:flex-row gap-2 lg:gap-0">
     
     <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
-    <section id="leftChartSection" style="flex: 0 0 66.7%;" class="desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+    <section id="leftChartSection" data-fs-card="leftChartSection" style="flex: 0 0 66.7%;" class="desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部 XQ 風雙列圖表資訊與週期工具列 -->
       <div class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
@@ -236,10 +258,17 @@
             <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight">
               <span class="text-slate-400">載入K線資訊中...</span>
             </div>
-            <span id="chartTitleBadge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
-              <span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>
-              日線
-            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="chartTitleBadge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 whitespace-nowrap">
+                <span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>
+                日線
+              </span>
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整主圖卡片字型大小">
+                <button type="button" onclick="adjustCardFont('leftChartSection', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('leftChartSection', 0)" data-fs-badge="leftChartSection" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('leftChartSection', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+            </div>
           </div>
 
           <!-- 第二列 -->
@@ -425,7 +454,7 @@
     <aside id="rightCardsAside" class="desktop-viewport-lock w-full lg:flex-1 min-w-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" style="flex: 34 1 0%;" class="desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard0" data-fs-card="rightCard0" style="flex: 34 1 0%;" class="desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
@@ -436,9 +465,16 @@
               <option value="watchlist">我的關注</option>
             </select>
           </div>
-          <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold shrink-0">
-            20日合計: +54,280
-          </span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold shrink-0">
+              20日合計: +54,280
+            </span>
+            <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+              <button type="button" onclick="adjustCardFont('rightCard0', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+              <button type="button" onclick="adjustCardFont('rightCard0', 0)" data-fs-badge="rightCard0" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+              <button type="button" onclick="adjustCardFont('rightCard0', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+            </span>
+          </div>
         </div>
 
         <!-- 模式 A：三大法人買賣超 -->
@@ -557,16 +593,23 @@
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
-      <div id="rightCard1" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard1" data-fs-card="rightCard1" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div id="marginDefaultBody" class="flex-1 min-h-0 flex flex-col">
-          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide">信用交易 (融資 / 融券)</h2>
+          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide truncate">信用交易 (融資 / 融券)</h2>
             </div>
-            <span id="marginRatioBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-              券資比 6.84%
-            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="marginRatioBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                券資比 6.84%
+              </span>
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+                <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('rightCard1', 0)" data-fs-badge="rightCard1" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('rightCard1', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+            </div>
           </div>
 
           <!-- 融資與融券雙欄獨立模組 -->
@@ -591,12 +634,19 @@
 
         <!-- 切換至報價組合/特別報價/我的關注時：個股即時走勢圖與內外盤 -->
         <div id="rightIntradayBody" class="hidden flex-1 min-h-0 flex flex-col">
-          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1 shrink-0">
-            <div class="flex items-center gap-1.5 truncate">
+          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1 shrink-0 gap-1.5">
+            <div class="flex items-center gap-1.5 truncate min-w-0">
               <span class="w-2 h-2 rounded-full bg-yellow-400 shrink-0"></span>
               <h2 id="rightIntradayTitle" class="font-bold text-xs sm:text-sm text-white tracking-wide truncate">即時走勢圖</h2>
             </div>
-            <span id="rightIntradayBadge" class="text-[10px] font-mono text-amber-300 shrink-0">均價 -</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="rightIntradayBadge" class="text-[10px] font-mono text-amber-300 shrink-0">均價 -</span>
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+                <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('rightCard1', 0)" data-fs-badge="rightCard1" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('rightCard1', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+            </div>
           </div>
           <div class="relative flex-1 min-h-0 w-full bg-[#090d14] border border-terminal-border rounded-lg overflow-hidden">
             <canvas id="rightIntradayCanvas" class="w-full h-full block"></canvas>
@@ -619,14 +669,21 @@
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
-      <div id="rightCard2" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard2" data-fs-card="rightCard2" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
         <div id="profitDefaultBody" class="flex-1 min-h-0 flex flex-col">
-          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0">
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide">獲利能力三率 (近8季)</h2>
+          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide truncate">獲利能力三率 (近8季)</h2>
             </div>
-            <span id="profitLatestQuarter" class="text-[11px] text-terminal-muted font-mono">最新: -</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="profitLatestQuarter" class="text-[11px] text-terminal-muted font-mono">最新: -</span>
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+                <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('rightCard2', 0)" data-fs-badge="rightCard2" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('rightCard2', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+            </div>
           </div>
 
           <!-- 最新一季三率數據卡片 -->
@@ -652,12 +709,19 @@
 
         <!-- 切換至報價組合/特別報價/我的關注時：即時報價與成交明細 -->
         <div id="rightTapeBody" class="hidden flex-1 min-h-0 flex flex-col">
-          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1 shrink-0">
-            <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide">即時明細 &amp; 內外盤</h2>
+          <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1 shrink-0 gap-1.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+              <h2 class="font-bold text-xs sm:text-sm text-white tracking-wide truncate">即時明細 &amp; 內外盤</h2>
             </div>
-            <span id="rightTapeTime" class="text-[10px] font-mono text-slate-300">--:--:--</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="rightTapeTime" class="text-[10px] font-mono text-slate-300">--:--:--</span>
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+                <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('rightCard2', 0)" data-fs-badge="rightCard2" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('rightCard2', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+            </div>
           </div>
           <div id="rightQuoteSummaryGrid" class="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] font-mono bg-terminal-bg/80 border border-terminal-border rounded-lg px-2 py-1 mb-1 shrink-0 tabular-nums"></div>
           <div class="flex-1 min-h-0 flex flex-col bg-terminal-bg/80 border border-terminal-border rounded-lg overflow-hidden">
@@ -932,6 +996,14 @@
         return JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
       })(),
 
+      // 各卡片字型縮放比例 (0.8 ~ 1.5, 預設 1.0)
+      cardFontScales: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('dashboard_card_font_scales_v1') || 'null');
+          if (saved && typeof saved === 'object') return saved;
+        } catch (_e) {}
+        return {};
+      })(),
       // 圖框大小比例設定 (左右欄寬度、右側三卡片高度、左側主圖與三副圖高度)
       layoutRatios: (() => {
         const def = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
@@ -1022,6 +1094,7 @@
       'stock_query_history_v1',
       'dashboard_ui_view_state_v1',
       'custom_default_indicator_preset_v1',
+      'dashboard_card_font_scales_v1',
     ]);
     let _settingsHydrated = false;
     let _bridgeSyncTimer = null;
@@ -1137,6 +1210,60 @@
         const savedQh = JSON.parse(localStorage.getItem('stock_query_history_v1') || 'null');
         if (Array.isArray(savedQh)) state.queryHistory = savedQh.slice(0, 150);
       } catch (_e) {}
+      try {
+        const savedFs = JSON.parse(localStorage.getItem('dashboard_card_font_scales_v1') || 'null');
+        if (savedFs && typeof savedFs === 'object') {
+          state.cardFontScales = savedFs;
+          applyAllCardFontScales();
+        }
+      } catch (_e) {}
+    }
+
+    function getCardFontScale(cardKey) {
+      const v = Number(state.cardFontScales?.[cardKey]);
+      return Number.isFinite(v) && v >= 0.75 && v <= 1.6 ? v : 1;
+    }
+
+    function cPx(cardKey, basePx) {
+      return Math.round(basePx * getCardFontScale(cardKey) * 10) / 10;
+    }
+
+    function applyCardFontScaleUI(cardKey) {
+      const scale = getCardFontScale(cardKey);
+      const cardEl = document.querySelector(`[data-fs-card="${cardKey}"]`);
+      if (cardEl) cardEl.style.setProperty('--fs', String(scale));
+      document.querySelectorAll(`[data-fs-badge="${cardKey}"]`).forEach(badge => {
+        const pct = Math.round(scale * 100);
+        badge.textContent = `${pct}%`;
+        badge.classList.toggle('hidden', pct === 100);
+      });
+    }
+
+    function applyAllCardFontScales() {
+      ['headerMetricsCard', 'leftChartSection', 'rightCard0', 'rightCard1', 'rightCard2'].forEach(applyCardFontScaleUI);
+    }
+
+    function adjustCardFont(cardKey, delta) {
+      const cur = getCardFontScale(cardKey);
+      const next = delta === 0
+        ? 1
+        : Math.max(0.8, Math.min(1.5, Math.round((cur + delta * 0.1) * 10) / 10));
+      state.cardFontScales = state.cardFontScales || {};
+      if (next === 1) delete state.cardFontScales[cardKey];
+      else state.cardFontScales[cardKey] = next;
+      localStorage.setItem('dashboard_card_font_scales_v1', JSON.stringify(state.cardFontScales));
+      applyCardFontScaleUI(cardKey);
+      if (cardKey === 'leftChartSection') renderMainFinancialChart();
+      else if (cardKey === 'rightCard0') renderInstitutionalChart();
+      else if (cardKey === 'rightCard1') {
+        renderMarginChart();
+        renderRightIntradayChart();
+      } else if (cardKey === 'rightCard2') {
+        renderProfitabilityChart();
+      }
+      if (typeof showActionToast === 'function') {
+        showActionToast(`已調整卡片字型大小：${Math.round(next * 100)}%`);
+      }
     }
 
     async function hydrateSettingsFromBridge() {
@@ -4227,15 +4354,15 @@
         : 'text-slate-200';
       const elOpen = document.getElementById('hdrOpen');
       elOpen.textContent = fmtNum(curOpen, 1);
-      elOpen.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curOpen)}`;
+      elOpen.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curOpen)}`;
 
       const elHigh = document.getElementById('hdrHigh');
       elHigh.textContent = fmtNum(curHigh, 1);
-      elHigh.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curHigh)}`;
+      elHigh.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curHigh)}`;
 
       const elLow = document.getElementById('hdrLow');
       elLow.textContent = fmtNum(curLow, 1);
-      elLow.className = `font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
+      elLow.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
 
       document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, 1);
       const isIdx = (cfg.sector || '').includes('指數') || ['TAIEX', 'TPEX'].includes(state.currentStockId.toUpperCase());
@@ -4459,7 +4586,7 @@
 
       // X 軸嚴格對齊配置
       const padLeft = 12;
-      const padRight = W < 640 ? 54 : 68;
+      const padRight = Math.round((W < 640 ? 54 : 68) * Math.max(1, getCardFontScale('leftChartSection')));
       const plotW = W - padLeft - padRight;
       const bottomAxisH = 22;
       const usableH = H - bottomAxisH;
@@ -4528,7 +4655,7 @@
 
       // 垂直時間網格與 X 軸日期標籤
       const tickCount = W < 640 ? 4 : 7;
-      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
       ctx.fillStyle = '#787b86';
       ctx.textAlign = 'center';
 
@@ -5718,7 +5845,7 @@
     }
 
     function drawHorizontalGrid(ctx, padLeft, plotW, top, h, minVal, maxVal, steps, formatter) {
-      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'left';
       for (let s = 0; s <= steps; s++) {
         const ratio = s / steps;
@@ -5736,7 +5863,7 @@
     }
 
     function drawSubLabel(ctx, x, y, text, color) {
-      ctx.font = '600 10px "Noto Sans TC", sans-serif';
+      ctx.font = `600 ${cPx('leftChartSection', 10)}px "Noto Sans TC", sans-serif`;
       ctx.fillStyle = color;
       ctx.textAlign = 'left';
       ctx.fillText(text, x, y);
@@ -5744,12 +5871,12 @@
 
     function drawSubHeaderValues(ctx, x, y, title, segments, maxX) {
       ctx.textAlign = 'left';
-      ctx.font = '600 10px "Noto Sans TC", sans-serif';
+      ctx.font = `600 ${cPx('leftChartSection', 10)}px "Noto Sans TC", sans-serif`;
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(title, x, y);
       let curX = x + ctx.measureText(title).width + 8;
 
-      ctx.font = '10px "JetBrains Mono", "Noto Sans TC", monospace';
+      ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", "Noto Sans TC", monospace`;
       for (const seg of segments) {
         if (!seg || !seg.text) continue;
         const arrowChar = seg.arrow === 'up' ? '▲' : (seg.arrow === 'down' ? '▼' : '');
@@ -5767,7 +5894,7 @@
     }
 
     function drawRightAxisText(ctx, x, y, text) {
-      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
       ctx.fillStyle = '#787b86';
       ctx.textAlign = 'left';
       ctx.fillText(text, x, y);
@@ -5968,7 +6095,7 @@
       ctx.stroke();
 
       ctx.fillStyle = '#787b86';
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard0', 9)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'left';
       ctx.fillText(fmtSigned(maxAbs), padL + plotW + 4, padT + 6);
       ctx.fillText('0', padL + plotW + 4, midY + 3);
@@ -6006,7 +6133,7 @@
         // 底部日期每隔 4 天標註
         if (i % 4 === 0 || i === data.length - 1) {
           ctx.fillStyle = '#787b86';
-          ctx.font = '9px "JetBrains Mono", monospace';
+          ctx.font = `${cPx('rightCard0', 9)}px "JetBrains Mono", monospace`;
           ctx.textAlign = 'center';
           ctx.fillText(d.date, padL + (i + 0.5) * step, H - 3);
         }
@@ -6112,7 +6239,7 @@
       ctx.stroke();
 
       ctx.fillStyle = '#787b86';
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'left';
       ctx.fillText(fmtNum(maxM), padL + plotW + 4, padT + 4);
       ctx.fillText(fmtNum(minM), padL + plotW + 4, padT + plotH);
@@ -6141,7 +6268,7 @@
 
       ctx.strokeStyle = 'rgba(35, 41, 54, 0.75)';
       ctx.lineWidth = 1;
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard2', 9)}px "JetBrains Mono", monospace`;
       ctx.fillStyle = '#787b86';
       ctx.textAlign = 'left';
 
@@ -7453,7 +7580,7 @@
         { min: 180, label: '12' },
         { min: 270, label: '13:30' },
       ];
-      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      ctx.font = `bold ${cPx('rightCard1', 10)}px "JetBrains Mono", monospace`;
       timeMarks.forEach((tm, idx) => {
         const tx = padL + (tm.min / axisSpan) * plotW;
         if (idx > 0 && idx < timeMarks.length - 1) {
@@ -7469,7 +7596,7 @@
       });
 
       // 上區：價格水平網格 + 左軸價位 (紅/白/綠)
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
       const pSteps = 4;
       for (let s = 0; s <= pSteps; s++) {
@@ -7501,7 +7628,7 @@
       }
 
       // 最高 / 最低箭頭標註 (紅最高 / 青藍最低)
-      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      ctx.font = `bold ${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
       const hx = getX(hiIdx), hy = Math.max(padT + 9, getY(hiVal) - 2);
       ctx.fillStyle = '#ef4444';
       ctx.textAlign = hx > padL + plotW * 0.55 ? 'right' : 'left';
@@ -7520,7 +7647,7 @@
         ctx.fillRect(getX(i) - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
       });
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
       ctx.fillText(fmtNum(maxVol), padL - 4, volTop + 9);
       ctx.fillText('0', padL - 4, volTop + volH - 1);
@@ -7532,10 +7659,10 @@
       drawSmoothLineFn(ctx, ioSeries, i => getXByTime(ioSeries[i].time), getIOY, d => d.outV, '#ef4444', 1.25);
       drawSmoothLineFn(ctx, ioSeries, i => getXByTime(ioSeries[i].time), getIOY, d => d.inV, '#22c55e', 1.25);
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '9px "Noto Sans TC", sans-serif';
+      ctx.font = `${cPx('rightCard1', 9)}px "Noto Sans TC", sans-serif`;
       ctx.textAlign = 'left';
       ctx.fillText('內外盤量線', padL + 4, ioTop + 10);
-      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
       ctx.fillText(fmtNum(maxIO), padL - 4, ioTop + 9);
       ctx.fillText('0', padL - 4, ioTop + ioH - 1);
@@ -7794,6 +7921,7 @@
       renderTimeframeConfigUI();
       renderFlagshipDrawerUI();
       applySavedUiViewStatePreLoad();
+      applyAllCardFontScales();
       updateResetPresetMenuUI();
       Object.keys(state.tfConfigs).forEach(tf => {
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
