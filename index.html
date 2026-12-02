@@ -232,8 +232,8 @@
         <!-- 右側雙列區：上排商品/週期/日期/開高低收量漲跌；下排分段週期鈕＋圖表操作按鈕 -->
         <div class="flex-1 min-w-0 flex flex-col justify-between gap-1">
           <!-- 第一列 -->
-          <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums">
-            <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
+          <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
+            <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight">
               <span class="text-slate-400">載入K線資訊中...</span>
             </div>
             <span id="chartTitleBadge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 shrink-0 whitespace-nowrap">
@@ -2975,10 +2975,9 @@
       if (!badge) return;
       if (state.chartMode === 'kline') {
         const total = state.klineData.length;
-        const adjTag = state.priceAdjustMode === 'adj' ? '還原' : '原始';
-        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>${adjTag} ${state.visibleCount}/${total}`;
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>${state.visibleCount}/${total}`;
       } else {
-        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>即時走勢`;
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>即時`;
       }
     }
 
