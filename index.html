@@ -353,6 +353,15 @@
             <input id="drawWidthInput" type="number" min="1" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
           <label class="flex items-center gap-1 text-slate-300">
+            <span>線型</span>
+            <select id="drawDashInput" onchange="updateDrawStyle()" title="切換實線、虛線、點線或點劃線" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[11px] text-white cursor-pointer focus:border-terminal-accent focus:outline-none">
+              <option value="solid">實線</option>
+              <option value="dashed">虛線</option>
+              <option value="dotted">點線</option>
+              <option value="dashdot">點劃線</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1 text-slate-300">
             <span>大小</span>
             <input id="drawSizeInput" type="number" min="8" step="2" value="18" oninput="updateDrawStyle()" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
           </label>
@@ -944,6 +953,7 @@
       drawTool: 'pointer',
       drawColor: '#facc15',
       drawLineWidth: 2,
+      drawDashStyle: 'solid',
       drawShapeSize: 18,
       drawPendingPoint: null,
       drawPreviewPoint: null,
@@ -1759,10 +1769,10 @@
       const hint = document.getElementById('drawHintText');
       if (hint) {
         const hints = {
-          pointer: '點選已畫好的線條/圖形即可即時預覽修改、拖曳移動或縮放',
+          pointer: '點選已畫好的線條/圖形即可即時預覽修改、拖曳移動或縮放；雙擊斜線可頭尾自動延伸/還原',
           vline: '移動預覽，點擊放置直線（點既有圖形可直接修改）',
           hline: '移動預覽，點擊放置橫線（點既有圖形可直接修改）',
-          trendline: '按住拖曳或兩點點擊畫斜線 (右鍵/Esc取消)',
+          trendline: '按住拖曳或兩點點擊畫斜線；雙擊線段可頭尾自動延伸/還原 (右鍵/Esc取消)',
           circle: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
           square: '按住拖曳可畫任意長方形/正方形，不限大小（點既有圖形可直接修改）',
           arrow_up: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
@@ -1774,12 +1784,57 @@
       renderMainFinancialChart();
     }
 
+    function getDrawingDashPattern(dashStyle, lineWidth = 2) {
+      const lw = Math.max(1, Number(lineWidth) || 2);
+      switch (dashStyle) {
+        case 'dashed': return [Math.max(8, lw * 4), Math.max(5, lw * 2.5)];
+        case 'dotted': return [Math.max(1.5, lw), Math.max(3, lw * 2.2)];
+        case 'dashdot': return [Math.max(10, lw * 4.5), Math.max(4, lw * 1.8), Math.max(2, lw), Math.max(4, lw * 1.8)];
+        default: return [];
+      }
+    }
+
+    function getExtendedTrendCoords(x1, y1, x2, y2, minX, maxX, minY, maxY) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      if (Math.hypot(dx, dy) < 1e-4) return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+      let tMin = -Infinity;
+      let tMax = Infinity;
+      if (Math.abs(dx) >= 1e-6) {
+        const tx1 = (minX - x1) / dx;
+        const tx2 = (maxX - x1) / dx;
+        tMin = Math.max(tMin, Math.min(tx1, tx2));
+        tMax = Math.min(tMax, Math.max(tx1, tx2));
+      } else if (x1 < minX || x1 > maxX) {
+        return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+      }
+      if (Math.abs(dy) >= 1e-6) {
+        const ty1 = (minY - y1) / dy;
+        const ty2 = (maxY - y1) / dy;
+        tMin = Math.max(tMin, Math.min(ty1, ty2));
+        tMax = Math.min(tMax, Math.max(ty1, ty2));
+      } else if (y1 < minY || y1 > maxY) {
+        return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+      }
+      if (tMin > tMax || !Number.isFinite(tMin) || !Number.isFinite(tMax)) {
+        return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+      }
+      return {
+        ex1: x1 + tMin * dx,
+        ey1: y1 + tMin * dy,
+        ex2: x1 + tMax * dx,
+        ey2: y1 + tMax * dy,
+      };
+    }
+
     function updateDrawStyle() {
       const col = document.getElementById('drawColorInput')?.value;
       const wid = Number(document.getElementById('drawWidthInput')?.value);
+      const dash = document.getElementById('drawDashInput')?.value;
       const sz = Number(document.getElementById('drawSizeInput')?.value);
       if (col) state.drawColor = col;
       if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.max(1, wid);
+      if (dash) state.drawDashStyle = dash;
       if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.max(8, sz);
       if (state.selectedDrawingId) {
         const list = state.chartDrawings[getDrawingKey()] || [];
@@ -1787,6 +1842,7 @@
         if (sel) {
           if (col) sel.color = state.drawColor;
           sel.lineWidth = state.drawLineWidth;
+          sel.dashStyle = state.drawDashStyle;
           sel.size = state.drawShapeSize;
           localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
         }
@@ -4779,11 +4835,14 @@
           ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
           ctx.fillStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
           ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : (isHover ? 1 : 0));
-          if (isPreview) {
-            ctx.globalAlpha = 0.65;
-            ctx.setLineDash([4, 4]);
-          } else if (isEraserHover) {
+          const dashPat = getDrawingDashPattern(item.dashStyle, ctx.lineWidth);
+          if (isEraserHover) {
             ctx.setLineDash([5, 3]);
+          } else if (isPreview) {
+            ctx.globalAlpha = 0.65;
+            ctx.setLineDash(dashPat.length ? dashPat : [4, 4]);
+          } else {
+            ctx.setLineDash(dashPat);
           }
           const sz = Math.max(8, Number(item.size) || 18);
           const x1 = resolveDrawX(item.date1, item.idx1);
@@ -4808,7 +4867,12 @@
           } else if (item.type === 'trendline') {
             const x2 = resolveDrawX(item.date2, item.idx2);
             const y2 = getMainY(item.price2);
-            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            if (item.extendBoth) {
+              const ext = getExtendedTrendCoords(x1, y1, x2, y2, padLeft, padLeft + plotW, mainTop, mainTop + mainH);
+              ctx.beginPath(); ctx.moveTo(ext.ex1, ext.ey1); ctx.lineTo(ext.ex2, ext.ey2); ctx.stroke();
+            } else {
+              ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            }
           } else if (item.type === 'circle') {
             ctx.beginPath(); ctx.arc(x1, y1, sz / 2, 0, Math.PI * 2); ctx.stroke();
           } else if (item.type === 'square') {
@@ -4887,13 +4951,13 @@
             type: 'trendline',
             date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
             date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
-            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+            color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
           }, true);
         } else if (state.drawTool !== 'pointer' && state.drawTool !== 'eraser' && !state.hoveredDrawingId && state.drawPreviewPoint) {
           renderDrawingItem({
             type: state.drawTool,
             date1: state.drawPreviewPoint.date, idx1: state.drawPreviewPoint.idx, price1: state.drawPreviewPoint.price,
-            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+            color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
           }, true);
         }
 
@@ -5510,11 +5574,14 @@
           const lineCol = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
           ctx.strokeStyle = lineCol;
           ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
-          if (isPreview) {
-            ctx.globalAlpha = 0.65;
-            ctx.setLineDash([4, 4]);
-          } else if (isEraserHover) {
+          const vDashPat = getDrawingDashPattern(item.dashStyle, ctx.lineWidth);
+          if (isEraserHover) {
             ctx.setLineDash([5, 3]);
+          } else if (isPreview) {
+            ctx.globalAlpha = 0.65;
+            ctx.setLineDash(vDashPat.length ? vDashPat : [4, 4]);
+          } else {
+            ctx.setLineDash(vDashPat);
           }
           ctx.beginPath();
           ctx.moveTo(vx, mainTop);
@@ -5546,6 +5613,7 @@
             idx1: state.drawPreviewPoint.idx,
             color: state.drawColor,
             lineWidth: state.drawLineWidth,
+            dashStyle: state.drawDashStyle,
           }, true);
         }
       }
@@ -6402,6 +6470,18 @@
         renderMainFinancialChart();
       });
       mainCanvas.addEventListener('dblclick', (e) => {
+        const pt = getMainDataPoint(e.clientX, e.clientY);
+        if (pt && state.drawTool !== 'eraser') {
+          const hit = hitTestDrawing(pt.relX, pt.relY);
+          if (hit && hit.item && hit.item.type === 'trendline') {
+            hit.item.extendBoth = !hit.item.extendBoth;
+            state.selectedDrawingId = hit.item.id;
+            syncInputsToItem(hit.item);
+            localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+            renderMainFinancialChart();
+            return;
+          }
+        }
         if (state.drawTool !== 'pointer') return;
         state.crosshairLocked = false;
         state.crosshairAnchor = null;
@@ -6479,7 +6559,12 @@
             const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
             if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
             if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
-            if (distSeg(relX, relY, x1, y1, x2, y2) <= 8) return { item, handle: 'move' };
+            let hx1 = x1, hy1 = y1, hx2 = x2, hy2 = y2;
+            if (item.extendBoth) {
+              const ext = getExtendedTrendCoords(x1, y1, x2, y2, sc.padLeft, sc.padLeft + sc.plotW, sc.mainTop, sc.mainTop + sc.mainH);
+              hx1 = ext.ex1; hy1 = ext.ey1; hx2 = ext.ex2; hy2 = ext.ey2;
+            }
+            if (distSeg(relX, relY, hx1, hy1, hx2, hy2) <= 8) return { item, handle: 'move' };
           } else if (item.type === 'vline') {
             if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop) return { item, handle: 'move' };
           } else if (item.type === 'hline') {
@@ -6508,9 +6593,15 @@
         if (!item) return;
         const cInp = document.getElementById('drawColorInput');
         const wInp = document.getElementById('drawWidthInput');
+        const dInp = document.getElementById('drawDashInput');
         const sInp = document.getElementById('drawSizeInput');
         if (cInp && item.color) { cInp.value = item.color; state.drawColor = item.color; }
         if (wInp && item.lineWidth) { wInp.value = item.lineWidth; state.drawLineWidth = item.lineWidth; }
+        if (dInp) {
+          const ds = item.dashStyle || 'solid';
+          dInp.value = ds;
+          state.drawDashStyle = ds;
+        }
         if (sInp && item.size) { sInp.value = item.size; state.drawShapeSize = item.size; }
       };
 
@@ -6605,7 +6696,7 @@
                 id: Date.now(), type: 'trendline',
                 date1: pt.date, idx1: pt.idx, price1: pt.price,
                 date2: pt.date, idx2: pt.idx, price2: pt.price,
-                color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+                color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
               },
             };
           } else {
@@ -6613,7 +6704,7 @@
               id: Date.now(), type: 'trendline',
               date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
               date2: pt.date, idx2: pt.idx, price2: pt.price,
-              color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+              color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
             };
             state.chartDrawings[k].push(newItem);
             state.selectedDrawingId = newItem.id;
@@ -6628,7 +6719,7 @@
           const draft = {
             id: Date.now(), type: state.drawTool,
             date1: pt.date, idx1: pt.idx, price1: pt.price,
-            color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+            color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
           };
           if (state.drawTool === 'square') {
             draft.date2 = pt.date; draft.idx2 = pt.idx; draft.price2 = pt.price;
@@ -6646,7 +6737,7 @@
         const newItem = {
           id: Date.now(), type: state.drawTool,
           date1: pt.date, idx1: pt.idx, price1: pt.price,
-          color: state.drawColor, lineWidth: state.drawLineWidth, size: state.drawShapeSize,
+          color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
         };
         state.chartDrawings[k].push(newItem);
         state.selectedDrawingId = newItem.id;
