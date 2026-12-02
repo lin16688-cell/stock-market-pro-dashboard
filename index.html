@@ -3649,9 +3649,7 @@
     function computeFlagshipIndicators(fullArr) {
       if (!fullArr || !fullArr.length) return;
       const cfg = state.flagshipCfg;
-      const startIdx = Math.max(0, fullArr.length - 1500);
-      const arr = startIdx > 0 ? fullArr.slice(startIdx) : fullArr;
-      for (let i = 0; i < startIdx; i++) fullArr[i].flagship = null;
+      const arr = fullArr;
 
       const n = arr.length;
       const stN = Math.max(1, Number(cfg.stPeriods) || 8);
