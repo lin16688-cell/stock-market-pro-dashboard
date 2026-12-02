@@ -4895,35 +4895,28 @@
       const peText = cfg.pe && cfg.pe !== '-' ? cfg.pe : '-';
       const yieldText = cfg.yieldRate && cfg.yieldRate !== '-' ? cfg.yieldRate : '-';
 
+      if (volWrap) volWrap.classList.remove('hidden');
+      if (amtWrap) amtWrap.classList.remove('hidden');
+      if (peWrap) peWrap.classList.remove('hidden');
+      if (yieldWrap) yieldWrap.classList.remove('hidden');
+
       if (isIdx) {
         // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
         const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
         if (volLabelEl) volLabelEl.textContent = '成交量';
         document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
-        if (volWrap) volWrap.classList.toggle('hidden', Boolean(q || !curVol));
         document.getElementById('hdrAmount').textContent = fmtNum(idxAmtYi, 1);
-        if (amtWrap) amtWrap.classList.remove('hidden');
-        if (peWrap) peWrap.classList.add('hidden');
-        if (yieldWrap) yieldWrap.classList.add('hidden');
       } else if (isGlobal || isFut) {
         if (volLabelEl) volLabelEl.textContent = isFut ? '總量(口)' : '成交量';
         document.getElementById('hdrVolume').textContent = curVol ? fmtNum(curVol) : '-';
-        if (volWrap) volWrap.classList.toggle('hidden', !curVol);
         document.getElementById('hdrAmount').textContent = '-';
-        if (amtWrap) amtWrap.classList.add('hidden');
-        if (peWrap) peWrap.classList.add('hidden');
-        if (yieldWrap) yieldWrap.classList.add('hidden');
       } else {
         if (volLabelEl) volLabelEl.textContent = '總量(張)';
         document.getElementById('hdrVolume').textContent = fmtNum(curVol);
-        if (volWrap) volWrap.classList.remove('hidden');
         const estAmt = (q || !lastBar?.amount)
           ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
           : lastBar.amount / 100000000;
         document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
-        if (amtWrap) amtWrap.classList.remove('hidden');
-        if (peWrap) peWrap.classList.toggle('hidden', peText === '-');
-        if (yieldWrap) yieldWrap.classList.toggle('hidden', yieldText === '-');
       }
       document.getElementById('hdrPE').textContent = peText;
       document.getElementById('hdrYield').textContent = yieldText;
