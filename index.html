@@ -98,7 +98,7 @@
     <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
       
       <!-- 左側：個股選單、即時報價與模式切換 -->
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+      <div class="flex-1 min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <div class="flex items-center gap-2">
           <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
             TW
@@ -178,7 +178,7 @@
       </div>
 
       <!-- 右側：開高低收、成交量、成交值、本益比、殖利率 -->
-      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2.5 bg-terminal-bg/70 px-2.5 py-1 rounded-lg border border-terminal-border/80 text-[11px] tabular-nums shrink-0">
+      <div class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 bg-terminal-bg/70 px-2.5 py-1 rounded-lg border border-terminal-border/80 text-[11px] tabular-nums shrink-0 whitespace-nowrap">
         <div>
           <div class="text-terminal-muted text-[11px]">開盤</div>
           <div id="hdrOpen" class="font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
