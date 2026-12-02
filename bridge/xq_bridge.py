@@ -1054,6 +1054,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
     store: LiveQuoteStore
     fetch_locks_guard = threading.Lock()
     fetch_locks: dict[str, threading.Lock] = {}
+    user_settings_lock = threading.Lock()
 
     @classmethod
     def _get_fetch_lock(cls, code: str) -> threading.Lock:
@@ -1065,7 +1066,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Allow-Private-Network", "true")
 
@@ -1073,6 +1074,41 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self._send_cors_headers()
         self.end_headers()
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/user_settings":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 2 * 1024 * 1024)).decode("utf-8", "replace")
+                payload = json.loads(raw) if raw.strip() else {}
+                settings = payload.get("settings")
+                updated_at = int(payload.get("updatedAt") or int(time.time() * 1000))
+                if not isinstance(settings, dict):
+                    self._send_json({"ok": False, "error": "Invalid settings object"}, status=400)
+                    return
+                ON_DEMAND_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                target = ON_DEMAND_CACHE_DIR / "user_settings.json"
+                tmp = ON_DEMAND_CACHE_DIR / "user_settings.tmp"
+                with self.user_settings_lock:
+                    existing_ts = 0
+                    if target.exists():
+                        try:
+                            existing_ts = int(json.loads(target.read_text(encoding="utf-8")).get("updatedAt") or 0)
+                        except Exception:
+                            existing_ts = 0
+                    if updated_at >= existing_ts or payload.get("force"):
+                        data_obj = {"updatedAt": updated_at, "settings": settings}
+                        tmp.write_text(json.dumps(data_obj, ensure_ascii=False), encoding="utf-8")
+                        tmp.replace(target)
+                        saved_ts = updated_at
+                    else:
+                        saved_ts = existing_ts
+                self._send_json({"ok": True, "updatedAt": saved_ts})
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
+        self._send_json({"error": "Not found"}, status=404)
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -1117,6 +1153,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         if parsed.path in {"/api/status", "/api/quotes"}:
             self._send_json(self.store.snapshot())
+            return
+
+        if parsed.path == "/api/user_settings":
+            target = ON_DEMAND_CACHE_DIR / "user_settings.json"
+            with self.user_settings_lock:
+                if target.exists():
+                    try:
+                        data_obj = json.loads(target.read_text(encoding="utf-8"))
+                        self._send_json({
+                            "ok": True,
+                            "updatedAt": int(data_obj.get("updatedAt") or 0),
+                            "settings": data_obj.get("settings"),
+                        })
+                        return
+                    except Exception:
+                        pass
+            self._send_json({"ok": True, "updatedAt": 0, "settings": None})
             return
 
         if parsed.path == "/api/intraday":

@@ -896,6 +896,172 @@
       hoverIndex: null,
     };
 
+    const PERSISTED_SETTING_KEYS = new Set([
+      'last_view_stock_v1',
+      'last_chart_mode_v1',
+      'kline_tf_v1',
+      'kline_price_adjust_v1',
+      'kline_tf_configs_v3',
+      'last_crosshair_enabled_v1',
+      'last_visible_bars_by_tf_v1',
+      'last_view_end_offset_v1',
+      'ma_configs_v2',
+      'subchart_slots_v3',
+      'flagship_main_cfg_v1',
+      'dashboard_layout_ratios_v1',
+      'inst_card_mode_v1',
+      'last_xq_group_idx_v1',
+      'chart_drawings_v1',
+      'stock_watchlist_v1',
+      'stock_query_history_v1',
+      'dashboard_ui_view_state_v1',
+    ]);
+    let _settingsHydrated = false;
+    let _bridgeSyncTimer = null;
+    const _origStorageSetItem = localStorage.setItem.bind(localStorage);
+
+    function collectPersistedSettingsSnapshot() {
+      const settings = {};
+      PERSISTED_SETTING_KEYS.forEach(k => {
+        const val = localStorage.getItem(k);
+        if (val !== null) settings[k] = val;
+      });
+      return {
+        updatedAt: Number(localStorage.getItem('dashboard_settings_updated_at_v1') || Date.now()),
+        settings,
+      };
+    }
+
+    function scheduleSyncSettingsToBridge(immediate = false) {
+      if (!_settingsHydrated || !state.bridgeUrl) return;
+      const sendNow = () => {
+        try {
+          const payloadStr = JSON.stringify(collectPersistedSettingsSnapshot());
+          const endpoint = `${state.bridgeUrl}/api/user_settings`;
+          if (immediate && navigator.sendBeacon) {
+            const blob = new Blob([payloadStr], { type: 'application/json' });
+            if (navigator.sendBeacon(endpoint, blob)) return;
+          }
+          fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payloadStr,
+            keepalive: immediate,
+          }).catch(() => {});
+        } catch (_e) {}
+      };
+      if (immediate) {
+        clearTimeout(_bridgeSyncTimer);
+        sendNow();
+        return;
+      }
+      clearTimeout(_bridgeSyncTimer);
+      _bridgeSyncTimer = setTimeout(sendNow, 350);
+    }
+
+    localStorage.setItem = function(k, v) {
+      _origStorageSetItem(k, v);
+      if (_settingsHydrated && PERSISTED_SETTING_KEYS.has(k)) {
+        _origStorageSetItem('dashboard_settings_updated_at_v1', String(Date.now()));
+        scheduleSyncSettingsToBridge(false);
+      }
+    };
+
+    function reloadStateFromLocalStorage() {
+      const lsStock = localStorage.getItem('last_view_stock_v1');
+      if (lsStock) state.currentStockId = lsStock;
+      const lsMode = localStorage.getItem('last_chart_mode_v1');
+      if (lsMode) state.chartMode = lsMode;
+      const lsTf = localStorage.getItem('kline_tf_v1');
+      if (lsTf) state.klineTimeframe = lsTf;
+      const lsAdj = localStorage.getItem('kline_price_adjust_v1');
+      if (lsAdj) state.priceAdjustMode = lsAdj;
+      const lsCh = localStorage.getItem('last_crosshair_enabled_v1');
+      if (lsCh !== null) state.crosshairEnabled = lsCh !== 'false';
+      const lsInstMode = localStorage.getItem('inst_card_mode_v1');
+      if (lsInstMode) state.instCardMode = lsInstMode;
+      const lsXqIdx = localStorage.getItem('last_xq_group_idx_v1');
+      if (lsXqIdx !== null) state.selectedXqGroupIdx = Math.max(0, parseInt(lsXqIdx, 10) || 0);
+      try {
+        const tfCfg = JSON.parse(localStorage.getItem('kline_tf_configs_v3') || 'null');
+        if (tfCfg && typeof tfCfg === 'object') {
+          Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
+            state.tfConfigs[k] = { ...DEFAULT_TF_CONFIGS[k], ...(tfCfg[k] || {}) };
+          });
+        }
+      } catch (_e) {}
+      try {
+        const savedMA = JSON.parse(localStorage.getItem('ma_configs_v2') || 'null');
+        if (Array.isArray(savedMA) && savedMA.length === 4) {
+          state.maConfigs = savedMA.map((m, i) => ({ ...DEFAULT_PARAMS.maConfigs[i], ...m }));
+        }
+      } catch (_e) {}
+      try {
+        const savedSub = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
+        if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi'].includes(s.type))) {
+          state.subSlots = savedSub.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
+        }
+      } catch (_e) {}
+      try {
+        const savedFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
+        if (savedFlag && typeof savedFlag === 'object') {
+          state.flagshipCfg = { ...DEFAULT_FLAGSHIP_CFG(), ...savedFlag };
+        }
+      } catch (_e) {}
+      try {
+        const savedRatios = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
+        if (savedRatios && typeof savedRatios.leftPct === 'number' && Array.isArray(savedRatios.rightHeights) && Array.isArray(savedRatios.chartHeights)) {
+          state.layoutRatios = savedRatios;
+        }
+      } catch (_e) {}
+      try {
+        const savedDrw = JSON.parse(localStorage.getItem('chart_drawings_v1') || 'null');
+        if (savedDrw && typeof savedDrw === 'object') state.chartDrawings = savedDrw;
+      } catch (_e) {}
+      try {
+        const savedWl = JSON.parse(localStorage.getItem('stock_watchlist_v1') || 'null');
+        if (Array.isArray(savedWl)) state.watchlist = savedWl;
+      } catch (_e) {}
+      try {
+        const savedQh = JSON.parse(localStorage.getItem('stock_query_history_v1') || 'null');
+        if (Array.isArray(savedQh)) state.queryHistory = savedQh.slice(0, 150);
+      } catch (_e) {}
+    }
+
+    async function hydrateSettingsFromBridge() {
+      if (!state.bridgeUrl) {
+        _settingsHydrated = true;
+        return;
+      }
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 1800);
+        const resp = await fetch(`${state.bridgeUrl}/api/user_settings`, { signal: ctrl.signal, cache: 'no-store' });
+        clearTimeout(tid);
+        if (resp.ok) {
+          const data = await resp.json();
+          const remoteTs = Number(data?.updatedAt || 0);
+          const remoteSettings = data?.settings;
+          const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
+          const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1');
+          if (remoteSettings && typeof remoteSettings === 'object' && remoteTs > 0 && (localEmpty || remoteTs > localTs)) {
+            PERSISTED_SETTING_KEYS.forEach(k => {
+              if (typeof remoteSettings[k] === 'string') {
+                _origStorageSetItem(k, remoteSettings[k]);
+              }
+            });
+            _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
+            reloadStateFromLocalStorage();
+          } else if (localTs > remoteTs) {
+            _settingsHydrated = true;
+            scheduleSyncSettingsToBridge(true);
+            return;
+          }
+        }
+      } catch (_e) {}
+      _settingsHydrated = true;
+    }
+
     function fmtNum(num, decimals = 0) {
       if (num === null || num === undefined || isNaN(num)) return '-';
       return Number(num).toLocaleString('en-US', {
@@ -1257,6 +1423,7 @@
         arrow.textContent = '▼';
       }
       renderMainFinancialChart();
+      saveUiViewState();
     }
 
     function getDrawingKey() {
@@ -1271,6 +1438,7 @@
       if (arrow) arrow.textContent = state.drawDrawerOpen ? '▲' : '▼';
       if (!state.drawDrawerOpen) setDrawTool('pointer');
       renderMainFinancialChart();
+      saveUiViewState();
     }
 
     function setDrawTool(tool) {
@@ -1401,6 +1569,7 @@
         if (arrow) arrow.textContent = '▼';
       }
       renderMainFinancialChart();
+      saveUiViewState();
     }
 
     function updateFlagshipCfg(key, val) {
@@ -5449,6 +5618,7 @@
         const minEnd = state.visibleCount;
         const maxEnd = state.klineData.length;
         state.viewEndIndex = Math.round(minEnd + pct * (maxEnd - minEnd));
+        localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, maxEnd - state.viewEndIndex)));
         renderMainFinancialChart();
       });
 
@@ -6640,8 +6810,8 @@
         if (chBadge) {
           chBadge.textContent = state.crosshairEnabled ? '十字游標: 開 (雙擊切換)' : '十字游標: 關 (雙擊切換)';
           chBadge.className = state.crosshairEnabled
-            ? 'hidden md:inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px]'
-            : 'hidden md:inline-flex items-center px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[11px]';
+            ? 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 select-none'
+            : 'cursor-pointer px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none';
         }
 
         if (typeof saved.selectedXqGroupIdx === 'number') state.selectedXqGroupIdx = saved.selectedXqGroupIdx;
@@ -6660,12 +6830,24 @@
       } catch (_e) {}
     }
 
-    window.addEventListener('beforeunload', saveUiViewState);
+    window.addEventListener('beforeunload', () => {
+      saveUiViewState();
+      scheduleSyncSettingsToBridge(true);
+    });
+    window.addEventListener('pagehide', () => {
+      saveUiViewState();
+      scheduleSyncSettingsToBridge(true);
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') saveUiViewState();
+      if (document.visibilityState === 'hidden') {
+        saveUiViewState();
+        scheduleSyncSettingsToBridge(true);
+      }
     });
 
     window.onload = async function() {
+      await resolveSmartBridgeUrl();
+      await hydrateSettingsFromBridge();
       applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
@@ -6692,7 +6874,6 @@
       const instSel = document.getElementById('instCardModeSelect');
       if (instSel) instSel.value = state.instCardMode;
       bindEvents();
-      await resolveSmartBridgeUrl();
       await loadStocksIndex();
       await loadStockData(state.currentStockId);
       const minEnd = state.visibleCount;
