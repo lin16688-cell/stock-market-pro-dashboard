@@ -886,7 +886,11 @@
         try {
           const saved = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
           if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
-            return saved.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
+            return saved.map((s, i) => {
+              const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
+              if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';
+              return merged;
+            });
           }
         } catch (_e) {}
         return JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
@@ -1075,7 +1079,11 @@
       try {
         const savedSub = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
         if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
-          state.subSlots = savedSub.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
+          state.subSlots = savedSub.map((s, i) => {
+            const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
+            if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';
+            return merged;
+          });
         }
       } catch (_e) {}
       try {
@@ -3319,7 +3327,9 @@
 
       state.subSlots.forEach((slot, sIdx) => {
         if (slot.enabled === false) return;
-        const tfLvl = slot.tfLevel || 'auto';
+        const rawLvl = slot.tfLevel || 'auto';
+        const tfLvl = ['auto', '1D', '1W', '1M'].includes(rawLvl) ? rawLvl : 'auto';
+        if (slot.tfLevel !== tfLvl) slot.tfLevel = tfLvl;
         const isMainKline = Boolean(isMainSeries);
         if (!isMainKline || tfLvl === 'auto' || tfLvl === state.klineTimeframe || !state.rawDailyKlineData.length) {
           computeSingleSubSlot(arr, slot, sIdx);
@@ -4956,7 +4966,8 @@
         ];
         if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
         if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
-        drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, '成交量(VOL)', volSegs, padLeft + plotW - 4);
+        const tfTagVol = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, `${tfTagVol}成交量(VOL)`, volSegs, padLeft + plotW - 4);
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
         drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
 
@@ -5203,7 +5214,8 @@
           if (slot.towerShowBestMarks && actSd.isBestTakeProfitFirst) towerSegs.push({ text: '★最佳停利', color: '#c084fc' });
           if (slot.towerShowBestMarks && actSd.isBestClearSellFirst) towerSegs.push({ text: '★最佳清倉', color: '#22c55e' });
         }
-        drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
+        const tfTagTower = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `${tfTagTower}寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
       };
 
       const drawBbpRsiSubchart = (subTop, subH, slot, sIdx) => {
