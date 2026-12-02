@@ -585,9 +585,27 @@ def fetch_quarterly_margins(
 # ---------------------------------------------------------------------------
 # On-demand single-stock fetch (used by Bridge for ANY stock in Taiwan)
 # ---------------------------------------------------------------------------
+def is_global_symbol(code: str, market: str = "") -> bool:
+    c = str(code or "").strip().upper()
+    if market == "global":
+        return True
+    if c in {"TAIEX", "TPEX", "^TWII"}:
+        return False
+    return c.startswith("^") or "=" in c or "-USD" in c
+
+
+def _round_price(val: float, is_global: bool = False) -> float:
+    if is_global and abs(val) < 20:
+        return round(val, 4)
+    return round(val, 2)
+
+
 def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     """Fetch full multi-year real daily OHLCV in 1 request via Yahoo Finance."""
-    if code.upper() in {"TAIEX", "^TWII"}:
+    is_glob = is_global_symbol(code, market)
+    if is_glob:
+        y_sym = code
+    elif code.upper() in {"TAIEX", "^TWII"}:
         y_sym = "^TWII"
     else:
         suffix = "TWO" if market == "otc" else "TW"
@@ -608,6 +626,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     volumes = quote.get("volume") or []
 
     tz_tw = dt.timezone(dt.timedelta(hours=8))
+    vol_div = 1.0 if is_glob else 1000.0
     bars_by_date: dict[str, dict[str, Any]] = {}
     for i, ts in enumerate(timestamps):
         o = opens[i] if i < len(opens) else None
@@ -624,15 +643,15 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         bars_by_date[d_str] = {
             "date": d_str,
             "shortDate": d_str[5:],
-            "open": round(float(o), 2),
-            "high": round(float(h), 2),
-            "low": round(float(l), 2),
-            "close": round(raw_c, 2),
-            "adjOpen": round(float(o) * ratio, 2),
-            "adjHigh": round(float(h) * ratio, 2),
-            "adjLow": round(float(l) * ratio, 2),
-            "adjClose": round(float(ac) if ac is not None else raw_c, 2),
-            "volume": int(round(float(v or 0) / 1000.0)),
+            "open": _round_price(float(o), is_glob),
+            "high": _round_price(float(h), is_glob),
+            "low": _round_price(float(l), is_glob),
+            "close": _round_price(raw_c, is_glob),
+            "adjOpen": _round_price(float(o) * ratio, is_glob),
+            "adjHigh": _round_price(float(h) * ratio, is_glob),
+            "adjLow": _round_price(float(l) * ratio, is_glob),
+            "adjClose": _round_price(float(ac) if ac is not None else raw_c, is_glob),
+            "volume": int(round(float(v or 0) / vol_div)),
             "amount": int(round(float(v or 0) * raw_c)),
         }
 
@@ -646,7 +665,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
 _MINUTE_CACHE_LOCK = threading.Lock()
 
 
-def _fetch_yahoo_chart_raw(y_sym: str, query: str) -> list[dict[str, Any]]:
+def _fetch_yahoo_chart_raw(y_sym: str, query: str, is_global: bool = False) -> list[dict[str, Any]]:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?{query}"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
@@ -660,6 +679,7 @@ def _fetch_yahoo_chart_raw(y_sym: str, query: str) -> list[dict[str, Any]]:
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
 
+    vol_div = 1.0 if is_global else 1000.0
     out: list[dict[str, Any]] = []
     for i, ts in enumerate(timestamps):
         o = opens[i] if i < len(opens) else None
@@ -671,11 +691,11 @@ def _fetch_yahoo_chart_raw(y_sym: str, query: str) -> list[dict[str, Any]]:
             continue
         out.append({
             "ts": int(ts),
-            "o": round(float(o), 2),
-            "h": round(float(h), 2),
-            "l": round(float(l), 2),
-            "c": round(float(c), 2),
-            "v": int(round(float(v or 0) / 1000.0)),
+            "o": _round_price(float(o), is_global),
+            "h": _round_price(float(h), is_global),
+            "l": _round_price(float(l), is_global),
+            "c": _round_price(float(c), is_global),
+            "v": int(round(float(v or 0) / vol_div)),
         })
     return out
 
@@ -687,8 +707,11 @@ def fetch_yahoo_intraday_kline(
     today_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch real intraday K-line bars from Yahoo Finance (max multi-day/year ranges + local rolling cache)."""
+    is_glob = is_global_symbol(code, market)
     is_idx = code.upper() in {"TAIEX", "^TWII"}
-    if is_idx:
+    if is_glob:
+        sym_candidates = [code]
+    elif is_idx:
         sym_candidates = ["^TWII"]
     else:
         primary_sfx = "TWO" if market == "otc" else "TW"
@@ -725,7 +748,7 @@ def fetch_yahoo_intraday_kline(
                 "range=8d&interval=1m",
             ]
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                futs = [pool.submit(_fetch_yahoo_chart_raw, cand_sym, q) for q in queries]
+                futs = [pool.submit(_fetch_yahoo_chart_raw, cand_sym, q, is_glob) for q in queries]
                 for fut in futs:
                     try:
                         for row in fut.result():
@@ -734,7 +757,7 @@ def fetch_yahoo_intraday_kline(
                         pass
         else:
             try:
-                for row in _fetch_yahoo_chart_raw(cand_sym, f"range={y_range}&interval={y_int}"):
+                for row in _fetch_yahoo_chart_raw(cand_sym, f"range={y_range}&interval={y_int}", is_glob):
                     fetched_map[row["ts"]] = row
             except Exception:
                 pass
@@ -1051,6 +1074,45 @@ def fetch_single_stock(
     cache_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Fetch complete real historical, institutional, margin, and quarterly data for one stock, index, or futures."""
+    if is_global_symbol(code, market):
+        bars = fetch_yahoo_kline(code, market="global")
+        now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+        disp_name = name or code
+        payload = {
+            "meta": {
+                "code": code,
+                "name": disp_name,
+                "market": "global",
+                "sector": "國際行情 · Yahoo Finance",
+                "enName": f"{code} · {disp_name}",
+                "pe": "-",
+                "yieldRate": "-",
+                "pb": "-",
+                "marginLimit": 0,
+                "marginBalance": 0,
+                "marginChange": 0,
+                "shortBalance": 0,
+                "shortChange": 0,
+                "quarters": [],
+                "grossMargin": [],
+                "opMargin": [],
+                "netMargin": [],
+                "source": "Yahoo Finance 真實國際報價與歷史 K 線",
+                "historyVersion": "global_v1",
+                "updatedAt": now_iso,
+            },
+            "klineData": bars,
+            "inst40Data": [],
+            "margin20Data": [],
+        }
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            safe_code = re.sub(r"[^A-Za-z0-9._-]", "_", code)
+            (cache_dir / f"{safe_code}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        return payload
+
     if market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
         norm_code = "TPEx" if code.upper() == "TPEX" else "TAIEX"
         bars = fetch_index_kline(norm_code)
@@ -1308,6 +1370,143 @@ def main() -> None:
         json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     print("Done.")
+
+
+GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
+    "global_stocks": {
+        "label": "1. 國際股市報價 (美股優先)",
+        "items": [
+            {"code": "^DJI", "name": "道瓊指數", "unit": "點", "decimals": 2},
+            {"code": "^IXIC", "name": "NASDAQ", "unit": "點", "decimals": 2},
+            {"code": "^GSPC", "name": "S&P500", "unit": "點", "decimals": 2},
+            {"code": "^SOX", "name": "費城半導體", "unit": "點", "decimals": 2},
+            {"code": "^N225", "name": "日股 (日經225)", "unit": "點", "decimals": 2},
+            {"code": "^KS11", "name": "韓股 (KOSPI)", "unit": "點", "decimals": 2},
+            {"code": "^HSI", "name": "港股 (恆生指數)", "unit": "點", "decimals": 2},
+        ],
+    },
+    "global_energy": {
+        "label": "2. 國際油價能源/貴金屬",
+        "items": [
+            {"code": "BZ=F", "name": "倫敦原油期 (Brent)", "unit": "USD", "decimals": 2},
+            {"code": "CL=F", "name": "道瓊原油期 (WTI)", "unit": "USD", "decimals": 2},
+            {"code": "GC=F", "name": "現貨黃金/期 (GC=F)", "unit": "USD", "decimals": 2},
+            {"code": "SI=F", "name": "現貨白銀/期 (SI=F)", "unit": "USD", "decimals": 3},
+        ],
+    },
+    "global_agri": {
+        "label": "3. 國際農產品",
+        "items": [
+            {"code": "ZS=F", "name": "道瓊黃豆", "unit": "USX", "decimals": 2},
+            {"code": "ZW=F", "name": "道瓊小麥", "unit": "USX", "decimals": 2},
+            {"code": "ZC=F", "name": "道瓊玉米", "unit": "USX", "decimals": 2},
+            {"code": "CT=F", "name": "近月紐約棉花", "unit": "USX", "decimals": 2},
+        ],
+    },
+    "global_crypto": {
+        "label": "4. 數位貨幣",
+        "items": [
+            {"code": "BTC-USD", "name": "比特幣 BTC", "unit": "USD", "decimals": 2},
+            {"code": "ETH-USD", "name": "以太幣 ETH", "unit": "USD", "decimals": 2},
+            {"code": "BNB-USD", "name": "幣安幣 BNB", "unit": "USD", "decimals": 2},
+            {"code": "XRP-USD", "name": "瑞波幣 XRP", "unit": "USD", "decimals": 4},
+        ],
+    },
+    "global_rates": {
+        "label": "5. 公債殖利率 / VIX",
+        "items": [
+            {"code": "^VIX", "name": "VIX恐慌指數", "unit": "點", "decimals": 2},
+            {"code": "^TNX", "name": "美國10年公債殖利率", "unit": "%", "decimals": 3},
+            {"code": "^TYX", "name": "美國30年公債殖利率", "unit": "%", "decimals": 3},
+        ],
+    },
+}
+
+
+def _fetch_single_global_quote(spec: dict[str, Any], cat_key: str) -> dict[str, Any]:
+    sym = spec["code"]
+    dec = int(spec.get("decimals", 2))
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1d&interval=5m"
+    base = {
+        "code": sym,
+        "name": spec["name"],
+        "category": cat_key,
+        "market": "global",
+        "unit": spec.get("unit", ""),
+        "decimals": dec,
+        "price": None,
+        "prevClose": None,
+        "change": None,
+        "changePct": None,
+        "high": None,
+        "low": None,
+        "open": None,
+        "volume": None,
+        "time": None,
+    }
+    try:
+        payload = http_get_json(url, timeout=8)
+        res = (payload.get("chart", {}).get("result") or [None])[0]
+        if not res:
+            return base
+        meta = res.get("meta", {})
+        price = parse_num(meta.get("regularMarketPrice"))
+        prev_c = parse_num(meta.get("chartPreviousClose")) or parse_num(meta.get("previousClose"))
+        quote = (res.get("indicators", {}).get("quote") or [{}])[0]
+        opens = [float(x) for x in (quote.get("open") or []) if x is not None]
+        if price is None:
+            closes = [float(x) for x in (quote.get("close") or []) if x is not None]
+            price = closes[-1] if closes else None
+        if price is not None and prev_c is not None and prev_c > 0:
+            chg = price - prev_c
+            pct = (chg / prev_c) * 100.0
+        else:
+            chg = None
+            pct = None
+        reg_ts = meta.get("regularMarketTime")
+        tz_tw = dt.timezone(dt.timedelta(hours=8))
+        time_str = dt.datetime.fromtimestamp(int(reg_ts), tz_tw).strftime("%m/%d %H:%M") if reg_ts else None
+        base.update({
+            "price": round(float(price), dec) if price is not None else None,
+            "prevClose": round(float(prev_c), dec) if prev_c is not None else None,
+            "change": round(float(chg), dec) if chg is not None else None,
+            "changePct": round(float(pct), 2) if pct is not None else None,
+            "open": round(opens[0], dec) if opens else None,
+            "high": round(float(meta.get("regularMarketDayHigh")), dec) if meta.get("regularMarketDayHigh") is not None else None,
+            "low": round(float(meta.get("regularMarketDayLow")), dec) if meta.get("regularMarketDayLow") is not None else None,
+            "volume": int(round(float(meta.get("regularMarketVolume") or 0))) if meta.get("regularMarketVolume") is not None else None,
+            "time": time_str,
+        })
+    except Exception:
+        pass
+    return base
+
+
+def fetch_global_quotes(category: str | None = None) -> dict[str, Any]:
+    """Fetch real-time international market quotes from Yahoo Finance across 5 categories."""
+    cat_keys = [category] if (category and category in GLOBAL_MARKET_CATEGORIES) else list(GLOBAL_MARKET_CATEGORIES.keys())
+    tasks: list[tuple[str, dict[str, Any]]] = []
+    for ck in cat_keys:
+        for spec in GLOBAL_MARKET_CATEGORIES[ck]["items"]:
+            tasks.append((ck, spec))
+
+    results_by_cat: dict[str, list[dict[str, Any]]] = {ck: [] for ck in cat_keys}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [(ck, pool.submit(_fetch_single_global_quote, spec, ck)) for ck, spec in tasks]
+        for ck, fut in futs:
+            results_by_cat[ck].append(fut.result())
+
+    now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+    categories_out = {
+        ck: {"label": GLOBAL_MARKET_CATEGORIES[ck]["label"], "items": results_by_cat[ck]}
+        for ck in cat_keys
+    }
+    return {
+        "ok": True,
+        "source": "Yahoo Finance 即時國際行情",
+        "updatedAt": now_iso,
+        "categories": categories_out,
+    }
 
 
 def fetch_special_market_quotes() -> dict[str, Any]:

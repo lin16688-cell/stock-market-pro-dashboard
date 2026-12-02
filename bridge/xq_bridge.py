@@ -346,9 +346,12 @@ class LiveQuoteStore:
             pass
 
     def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
-        if market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
+        cu = code.upper()
+        if market == "idx" or cu in {"TAIEX", "TPEX", "^TWII"}:
             market = "idx"
-        elif market == "fut" or "*" in code or code.upper().startswith("FITX"):
+        elif market == "global" or cu.startswith("^") or "=" in cu or "-USD" in cu:
+            market = "global"
+        elif market == "fut" or "*" in code or cu.startswith("FITX"):
             market = "fut"
         elif market != "otc":
             market = "tse"
@@ -869,6 +872,8 @@ def _poll_dde_once(
     for stock in target_stocks:
         code = stock["code"]
         mkt = stock.get("market")
+        if mkt == "global":
+            continue
         if mkt == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
             candidates = ["OTC.TW", "TW01.TW"] if code.upper() == "TPEX" else ["TSE.TW", "TW00.TW"]
             prefix = candidates[0]
@@ -950,6 +955,8 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
         for s in store.get_stocks()[:8]:
             c = s["code"]
             m = s.get("market")
+            if m == "global":
+                continue
             if m == "idx" or c.upper() in {"TAIEX", "TPEX"}:
                 ch_list.append("otc_o00.tw" if c.upper() == "TPEX" else "tse_t00.tw")
             elif m != "fut" and "*" not in c:
@@ -1382,7 +1389,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             market = qs.get("market", ["tse"])[0].strip()
             interval_min = int(qs.get("interval", ["5"])[0].strip() or "5")
             today_only = qs.get("today_only", ["0"])[0].strip() == "1"
-            if not code or not all(ch.isalnum() or ch in {"*", "-", "_", "^"} for ch in code):
+            if not code or not all(ch.isalnum() or ch in {"*", "-", "_", "^", "="} for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             try:
@@ -1578,6 +1585,30 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(err), "groups": []})
             return
 
+        if parsed.path == "/api/global_quotes":
+            qs = urllib.parse.parse_qs(parsed.query)
+            cat = qs.get("cat", [""])[0].strip() or None
+            force = qs.get("force", ["0"])[0].strip() == "1"
+            try:
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from fetch_twse_data import fetch_global_quotes
+
+                cache_key = cat or "all"
+                now_ts = time.monotonic()
+                cache_map = getattr(BridgeHandler, "_global_quotes_cache", {})
+                cached = cache_map.get(cache_key)
+                if cached and not force and (now_ts - cached[0]) < 12:
+                    self._send_json(cached[1])
+                    return
+
+                out = fetch_global_quotes(cat)
+                cache_map[cache_key] = (now_ts, out)
+                BridgeHandler._global_quotes_cache = cache_map
+                self._send_json(out)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "categories": {}})
+            return
+
         if parsed.path == "/api/special_quotes":
             try:
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
@@ -1601,7 +1632,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             name = qs.get("name", [""])[0].strip()
-            if not code or not all(ch.isalnum() or ch in "*&._-" for ch in code):
+            if not code or not all(ch.isalnum() or ch in "*&._-^=" for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             entry = self.store.ensure_subscribed(code, market, name)
@@ -1613,17 +1644,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
             code = qs.get("code", [""])[0].strip()
             market = qs.get("market", ["tse"])[0].strip()
             name = qs.get("name", [""])[0].strip()
-            if not code or not all(ch.isalnum() or ch in "*&._-" for ch in code):
+            if not code or not all(ch.isalnum() or ch in "*&._-^=" for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             self.store.ensure_subscribed(code, market, name)
 
-            safe_code = code.replace("*", "_")
+            safe_code = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in code)
             data_file = ROOT_DIR / "data" / f"{safe_code}.json"
             cache_file = ON_DEMAND_CACHE_DIR / f"{safe_code}.json"
-            expected_date = _expected_latest_daily_date_str()
-            is_fut = market == "fut" or "*" in code or code.upper().startswith("FITX")
-            expected_hist_ver = "max_fut_v2" if is_fut else "max_adj_v1"
+            cu = code.upper()
+            is_global = market == "global" or (cu not in {"TAIEX", "TPEX", "^TWII"} and (cu.startswith("^") or "=" in cu or "-USD" in cu))
+            is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
+            expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
+            expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v1")
             stale_fallback = None
             with self._get_fetch_lock(code):
                 for fp in (cache_file, data_file):
