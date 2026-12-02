@@ -276,9 +276,27 @@
             <span>均線與副圖參數設定</span>
             <span id="paramDrawerArrow" class="text-[10px]">▼</span>
           </button>
-          <button onclick="resetAllIndicatorParams()" class="px-2 py-1 rounded-md text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all" title="還原所有均線與副圖預設參數">
-            恢復預設參數
-          </button>
+          <div id="resetPresetWrap" class="relative inline-flex items-center">
+            <button type="button" id="resetDefaultBtn" onclick="resetAllIndicatorParams()" class="px-2 py-1 rounded-l-md text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all" title="還原所有均線、主圖旗艦指標與副圖預設參數">
+              恢復預設參數
+            </button>
+            <button type="button" id="resetPresetMenuToggle" onclick="toggleResetPresetMenu(event)" class="px-1.5 py-1 rounded-r-md text-[10px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-l-0 border-terminal-border transition-all" title="展開預設參數選項">
+              ▼
+            </button>
+            <div id="resetPresetMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 py-1 text-xs">
+              <button type="button" onclick="resetAllIndicatorParams(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2">
+                <span>恢復預設參數</span>
+                <span id="resetPresetTag" class="text-[10px] text-amber-400">出廠預設</span>
+              </button>
+              <button type="button" onclick="saveAsNewDefaultPreset(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-emerald-300 hover:bg-slate-800 font-medium">
+                ★ 新設定預設值
+              </button>
+              <div class="border-t border-terminal-border/70 my-1"></div>
+              <button type="button" onclick="resetAllIndicatorParams(true); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-[11px] text-slate-400 hover:text-white hover:bg-slate-800">
+                還原出廠最初預設
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -972,6 +990,7 @@
       'stock_watchlist_v1',
       'stock_query_history_v1',
       'dashboard_ui_view_state_v1',
+      'custom_default_indicator_preset_v1',
     ]);
     let _settingsHydrated = false;
     let _bridgeSyncTimer = null;
@@ -1570,13 +1589,102 @@
       renderMainFinancialChart();
     }
 
-    function resetAllIndicatorParams() {
-      state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
-      state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
-      state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
-      state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+    function toggleResetPresetMenu(forceOrEvent = null) {
+      const menu = document.getElementById('resetPresetMenu');
+      if (!menu) return;
+      if (forceOrEvent && typeof forceOrEvent === 'object' && typeof forceOrEvent.stopPropagation === 'function') {
+        forceOrEvent.stopPropagation();
+        menu.classList.toggle('hidden');
+      } else if (forceOrEvent === false) {
+        menu.classList.add('hidden');
+      } else if (forceOrEvent === true) {
+        menu.classList.remove('hidden');
+      } else {
+        menu.classList.toggle('hidden');
+      }
+      updateResetPresetMenuUI();
+    }
+
+    function updateResetPresetMenuUI() {
+      const hasCustom = Boolean(localStorage.getItem('custom_default_indicator_preset_v1'));
+      const tagEl = document.getElementById('resetPresetTag');
+      const btnEl = document.getElementById('resetDefaultBtn');
+      if (tagEl) {
+        tagEl.textContent = hasCustom ? '★已設自訂' : '出廠預設';
+        tagEl.className = hasCustom ? 'text-[10px] text-emerald-400 font-semibold' : 'text-[10px] text-slate-400';
+      }
+      if (btnEl) {
+        btnEl.title = hasCustom
+          ? '還原為您設定的「新設定預設值」(含均線/主圖旗艦指標/副圖/版面)'
+          : '還原所有均線、主圖旗艦指標與副圖預設參數';
+      }
+    }
+
+    function saveAsNewDefaultPreset() {
+      let visibleBarsMap = {};
+      try {
+        visibleBarsMap = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || '{}') || {};
+      } catch (_e) {}
+      const preset = {
+        savedAt: Date.now(),
+        maConfigs: JSON.parse(JSON.stringify(state.maConfigs)),
+        subSlots: JSON.parse(JSON.stringify(state.subSlots)),
+        flagshipCfg: JSON.parse(JSON.stringify(state.flagshipCfg)),
+        tfConfigs: JSON.parse(JSON.stringify(state.tfConfigs)),
+        layoutRatios: JSON.parse(JSON.stringify(state.layoutRatios)),
+        priceAdjustMode: state.priceAdjustMode || 'raw',
+        visibleBarsMap,
+      };
+      localStorage.setItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+      updateResetPresetMenuUI();
+      showActionToast('★ 已將目前指標與版面存為預設參數！之後按「恢復預設參數」即套用此設定');
+    }
+
+    function resetAllIndicatorParams(forceFactory = false) {
+      let customPreset = null;
+      if (!forceFactory) {
+        try {
+          customPreset = JSON.parse(localStorage.getItem('custom_default_indicator_preset_v1') || 'null');
+        } catch (_e) {}
+      }
+      if (customPreset && typeof customPreset === 'object' && Array.isArray(customPreset.maConfigs) && Array.isArray(customPreset.subSlots)) {
+        state.maConfigs = customPreset.maConfigs.map((m, i) => ({ ...DEFAULT_PARAMS.maConfigs[i], ...m }));
+        state.subSlots = customPreset.subSlots.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
+        if (customPreset.flagshipCfg && typeof customPreset.flagshipCfg === 'object') {
+          state.flagshipCfg = { ...DEFAULT_FLAGSHIP_CFG(), ...customPreset.flagshipCfg };
+        }
+        if (customPreset.tfConfigs && typeof customPreset.tfConfigs === 'object') {
+          Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
+            state.tfConfigs[k] = { ...DEFAULT_TF_CONFIGS[k], ...(customPreset.tfConfigs[k] || {}) };
+          });
+        }
+        if (customPreset.layoutRatios && typeof customPreset.layoutRatios.leftPct === 'number') {
+          state.layoutRatios = JSON.parse(JSON.stringify(customPreset.layoutRatios));
+        }
+        if (customPreset.priceAdjustMode) {
+          state.priceAdjustMode = customPreset.priceAdjustMode;
+          localStorage.setItem('kline_price_adjust_v1', state.priceAdjustMode);
+        }
+        if (customPreset.visibleBarsMap && typeof customPreset.visibleBarsMap === 'object') {
+          localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(customPreset.visibleBarsMap));
+        }
+        showActionToast('已套用您設定的預設參數');
+      } else {
+        if (forceFactory) {
+          localStorage.removeItem('custom_default_indicator_preset_v1');
+          localStorage.setItem('dashboard_settings_updated_at_v1', String(Date.now()));
+          scheduleSyncSettingsToBridge(false);
+        }
+        state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+        state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+        state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
+        state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+        state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+        showActionToast(forceFactory ? '已還原出廠最初預設參數' : '已恢復預設參數');
+      }
       localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
       localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+      localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       localStorage.setItem('kline_tf_configs_v3', JSON.stringify(state.tfConfigs));
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
 
@@ -1585,6 +1693,7 @@
       renderSubSlotsUI();
       renderTimeframeConfigUI();
       renderFlagshipDrawerUI();
+      updateResetPresetMenuUI();
       applyKlineTimeframe().then(() => renderMainFinancialChart());
     }
 
@@ -6043,6 +6152,10 @@
         if (ctxMenu && !ctxMenu.contains(e.target)) {
           closeStockContextMenu();
         }
+        const resetWrap = document.getElementById('resetPresetWrap');
+        if (resetWrap && !resetWrap.contains(e.target)) {
+          toggleResetPresetMenu(false);
+        }
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
@@ -7406,6 +7519,7 @@
       renderTimeframeConfigUI();
       renderFlagshipDrawerUI();
       applySavedUiViewStatePreLoad();
+      updateResetPresetMenuUI();
       Object.keys(state.tfConfigs).forEach(tf => {
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
         if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}分`;
