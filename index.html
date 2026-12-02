@@ -6320,6 +6320,7 @@
         renderMainFinancialChart();
       };
 
+      let klinePanState = null;
       mainCanvas.addEventListener('mousedown', (e) => {
         if (state.hoverChartSplitter !== null) {
           e.preventDefault();
@@ -6355,7 +6356,7 @@
       });
 
       mainCanvas.addEventListener('mousemove', (e) => {
-        if (state.activeChartSplitter !== null) return;
+        if (state.activeChartSplitter !== null || klinePanState?.moved) return;
         const rect = mainCanvas.getBoundingClientRect();
         const relY = e.clientY - rect.top;
         let hitSplitter = null;
@@ -6503,9 +6504,18 @@
         if (e.button !== 0 || state.hoverChartSplitter !== null) return;
         const pt = getMainDataPoint(e.clientX, e.clientY);
         if (!pt) {
-          if (state.drawTool === 'pointer' && state.crosshairEnabled) {
-            state.crosshairLocked = !state.crosshairLocked;
-            handlePointerMove(e.clientX, true);
+          if (state.drawTool === 'pointer') {
+            if (state.chartMode === 'kline' && state.klineData.length) {
+              klinePanState = {
+                startX: e.clientX,
+                origEnd: state.viewEndIndex,
+                moved: false,
+                wasSelectingDrawing: Boolean(state.selectedDrawingId),
+              };
+            } else if (state.crosshairEnabled) {
+              state.crosshairLocked = !state.crosshairLocked;
+              handlePointerMove(e.clientX, true);
+            }
           }
           return;
         }
@@ -6554,12 +6564,19 @@
           }
         }
         if (state.drawTool === 'pointer') {
-          if (state.selectedDrawingId) {
+          const hadSel = Boolean(state.selectedDrawingId);
+          if (hadSel) {
             state.selectedDrawingId = null;
             renderMainFinancialChart();
-            return;
           }
-          if (state.crosshairEnabled) {
+          if (state.chartMode === 'kline' && state.klineData.length) {
+            klinePanState = {
+              startX: e.clientX,
+              origEnd: state.viewEndIndex,
+              moved: false,
+              wasSelectingDrawing: hadSel,
+            };
+          } else if (!hadSel && state.crosshairEnabled) {
             state.crosshairLocked = !state.crosshairLocked;
             handlePointerMove(e.clientX, true);
           }
@@ -6637,6 +6654,7 @@
         }
       });
       mainCanvas.addEventListener('mousemove', (e) => {
+        if (klinePanState?.moved) return;
         const pt = getMainDataPoint(e.clientX, e.clientY, !!state.drawDragState);
         if (state.drawDragState && pt) {
           const ds = state.drawDragState;
@@ -6716,7 +6734,41 @@
           }
         }
       });
+      window.addEventListener('mousemove', (e) => {
+        if (!klinePanState) return;
+        const dx = e.clientX - klinePanState.startX;
+        if (Math.abs(dx) >= 4) {
+          klinePanState.moved = true;
+          mainCanvas.style.cursor = 'grabbing';
+        }
+        if (!klinePanState.moved) return;
+        const stepX = state.lastMainScale?.stepX || Math.max(2, (mainCanvas.getBoundingClientRect().width - 80) / Math.max(1, state.visibleCount));
+        const barDelta = Math.round(dx / Math.max(1.5, stepX));
+        const maxEnd = state.klineData.length;
+        const minEnd = Math.min(maxEnd, state.visibleCount);
+        const nextEnd = Math.max(minEnd, Math.min(maxEnd, klinePanState.origEnd - barDelta));
+        if (nextEnd !== state.viewEndIndex) {
+          state.viewEndIndex = nextEnd;
+          const sliderEl = document.getElementById('timeSlider');
+          if (sliderEl && maxEnd > minEnd) {
+            sliderEl.value = Math.round(((nextEnd - minEnd) / (maxEnd - minEnd)) * 100);
+          }
+          renderMainFinancialChart();
+        }
+      });
       window.addEventListener('mouseup', () => {
+        if (klinePanState) {
+          const ps = klinePanState;
+          klinePanState = null;
+          mainCanvas.style.cursor = 'crosshair';
+          if (ps.moved) {
+            const maxEnd = state.klineData?.length || 0;
+            localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, maxEnd - state.viewEndIndex)));
+          } else if (!ps.wasSelectingDrawing && state.crosshairEnabled) {
+            state.crosshairLocked = !state.crosshairLocked;
+            handlePointerMove(ps.startX, true);
+          }
+        }
         if (!state.drawDragState) return;
         const ds = state.drawDragState;
         state.drawDragState = null;
