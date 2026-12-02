@@ -629,6 +629,25 @@
     </aside>
   </main>
 
+  <!-- RS-MACD 多空 1~74 標註圖示獨立啟閉與顏色設定視窗 -->
+  <div id="rsMacdCondModal" class="hidden fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-[#0f131d] border border-sky-500/40 rounded-xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28]">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <h3 class="font-bold text-sm text-white">RS-MACD 多空 1 ~ 74 標註圖示獨立啟閉與顏色設定</h3>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs">
+          <button type="button" onclick="batchSetRsConds('enableAll')" class="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40">全部啟用</button>
+          <button type="button" onclick="batchSetRsConds('disableAll')" class="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40">全部關閉</button>
+          <button type="button" onclick="batchSetRsConds('resetColors')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600">重設預設顏色</button>
+          <button type="button" onclick="closeRsMacdCondModal()" class="px-2.5 py-1 rounded bg-terminal-accent hover:opacity-90 text-white font-semibold">完成關閉</button>
+        </div>
+      </div>
+      <div id="rsMacdCondGrid" class="p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-xs font-mono"></div>
+    </div>
+  </div>
+
   <script>
     /**
      * ============================================================================
@@ -702,6 +721,30 @@
       bbpBullNegColor: '#865a7e',
       bbpCond1Color: '#ef4444',
       bbpCond2Color: '#22c55e',
+      rsFastLen: 6,
+      rsSlowLen: 38,
+      rsMacdLen: 64,
+      rsRsiShortLen: 5,
+      rsRsiLongLen: 60,
+      rsShortPeakLen: 5,
+      rsShowDif: true,
+      rsShowMacd: true,
+      rsShowOsc: true,
+      rsShowRsiShort: true,
+      rsShowRsiLong: true,
+      rsShowRsiMid: true,
+      rsShowSignals: true,
+      rsDifColor: '#38bdf8',
+      rsMacdColor: '#e879f9',
+      rsOscPosUpColor: '#ef4444',
+      rsOscPosDnColor: '#fca5a5',
+      rsOscNegUpColor: '#86efac',
+      rsOscNegDnColor: '#10b981',
+      rsRsiShortColor: '#facc15',
+      rsRsiLongColor: '#fb923c',
+      rsRsiMidColor: '#64748b',
+      rsCondEnabled: {},
+      rsCondColors: {},
     });
 
     // 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
@@ -824,7 +867,7 @@
       subSlots: (() => {
         try {
           const saved = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi'].includes(s.type))) {
+          if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
             return saved.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
           }
         } catch (_e) {}
@@ -1012,7 +1055,7 @@
       } catch (_e) {}
       try {
         const savedSub = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-        if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi'].includes(s.type))) {
+        if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
           state.subSlots = savedSub.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
         }
       } catch (_e) {}
@@ -1256,6 +1299,43 @@
                 ${cCol('bbpCond2Color', '標2')}
               </div>
             </div>`;
+        } else if (slot.type === 'rs_macd') {
+          const rCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+          const rNum = (k, t, v, min=1, max=240) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+          const rChk = (k, t, cls='accent-sky-400') => `<label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot[k] !== false ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, '${k}', this.checked)" class="${cls} rounded"><span>${t}</span></label>`;
+          const disCnt = Object.values(slot.rsCondEnabled || {}).filter(v => v === false).length;
+          paramsHtml = `
+            <div class="space-y-1 font-mono text-[10px]">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${rNum('rsFastLen', '快', slot.rsFastLen, 1, 120)}
+                ${rNum('rsSlowLen', '慢', slot.rsSlowLen, 2, 240)}
+                ${rNum('rsMacdLen', '平', slot.rsMacdLen, 1, 240)}
+                ${rNum('rsRsiShortLen', 'R短', slot.rsRsiShortLen, 2, 120)}
+                ${rNum('rsRsiLongLen', 'R長', slot.rsRsiLongLen, 2, 240)}
+                ${rNum('rsShortPeakLen', '前高', slot.rsShortPeakLen, 0, 120)}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+                ${rChk('rsShowDif', 'DIF')}
+                ${rChk('rsShowMacd', 'MACD', 'accent-fuchsia-400')}
+                ${rChk('rsShowOsc', 'OSC柱', 'accent-rose-400')}
+                ${rChk('rsShowRsiShort', 'R短', 'accent-yellow-400')}
+                ${rChk('rsShowRsiLong', 'R長', 'accent-orange-400')}
+                ${rChk('rsShowRsiMid', '中軸50', 'accent-slate-400')}
+                ${rChk('rsShowSignals', '多空圖示', 'accent-emerald-400')}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+                ${rCol('rsDifColor', 'DIF')}
+                ${rCol('rsMacdColor', 'MACD')}
+                ${rCol('rsOscPosUpColor', '正增')}
+                ${rCol('rsOscPosDnColor', '正減')}
+                ${rCol('rsOscNegUpColor', '負增')}
+                ${rCol('rsOscNegDnColor', '負減')}
+                ${rCol('rsRsiShortColor', 'R短')}
+                ${rCol('rsRsiLongColor', 'R長')}
+                ${rCol('rsRsiMidColor', '中軸')}
+                <button type="button" onclick="openRsMacdCondModal(${idx})" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 cursor-pointer">多空1~74圖示(${74 - disCnt}/74)</button>
+              </div>
+            </div>`;
         } else {
           paramsHtml = `
             <div class="space-y-1 font-mono text-[10px]">
@@ -1311,6 +1391,7 @@
                 <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
                 <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
                 <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
+                <option value="rs_macd" ${slot.type === 'rs_macd' ? 'selected' : ''}>RS-MACD</option>
               </select>
               </div>
             </div>
@@ -1337,7 +1418,7 @@
 
     function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
       const slot = state.subSlots[slotIdx];
-      if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow')) {
+      if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow')) {
         slot[field] = Boolean(val);
       } else if (field === 'tfLevel') {
         slot[field] = String(val || 'auto');
@@ -1355,11 +1436,93 @@
           bbpLen1: [1, 120, 5], bbpLen2: [1, 240, 20],
           bbpRsiLen: [2, 120, 5], bbpRsiLen2: [2, 240, 20],
           bbpRsiNeutral: [10, 90, 50], bbpLookback: [1, 120, 10],
+          rsFastLen: [1, 120, 6], rsSlowLen: [2, 240, 38], rsMacdLen: [1, 240, 64],
+          rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsShortPeakLen: [0, 120, 5],
         }[field] || [1, 240, 5];
-        slot[field] = Math.max(bounds[0], Math.min(bounds[1], parseInt(val, 10) || bounds[2]));
+        const parsed = parseInt(val, 10);
+        slot[field] = Math.max(bounds[0], Math.min(bounds[1], isNaN(parsed) ? bounds[2] : parsed));
       }
       localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
       recalculateIndicators();
+      renderMainFinancialChart();
+    }
+
+    const RS_MACD_BULL_SET = new Set([1, 2, 3, 16, 20, 24, 25, 32, 34, 37, 39, 40, 44, 51, 55, 58, 60, 64, 65, 68, 73, 74]);
+    const RS_MACD_BEAR_SET = new Set([5, 6, 9, 12, 14, 15, 17, 18, 21, 23, 27, 29, 30, 38, 45, 46, 47, 49, 53, 54, 57, 59, 63, 71]);
+    function getDefaultRsCondColor(num) {
+      if (num === 73 || num === 74) return '#fde047';
+      if (num === 16 || num === 32 || num === 65) return '#ff2d55';
+      if (RS_MACD_BULL_SET.has(num)) return '#ef4444';
+      if (RS_MACD_BEAR_SET.has(num)) return '#10b981';
+      return '#38bdf8';
+    }
+    function getRsCondColor(slot, num) {
+      return (slot?.rsCondColors && slot.rsCondColors[num]) || getDefaultRsCondColor(num);
+    }
+    let _activeRsModalSlotIdx = null;
+    function openRsMacdCondModal(slotIdx) {
+      _activeRsModalSlotIdx = slotIdx;
+      renderRsMacdCondModalGrid();
+      document.getElementById('rsMacdCondModal')?.classList.remove('hidden');
+    }
+    function closeRsMacdCondModal() {
+      document.getElementById('rsMacdCondModal')?.classList.add('hidden');
+      _activeRsModalSlotIdx = null;
+    }
+    function renderRsMacdCondModalGrid() {
+      const grid = document.getElementById('rsMacdCondGrid');
+      if (!grid || _activeRsModalSlotIdx === null) return;
+      const slot = state.subSlots[_activeRsModalSlotIdx];
+      if (!slot) return;
+      if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+      if (!slot.rsCondColors) slot.rsCondColors = {};
+      let html = '';
+      for (let num = 1; num <= 74; num++) {
+        const enabled = slot.rsCondEnabled[num] !== false;
+        const col = getRsCondColor(slot, num);
+        html += `
+          <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-terminal-panel border border-terminal-border ${enabled ? '' : 'opacity-50'}">
+            <label class="flex items-center gap-1.5 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.checked)" class="accent-sky-400 rounded cursor-pointer">
+              <span class="truncate text-slate-200">多空${num}</span>
+            </label>
+            <input type="color" value="${col}" oninput="colorRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.value, true)" onchange="colorRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.value, false)" class="w-5 h-5 p-0 border border-slate-600 rounded bg-transparent cursor-pointer shrink-0">
+          </div>`;
+      }
+      grid.innerHTML = html;
+    }
+    function toggleRsCondItem(slotIdx, num, checked) {
+      const slot = state.subSlots[slotIdx];
+      if (!slot) return;
+      if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+      slot.rsCondEnabled[num] = Boolean(checked);
+      localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+      renderSubSlotsUI();
+      renderMainFinancialChart();
+    }
+    function colorRsCondItem(slotIdx, num, color, skipModalRebuild) {
+      const slot = state.subSlots[slotIdx];
+      if (!slot) return;
+      if (!slot.rsCondColors) slot.rsCondColors = {};
+      slot.rsCondColors[num] = String(color);
+      localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+      if (!skipModalRebuild) renderRsMacdCondModalGrid();
+      renderMainFinancialChart();
+    }
+    function batchSetRsConds(action) {
+      if (_activeRsModalSlotIdx === null) return;
+      const slot = state.subSlots[_activeRsModalSlotIdx];
+      if (!slot) return;
+      if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+      if (!slot.rsCondColors) slot.rsCondColors = {};
+      for (let num = 1; num <= 74; num++) {
+        if (action === 'enableAll') slot.rsCondEnabled[num] = true;
+        else if (action === 'disableAll') slot.rsCondEnabled[num] = false;
+        else if (action === 'resetColors') delete slot.rsCondColors[num];
+      }
+      localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+      renderRsMacdCondModalGrid();
+      renderSubSlotsUI();
       renderMainFinancialChart();
     }
 
@@ -3021,6 +3184,8 @@
         computeTowerSeries(targetArr, slot, sIdx);
       } else if (slot.type === 'bbp_rsi') {
         computeBbpRsiSeries(targetArr, slot, sIdx);
+      } else if (slot.type === 'rs_macd') {
+        computeRsMacdSeries(targetArr, slot, sIdx);
       }
     }
 
@@ -3376,6 +3541,200 @@
           sUpper, sLower, lUpper, lLower, mid1, mid2,
           isBullReso, isBearReso, finalEntry, finalExit, resoType,
           trendCode, atrTrail, atrTrend
+        };
+      }
+    }
+
+    function computeRsMacdSeries(arr, slot, sIdx) {
+      if (!arr || !arr.length) return;
+      const fastLen = Math.max(1, Number(slot.rsFastLen) || 6);
+      const slowLen = Math.max(2, Number(slot.rsSlowLen) || 38);
+      const macdLen = Math.max(1, Number(slot.rsMacdLen) || 64);
+      const rsiShortLen = Math.max(2, Number(slot.rsRsiShortLen) || 5);
+      const rsiLongLen = Math.max(2, Number(slot.rsRsiLongLen) || 60);
+      const peakLen = Math.max(0, Number(slot.rsShortPeakLen ?? 5));
+
+      const kFast = 2 / (fastLen + 1);
+      const kSlow = 2 / (slowLen + 1);
+      const kSig = 2 / (macdLen + 1);
+
+      const n = arr.length;
+      const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
+      calcRSI(tmpRsi, rsiShortLen, 'rs');
+      calcRSI(tmpRsi, rsiLongLen, 'rl');
+
+      let emaFast = 0, emaSlow = 0, macdVal = 0;
+      const difArr = new Array(n);
+      const macdArr = new Array(n);
+      const oscArr = new Array(n);
+      const eqNum = (a, b) => Math.abs(a - b) <= 1e-6;
+
+      for (let i = 0; i < n; i++) {
+        const cur = arr[i];
+        const c = cur.close ?? cur.price;
+        const h = cur.high ?? c;
+        const l = cur.low ?? c;
+        const wc = (h + l + 2 * c) / 4;
+        if (i === 0) {
+          emaFast = wc;
+          emaSlow = wc;
+        } else {
+          emaFast = wc * kFast + emaFast * (1 - kFast);
+          emaSlow = wc * kSlow + emaSlow * (1 - kSlow);
+        }
+        const difVal = emaFast - emaSlow;
+        macdVal = i === 0 ? difVal : (difVal * kSig + macdVal * (1 - kSig));
+        const oscVal = difVal - macdVal;
+        difArr[i] = difVal;
+        macdArr[i] = macdVal;
+        oscArr[i] = oscVal;
+      }
+
+      for (let i = 0; i < n; i++) {
+        const rsiShort = tmpRsi[i].rs;
+        const rsiLong = tmpRsi[i].rl;
+        const oscValue = oscArr[i];
+        const prevShort = i >= 1 ? tmpRsi[i - 1].rs : rsiShort;
+        const prev2Short = i >= 2 ? tmpRsi[i - 2].rs : prevShort;
+        const prevLong = i >= 1 ? tmpRsi[i - 1].rl : rsiLong;
+        const prev2Long = i >= 2 ? tmpRsi[i - 2].rl : prevLong;
+        const prevOsc = i >= 1 ? oscArr[i - 1] : oscValue;
+        const prev2Osc = i >= 2 ? oscArr[i - 2] : prevOsc;
+
+        let shortPrevHigh = prevShort;
+        if (peakLen > 0) {
+          shortPrevHigh = -Infinity;
+          for (let j = 0; j < peakLen; j++) {
+            const pIdx = Math.max(0, i - 1 - j);
+            if (tmpRsi[pIdx].rs > shortPrevHigh) shortPrevHigh = tmpRsi[pIdx].rs;
+          }
+        }
+
+        const isShortGtPeak = rsiShort > shortPrevHigh;
+        const isShortGtLong = rsiShort > rsiLong;
+        const isShortLtLong = rsiShort < rsiLong;
+        const isShortUp = rsiShort > prevShort;
+        const isShortDn = rsiShort < prevShort;
+        const isShortEq = eqNum(rsiShort, prevShort);
+        const isLongUp = rsiLong > prevLong;
+        const isLongDn = rsiLong < prevLong;
+        const isLongEq = eqNum(rsiLong, prevLong);
+        const isShortGt50 = rsiShort > 50;
+        const isShortLt50 = rsiShort < 50;
+        const isLongGt50 = rsiLong > 50;
+        const isLongLt50 = rsiLong < 50;
+        const isOscPos = oscValue > 0;
+        const isOscNeg = oscValue < 0;
+        const isOscUp = oscValue > prevOsc;
+
+        let oscType = 0;
+        if (isOscPos && isOscUp) oscType = 3;
+        else if (isOscPos && !isOscUp) oscType = 4;
+        else if (isOscNeg && isOscUp) oscType = 5;
+        else if (isOscNeg && !isOscUp) oscType = 6;
+
+        const cFlags = new Array(75).fill(false);
+        cFlags[1] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[2] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+        cFlags[3] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+        cFlags[4] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[5] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[6] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[7] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[8] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+        cFlags[9] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+        cFlags[10] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+
+        cFlags[11] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[12] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && !isOscUp);
+        cFlags[13] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[14] = isShortLtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[15] = isShortLtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+        cFlags[16] = isShortGtLong && (isShortUp && prevShort < 50 && isShortGt50 && isShortGtPeak) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[17] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && !isOscUp);
+        cFlags[18] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[19] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+        cFlags[20] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+
+        cFlags[21] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+        cFlags[22] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[23] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+        cFlags[24] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+        cFlags[25] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[26] = (prevShort < rsiLong && isShortGtLong) && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+        cFlags[27] = isShortGtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[28] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[29] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[30] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+
+        cFlags[31] = isShortLtLong && (isShortEq && isShortLt50) && ((isLongDn || isLongEq) && isLongGt50) && (isOscNeg && !isOscUp);
+        cFlags[32] = isShortGtLong && (isShortUp && isShortGt50 && isShortGtPeak) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[33] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[34] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[35] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[36] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[37] = isShortGtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[38] = (prevShort > rsiLong && isShortLtLong) && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[39] = isShortLtLong && ((isShortUp || isShortEq) && isShortGt50) && ((isLongUp || isLongEq) && isLongGt50) && (isOscPos && isOscUp);
+        cFlags[40] = isShortGtLong && (isShortEq && prevShort > prev2Short && isShortGt50) && (isLongEq && isLongGt50) && (isOscPos && isOscUp);
+
+        cFlags[41] = isShortLtLong && (isShortUp && prevShort < prev2Short && isShortLt50) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[42] = isShortGtLong && (isShortDn && prevShort > prev2Short && isShortLt50) && (isLongDn && prevLong > prev2Long && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[43] = isShortLtLong && (isShortUp && prevShort < prev2Short && isShortLt50) && (isLongUp && prevLong < prev2Long && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[44] = isShortGtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[45] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[46] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+        cFlags[47] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[48] = isShortGtLong && (isShortUp && prev2Short > prevShort && isShortLt50) && (isLongUp && prev2Long > prevLong && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[49] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[50] = isShortLtLong && (isShortEq && isShortLt50) && (isLongEq && isLongLt50) && (isOscPos && !isOscUp);
+
+        cFlags[51] = isShortGtLong && (isShortUp && prevShort < rsiLong && isShortGtLong) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[52] = isShortLtLong && (rsiShort > prev2Short && isShortLt50) && (rsiLong > prev2Long && isLongLt50) && (isOscPos && !isOscUp);
+        cFlags[53] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+        cFlags[54] = (isShortDn || isShortEq) && (prevShort < prev2Short && isShortGt50) && (isLongLt50 && isLongDn) && (isOscPos && isOscUp);
+        cFlags[55] = (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscPos && isOscUp);
+        cFlags[56] = (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscNeg && isOscUp);
+        cFlags[57] = isShortLtLong && (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscNeg && !isOscUp);
+        cFlags[58] = (isShortEq && isShortGt50) && (isLongLt50 && isLongEq) && (isOscPos && isOscUp);
+        cFlags[59] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+
+        cFlags[61] = isShortGt50 && isLongGt50 && isShortGtLong && isShortEq && isLongEq && isOscPos && !isOscUp;
+        cFlags[62] = isShortGt50 && isLongGt50 && isShortGtLong && isShortEq && isLongEq && isOscNeg && isOscUp;
+        cFlags[63] = isShortLt50 && isLongGt50 && isShortLtLong && isShortEq && isLongEq && isOscNeg && isOscUp;
+        cFlags[65] = (prevShort < 50) && (prevShort < rsiLong) && isShortGt50 && isShortGtLong && isLongGt50 && isLongUp && isShortUp && isOscPos && !isOscUp;
+        cFlags[66] = isShortGt50 && isLongGt50 && isShortLtLong && isShortEq && isLongEq && isOscPos && !isOscUp;
+        cFlags[67] = isShortLtLong && isShortLt50 && isLongGt50 && isShortEq && isLongEq && isOscPos && !isOscUp;
+        cFlags[68] = isShortGtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscPos && isOscUp;
+        cFlags[69] = isShortGtLong && isShortGt50 && isLongLt50 && isShortEq && isLongEq && isOscNeg && isOscUp;
+        cFlags[70] = isShortLtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscNeg && isOscUp;
+        cFlags[71] = isShortGtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscNeg && !isOscUp;
+        cFlags[72] = isShortGtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscNeg && !isOscUp;
+        cFlags[73] = isShortLtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscPos && (prevOsc < 0) && isOscUp && (prevOsc < prev2Osc);
+        cFlags[74] = isShortLtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscPos && isOscUp && (prevOsc < prev2Osc);
+
+        let hasAnyPrevCond = false;
+        for (let k = 1; k <= 74; k++) {
+          if (k !== 60 && k !== 64 && cFlags[k]) {
+            hasAnyPrevCond = true;
+            break;
+          }
+        }
+        cFlags[60] = isShortGtLong && isShortGt50 && isLongLt50 && isShortUp && isLongUp && isOscNeg && isOscUp && !hasAnyPrevCond;
+        cFlags[64] = isShortGtLong && isShortGt50 && isLongGt50 && isShortUp && isLongUp && isOscPos && !isOscUp && !hasAnyPrevCond && !cFlags[60];
+
+        const conds = [];
+        for (let k = 1; k <= 74; k++) {
+          if (cFlags[k]) conds.push(k);
+        }
+        arr[i].subData[sIdx] = {
+          dif: difArr[i],
+          macd: macdArr[i],
+          osc: oscValue,
+          oscType,
+          rsiShort,
+          rsiLong,
+          conds,
         };
       }
     }
@@ -4862,12 +5221,126 @@
         drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
       };
 
+      const drawRsMacdSubchart = (subTop, subH, slot, sIdx) => {
+        const headerPad = 16;
+        const innerTop = subTop + headerPad;
+        const innerH = Math.max(18, subH - headerPad - 4);
+        const getRY = (v) => innerTop + innerH - (v / 100) * innerH;
+        const yZero = getRY(50);
+
+        let maxAbsMacd = 1e-6;
+        data.forEach(d => {
+          const sd = d.subData?.[sIdx];
+          if (!sd) return;
+          if (slot.rsShowDif !== false && sd.dif != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.dif));
+          if (slot.rsShowMacd !== false && sd.macd != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.macd));
+          if (slot.rsShowOsc !== false && sd.osc != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.osc));
+        });
+        maxAbsMacd *= 1.12;
+        const getMY = (v) => innerTop + innerH / 2 - (v / maxAbsMacd) * (innerH / 2);
+
+        // 第 2 軸：RSI 50 中軸 (Plot9)
+        if (slot.rsShowRsiMid !== false) {
+          ctx.save();
+          ctx.strokeStyle = slot.rsRsiMidColor || '#64748b';
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padLeft, yZero);
+          ctx.lineTo(padLeft + plotW, yZero);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('50', padLeft + plotW + 6, yZero + 3);
+        }
+
+        // 第 1 軸：OSC 四色柱狀圖 (Plot3~6)
+        if (slot.rsShowOsc !== false) {
+          const bw = Math.max(1.5, Math.min(9, stepX * 0.62));
+          data.forEach((d, i) => {
+            const sd = d.subData?.[sIdx];
+            if (!sd || sd.osc == null) return;
+            const col = sd.oscType === 3 ? (slot.rsOscPosUpColor || '#ef4444')
+              : (sd.oscType === 4 ? (slot.rsOscPosDnColor || '#fca5a5')
+              : (sd.oscType === 5 ? (slot.rsOscNegUpColor || '#86efac')
+              : (slot.rsOscNegDnColor || '#10b981')));
+            const yVal = getMY(sd.osc);
+            ctx.fillStyle = col;
+            ctx.fillRect(getX(i) - bw / 2, Math.min(yZero, yVal), bw, Math.max(1, Math.abs(yVal - yZero)));
+          });
+        }
+
+        // 第 1 軸：DIF (Plot1) & MACD (Plot2)
+        if (slot.rsShowMacd !== false) {
+          drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.macd, slot.rsMacdColor || '#e879f9', 1.35);
+        }
+        if (slot.rsShowDif !== false) {
+          drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.dif, slot.rsDifColor || '#38bdf8', 1.45);
+        }
+
+        // 第 2 軸：RSI 短 / 長 (Plot7, Plot8)
+        if (slot.rsShowRsiLong !== false) {
+          drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiLong, slot.rsRsiLongColor || '#fb923c', 1.35);
+        }
+        if (slot.rsShowRsiShort !== false) {
+          drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', 1.45);
+        }
+
+        // 多空 1 ~ 74 標註圖示 (Plot10 ~ Plot83，繪於零軸處，各號獨立啟閉與自訂顏色)
+        if (slot.rsShowSignals !== false) {
+          const enMap = slot.rsCondEnabled || {};
+          data.forEach((d, i) => {
+            const sd = d.subData?.[sIdx];
+            if (!sd || !Array.isArray(sd.conds) || !sd.conds.length) return;
+            const activeConds = sd.conds.filter(num => enMap[num] !== false);
+            if (!activeConds.length) return;
+            const x = getX(i);
+            const r = Math.max(2.2, Math.min(4.2, stepX * 0.34));
+            activeConds.forEach((num, kIdx) => {
+              const offsetY = activeConds.length > 1 ? ((kIdx - (activeConds.length - 1) / 2) * (r * 2.2)) : 0;
+              const py = Math.max(innerTop + r, Math.min(innerTop + innerH - r, yZero + offsetY));
+              const col = getRsCondColor(slot, num);
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(x, py, r, 0, Math.PI * 2);
+              ctx.fill();
+              if (stepX >= 7) {
+                ctx.fillStyle = col;
+                ctx.font = 'bold 8px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(String(num), x, py - r - 2);
+              }
+            });
+          });
+        }
+
+        const actSd = activeItem?.subData?.[sIdx] || {};
+        const prevSd = prevItem?.subData?.[sIdx] || {};
+        const segs = [];
+        if (slot.rsShowDif !== false) segs.push({ text: `DIF(${slot.rsFastLen},${slot.rsSlowLen}):${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.rsDifColor || '#38bdf8', arrow: diffArrow(actSd.dif, prevSd.dif) });
+        if (slot.rsShowMacd !== false) segs.push({ text: `MACD(${slot.rsMacdLen}):${actSd.macd != null ? actSd.macd.toFixed(2) : '-'}`, color: slot.rsMacdColor || '#e879f9', arrow: diffArrow(actSd.macd, prevSd.macd) });
+        if (slot.rsShowOsc !== false) segs.push({ text: `OSC:${actSd.osc != null ? actSd.osc.toFixed(2) : '-'}`, color: actSd.osc >= 0 ? (slot.rsOscPosUpColor || '#ef4444') : (slot.rsOscNegDnColor || '#10b981'), arrow: diffArrow(actSd.osc, prevSd.osc) });
+        if (slot.rsShowRsiShort !== false) segs.push({ text: `RSI(${slot.rsRsiShortLen}):${actSd.rsiShort != null ? actSd.rsiShort.toFixed(2) : '-'}`, color: slot.rsRsiShortColor || '#facc15', arrow: diffArrow(actSd.rsiShort, prevSd.rsiShort) });
+        if (slot.rsShowRsiLong !== false) segs.push({ text: `RSI(${slot.rsRsiLongLen}):${actSd.rsiLong != null ? actSd.rsiLong.toFixed(2) : '-'}`, color: slot.rsRsiLongColor || '#fb923c', arrow: diffArrow(actSd.rsiLong, prevSd.rsiLong) });
+        if (slot.rsShowSignals !== false && Array.isArray(actSd.conds)) {
+          const enMap = slot.rsCondEnabled || {};
+          actSd.conds.filter(num => enMap[num] !== false).forEach(num => {
+            segs.push({ text: `多空${num}`, color: getRsCondColor(slot, num) });
+          });
+        }
+        const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+        drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}RS-MACD`, segs, padLeft + plotW);
+      };
+
       const subchartRenderers = {
         vol: drawVolSubchart,
         macd: drawMacdSubchart,
         rsi: drawRsiSubchart,
         tower: drawTowerSubchart,
-        bbp_rsi: drawBbpRsiSubchart
+        bbp_rsi: drawBbpRsiSubchart,
+        rs_macd: drawRsMacdSubchart
       };
       state.subSlots.forEach((slotCfg, idx) => {
         const rectSlot = subSlots[idx];
