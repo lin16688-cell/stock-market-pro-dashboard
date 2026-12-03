@@ -347,13 +347,21 @@ function renderMainFinancialChart() {
     return;
   }
 
-  // 若十字游標已固定，依定錨的日期/時間重新對應當前縮放與時間軸範圍的相對索引
+  // 若十字游標已固定，依定錨的日期/時間（或最新一根 K 棒自動跟蹤）重新對應當前縮放與時間軸範圍的相對索引
   if (state.crosshairEnabled && state.crosshairLocked && state.crosshairAnchor) {
     const anc = state.crosshairAnchor;
-    if (state.chartMode === 'kline' && anc.mode === 'kline') {
+    if (state.chartMode === 'kline' && (anc.mode === 'kline' || anc.pinLatest)) {
       const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
-      let fullIdx = anc.date ? state.klineData.findIndex(d => d.date === anc.date) : -1;
-      if (fullIdx < 0 && anc.fullIdx !== undefined) fullIdx = anc.fullIdx;
+      let fullIdx;
+      if (anc.pinLatest) {
+        fullIdx = state.klineData.length - 1;
+        anc.mode = 'kline';
+        anc.fullIdx = fullIdx;
+        anc.date = state.klineData[fullIdx]?.date || anc.date;
+      } else {
+        fullIdx = anc.date ? state.klineData.findIndex(d => d.date === anc.date) : -1;
+        if (fullIdx < 0 && anc.fullIdx !== undefined) fullIdx = anc.fullIdx;
+      }
       const relIdx = fullIdx - startIdx;
       if (relIdx >= 0 && relIdx < data.length) {
         state.hoverIndex = relIdx;
@@ -362,9 +370,17 @@ function renderMainFinancialChart() {
         const tt = document.getElementById('crosshairTooltip');
         if (tt) tt.classList.add('hidden');
       }
-    } else if (state.chartMode === 'intraday' && anc.mode === 'intraday') {
-      let idx = anc.time ? data.findIndex(d => d.time === anc.time) : -1;
-      if (idx < 0 && anc.idx !== undefined) idx = anc.idx;
+    } else if (state.chartMode === 'intraday' && (anc.mode === 'intraday' || anc.pinLatest)) {
+      let idx;
+      if (anc.pinLatest) {
+        idx = data.length - 1;
+        anc.mode = 'intraday';
+        anc.idx = idx;
+        anc.time = data[idx]?.time || anc.time;
+      } else {
+        idx = anc.time ? data.findIndex(d => d.time === anc.time) : -1;
+        if (idx < 0 && anc.idx !== undefined) idx = anc.idx;
+      }
       if (idx >= 0 && idx < data.length) {
         state.hoverIndex = idx;
       } else {
@@ -960,9 +976,9 @@ function renderMainFinancialChart() {
       }
     }
 
-    // 紀錄主圖座標換算資訊供畫線工具使用
+    // 紀錄主圖座標換算資訊供十字游標與畫線工具共用（確保 0 偏移）
     const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
-    state.lastMainScale = { minP, maxP, mainTop, mainH, padLeft, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
+    state.lastMainScale = { mode: 'kline', minP, maxP, mainTop, mainH, padLeft, padRight, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
 
     // --- Layer 6: 使用者自訂畫線與圖形標記 ---
     const fullArr = state.klineData || [];
@@ -1153,6 +1169,7 @@ function renderMainFinancialChart() {
 
     drawSmoothLineFn(ctx, data, getX, getMainY, d => d.price, '#60a5fa', 1.8);
     drawSmoothLineFn(ctx, data, getX, getMainY, d => d.avgPrice, '#f59e0b', 1.3);
+    state.lastMainScale = { mode: 'intraday', minP, maxP, mainTop, mainH, padLeft, padRight, plotW, stepX, startIdx: 0, dataLen: data.length };
   }
   ctx.restore();
 
@@ -1807,18 +1824,8 @@ function renderMainFinancialChart() {
     ctx.textAlign = 'center';
     ctx.fillText(lbl, lblX + lblW / 2, usableH + 14);
 
-    if (state.crosshairLocked) {
-      const tt = document.getElementById('crosshairTooltip');
-      if (tt) {
-        tt.classList.remove('hidden');
-        if (cx - padLeft < plotW * 0.45) {
-          tt.style.left = 'auto';
-          tt.style.right = `${padRight + 12}px`;
-        } else {
-          tt.style.right = 'auto';
-          tt.style.left = '16px';
-        }
-      }
+    if (state.crosshairLocked && typeof updateCrosshairTooltipUI === 'function') {
+      updateCrosshairTooltipUI(activeItem, cx - padLeft, plotW, padRight);
     }
   }
 }

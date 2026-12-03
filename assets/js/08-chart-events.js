@@ -80,8 +80,66 @@ function toggleCrosshair(clientX = null) {
     badge.className = 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none whitespace-nowrap';
     badge.textContent = '十字:關';
     state.hoverIndex = null;
+    state.crosshairLocked = false;
+    state.crosshairAnchor = null;
     tooltip.classList.add('hidden');
     renderMainFinancialChart();
+  }
+}
+
+function updateCrosshairTooltipUI(item, relX, plotW, padRight) {
+  const tooltip = document.getElementById('crosshairTooltip');
+  if (!tooltip || !item) return;
+  tooltip.classList.remove('hidden');
+  if (relX < plotW * 0.45) {
+    tooltip.style.left = 'auto';
+    tooltip.style.right = `${padRight + 12}px`;
+  } else {
+    tooltip.style.right = 'auto';
+    tooltip.style.left = '16px';
+  }
+
+  const ttCodeU = String(state.currentStockId || '').toUpperCase();
+  const ttSec = String(state.stockMeta?.sector || '');
+  const ttIsFut = ttCodeU.includes('*') || ttCodeU.startsWith('FITX') || ttSec.includes('期貨');
+  const ttIsGlobal = !ttIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || ttSec.includes('國際') || (!['TAIEX', 'TPEX', '^TWII'].includes(ttCodeU) && (ttCodeU.startsWith('^') || ttCodeU.includes('=') || ttCodeU.includes('-USD'))));
+  const ttUnit = ttIsFut ? ' 口' : (ttIsGlobal ? '' : ' 張');
+  const lockBadge = state.crosshairLocked
+    ? (state.crosshairAnchor?.pinLatest ? ' 📌追蹤最新K' : ' 📌已固定')
+    : '';
+
+  if (state.chartMode === 'kline') {
+    const tf = state.klineTimeframe || '1D';
+    const tfTag = tf === '1D' ? '日K' : (tf === '1W' ? '週K' : (tf === '1M' ? '月K' : `${state.tfConfigs[tf]?.minutes || tf.replace('m', '')}分K`));
+    const prevBase = item.prevClose || item.open || item.close || 1;
+    const chg = item.close - prevBase;
+    const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
+    const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+    document.getElementById('ttDate').textContent = `${item.date} (${tfTag})${lockBadge}`;
+    document.getElementById('ttBody').innerHTML = `
+      <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, 1)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, 1)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
+      <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
+        <span class="text-sky-400">DIF:${item.dif != null ? item.dif.toFixed(1) : '-'}</span>
+        <span class="text-amber-400">DEM:${item.dea != null ? item.dea.toFixed(1) : '-'}</span>
+        <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span>
+      </div>
+    `;
+  } else {
+    const prevBase = item.prevClose || item.price || 1;
+    const chg = item.price - prevBase;
+    const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
+    const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+    document.getElementById('ttDate').textContent = `盤中 ${item.time}${lockBadge}`;
+    document.getElementById('ttBody').innerHTML = `
+      <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span></div>
+    `;
   }
 }
 
@@ -223,28 +281,37 @@ function bindEvents() {
     if (!state.crosshairEnabled) return;
     if (state.crosshairLocked && !forceUpdate) return;
     const rect = mainCanvas.getBoundingClientRect();
-    const padLeft = 12;
-    const padRight = rect.width < 640 ? 54 : 68;
-    const plotW = rect.width - padLeft - padRight;
+    const sc = state.lastMainScale && state.lastMainScale.mode === state.chartMode ? state.lastMainScale : null;
+    const padLeft = sc ? sc.padLeft : 12;
+    const padRight = sc
+      ? sc.padRight
+      : Math.round((rect.width < 640 ? 54 : 68) * Math.max(1, getCardFontScale('leftChartSection')));
+    const plotW = sc ? sc.plotW : (rect.width - padLeft - padRight);
     const relX = clientX - rect.left - padLeft;
 
-    if (relX < 0 || relX > plotW) {
+    if (relX < 0 || relX > plotW || plotW <= 0) {
       state.hoverIndex = null;
       tooltip.classList.add('hidden');
       renderMainFinancialChart();
       return;
     }
 
-    const dataLen = state.chartMode === 'kline'
-      ? Math.min(state.visibleCount, state.viewEndIndex)
-      : state.intradayData.length;
+    const startIdx = state.chartMode === 'kline'
+      ? (sc ? sc.startIdx : Math.max(0, state.viewEndIndex - state.visibleCount))
+      : 0;
+    const dataLen = sc
+      ? sc.dataLen
+      : (state.chartMode === 'kline'
+        ? Math.max(0, Math.min(state.klineData.length, state.viewEndIndex) - startIdx)
+        : state.intradayData.length);
+    if (!dataLen) return;
 
-    const idx = Math.min(dataLen - 1, Math.max(0, Math.floor((relX / plotW) * dataLen)));
+    const stepX = sc ? sc.stepX : (plotW / dataLen);
+    const idx = Math.min(dataLen - 1, Math.max(0, Math.floor(relX / stepX)));
     state.hoverIndex = idx;
 
     let item;
     if (state.chartMode === 'kline') {
-      const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
       item = state.klineData[startIdx + idx];
     } else {
       item = state.intradayData[idx];
@@ -252,55 +319,14 @@ function bindEvents() {
 
     if (item) {
       if (state.chartMode === 'kline') {
-        const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
-        state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx: startIdx + idx };
+        const fullIdx = startIdx + idx;
+        const pinLatest = fullIdx === state.klineData.length - 1;
+        state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx, pinLatest };
       } else {
-        state.crosshairAnchor = { mode: 'intraday', time: item.time, idx };
+        const pinLatest = idx === state.intradayData.length - 1;
+        state.crosshairAnchor = { mode: 'intraday', time: item.time, idx, pinLatest };
       }
-      tooltip.classList.remove('hidden');
-      if (relX < plotW * 0.45) {
-        tooltip.style.left = 'auto';
-        tooltip.style.right = `${padRight + 12}px`;
-      } else {
-        tooltip.style.right = 'auto';
-        tooltip.style.left = '16px';
-      }
-
-      const ttCodeU = String(state.currentStockId || '').toUpperCase();
-      const ttSec = String(state.stockMeta?.sector || '');
-      const ttIsFut = ttCodeU.includes('*') || ttCodeU.startsWith('FITX') || ttSec.includes('期貨');
-      const ttIsGlobal = !ttIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || ttSec.includes('國際') || (!['TAIEX', 'TPEX', '^TWII'].includes(ttCodeU) && (ttCodeU.startsWith('^') || ttCodeU.includes('=') || ttCodeU.includes('-USD'))));
-      const ttUnit = ttIsFut ? ' 口' : (ttIsGlobal ? '' : ' 張');
-
-      if (state.chartMode === 'kline') {
-        const chg = item.close - item.prevClose;
-        const chgPct = (chg / item.prevClose) * 100;
-        const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-        document.getElementById('ttDate').textContent = `${item.date} (日K)${state.crosshairLocked ? ' 📌已固定' : ''}`;
-        document.getElementById('ttBody').innerHTML = `
-          <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, 1)}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, 1)}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
-          <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
-            <span class="text-sky-400">DIF:${item.dif != null ? item.dif.toFixed(1) : '-'}</span>
-            <span class="text-amber-400">DEM:${item.dea != null ? item.dea.toFixed(1) : '-'}</span>
-            <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span>
-          </div>
-        `;
-      } else {
-        const chg = item.price - item.prevClose;
-        const chgPct = (chg / item.prevClose) * 100;
-        const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-        document.getElementById('ttDate').textContent = `盤中 ${item.time}${state.crosshairLocked ? ' 📌已固定' : ''}`;
-        document.getElementById('ttBody').innerHTML = `
-          <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}</span></div>
-          <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span></div>
-        `;
-      }
+      updateCrosshairTooltipUI(item, relX, plotW, padRight);
     }
     renderMainFinancialChart();
   };
