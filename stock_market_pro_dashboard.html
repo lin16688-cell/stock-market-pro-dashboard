@@ -1678,6 +1678,12 @@
           return (s && typeof s === 'object' && !Array.isArray(s)) ? s : null;
         } catch (_e) { return null; }
       })(),
+      elementStyles: (() => {
+        try {
+          const s = JSON.parse(localStorage.getItem('dashboard_element_styles_v1') || '{}');
+          return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
+        } catch (_e) { return {}; }
+      })(),
     };
 
     const PERSISTED_SETTING_KEYS = new Set([
@@ -1708,6 +1714,7 @@
       'dashboard_card_font_scales_v1',
       'dashboard_widget_layout_v1',
       'dashboard_header_free_pos_v1',
+      'dashboard_element_styles_v1',
     ]);
     let _settingsHydrated = false;
     let _bridgeSyncTimer = null;
@@ -1871,6 +1878,11 @@
         const savedHdrFree = JSON.parse(localStorage.getItem('dashboard_header_free_pos_v1') || 'null');
         state.headerFreeCoords = (savedHdrFree && typeof savedHdrFree === 'object' && !Array.isArray(savedHdrFree)) ? savedHdrFree : null;
         if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+      } catch (_e) {}
+      try {
+        const savedElStyles = JSON.parse(localStorage.getItem('dashboard_element_styles_v1') || '{}');
+        state.elementStyles = (savedElStyles && typeof savedElStyles === 'object' && !Array.isArray(savedElStyles)) ? savedElStyles : {};
+        if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
       } catch (_e) {}
     }
 
@@ -3025,11 +3037,17 @@
         <button type="button" onclick="removeFromWatchlist('${code}'); closeStockContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between transition-colors ${inWatchlist ? 'text-red-300 font-medium' : 'text-slate-500'}">
           <span>✕ 取消我的關注</span>
         </button>
+        <div class="border-t border-terminal-border/70 my-0.5"></div>
+        <button type="button" onclick="closeStockContextMenu(); openElementStyleMenuFromLast();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 text-sky-300 transition-colors">
+          <span>🎨 調整此處字／框樣式</span>
+        </button>
       `;
+      state._lastCtxTarget = e.target;
+      state._lastCtxPos = { x: e.clientX, y: e.clientY };
 
       menu.classList.remove('hidden');
       const maxX = window.innerWidth - 184;
-      const maxY = window.innerHeight - 100;
+      const maxY = window.innerHeight - 130;
       menu.style.left = `${Math.max(8, Math.min(maxX, e.clientX))}px`;
       menu.style.top = `${Math.max(8, Math.min(maxY, e.clientY))}px`;
     }
@@ -9391,6 +9409,9 @@
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       state.cardFontScales = {};
       localStorage.setItem('dashboard_card_font_scales_v1', '{}');
+      state.elementStyles = {};
+      localStorage.setItem('dashboard_element_styles_v1', '{}');
+      if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
       applyAllCardFontScales();
       applyFreeCardRects();
       if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
@@ -10724,6 +10745,419 @@
       renderRightTickTape();
     }
 
+    // ==================== 右鍵「字／框」樣式調整選單 (字大小 / 顏色 / 框寬高拖拉棒) ====================
+    let _elStyleSaveTimer = null;
+    let _elStyleSaveNeedsRatios = false;
+    let _elStyleRedrawPending = false;
+    let _elStyleCtx = null;
+
+    function rgbToHex(rgb) {
+      const m = String(rgb || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (!m) return '#e2e8f0';
+      return '#' + [m[1], m[2], m[3]].map(v => Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, '0')).join('');
+    }
+
+    function buildStableSelector(el) {
+      if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return null;
+      const parts = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1 && cur !== document.body) {
+        if (cur.id) { parts.unshift(`#${CSS.escape(cur.id)}`); break; }
+        const li = cur.getAttribute('data-layout-item');
+        if (li) { parts.unshift(`[data-layout-item="${CSS.escape(li)}"]`); break; }
+        const par = cur.parentElement;
+        if (!par) return null;
+        const idx = Array.prototype.indexOf.call(par.children, cur) + 1;
+        parts.unshift(`${cur.tagName.toLowerCase()}:nth-child(${idx})`);
+        cur = par;
+      }
+      if (!parts.length || !(parts[0].startsWith('#') || parts[0].startsWith('['))) return null;
+      const sel = parts.join(' > ');
+      try {
+        if (document.querySelector(sel) !== el) return null;
+      } catch (_e) { return null; }
+      return sel;
+    }
+
+    function renderElementStyleSheet() {
+      let tag = document.getElementById('userElementStyles');
+      if (!tag) {
+        tag = document.createElement('style');
+        tag.id = 'userElementStyles';
+        document.head.appendChild(tag);
+      }
+      const rules = [];
+      Object.entries(state.elementStyles || {}).forEach(([sel, s]) => {
+        if (!s || typeof s !== 'object') return;
+        const fs = Number(s.fs);
+        if (Number.isFinite(fs) && fs >= 6 && fs <= 96) {
+          rules.push(`${sel}, ${sel} * { font-size: ${fs}px !important; line-height: 1.25 !important; }`);
+        }
+        if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) {
+          rules.push(`${sel}, ${sel} * { color: ${s.color} !important; }`);
+        }
+        const box = [];
+        const w = Number(s.w), h = Number(s.h);
+        if (s.inline === true && (Number.isFinite(w) || Number.isFinite(h))) {
+          box.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
+        }
+        if (Number.isFinite(w) && w >= 10) {
+          box.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: none !important;`);
+          rules.push(`${sel} > input, ${sel} > select { width: 100% !important; max-width: none !important; }`);
+        }
+        if (Number.isFinite(h) && h >= 10) box.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+        if (typeof s.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.borderColor)) {
+          box.push(`border-color: ${s.borderColor} !important; border-style: solid !important; border-width: 1px !important;`);
+        }
+        if (box.length) rules.push(`${sel} { box-sizing: border-box !important; ${box.join(' ')} }`);
+      });
+      tag.textContent = rules.join('\n');
+    }
+
+    function flushElementStyleSave() {
+      clearTimeout(_elStyleSaveTimer);
+      _elStyleSaveTimer = null;
+      localStorage.setItem('dashboard_element_styles_v1', JSON.stringify(state.elementStyles || {}));
+      if (_elStyleSaveNeedsRatios) {
+        _elStyleSaveNeedsRatios = false;
+        if (state.layoutRatios) {
+          localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+        }
+      }
+    }
+
+    function scheduleElementStyleSave(needsRatios = false) {
+      if (needsRatios) _elStyleSaveNeedsRatios = true;
+      clearTimeout(_elStyleSaveTimer);
+      _elStyleSaveTimer = setTimeout(flushElementStyleSave, 220);
+    }
+
+    function scheduleElementStyleRedraw() {
+      if (_elStyleRedrawPending) return;
+      _elStyleRedrawPending = true;
+      requestAnimationFrame(() => {
+        _elStyleRedrawPending = false;
+        if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+        renderAllCharts();
+      });
+    }
+
+    function describeStyleTarget(el) {
+      if (!el) return '-';
+      const txt = String(el.innerText || el.value || el.textContent || '').replace(/\s+/g, ' ').trim();
+      const snippet = txt.length > 14 ? `${txt.slice(0, 14)}…` : txt;
+      return snippet ? `「${snippet}」` : `<${el.tagName.toLowerCase()}>`;
+    }
+
+    function findStyleBoxElement(textEl) {
+      let cur = textEl;
+      while (cur && cur !== document.body) {
+        if (cur.matches('[data-free-card], [data-layout-item], #headerMetricsCard')) return cur;
+        const cs = getComputedStyle(cur);
+        const hasBorder = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
+        if (hasBorder && cur !== textEl) return cur;
+        if (hasBorder && cur === textEl && cur.children.length) return cur;
+        cur = cur.parentElement;
+      }
+      return textEl;
+    }
+
+    function getStyleEntry(sel) {
+      state.elementStyles = state.elementStyles || {};
+      if (!state.elementStyles[sel]) state.elementStyles[sel] = {};
+      return state.elementStyles[sel];
+    }
+
+    function pruneStyleEntry(sel) {
+      const s = state.elementStyles?.[sel];
+      if (s && !Object.keys(s).some(k => s[k] !== undefined && s[k] !== null)) delete state.elementStyles[sel];
+    }
+
+    function closeElementStyleMenu() {
+      if (_elStyleCtx || _elStyleSaveTimer) flushElementStyleSave();
+      const menu = document.getElementById('elementStyleMenu');
+      if (menu) menu.classList.add('hidden');
+      document.querySelectorAll('.el-style-highlight').forEach(n => {
+        n.classList.remove('el-style-highlight');
+        n.style.outline = '';
+        n.style.outlineOffset = '';
+      });
+      _elStyleCtx = null;
+    }
+
+    function openElementStyleMenuFromLast() {
+      if (!state._lastCtxTarget) return;
+      openElementStyleMenu(state._lastCtxTarget, state._lastCtxPos?.x || 200, state._lastCtxPos?.y || 200);
+    }
+
+    function openElementStyleMenu(rawTarget, clientX, clientY) {
+      let textEl = rawTarget && rawTarget.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
+      if (textEl && textEl.closest('svg')) textEl = textEl.closest('svg').parentElement;
+      if (!textEl) return;
+      const textSel = buildStableSelector(textEl);
+      const boxEl = findStyleBoxElement(textEl);
+      const boxSel = buildStableSelector(boxEl);
+      if (!textSel && !boxSel) {
+        if (typeof showActionToast === 'function') showActionToast('此元素為動態產生，無法記錄樣式');
+        return;
+      }
+      closeElementStyleMenu();
+
+      const isDesktop = window.innerWidth >= 1024;
+      const freeId = boxEl?.dataset?.freeCard || null;
+      const boxIsFree = Boolean(freeId && isDesktop && state.layoutRatios?.freeCardRects?.[freeId]);
+      const boxIsHm = boxEl?.id === 'headerMetricsCard';
+      const tcs = getComputedStyle(textEl);
+      const bcs = getComputedStyle(boxEl);
+      const curFs = Math.max(8, Math.min(64, Math.round(parseFloat(tcs.fontSize) || 12)));
+      const curColor = rgbToHex(tcs.color);
+      const savedBc = boxSel ? state.elementStyles?.[boxSel]?.borderColor : null;
+      const curBorderColor = (typeof savedBc === 'string' && /^#[0-9a-f]{6}$/i.test(savedBc))
+        ? savedBc
+        : (parseFloat(bcs.borderTopWidth) > 0 && bcs.borderTopStyle !== 'none' ? rgbToHex(bcs.borderTopColor) : '#38bdf8');
+      const br = boxEl.getBoundingClientRect();
+      _elStyleCtx = { textEl, textSel, boxEl, boxSel, boxIsFree, boxIsHm, freeId };
+
+      let wMin, wMax, wVal, wStep, wUnit, hMin, hMax, hVal, hStep, hUnit;
+      if (boxIsFree) {
+        const r = state.layoutRatios.freeCardRects[freeId];
+        wMin = 14; wMax = 100; wVal = r.w; wStep = 0.5; wUnit = '%';
+        hMin = 14; hMax = 100; hVal = r.h; hStep = 0.5; hUnit = '%';
+      } else {
+        wMin = boxIsHm ? 360 : 20; wMax = Math.max(boxIsHm ? 1600 : 1200, Math.ceil(br.width * 2)); wVal = Math.round(br.width); wStep = 1; wUnit = 'px';
+        hMin = 12; hMax = Math.max(500, Math.ceil(br.height * 2.5)); hVal = Math.round(br.height); hStep = 1; hUnit = 'px';
+      }
+
+      let menu = document.getElementById('elementStyleMenu');
+      if (!menu) {
+        menu = document.createElement('div');
+        menu.id = 'elementStyleMenu';
+        menu.setAttribute('data-layout-exempt', 'true');
+        menu.className = 'hidden fixed z-[120] w-72 bg-[#0f131d]/97 backdrop-blur-md border border-sky-500/60 rounded-xl shadow-2xl p-2.5 text-[11px] text-slate-200 select-none';
+        menu.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+        document.body.appendChild(menu);
+      }
+      const rowCls = 'flex items-center gap-2';
+      const swatches = ['#ef4444', '#10b981', '#facc15', '#38bdf8', '#f8fafc', '#94a3b8'];
+      menu.innerHTML = `
+        <div class="flex items-center justify-between border-b border-terminal-border/70 pb-1.5 mb-2">
+          <span class="font-bold text-sky-300">🎨 字／框樣式調整</span>
+          <button type="button" data-es-act="close" class="px-1.5 text-slate-400 hover:text-white">✕</button>
+        </div>
+        <div class="space-y-1.5 ${textSel ? '' : 'opacity-40 pointer-events-none'}">
+          <div class="text-[10px] text-terminal-muted truncate">字：${describeStyleTarget(textEl)}</div>
+          <label class="${rowCls}">
+            <span class="w-12 shrink-0 text-slate-300">字大小</span>
+            <input type="range" data-es="fs" min="8" max="64" step="1" value="${curFs}" class="flex-1 cursor-pointer">
+            <span data-es-val="fs" class="w-11 text-right font-mono text-amber-300">${curFs}px</span>
+          </label>
+          <div class="${rowCls}">
+            <span class="w-12 shrink-0 text-slate-300">字顏色</span>
+            <input type="color" data-es="color" value="${curColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer">
+            <div class="flex items-center gap-1">
+              ${swatches.map(c => `<button type="button" data-es-swatch="${c}" class="w-4 h-4 rounded border border-slate-600" style="background:${c}" title="${c}"></button>`).join('')}
+            </div>
+            <button type="button" data-es-act="resetText" class="ml-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">還原字</button>
+          </div>
+        </div>
+        <div class="space-y-1.5 mt-2.5 pt-2 border-t border-terminal-border/70 ${boxSel || boxIsFree ? '' : 'opacity-40 pointer-events-none'}">
+          <div class="text-[10px] text-terminal-muted truncate">框：${boxIsFree ? (FREE_CARD_NAMES[freeId] || freeId) : describeStyleTarget(boxEl)}</div>
+          <label class="${rowCls}">
+            <span class="w-12 shrink-0 text-slate-300">框寬</span>
+            <input type="range" data-es="w" min="${wMin}" max="${wMax}" step="${wStep}" value="${wVal}" class="flex-1 cursor-pointer" ${(!boxIsFree && freeId && !isDesktop) ? 'disabled' : ''}>
+            <span data-es-val="w" class="w-14 text-right font-mono text-sky-300">${Math.round(wVal * 10) / 10}${wUnit}</span>
+          </label>
+          <label class="${rowCls}">
+            <span class="w-12 shrink-0 text-slate-300">框高</span>
+            <input type="range" data-es="h" min="${hMin}" max="${hMax}" step="${hStep}" value="${hVal}" class="flex-1 cursor-pointer">
+            <span data-es-val="h" class="w-14 text-right font-mono text-sky-300">${Math.round(hVal * 10) / 10}${hUnit}</span>
+          </label>
+          <div class="${rowCls}">
+            <span class="w-12 shrink-0 text-slate-300">框線色</span>
+            <input type="color" data-es="borderColor" value="${curBorderColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+            <div class="flex items-center gap-1 ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+              ${swatches.map(c => `<button type="button" data-es-border-swatch="${c}" class="w-4 h-4 rounded border border-slate-600" style="background:${c}" title="${c}"></button>`).join('')}
+            </div>
+            <button type="button" data-es-act="resetBox" class="ml-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">還原框</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-1.5 mt-2.5 pt-2 border-t border-terminal-border/70">
+          <button type="button" data-es-act="resetAll" class="px-1.5 py-0.5 rounded text-[10px] text-red-300 hover:bg-red-500/15 border border-red-500/40">全部字／框還原</button>
+          <button type="button" data-es-act="close" class="px-2.5 py-0.5 rounded bg-terminal-accent hover:opacity-90 text-white font-semibold">完成</button>
+        </div>
+        <div class="mt-1.5 text-[9px] text-terminal-muted">提示：股名／報價列右鍵為關注選單，可點其中「🎨」或按住 Shift＋右鍵直接開啟此選單</div>
+      `;
+
+      const highlight = (el, color) => {
+        if (!el) return;
+        el.classList.add('el-style-highlight');
+        el.style.outline = `1.5px dashed ${color}`;
+        el.style.outlineOffset = '2px';
+      };
+      highlight(boxEl, 'rgba(56,189,248,0.9)');
+      if (textEl !== boxEl) highlight(textEl, 'rgba(250,204,21,0.9)');
+
+      const applyText = (field, val) => {
+        if (!textSel) return;
+        const entry = getStyleEntry(textSel);
+        entry[field] = val;
+        renderElementStyleSheet();
+        scheduleElementStyleSave(false);
+        scheduleElementStyleRedraw();
+      };
+      const applyBox = (field, val) => {
+        let needsRatios = false;
+        if (field === 'borderColor') {
+          if (boxSel) {
+            const entry = getStyleEntry(boxSel);
+            entry.borderColor = val;
+            renderElementStyleSheet();
+          }
+        } else if (boxIsFree) {
+          const r = state.layoutRatios.freeCardRects[freeId];
+          if (field === 'w') {
+            r.w = Number(Math.max(14, Math.min(100, val)).toFixed(2));
+            r.x = Number(Math.max(0, Math.min(100 - r.w, r.x)).toFixed(2));
+          } else {
+            r.h = Number(Math.max(14, Math.min(100, val)).toFixed(2));
+            r.y = Number(Math.max(0, Math.min(100 - r.h, r.y)).toFixed(2));
+          }
+          applyFreeCardRects();
+          needsRatios = true;
+        } else if (boxIsHm && field === 'w') {
+          state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+          state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: Math.round(val) };
+          applyFreeCardRects();
+          needsRatios = true;
+        } else if (boxSel) {
+          const entry = getStyleEntry(boxSel);
+          if (getComputedStyle(boxEl).display === 'inline') entry.inline = true;
+          entry[field] = Math.round(val);
+          renderElementStyleSheet();
+        }
+        scheduleElementStyleSave(needsRatios);
+        scheduleElementStyleRedraw();
+      };
+
+      menu.querySelectorAll('input[data-es]').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const f = inp.dataset.es;
+          if (f === 'color') { applyText('color', inp.value); return; }
+          if (f === 'borderColor') { applyBox('borderColor', inp.value); return; }
+          const v = Number(inp.value);
+          const valEl = menu.querySelector(`[data-es-val="${f}"]`);
+          if (f === 'fs') {
+            if (valEl) valEl.textContent = `${v}px`;
+            applyText('fs', v);
+          } else {
+            const unit = boxIsFree ? '%' : 'px';
+            if (valEl) valEl.textContent = `${Math.round(v * 10) / 10}${unit}`;
+            applyBox(f, v);
+          }
+        });
+      });
+      menu.querySelectorAll('[data-es-swatch]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const c = btn.dataset.esSwatch;
+          const colorInp = menu.querySelector('input[data-es="color"]');
+          if (colorInp) colorInp.value = c;
+          applyText('color', c);
+        });
+      });
+      menu.querySelectorAll('[data-es-border-swatch]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const c = btn.dataset.esBorderSwatch;
+          const colorInp = menu.querySelector('input[data-es="borderColor"]');
+          if (colorInp) colorInp.value = c;
+          applyBox('borderColor', c);
+        });
+      });
+      menu.querySelectorAll('[data-es-act]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.esAct;
+          if (act === 'close') { closeElementStyleMenu(); return; }
+          if (act === 'resetText' && textSel && state.elementStyles?.[textSel]) {
+            delete state.elementStyles[textSel].fs;
+            delete state.elementStyles[textSel].color;
+            pruneStyleEntry(textSel);
+          } else if (act === 'resetBox') {
+            if (boxIsFree && DEFAULT_FREE_CARD_RECTS[freeId]) {
+              const def = DEFAULT_FREE_CARD_RECTS[freeId];
+              const r = state.layoutRatios.freeCardRects[freeId];
+              r.w = def.w;
+              r.h = def.h;
+              r.x = Number(Math.max(0, Math.min(100 - r.w, r.x)).toFixed(2));
+              r.y = Number(Math.max(0, Math.min(100 - r.h, r.y)).toFixed(2));
+              applyFreeCardRects();
+              _elStyleSaveNeedsRatios = true;
+            } else if (boxIsHm && state.layoutRatios?.customCardSizes) {
+              delete state.layoutRatios.customCardSizes.headerMetricsCard;
+              applyFreeCardRects();
+              _elStyleSaveNeedsRatios = true;
+            }
+            if (boxSel && state.elementStyles?.[boxSel]) {
+              delete state.elementStyles[boxSel].w;
+              delete state.elementStyles[boxSel].h;
+              delete state.elementStyles[boxSel].inline;
+              delete state.elementStyles[boxSel].borderColor;
+              pruneStyleEntry(boxSel);
+            }
+          } else if (act === 'resetAll') {
+            state.elementStyles = {};
+          }
+          renderElementStyleSheet();
+          flushElementStyleSave();
+          scheduleElementStyleRedraw();
+          const reopenX = parseFloat(menu.style.left) || clientX;
+          const reopenY = parseFloat(menu.style.top) || clientY;
+          requestAnimationFrame(() => openElementStyleMenu(textEl, reopenX, reopenY));
+          if (typeof showActionToast === 'function') {
+            showActionToast(act === 'resetAll' ? '已還原所有自訂字／框樣式' : (act === 'resetText' ? '已還原此處文字樣式' : '已還原此框大小'));
+          }
+        });
+      });
+
+      menu.classList.remove('hidden');
+      const mw = menu.offsetWidth || 288;
+      const mh = menu.offsetHeight || 320;
+      menu.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, clientX))}px`;
+      menu.style.top = `${Math.max(8, Math.min(window.innerHeight - mh - 8, clientY))}px`;
+    }
+
+    function initElementStyleContextMenu() {
+      if (initElementStyleContextMenu._inited) return;
+      initElementStyleContextMenu._inited = true;
+      const inScope = (t) => Boolean(t && t.closest && t.closest('header, #dashboardMainGrid') && !t.closest('#elementStyleMenu, #stockContextMenu'));
+
+      // Shift + 右鍵：任何位置強制開啟樣式選單（含已有其他右鍵功能的股名/報價列）
+      document.addEventListener('contextmenu', (e) => {
+        if (!e.shiftKey || !inScope(e.target) || e.target.tagName === 'CANVAS') return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeStockContextMenu();
+        openElementStyleMenu(e.target, e.clientX, e.clientY);
+      }, true);
+
+      // 一般右鍵：若該處沒有其他自訂右鍵功能，直接開啟字／框樣式選單
+      document.addEventListener('contextmenu', (e) => {
+        if (e.defaultPrevented || !inScope(e.target)) return;
+        const tag = e.target.tagName;
+        const activeNonEmptyInput = tag === 'INPUT' && /^(text|search|number)$/i.test(e.target.type || 'text') && document.activeElement === e.target && String(e.target.value || '').length > 0;
+        if (tag === 'CANVAS' || tag === 'TEXTAREA' || activeNonEmptyInput) return;
+        e.preventDefault();
+        openElementStyleMenu(e.target, e.clientX, e.clientY);
+      });
+
+      document.addEventListener('mousedown', (e) => {
+        const menu = document.getElementById('elementStyleMenu');
+        if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) closeElementStyleMenu();
+      }, true);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeElementStyleMenu();
+      });
+      window.addEventListener('resize', () => closeElementStyleMenu());
+    }
+
     async function resolveSmartBridgeUrl() {
       // 若為本機環境或直接透過 :8765 / trycloudflare 通道開啟，直接沿用目前設定
       if (window.location.port === '8765' || (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))) {
@@ -10880,6 +11314,8 @@
       renderFlagshipDrawerUI();
       applySavedUiViewStatePreLoad();
       applyAllCardFontScales();
+      renderElementStyleSheet();
+      initElementStyleContextMenu();
       updateResetPresetMenuUI();
       Object.keys(state.tfConfigs).forEach(tf => {
         const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
