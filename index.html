@@ -337,6 +337,30 @@
       background: rgba(56, 189, 248, 0.82);
       box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
     }
+    @media (min-width: 1024px) {
+      #headerLayoutZone.header-free-mode {
+        position: relative !important;
+        display: block !important;
+        overflow: visible !important;
+      }
+      #headerLayoutZone.header-free-mode > [data-layout-item] {
+        position: absolute !important;
+        margin: 0 !important;
+      }
+      #headerLayoutZone.header-free-mode > [data-layout-item]:focus-within,
+      #headerLayoutZone.header-free-mode > [data-layout-item].header-item-elevated {
+        z-index: 80 !important;
+      }
+      #headerLayoutZone.header-free-mode > [data-layout-item].header-item-dragging {
+        z-index: 90 !important;
+        outline: 2px solid rgba(56, 189, 248, 0.95) !important;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+        cursor: grabbing !important;
+      }
+    }
+    body.layout-edit-mode #headerMetricsCard {
+      cursor: grab;
+    }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0b0e14; }
@@ -452,9 +476,9 @@
             </button>
           </div>
 
-          <!-- 8. 開高低昨收、總量與適用基本面指標 + 字型縮放 + 圖框寬度調整 -->
-          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="relative grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
-            <span data-layout-grip="hdr-metrics" title="按住左鍵拖曳整張報價卡片" class="layout-card-grip px-1 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
+          <!-- 8. 開盤/最高/最低/收盤/成交量/漲跌/昨收盤/成交值/本益比/殖利率 + 字型縮放 + 圖框寬度調整 -->
+          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="relative grid grid-cols-5 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
+            <span data-layout-grip="hdr-metrics" title="按住左鍵自由拖曳整張報價卡片至任意位置" class="layout-card-grip px-1 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
             <div data-layout-item="hm-open">
               <div class="hm-label text-terminal-muted">開盤</div>
               <div id="hdrOpen" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
@@ -467,27 +491,35 @@
               <div class="hm-label text-terminal-muted">最低</div>
               <div id="hdrLow" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
             </div>
-            <div data-layout-item="hm-prev">
-              <div class="hm-label text-terminal-muted">昨收</div>
-              <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
+            <div data-layout-item="hm-close">
+              <div class="hm-label text-terminal-muted">收盤</div>
+              <div id="hdrClose" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,065.0</div>
             </div>
             <div id="hdrMetricVolWrap" data-layout-item="hm-vol">
-              <div id="hdrVolumeLabel" class="hm-label text-terminal-muted">總量(張)</div>
+              <div id="hdrVolumeLabel" class="hm-label text-terminal-muted">成交量</div>
               <div id="hdrVolume" class="hm-val font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
             </div>
+            <div id="hdrMetricChgWrap" data-layout-item="hm-chg">
+              <div class="hm-label text-terminal-muted">漲跌</div>
+              <div id="hdrMetricChange" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">▲+25.0</div>
+            </div>
+            <div data-layout-item="hm-prev">
+              <div class="hm-label text-terminal-muted">昨收盤</div>
+              <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
+            </div>
             <div id="hdrMetricAmtWrap" data-layout-item="hm-amt">
-              <div class="hm-label text-terminal-muted">成交值(億)</div>
-              <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
+              <div class="hm-label text-terminal-muted">成交值</div>
+              <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4億</div>
             </div>
             <div id="hdrMetricPEWrap" data-layout-item="hm-pe">
-              <div class="hm-label text-terminal-muted">本益比(PE)</div>
+              <div class="hm-label text-terminal-muted">本益比</div>
               <div id="hdrPE" class="hm-val font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
             </div>
             <div id="hdrMetricYieldWrap" data-layout-item="hm-yield">
               <div class="hm-label text-terminal-muted">殖利率</div>
               <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
             </div>
-            <div data-layout-exempt="true" class="col-span-4 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
+            <div data-layout-exempt="true" class="col-span-5 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
               <span class="hm-width-overlay layout-edit-only inline-flex items-center rounded border border-sky-500/70 bg-[#0b0e14]/95 overflow-hidden shrink-0 select-none" title="調整報價卡片圖框寬度">
                 <button type="button" onclick="adjustHeaderMetricsWidth(-60)" class="px-1.5 py-0.5 text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮窄卡片圖框">框－</button>
                 <button type="button" onclick="adjustHeaderMetricsWidth(60)" class="px-1.5 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white transition-colors" title="拉寬卡片圖框">框＋</button>
@@ -503,7 +535,7 @@
         </div>
 
         <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
-        <div data-layout-exempt="true" class="flex items-center shrink-0 ml-auto">
+        <div data-layout-exempt="true" class="flex items-center shrink-0 ml-auto self-start mt-0.5">
           <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
@@ -1640,6 +1672,12 @@
           return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
         } catch (_e) { return {}; }
       })(),
+      headerFreeCoords: (() => {
+        try {
+          const s = JSON.parse(localStorage.getItem('dashboard_header_free_pos_v1') || 'null');
+          return (s && typeof s === 'object' && !Array.isArray(s)) ? s : null;
+        } catch (_e) { return null; }
+      })(),
     };
 
     const PERSISTED_SETTING_KEYS = new Set([
@@ -1669,6 +1707,7 @@
       'custom_default_indicator_preset_v1',
       'dashboard_card_font_scales_v1',
       'dashboard_widget_layout_v1',
+      'dashboard_header_free_pos_v1',
     ]);
     let _settingsHydrated = false;
     let _bridgeSyncTimer = null;
@@ -1828,6 +1867,11 @@
           if (typeof applyAllWidgetLayoutOrders === 'function') applyAllWidgetLayoutOrders();
         }
       } catch (_e) {}
+      try {
+        const savedHdrFree = JSON.parse(localStorage.getItem('dashboard_header_free_pos_v1') || 'null');
+        state.headerFreeCoords = (savedHdrFree && typeof savedHdrFree === 'object' && !Array.isArray(savedHdrFree)) ? savedHdrFree : null;
+        if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+      } catch (_e) {}
     }
 
     const ALL_FONT_SCALE_CARDS = ['headerBar', 'headerMetricsCard', 'leftChartSection', 'rightCard0', 'rightCard1', 'rightCard2'];
@@ -1869,6 +1913,7 @@
       applyCardFontScaleUI(cardKey);
       if (cardKey === 'headerBar' || cardKey === 'headerMetricsCard') {
         applyLayoutRatios();
+        if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
         requestAnimationFrame(() => renderAllCharts());
       } else if (cardKey === 'leftChartSection') {
         renderMainFinancialChart();
@@ -1909,6 +1954,7 @@
       localStorage.setItem('dashboard_card_font_scales_v1', JSON.stringify(state.cardFontScales));
       applyAllCardFontScales();
       applyLayoutRatios();
+      if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
         showActionToast(delta === 0 ? '已還原全區字體為 100%' : `已同步調整全區字體（約 ${refPct}%）`);
@@ -2920,6 +2966,8 @@
       if (forceState === true) panel.classList.remove('hidden');
       else if (forceState === false) panel.classList.add('hidden');
       else panel.classList.toggle('hidden');
+      const wrap = document.getElementById('watchlistCardWrap');
+      if (wrap) wrap.classList.toggle('header-item-elevated', !panel.classList.contains('hidden'));
     }
 
     function addToWatchlist(code, market = '', name = '') {
@@ -6067,6 +6115,29 @@
       elLow.textContent = fmtNum(curLow, dec);
       elLow.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
 
+      const elClose = document.getElementById('hdrClose');
+      if (elClose) {
+        elClose.textContent = curPrice !== null ? fmtNum(curPrice, dec) : '-';
+        elClose.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curPrice)}`;
+      }
+
+      const elMetricChg = document.getElementById('hdrMetricChange');
+      if (elMetricChg) {
+        if (curPrice !== null && curPrevClose) {
+          const chg = curPrice - curPrevClose;
+          const chgPct = (chg / curPrevClose) * 100;
+          const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '');
+          const chgCls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200');
+          elMetricChg.textContent = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
+          elMetricChg.className = `hm-val font-mono font-semibold mt-0.5 ${chgCls}`;
+          elMetricChg.title = `${chg > 0 ? '+' : ''}${fmtNum(chg, dec)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)`;
+        } else {
+          elMetricChg.textContent = '-';
+          elMetricChg.className = 'hm-val font-mono font-semibold mt-0.5 text-slate-200';
+          elMetricChg.title = '';
+        }
+      }
+
       document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, dec);
       const volLabelEl = document.getElementById('hdrVolumeLabel');
       const volWrap = document.getElementById('hdrMetricVolWrap');
@@ -6084,23 +6155,33 @@
       if (isIdx) {
         // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
         const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
-        if (volLabelEl) volLabelEl.textContent = '成交量';
+        if (volLabelEl) {
+          volLabelEl.textContent = '成交量';
+          volLabelEl.title = '成交量';
+        }
         document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
-        document.getElementById('hdrAmount').textContent = fmtNum(idxAmtYi, 1);
+        document.getElementById('hdrAmount').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
       } else if (isGlobal || isFut) {
-        if (volLabelEl) volLabelEl.textContent = isFut ? '總量(口)' : '成交量';
+        if (volLabelEl) {
+          volLabelEl.textContent = '成交量';
+          volLabelEl.title = isFut ? '成交量 (口)' : '成交量';
+        }
         document.getElementById('hdrVolume').textContent = curVol ? fmtNum(curVol) : '-';
         document.getElementById('hdrAmount').textContent = '-';
       } else {
-        if (volLabelEl) volLabelEl.textContent = '總量(張)';
+        if (volLabelEl) {
+          volLabelEl.textContent = '成交量';
+          volLabelEl.title = '成交量 (張)';
+        }
         document.getElementById('hdrVolume').textContent = fmtNum(curVol);
         const estAmt = (q || !lastBar?.amount)
           ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
           : lastBar.amount / 100000000;
-        document.getElementById('hdrAmount').textContent = fmtNum(estAmt, 1);
+        document.getElementById('hdrAmount').textContent = estAmt !== null ? `${fmtNum(estAmt, 1)}億` : '-';
       }
       document.getElementById('hdrPE').textContent = peText;
       document.getElementById('hdrYield').textContent = yieldText;
+      if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
       if (state.instCardMode !== 'institutional') {
         renderRightIntradayChart();
         renderRightTickTape();
@@ -9159,7 +9240,7 @@
       if (hmCard) {
         const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
         if (Number.isFinite(hmWidth) && hmWidth >= 360) {
-          const wp = Math.max(360, Math.min(1200, Math.round(hmWidth)));
+          const wp = Math.max(360, Math.min(1600, Math.round(hmWidth)));
           hmCard.style.minWidth = `${wp}px`;
           hmCard.style.width = `${wp}px`;
           hmCard.classList.add('sm:justify-between');
@@ -9281,12 +9362,13 @@
         delete state.layoutRatios.customCardSizes.headerMetricsCard;
       } else {
         const curW = Number(state.layoutRatios.customCardSizes?.headerMetricsCard?.widthPx) || Math.round(hmCard.getBoundingClientRect().width);
-        const nextW = Math.max(360, Math.min(1200, Math.round(curW + deltaPx)));
+        const nextW = Math.max(360, Math.min(1600, Math.round(curW + deltaPx)));
         state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
         showResizeHud(`報價卡寬度：${nextW}px`);
         hideResizeHud(1100);
       }
       applyFreeCardRects();
+      if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       requestAnimationFrame(() => renderAllCharts());
     }
@@ -9304,6 +9386,7 @@
       localStorage.setItem('dashboard_card_font_scales_v1', '{}');
       applyAllCardFontScales();
       applyFreeCardRects();
+      if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
         showActionToast('已還原所有卡片預設位置、圖框大小與字體大小');
@@ -9476,10 +9559,11 @@
         const dy = e.clientY - op.startY;
 
         if (op.mode === 'hmResize') {
-          const nextW = Math.max(360, Math.min(1200, Math.round(op.startHmW + dx)));
+          const nextW = Math.max(360, Math.min(1600, Math.round(op.startHmW + dx)));
           state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
           state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
           applyFreeCardRects();
+          if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
           showResizeHud(`報價卡寬度：${nextW}px`);
           return;
         }
@@ -9599,6 +9683,86 @@
     let _activeWidgetDrag = null;
     let _widgetDragSystemInited = false;
 
+    function captureHeaderFreeCoordsFromDOM() {
+      const zoneEl = document.getElementById('headerLayoutZone');
+      if (!zoneEl) return null;
+      const zr = zoneEl.getBoundingClientRect();
+      const map = {};
+      Array.from(zoneEl.children)
+        .filter(el => el.matches('[data-layout-item]'))
+        .forEach((el, idx) => {
+          const id = el.dataset.layoutItem;
+          if (!id) return;
+          const r = el.getBoundingClientRect();
+          map[id] = {
+            x: Math.max(0, Math.round(r.left - zr.left)),
+            y: Math.max(0, Math.round(r.top - zr.top)),
+            z: idx + 1,
+          };
+        });
+      state.headerFreeCoords = map;
+      return map;
+    }
+
+    function bringHeaderItemToFront(itemId) {
+      const coords = state.headerFreeCoords;
+      if (!coords || !coords[itemId]) return;
+      const ids = Object.keys(coords).sort((a, b) => (coords[a].z || 1) - (coords[b].z || 1));
+      let z = 1;
+      ids.forEach(id => {
+        if (id !== itemId) coords[id].z = z++;
+      });
+      coords[itemId].z = z;
+      const zoneEl = document.getElementById('headerLayoutZone');
+      if (!zoneEl) return;
+      Array.from(zoneEl.children)
+        .filter(el => el.matches('[data-layout-item]'))
+        .forEach(el => {
+          const id = el.dataset.layoutItem;
+          if (id && coords[id]) el.style.zIndex = String(coords[id].z || 1);
+        });
+    }
+
+    function applyHeaderFreeCoords() {
+      const zoneEl = document.getElementById('headerLayoutZone');
+      if (!zoneEl) return;
+      const items = Array.from(zoneEl.children).filter(el => el.matches('[data-layout-item]'));
+      const coords = state.headerFreeCoords;
+      if (window.innerWidth < 1024 || !coords || typeof coords !== 'object' || !Object.keys(coords).length) {
+        zoneEl.classList.remove('header-free-mode');
+        zoneEl.style.height = '';
+        items.forEach(el => {
+          el.style.left = '';
+          el.style.top = '';
+          el.style.zIndex = '';
+        });
+        return;
+      }
+
+      zoneEl.classList.add('header-free-mode');
+      const zoneW = zoneEl.clientWidth || zoneEl.getBoundingClientRect().width;
+      let maxBottom = 40;
+      let nextZ = Math.max(1, ...Object.values(coords).map(c => Number(c?.z || 1))) + 1;
+
+      items.forEach(el => {
+        const id = el.dataset.layoutItem;
+        if (!id) return;
+        let pos = coords[id];
+        if (!pos || typeof pos !== 'object' || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) {
+          pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
+          coords[id] = pos;
+        }
+        const maxX = Math.max(0, Math.round(zoneW - el.offsetWidth));
+        const x = Math.max(0, Math.min(maxX, Math.round(Number(pos.x))));
+        const y = Math.max(0, Math.min(320, Math.round(Number(pos.y))));
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+        el.style.zIndex = String(Math.max(1, Math.round(Number(pos.z) || 1)));
+        maxBottom = Math.max(maxBottom, y + el.offsetHeight);
+      });
+      zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
+    }
+
     function captureDefaultWidgetLayoutOrders() {
       document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
         const zoneName = zoneEl.dataset.layoutZone;
@@ -9639,11 +9803,14 @@
       if (_activeWidgetDrag.ghostEl && _activeWidgetDrag.ghostEl.parentNode) {
         _activeWidgetDrag.ghostEl.parentNode.removeChild(_activeWidgetDrag.ghostEl);
       }
-      if (_activeWidgetDrag.itemEl) _activeWidgetDrag.itemEl.classList.remove('layout-dragging');
+      if (_activeWidgetDrag.itemEl) {
+        _activeWidgetDrag.itemEl.classList.remove('layout-dragging', 'header-item-dragging');
+      }
       if (_activeWidgetDrag.dropTargetEl) {
         _activeWidgetDrag.dropTargetEl.classList.remove('layout-drop-before', 'layout-drop-after');
       }
       document.body.classList.remove('layout-is-dragging');
+      if (_activeWidgetDrag.isFreeHeader) hideResizeHud(500);
       _activeWidgetDrag = null;
     }
 
@@ -9667,11 +9834,15 @@
           if (state.widgetLayoutOrders) {
             localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
           }
+          if (state.headerFreeCoords) {
+            localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
+          }
           scheduleSyncSettingsToBridge(true);
         } catch (_e) {}
       }
       updateLayoutLockUI();
       applyFreeCardRects();
+      applyHeaderFreeCoords();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
         showActionToast(next ? '已開啟自由調整：左鍵拖曳任一卡片移動位置、四邊角獨立縮放，或拖曳選單換順序' : '位置已鎖定（鎖定時仍可拖曳各卡片邊角自由調整大小）');
@@ -9713,6 +9884,11 @@
 
     function applyAllWidgetLayoutOrders() {
       captureDefaultWidgetLayoutOrders();
+      const hmOrd = state.widgetLayoutOrders?.headerMetrics;
+      if (Array.isArray(hmOrd) && (!hmOrd.includes('hm-close') || !hmOrd.includes('hm-chg'))) {
+        delete state.widgetLayoutOrders.headerMetrics;
+        localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+      }
       document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
         const z = zoneEl.dataset.layoutZone;
         const order = state.widgetLayoutOrders?.[z];
@@ -9724,6 +9900,10 @@
       captureDefaultWidgetLayoutOrders();
       state.widgetLayoutOrders = {};
       localStorage.setItem('dashboard_widget_layout_v1', '{}');
+      state.headerFreeCoords = null;
+      localStorage.removeItem('dashboard_header_free_pos_v1');
+      if (state.bridgeUrl) scheduleSyncSettingsToBridge(false);
+      applyHeaderFreeCoords();
       document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
         const z = zoneEl.dataset.layoutZone;
         if (DEFAULT_WIDGET_LAYOUT_ORDERS[z]) applyZoneOrder(zoneEl, DEFAULT_WIDGET_LAYOUT_ORDERS[z]);
@@ -9764,7 +9944,7 @@
           itemEl = targetId ? gripEl.closest(`[data-layout-item="${targetId}"]`) : gripEl.closest('[data-layout-item]');
         } else {
           const hitItem = e.target.closest('[data-layout-item]');
-          if (hitItem && hitItem.dataset.layoutGripOnly !== 'true') {
+          if (hitItem && (hitItem.dataset.layoutGripOnly !== 'true' || (hitItem.id === 'headerMetricsCard' && window.innerWidth >= 1024))) {
             itemEl = hitItem;
           }
         }
@@ -9777,11 +9957,13 @@
         e.stopPropagation();
 
         const rect = itemEl.getBoundingClientRect();
+        const isFreeHeader = zoneEl.dataset.layoutZone === 'headerMain' && window.innerWidth >= 1024;
         _activeWidgetDrag = {
           pointerId: e.pointerId,
           zoneEl,
           zoneName: zoneEl.dataset.layoutZone,
           axis: zoneEl.dataset.layoutAxis === 'y' ? 'y' : 'x',
+          isFreeHeader,
           itemEl,
           itemId: itemEl.dataset.layoutItem,
           startX: e.clientX,
@@ -9790,6 +9972,9 @@
           offsetY: e.clientY - rect.top,
           width: rect.width,
           height: rect.height,
+          origX: 0,
+          origY: 0,
+          zoneW: zoneEl.clientWidth || zoneEl.getBoundingClientRect().width,
           started: false,
           ghostEl: null,
           dropTargetEl: null,
@@ -9801,6 +9986,33 @@
         const drag = _activeWidgetDrag;
         if (!drag) return;
         const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+
+        if (drag.isFreeHeader) {
+          if (!drag.started) {
+            if (dist < 4) return;
+            drag.started = true;
+            if (!state.headerFreeCoords || !Object.keys(state.headerFreeCoords).length) {
+              captureHeaderFreeCoordsFromDOM();
+              applyHeaderFreeCoords();
+            }
+            const curPos = state.headerFreeCoords[drag.itemId] || { x: 0, y: 0, z: 1 };
+            drag.origX = Number(curPos.x) || 0;
+            drag.origY = Number(curPos.y) || 0;
+            drag.zoneW = drag.zoneEl.clientWidth || drag.zoneEl.getBoundingClientRect().width;
+            bringHeaderItemToFront(drag.itemId);
+            drag.itemEl.classList.add('header-item-dragging');
+            document.body.classList.add('layout-is-dragging');
+          }
+          const maxX = Math.max(0, Math.round(drag.zoneW - drag.itemEl.offsetWidth));
+          const nx = Math.max(0, Math.min(maxX, Math.round(drag.origX + (e.clientX - drag.startX))));
+          const ny = Math.max(0, Math.min(320, Math.round(drag.origY + (e.clientY - drag.startY))));
+          state.headerFreeCoords[drag.itemId].x = nx;
+          state.headerFreeCoords[drag.itemId].y = ny;
+          applyHeaderFreeCoords();
+          showResizeHud(`自由定位：(${nx}px, ${ny}px)`);
+          return;
+        }
+
         if (!drag.started) {
           if (dist < 4) return;
           drag.started = true;
@@ -9870,8 +10082,15 @@
       const finishWidgetDrag = () => {
         const drag = _activeWidgetDrag;
         if (!drag) return;
-        const { started, zoneEl, zoneName, itemId, dropTargetEl, dropPlace } = drag;
+        const { started, isFreeHeader, zoneEl, zoneName, itemId, dropTargetEl, dropPlace } = drag;
         cleanupActiveWidgetDrag();
+        if (isFreeHeader) {
+          if (started && state.headerFreeCoords) {
+            localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
+            requestAnimationFrame(() => renderAllCharts());
+          }
+          return;
+        }
         if (!started || !dropTargetEl || !dropPlace) return;
 
         const targetId = dropTargetEl.dataset.layoutItem;
@@ -9899,6 +10118,7 @@
 
       window.addEventListener('pointerup', finishWidgetDrag);
       window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
+      window.addEventListener('resize', () => applyHeaderFreeCoords());
     }
 
     function renderRightIntradayChart() {
@@ -10392,6 +10612,7 @@
       initWidgetLayoutDragSystem();
       initFreeCardWorkspace();
       applyFreeCardRects();
+      applyHeaderFreeCoords();
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
@@ -10440,7 +10661,7 @@
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>
-      <span class="text-amber-100/90 hidden xl:inline">左鍵拖曳卡片移動 · 四邊角縮放 · 虛線選單換順序</span>
+      <span class="text-amber-100/90 hidden xl:inline">左鍵拖曳大小卡片至任意位置（不自動吸附）· 四邊角縮放</span>
     </div>
     <div class="flex flex-wrap items-center gap-1.5 shrink-0">
       <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="一鍵套用常用卡片排版">
