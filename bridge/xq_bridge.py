@@ -1307,6 +1307,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/smart_screener":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 1024 * 1024)).decode("utf-8", "replace")
+                req_body = json.loads(raw) if raw.strip() else {}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from smart_screener import run_smart_screener
+
+                live_snap = self.store.snapshot().get("quotes", {})
+                result = run_smart_screener(
+                    req_body=req_body,
+                    live_quotes=live_snap,
+                    cache_dir=ON_DEMAND_CACHE_DIR,
+                    data_dir=ROOT_DIR / "data",
+                )
+                self._send_json(result)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "items": []}, status=500)
+            return
         if parsed.path == "/api/user_settings":
             try:
                 length = int(self.headers.get("Content-Length") or "0")
