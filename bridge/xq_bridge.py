@@ -970,8 +970,15 @@ def _poll_dde_once(
 
 def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
     try:
+        all_stocks = store.get_stocks()
+        focus = store.focus_code
+        ordered_stocks = [s for s in all_stocks if s["code"] == focus] + [
+            s for s in all_stocks if s["code"] != focus
+        ]
         ch_list = []
-        for s in store.get_stocks()[:8]:
+        for s in ordered_stocks:
+            if len(ch_list) >= 10:
+                break
             c = s["code"]
             m = s.get("market")
             if m == "global":
@@ -1047,6 +1054,172 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
             store.status["activeSource"] = "none"
             store.status["lastError"] = f"XQ DDE 未連線；TWSE MIS 讀取失敗: {err}"
             store.status["updatedAt"] = now_iso
+
+
+def _fetch_single_mis_quote(code: str, market: str = "tse") -> dict[str, Any] | None:
+    """Fetch a single TWSE/TPEx stock or index real-time quote from official MIS API."""
+    cu = str(code or "").strip().upper()
+    if not cu:
+        return None
+    if cu in {"TAIEX", "^TWII"}:
+        ex_ch = "tse_t00.tw"
+    elif cu in {"TPEX", "^TWOII"}:
+        ex_ch = "otc_o00.tw"
+    else:
+        ex_ch = f"{'otc' if market == 'otc' else 'tse'}_{code}.tw"
+    url = (
+        "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+        f"?ex_ch={urllib.parse.quote(ex_ch, safe='|_')}&json=1&delay=0"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=2.5).read().decode("utf-8")
+        payload = json.loads(raw)
+        if payload.get("rtcode") != "0000":
+            return None
+        for item in payload.get("msgArray", []):
+            price = parse_float(item.get("z")) or parse_float(item.get("pz"))
+            y_val = parse_float(item.get("y"))
+            if price is None or y_val is None or price <= 0 or y_val <= 0:
+                continue
+            bids = str(item.get("b", "")).split("_")
+            asks = str(item.get("a", "")).split("_")
+            d_raw = str(item.get("d", ""))
+            d_fmt = (
+                f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
+                if len(d_raw) == 8
+                else _last_trading_date_str()
+            )
+            return {
+                "code": code,
+                "name": item.get("n", code),
+                "price": price,
+                "open": parse_float(item.get("o")) or price,
+                "high": parse_float(item.get("h")) or price,
+                "low": parse_float(item.get("l")) or price,
+                "prevClose": y_val,
+                "volume": int(round(parse_float(item.get("v")) or 0)),
+                "bid": parse_float(bids[0]) if bids else None,
+                "ask": parse_float(asks[0]) if asks else None,
+                "time": item.get("t", ""),
+                "date": d_fmt,
+                "source": "twse_mis",
+            }
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _merge_today_live_bar(
+    payload: dict[str, Any], code: str, market: str, store: LiveQuoteStore
+) -> dict[str, Any]:
+    """Ensure today's live K-bar from DDE/MIS is merged into historical daily klineData."""
+    kd = payload.get("klineData")
+    if not isinstance(kd, list) or not kd:
+        return payload
+    cu = str(code or "").strip().upper()
+    is_global = market == "global" or (
+        cu not in {"TAIEX", "TPEX", "^TWII"}
+        and (cu.startswith("^") or "=" in cu or "-USD" in cu)
+    )
+    if is_global:
+        return payload
+
+    is_fut = market == "fut" or "*" in code or cu.startswith("FITX")
+    trade_date = _last_trading_date_str(is_fut=is_fut)
+    with store.lock:
+        raw_q = store.quotes.get(code)
+        q = dict(raw_q) if raw_q else None
+
+    if q is None and not is_fut and str(kd[-1].get("date", "")) < trade_date:
+        tz_tw = dt.timezone(dt.timedelta(hours=8))
+        now_tw = dt.datetime.now(tz_tw)
+        if now_tw.weekday() < 5 and (now_tw.hour * 100 + now_tw.minute) >= 900:
+            fetched_q = _fetch_single_mis_quote(code, market)
+            if fetched_q is not None:
+                with store.lock:
+                    if code not in store.quotes:
+                        store.quotes[code] = fetched_q
+                    q = dict(store.quotes.get(code) or fetched_q)
+
+    if not q:
+        return payload
+    q_date = str(q.get("date") or "").strip()
+    price = q.get("price")
+    if not q_date or price is None:
+        return payload
+    try:
+        price_f = float(price)
+        q_dt = dt.datetime.strptime(q_date, "%Y/%m/%d").date()
+    except Exception:  # noqa: BLE001
+        return payload
+    if price_f <= 0 or q_dt.weekday() >= 5:
+        return payload
+
+    vol = int(round(float(q.get("volume") or 0)))
+    if not (vol > 0 or market == "idx" or cu in {"TAIEX", "TPEX"}):
+        return payload
+
+    o = float(q.get("open") or price_f)
+    c = price_f
+    h = max(float(q.get("high") or price_f), o, c)
+    l = min(float(q.get("low") or price_f), o, c)
+
+    new_kd = list(kd)
+    last = dict(new_kd[-1])
+    last_date = str(last.get("date", ""))
+
+    if q_date == last_date:
+        last["open"] = round(o, 2)
+        last["high"] = round(max(float(last.get("high") or h), h), 2)
+        last["low"] = round(min(float(last.get("low") or l), l), 2)
+        last["close"] = round(c, 2)
+        last["adjOpen"] = last["open"]
+        last["adjHigh"] = last["high"]
+        last["adjLow"] = last["low"]
+        last["adjClose"] = last["close"]
+        last["volume"] = max(int(last.get("volume") or 0), vol)
+        if q.get("amount") is not None:
+            last["amount"] = q.get("amount")
+        new_kd[-1] = last
+        return {**payload, "klineData": new_kd}
+
+    if q_date > last_date:
+        same_ohlcv = (
+            round(o, 2) == round(float(last.get("open") or 0), 2)
+            and round(h, 2) == round(float(last.get("high") or 0), 2)
+            and round(l, 2) == round(float(last.get("low") or 0), 2)
+            and round(c, 2) == round(float(last.get("close") or 0), 2)
+            and vol == int(last.get("volume") or 0)
+        )
+        if same_ohlcv:
+            return payload
+        prev_c = round(float(q.get("prevClose") or last.get("close") or c), 2)
+        ro, rh, rl, rc = round(o, 2), round(h, 2), round(l, 2), round(c, 2)
+        amt = q.get("amount")
+        if amt is None:
+            amt = int(round(rc * vol * 1000)) if not (market == "idx" or cu in {"TAIEX", "TPEX"} or is_fut) else 0
+        new_kd.append(
+            {
+                "date": q_date,
+                "shortDate": q_date[5:],
+                "open": ro,
+                "high": rh,
+                "low": rl,
+                "close": rc,
+                "adjOpen": ro,
+                "adjHigh": rh,
+                "adjLow": rl,
+                "adjClose": rc,
+                "volume": vol,
+                "amount": amt,
+                "prevClose": prev_c,
+                "adjPrevClose": prev_c,
+            }
+        )
+        return {**payload, "klineData": new_kd}
+
+    return payload
 
 
 def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None:
@@ -1283,7 +1456,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
     fetch_locks: dict[str, threading.Lock] = {}
     user_settings_lock = threading.Lock()
     _resp_cache_lock = threading.Lock()
-    _hist_bytes_cache: dict[tuple[str, str, str], tuple[float, bytes]] = {}
+    _hist_payload_cache: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
     _kline_m_bytes_cache: dict[tuple[str, str, int, bool], tuple[float, bytes]] = {}
 
     @classmethod
@@ -1718,9 +1891,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
             expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v1")
             mem_key = (code, expected_hist_ver, expected_date)
             with BridgeHandler._resp_cache_lock:
-                mem_hit = BridgeHandler._hist_bytes_cache.get(mem_key)
+                mem_hit = BridgeHandler._hist_payload_cache.get(mem_key)
                 if mem_hit and (time.monotonic() - mem_hit[0]) < 300.0:
-                    self._send_json_bytes(mem_hit[1])
+                    merged_hit = _merge_today_live_bar(mem_hit[1], code, market, self.store)
+                    self._send_json(merged_hit)
                     return
 
             stale_fallback = None
@@ -1734,11 +1908,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             if p_obj.get("meta", {}).get("historyVersion") == expected_hist_ver and kd:
                                 if str(kd[-1].get("date", "")) >= expected_date:
                                     with BridgeHandler._resp_cache_lock:
-                                        if len(BridgeHandler._hist_bytes_cache) >= 32:
-                                            oldest_k = min(BridgeHandler._hist_bytes_cache, key=lambda k: BridgeHandler._hist_bytes_cache[k][0])
-                                            BridgeHandler._hist_bytes_cache.pop(oldest_k, None)
-                                        BridgeHandler._hist_bytes_cache[mem_key] = (time.monotonic(), raw_bytes)
-                                    self._send_json_bytes(raw_bytes)
+                                        if len(BridgeHandler._hist_payload_cache) >= 32:
+                                            oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
+                                            BridgeHandler._hist_payload_cache.pop(oldest_k, None)
+                                        BridgeHandler._hist_payload_cache[mem_key] = (time.monotonic(), p_obj)
+                                    merged_obj = _merge_today_live_bar(p_obj, code, market, self.store)
+                                    self._send_json(merged_obj)
                                     return
                                 if stale_fallback is None:
                                     stale_fallback = p_obj
@@ -1760,17 +1935,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             data_file.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
                         except Exception:
                             pass
-                    body_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                     if payload.get("klineData"):
                         with BridgeHandler._resp_cache_lock:
-                            if len(BridgeHandler._hist_bytes_cache) >= 32:
-                                oldest_k = min(BridgeHandler._hist_bytes_cache, key=lambda k: BridgeHandler._hist_bytes_cache[k][0])
-                                BridgeHandler._hist_bytes_cache.pop(oldest_k, None)
-                            BridgeHandler._hist_bytes_cache[mem_key] = (time.monotonic(), body_bytes)
-                    self._send_json_bytes(body_bytes)
+                            if len(BridgeHandler._hist_payload_cache) >= 32:
+                                oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
+                                BridgeHandler._hist_payload_cache.pop(oldest_k, None)
+                            BridgeHandler._hist_payload_cache[mem_key] = (time.monotonic(), payload)
+                    merged_payload = _merge_today_live_bar(payload, code, market, self.store)
+                    self._send_json(merged_payload)
                 except Exception as err:  # noqa: BLE001
                     if stale_fallback is not None:
-                        self._send_json(stale_fallback)
+                        merged_stale = _merge_today_live_bar(stale_fallback, code, market, self.store)
+                        self._send_json(merged_stale)
                     else:
                         self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
             return
@@ -1779,7 +1955,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self._send_cors_headers()
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
             self.send_header("Connection", "keep-alive")
             self.end_headers()
 
@@ -1787,6 +1964,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             with self.store.lock:
                 self.store.subscribers.add(cond)
             try:
+                self.wfile.write((":" + " " * 2048 + "\n\n").encode("utf-8"))
+                self.wfile.flush()
                 while True:
                     payload = json.dumps(self.store.snapshot(), ensure_ascii=False)
                     self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
