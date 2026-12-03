@@ -497,16 +497,40 @@ function computeMtf3KFlow(chartArr, cfg) {
   const h1Src = (tf === '60m' && chartArr.length) ? chartArr : (Array.isArray(h1Cache) ? h1Cache : []);
   const m5Src = (tf === '5m' && chartArr.length) ? chartArr : (Array.isArray(m5Cache) ? m5Cache : []);
 
-  const validDays1D = Math.max(1, Math.min(5, Number(cfg.mtf1DValidDays) || 2));
+  const validDays1D = Math.max(1, Math.min(5, Number(cfg.mtf1DValidDays) || 1));
   const validHours1H = Math.max(1, Math.min(24, Number(cfg.mtf1HValidHours) || 8));
   const impulseAtrMult = Math.max(0.5, Number(cfg.mtf5MImpulseAtr) || 1.3);
   const retestTol = Math.max(0, Number(cfg.mtfRetestTolPct ?? 0.2)) / 100;
-  const baseMode = Number(cfg.mtfBaseCandleMode) === 1 ? 1 : 0; // 0=紅K陽線(收>=開), 1=黑K陰線(美盤紅K·收<開)
-  const strict1D = Boolean(cfg.mtfStrict1D);
-  const reqOut1D = Boolean(cfg.mtfRequireOutside1D);
-  const reqOut1H = Boolean(cfg.mtfRequireOutside1H);
+  const baseMode = Number(cfg.mtfBaseCandleMode) === 1 ? 1 : 0; // 0=紅K陽線(收>開), 1=黑K陰線(美盤紅K·收<開)
+  const strict1D = cfg.mtfStrict1D !== false;
+  const reqOut1D = cfg.mtfRequireOutside1D !== false;
+  const reqOut1H = cfg.mtfRequireOutside1H !== false;
+  const codeU = String(stockId || '').toUpperCase();
+  const isFutSym = codeU.includes('*') || codeU.startsWith('FITX') || String(state.stockMeta?.sector || '').includes('期貨');
 
-  // ---------- Stage 1: 1D 看方向（跌破昨天低點又收回 → 跌破失敗 → 隔天偏多） ----------
+  // 建立交易日序表（供期貨夜盤 15:00+ 對應隔日交易日，精準銜接「隔天偏多」）
+  const dailyDateList = dailySrc.map(d => String(d?.date || '').slice(0, 10)).filter(Boolean);
+  const nextTradeDayOf = new Map();
+  for (let i = 0; i < dailyDateList.length - 1; i++) {
+    nextTradeDayOf.set(dailyDateList[i], dailyDateList[i + 1]);
+  }
+  const resolveSessionTradeDay = (dateTimeStr) => {
+    const dDay = String(dateTimeStr || '').slice(0, 10);
+    if (!isFutSym || String(dateTimeStr || '').length < 16) return dDay;
+    const hh = parseInt(String(dateTimeStr).slice(11, 13), 10);
+    if (hh >= 15) {
+      if (nextTradeDayOf.has(dDay)) return nextTradeDayOf.get(dDay);
+      const dtObj = new Date(dDay.replace(/\//g, '-') + 'T00:00:00+08:00');
+      if (!isNaN(dtObj.getTime())) {
+        dtObj.setDate(dtObj.getDate() + 1);
+        while (dtObj.getDay() === 0 || dtObj.getDay() === 6) dtObj.setDate(dtObj.getDate() + 1);
+        return `${dtObj.getFullYear()}/${String(dtObj.getMonth() + 1).padStart(2, '0')}/${String(dtObj.getDate()).padStart(2, '0')}`;
+      }
+    }
+    return dDay;
+  };
+
+  // ---------- 第一條件: 1日K看方向（高>昨高 + 低<昨低 + 收>昨低 → 跌破失敗 → 隔天偏多） ----------
   const dailySweepsByDate = new Map();
   const bullBiasDates = new Map();
   let lastSweep1D = null;
@@ -516,7 +540,7 @@ function computeMtf3KFlow(chartArr, cfg) {
     if (!prev || !cur) continue;
     const brokeHigh = cur.high > prev.high;
     const brokeLow = cur.low < prev.low;
-    const reclaimedLow = cur.close >= prev.low;
+    const reclaimedLow = cur.close > prev.low;
     const isOutside = brokeHigh && brokeLow && reclaimedLow;
     const pass = reqOut1D ? isOutside : (brokeLow && reclaimedLow);
     if (!pass) continue;
@@ -534,11 +558,15 @@ function computeMtf3KFlow(chartArr, cfg) {
     };
     dailySweepsByDate.set(dKey, info);
     lastSweep1D = info;
-    // 隔天（與有效日數內）偏多方向
+    // 隔天（預設 1 日，可於參數調整有效日數）偏多方向
     for (let step = 1; step <= validDays1D; step++) {
       if (i + step < dailySrc.length) {
         const nextDayKey = String(dailySrc[i + step].date || '').slice(0, 10);
         bullBiasDates.set(nextDayKey, info);
+      } else if (step === 1) {
+        // 若最後一根已完成日K剛好觸發，預先標記下一個交易日為隔天偏多
+        const nextCal = resolveSessionTradeDay(`${dKey} 15:00`);
+        if (nextCal && nextCal !== dKey) bullBiasDates.set(nextCal, info);
       }
     }
   }
@@ -547,10 +575,8 @@ function computeMtf3KFlow(chartArr, cfg) {
   const latestDayKey = latestDaily ? String(latestDaily.date || '').slice(0, 10) : '';
   const active1DBias = latestDayKey ? (bullBiasDates.get(latestDayKey) || null) : null;
   const todayForming1D = latestDayKey ? (dailySweepsByDate.get(latestDayKey) || null) : null;
-  // 若今天日線本身正在發生跌破失敗收回，也同步視同盤中偏多訊號提示
-  const effective1DForToday = active1DBias || todayForming1D;
 
-  // ---------- Stage 2: 1H 找機會（掃過 1H 低點又收回 → 買方拒絕下跌；T2 = 1H 區間高點） ----------
+  // ---------- 第二條件: 符合第一條件後，1小時K棒機會（高>前1H高 + 低<前1H低 + 收>前1H低 → 買方拒絕下跌；T2=1H區間高點） ----------
   const h1Events = [];
   const h1SweepsByTime = new Map();
   for (let j = 1; j < h1Src.length; j++) {
@@ -559,17 +585,19 @@ function computeMtf3KFlow(chartArr, cfg) {
     if (!prev || !cur) continue;
     const brokeHigh = cur.high > prev.high;
     const brokeLow = cur.low < prev.low;
-    const reclaimedLow = cur.close >= prev.low;
+    const reclaimedLow = cur.close > prev.low;
     const isOutside = brokeHigh && brokeLow && reclaimedLow;
     const pass = reqOut1H ? isOutside : (brokeLow && reclaimedLow);
     if (!pass) continue;
 
-    const dayKey = String(cur.date || '').slice(0, 10);
-    const has1DBull = bullBiasDates.has(dayKey) || (dayKey === latestDayKey && Boolean(effective1DForToday));
+    const tradeDayKey = resolveSessionTradeDay(cur.date);
+    const has1DBull = bullBiasDates.has(tradeDayKey);
+    if (strict1D && !has1DBull) continue;
+
     const ev = {
       time: String(cur.date || ''),
       tsMs: parseMtfDateMs(cur.date),
-      dayKey,
+      dayKey: tradeDayKey,
       prevLow: prev.low,
       sweepLow: cur.low,
       rangeHighT2: Math.max(cur.high, prev.high),
@@ -583,7 +611,7 @@ function computeMtf3KFlow(chartArr, cfg) {
   }
   const latestH1Ev = h1Events.length ? h1Events[h1Events.length - 1] : null;
 
-  // ---------- Stage 3: 5M 進場（等明顯上漲 → 找起漲前最後一根紅K收盤＝參考買點 → 回測買進） ----------
+  // ---------- 第三條件: 符合前2條件後，5分K棒進場（等明顯上漲 → 找出上漲前第一根紅K收盤價＝參考買點 → 回測買進） ----------
   const m5Len = m5Src.length;
   const atr5 = new Array(m5Len).fill(0);
   let atrSum = 0;
@@ -604,14 +632,14 @@ function computeMtf3KFlow(chartArr, cfg) {
   let h1Ptr = 0;
   let activeH1 = null;
 
-  const isBaseCandle = (bar) => (baseMode === 0 ? (bar.close >= bar.open) : (bar.close < bar.open));
+  const isFirstRedCandle = (bar) => (baseMode === 0 ? (bar.close > bar.open) : (bar.close < bar.open));
 
   for (let k = 2; k < m5Len; k++) {
     const bar = m5Src[k];
     const barMs = parseMtfDateMs(bar.date);
     if (!barMs) continue;
 
-    // 推進已完成的 1H 機會（每次 1H 掃低收回只觸發一次高品質 5M 進場流程）
+    // 推進已符合條件的 1H 機會（每次 1H 買方拒絕下跌只觸發一次高品質 5M 進場流程）
     while (h1Ptr < h1Events.length && h1Events[h1Ptr].tsMs <= barMs) {
       const cand = h1Events[h1Ptr];
       if (!strict1D || cand.has1DBull) {
@@ -627,7 +655,7 @@ function computeMtf3KFlow(chartArr, cfg) {
       activeH1 = null;
     }
 
-    // 若已有等待回測中的 5M Setup：檢查創新高更新 T1、回測參考買點觸發買進、或跌破失效
+    // 若已有等待回測中的 5M Setup：創新高持續更新 T1(5M波段高)，回測參考買點時標註買進建議，跌破防守則失效
     if (curSetup) {
       const expired = (barMs - curSetup.createdMs) > validHours1H * 3600 * 1000;
       const hitStop = bar.close < curSetup.stopRef - atr5[k] * 0.25;
@@ -640,7 +668,7 @@ function computeMtf3KFlow(chartArr, cfg) {
         if (bar.high > curSetup.t1) {
           curSetup.t1 = bar.high;
         }
-        // 等回測「參考買點」再標註買進建議（不可在起漲當根追高，須至少往後 1 根）
+        // 不要追，等回測「參考買點」再做買進建議標註（須至少於上漲確認後的下一根）
         if (k > curSetup.impulseEndIdx) {
           const touchBuy = bar.low <= curSetup.refBuy * (1 + retestTol);
           const holdSupport = bar.close >= Math.min(curSetup.refBuy * (1 - retestTol * 2.5), curSetup.baseLow);
@@ -670,9 +698,12 @@ function computeMtf3KFlow(chartArr, cfg) {
     if (!curSetup && activeH1 && !usedH1Times.has(activeH1.time) && barMs >= activeH1.tsMs) {
       const lookW = 3;
       const startK = Math.max(0, k - lookW);
-      let winLow = Infinity, bullCnt = 0;
+      let winLow = Infinity, waveLowIdx = startK, bullCnt = 0;
       for (let m = startK; m <= k; m++) {
-        if (m5Src[m].low < winLow) winLow = m5Src[m].low;
+        if (m5Src[m].low < winLow) {
+          winLow = m5Src[m].low;
+          waveLowIdx = m;
+        }
         if (m5Src[m].close > m5Src[m].open) bullCnt++;
       }
       const impulseMove = bar.high - winLow;
@@ -680,46 +711,61 @@ function computeMtf3KFlow(chartArr, cfg) {
       const isClearRally = bullCnt >= 2 && bar.close > m5Src[startK].open && impulseMove >= a5 * impulseAtrMult;
 
       if (isClearRally) {
-        // 找出上漲前最後一根目標 K 棒（預設：台股紅K陽線 close >= open）
-        let baseIdx = startK;
-        const scanMin = Math.max(0, startK - 5);
-        for (let b = startK; b >= scanMin; b--) {
-          if (parseMtfDateMs(m5Src[b].date) < activeH1.tsMs) break;
-          if (isBaseCandle(m5Src[b])) {
+        // 找出這波明顯上漲起漲點（waveLowIdx 往後掃描）的「第一根紅K」收盤價＝參考買點
+        let baseIdx = -1;
+        const scanStart = Math.max(0, waveLowIdx);
+        for (let b = scanStart; b < k; b++) {
+          if (parseMtfDateMs(m5Src[b].date) < activeH1.tsMs) continue;
+          if (isFirstRedCandle(m5Src[b])) {
             baseIdx = b;
             break;
           }
         }
-        const baseBar = m5Src[baseIdx];
-        const refBuy = baseBar.close;
-        const t1 = Math.max(bar.high, m5Src[k - 1]?.high || bar.high);
-        const t2 = activeH1.rangeHighT2;
-        // 只有當波段高點確實明顯高於參考買點（具拉回空間）才建立等待回測單
-        if (t1 > refBuy && refBuy >= activeH1.sweepLow * 0.995) {
-          curSetup = {
-            id: `${activeH1.time}_${bar.date}`,
-            status: 'waiting_retest',
-            has1DBull: activeH1.has1DBull,
-            h1Time: activeH1.time,
-            h1SweepLow: activeH1.sweepLow,
-            baseTime: baseBar.date,
-            baseLow: baseBar.low,
-            refBuy,
-            t1,
-            t2,
-            stopRef: Math.min(baseBar.low, activeH1.sweepLow),
-            createdTime: bar.date,
-            createdMs: barMs,
-            impulseEndIdx: k,
-            triggerTime: null,
-            triggerMs: 0,
-            endTime: null,
-            endMs: 0,
-            hitT1: false,
-            hitT2: false,
-          };
-          m5Setups.push(curSetup);
-          baseCandlesByTime.set(baseBar.date, curSetup);
+        if (baseIdx < 0) {
+          // 若波段起點前 1~2 根即為第一根紅K
+          for (let b = Math.max(0, scanStart - 2); b <= k; b++) {
+            if (parseMtfDateMs(m5Src[b].date) < activeH1.tsMs) continue;
+            if (isFirstRedCandle(m5Src[b])) {
+              baseIdx = b;
+              break;
+            }
+          }
+        }
+        if (baseIdx >= 0) {
+          const baseBar = m5Src[baseIdx];
+          const refBuy = baseBar.close;
+          let t1 = bar.high;
+          for (let m = baseIdx; m <= k; m++) {
+            if (m5Src[m].high > t1) t1 = m5Src[m].high;
+          }
+          const t2 = activeH1.rangeHighT2;
+          // 只有當 5M 波段高點高於參考買點（存在明確回測空間）才建立等待回測單
+          if (t1 > refBuy && refBuy >= activeH1.sweepLow * 0.995) {
+            curSetup = {
+              id: `${activeH1.time}_${bar.date}`,
+              status: 'waiting_retest',
+              has1DBull: activeH1.has1DBull,
+              h1Time: activeH1.time,
+              h1SweepLow: activeH1.sweepLow,
+              baseTime: baseBar.date,
+              baseLow: baseBar.low,
+              refBuy,
+              t1,
+              t2,
+              stopRef: Math.min(baseBar.low, activeH1.sweepLow),
+              createdTime: bar.date,
+              createdMs: barMs,
+              impulseEndIdx: k,
+              triggerTime: null,
+              triggerMs: 0,
+              endTime: null,
+              endMs: 0,
+              hitT1: false,
+              hitT2: false,
+            };
+            m5Setups.push(curSetup);
+            baseCandlesByTime.set(baseBar.date, curSetup);
+          }
         }
       }
     }
@@ -790,10 +836,11 @@ function computeMtf3KFlow(chartArr, cfg) {
     stockId,
     has1HData: h1Src.length > 0,
     has5MData: m5Src.length > 0,
+    strict1D,
     dir1D: {
       isBull: Boolean(active1DBias),
       formingToday: Boolean(todayForming1D),
-      activeSweep: effective1DForToday,
+      activeSweep: active1DBias || todayForming1D,
       lastSweep: lastSweep1D,
     },
     h1Latest: latestH1Ev,

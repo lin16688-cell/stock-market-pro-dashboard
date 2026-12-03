@@ -179,7 +179,7 @@ function reloadStateFromLocalStorage() {
     const savedFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
     if (savedFlag && typeof savedFlag === 'object') {
       state.flagshipCfg = normalizeFlagshipCfg(savedFlag);
-      if (!savedFlag._kdjXqParityV1) {
+      if (!savedFlag._kdjXqParityV1 || !savedFlag._mtf3kStrictV2) {
         _origStorageSetItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       }
     }
@@ -370,7 +370,7 @@ async function hydrateSettingsFromBridge() {
   _settingsHydrated = true;
   try {
     const lsFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
-    if (lsFlag && typeof lsFlag === 'object' && !lsFlag._kdjXqParityV1) {
+    if (lsFlag && typeof lsFlag === 'object' && (!lsFlag._kdjXqParityV1 || !lsFlag._mtf3kStrictV2)) {
       localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
     }
   } catch (_e) {}

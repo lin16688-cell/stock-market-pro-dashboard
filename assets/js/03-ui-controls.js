@@ -975,22 +975,22 @@ function renderFlagshipDrawerUI() {
 
       <div class="xl:col-span-2 bg-slate-900/70 border border-cyan-500/35 rounded p-2 space-y-1.5">
         <div class="flex flex-wrap items-center gap-2.5 font-semibold text-cyan-300">
-          ${chk('enableMtf3K', '模組六 3K多週期進場流程 (1D定方向 · 1H找機會 · 5M回測買點)')}
+          ${chk('enableMtf3K', '模組六 3K多週期進場流程 (1D定方向 → 1H找機會 → 5M第一根紅K回測買進)')}
           ${chk('mtfShowBuyLine', '參考買點線')}
           ${chk('mtfShowT1', 'T1(5M波段高)')}
           ${chk('mtfShowT2', 'T2(1H區間高)')}
           ${chk('mtfShowSignals', '進場標註')}
           ${chk('mtfShowHud', '3步驟狀態卡')}
-          ${chk('mtfStrict1D', '僅限1D偏多過濾')}
+          ${chk('mtfStrict1D', '嚴格串聯(先符合1D再找1H/5M)')}
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          ${chk('mtfRequireOutside1D', '1D嚴格包覆(高破昨高+低破昨低)')}
-          ${chk('mtfRequireOutside1H', '1H嚴格包覆')}
+          ${chk('mtfRequireOutside1D', '1D條件(高>昨高+低<昨低+收>昨低)')}
+          ${chk('mtfRequireOutside1H', '1H條件(高>前1H高+低<前1H低+收>前1H低)')}
           ${num('mtf1DValidDays', '1D有效日', 1, 'w-11')}
           ${num('mtf1HValidHours', '1H有效時', 1, 'w-11')}
           ${num('mtf5MImpulseAtr', '5M起漲ATR倍', 0.1, 'w-12')}
           ${num('mtfRetestTolPct', '回測容許%', 0.05, 'w-12')}
-          ${sel('mtfBaseCandleMode', '起漲基準K', [[0, '紅K陽線(收≥開)'], [1, '黑K陰線(美盤紅K·收<開)']])}
+          ${sel('mtfBaseCandleMode', '上漲前第一根K', [[0, '紅K陽線(收>開)'], [1, '黑K陰線(美盤紅K·收<開)']])}
           ${col('colMtfBuy', '參考買點')}
           ${col('colMtfT1', 'T1目標')}
           ${col('colMtfT2', 'T2目標')}

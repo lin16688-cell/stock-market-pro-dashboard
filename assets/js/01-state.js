@@ -138,21 +138,21 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   // 系統三：ATR 動態軌道追蹤
   enableATR_TS: true, atrtsLength: 10, atrtsMultiplier: 2.0,
   colATRUp: '#f472b6', colATRDn: '#2dd4bf',
-  // 模組六：3K 多週期進場流程 (1D定方向 · 1H找機會 · 5M回測買進 · T1/T2目標)
+  // 模組六：3K 多週期進場流程 (1D定方向 · 1H找機會 · 5M第一根紅K回測買進 · T1/T2目標)
   enableMtf3K: true,
   mtfShowBuyLine: true,
   mtfShowT1: true,
   mtfShowT2: true,
   mtfShowSignals: true,
   mtfShowHud: true,
-  mtfStrict1D: false,
-  mtfRequireOutside1D: false,
-  mtfRequireOutside1H: false,
-  mtf1DValidDays: 2,
+  mtfStrict1D: true,
+  mtfRequireOutside1D: true,
+  mtfRequireOutside1H: true,
+  mtf1DValidDays: 1,
   mtf1HValidHours: 8,
   mtf5MImpulseAtr: 1.3,
   mtfRetestTolPct: 0.2,
-  mtfBaseCandleMode: 0, // 0: 台股紅K陽線(收>=開), 1: 黑K陰線(美盤紅K·收<開)
+  mtfBaseCandleMode: 0, // 0: 第一根紅K陽線(收>開), 1: 黑K陰線(美盤紅K·收<開)
   colMtfBuy: '#22d3ee',
   colMtfT1: '#facc15',
   colMtfT2: '#fb923c',
@@ -182,6 +182,14 @@ function normalizeFlagshipCfg(raw) {
     cfg.showDoubleBreak = true;
   }
   cfg._kdjXqParityV1 = true;
+  if (!cfg._mtf3kStrictV2) {
+    cfg.mtfStrict1D = true;
+    cfg.mtfRequireOutside1D = true;
+    cfg.mtfRequireOutside1H = true;
+    cfg.mtf1DValidDays = 1;
+    cfg.mtfBaseCandleMode = 0;
+  }
+  cfg._mtf3kStrictV2 = true;
   cfg.levelTagPos = (hasRaw && raw.levelTagPos && typeof raw.levelTagPos === 'object' && !Array.isArray(raw.levelTagPos))
     ? { ...raw.levelTagPos }
     : {};

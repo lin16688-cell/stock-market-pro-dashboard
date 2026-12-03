@@ -1073,28 +1073,30 @@ function renderMainFinancialChart() {
           const h1 = mtf.h1Latest;
           const m5 = mtf.m5Active;
           const s1Text = d1?.isBull
-            ? `1D方向: 隔天偏多 (${String(d1.activeSweep?.date || '').slice(5)}破底翻)`
-            : (d1?.formingToday ? `1D方向: 今日破底翻→明日偏多` : `1D方向: 觀望 (等破昨低收回)`);
+            ? `1D方向: 隔天偏多 (${String(d1.activeSweep?.date || '').slice(5)}高破昨高+破低收回)`
+            : (d1?.formingToday ? `1D方向: 今日高破昨高+破低收回→明日偏多` : `1D方向: 觀望 (等1D高>昨高+低<昨低+收>昨低)`);
           const s1Col = (d1?.isBull || d1?.formingToday) ? '#34d399' : '#94a3b8';
 
           const s2Text = !mtf.has1HData
             ? `1H機會: 載入60分K中...`
             : (h1
-              ? `1H機會: 掃低收回 (${String(h1.time || '').slice(5)}) · T2=${fmtNum(h1.rangeHighT2, 1)}`
-              : `1H機會: 等待1H掃低收回`);
+              ? `1H機會: 買方拒絕下跌 (${String(h1.time || '').slice(5)}) · T2=${fmtNum(h1.rangeHighT2, 1)}`
+              : (mtf.strict1D && !d1?.isBull ? `1H機會: 待先符合1D隔天偏多後再找1H機會` : `1H機會: 等待1H高>前高+低<前低+收>前低`));
           const s2Col = h1 ? colT2 : '#94a3b8';
 
-          let s3Text = !mtf.has5MData ? `5M進場: 載入5分K中...` : `5M進場: 等待明顯上漲建立買點`;
+          let s3Text = !mtf.has5MData
+            ? `5M進場: 載入5分K中...`
+            : (!h1 ? `5M進場: 待符合1D+1H前2條件` : `5M進場: 等明顯上漲找第一根紅K買點`);
           let s3Col = '#94a3b8';
           if (m5) {
             if (m5.status === 'triggered') {
               s3Text = `5M進場: ★已回測買進 ${fmtNum(m5.refBuy, 1)} | T1 ${fmtNum(m5.t1, 1)} | T2 ${fmtNum(m5.t2, 1)}`;
               s3Col = colSig;
             } else if (m5.status === 'waiting_retest') {
-              s3Text = `5M進場: 不追高·等回測 ${fmtNum(m5.refBuy, 1)} | T1 ${fmtNum(m5.t1, 1)} | T2 ${fmtNum(m5.t2, 1)}`;
+              s3Text = `5M進場: 不追高·等回測第一根紅K ${fmtNum(m5.refBuy, 1)} | T1 ${fmtNum(m5.t1, 1)} | T2 ${fmtNum(m5.t2, 1)}`;
               s3Col = colBuy;
             } else {
-              s3Text = `5M進場: 前單結束(${m5.hitT2 ? '達T2' : '失效'})·等新上漲`;
+              s3Text = `5M進場: 前單結束(${m5.hitT2 ? '達T2' : '失效'})·等下波符合條件`;
               s3Col = '#94a3b8';
             }
           }
