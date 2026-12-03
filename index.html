@@ -77,6 +77,99 @@
     .quote-drag-item.drag-over-bottom { box-shadow: inset 0 -2px 0 #38bdf8; }
     [data-fs-card] .card-fs-ctrl,
     [data-fs-card] .card-fs-ctrl * { font-size: 11px !important; line-height: 1 !important; }
+
+    /* ==================== 版面元件自由拖曳與鎖定編輯模式 ==================== */
+    .layout-card-grip,
+    .layout-card-grip-bar {
+      display: none !important;
+    }
+    body.layout-edit-mode .layout-card-grip {
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: center;
+      cursor: grab !important;
+      user-select: none;
+    }
+    body.layout-edit-mode .layout-card-grip:hover {
+      background: rgba(245, 158, 11, 0.28) !important;
+      border-color: rgba(251, 191, 36, 0.85) !important;
+    }
+    body.layout-edit-mode .layout-card-grip-bar {
+      display: flex !important;
+      align-items: center;
+      justify-content: space-between;
+      cursor: grab !important;
+      user-select: none;
+    }
+    body.layout-edit-mode .layout-card-grip-bar:hover {
+      background: rgba(245, 158, 11, 0.22) !important;
+      border-color: rgba(251, 191, 36, 0.8) !important;
+    }
+    body.layout-edit-mode [data-layout-item] {
+      transition: outline-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+    }
+    body.layout-edit-mode [data-layout-item]:not([data-layout-grip-only="true"]) {
+      outline: 1px dashed rgba(245, 158, 11, 0.58);
+      outline-offset: 2px;
+      border-radius: 6px;
+      cursor: grab !important;
+      user-select: none;
+    }
+    body.layout-edit-mode [data-layout-item]:not([data-layout-grip-only="true"]):hover {
+      outline-color: rgba(251, 191, 36, 0.95);
+      background-color: rgba(245, 158, 11, 0.08);
+    }
+    body.layout-edit-mode [data-layout-item][data-layout-grip-only="true"] {
+      outline: 1px dashed rgba(56, 189, 248, 0.45);
+      outline-offset: 1px;
+    }
+    /* 解鎖調整位置時停用元件內部表單/按鈕預設互動，確保左鍵按住任何地方都能流暢拖曳；本身即為可拖曳按鈕的項目保持可拖曳 */
+    body.layout-edit-mode [data-layout-item]:not([data-layout-grip-only="true"]) :is(select, input, button, a) {
+      pointer-events: none !important;
+    }
+    body.layout-edit-mode [data-layout-item]:not([data-layout-grip-only="true"]) {
+      pointer-events: auto !important;
+    }
+    body.layout-edit-mode [data-layout-exempt],
+    body.layout-edit-mode [data-layout-exempt] * {
+      pointer-events: auto !important;
+    }
+    .layout-dragging {
+      opacity: 0.32 !important;
+      outline: 2px dashed #38bdf8 !important;
+      outline-offset: 2px;
+    }
+    .layout-drag-ghost {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 9999;
+      pointer-events: none;
+      opacity: 0.94;
+      background: rgba(19, 23, 34, 0.96);
+      border-radius: 8px;
+      outline: 1.5px solid rgba(56, 189, 248, 0.92);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.62);
+      will-change: transform;
+    }
+    [data-layout-axis="x"] > .layout-drop-before {
+      box-shadow: -3px 0 0 0 #38bdf8 !important;
+    }
+    [data-layout-axis="x"] > .layout-drop-after {
+      box-shadow: 3px 0 0 0 #38bdf8 !important;
+    }
+    [data-layout-axis="y"] > .layout-drop-before {
+      box-shadow: 0 -3px 0 0 #38bdf8 !important;
+    }
+    [data-layout-axis="y"] > .layout-drop-after {
+      box-shadow: 0 3px 0 0 #38bdf8 !important;
+    }
+    body.layout-is-dragging,
+    body.layout-is-dragging * {
+      cursor: grabbing !important;
+      user-select: none !important;
+    }
+
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0b0e14; }
     ::-webkit-scrollbar-thumb { background: #2a3246; border-radius: 3px; }
@@ -115,46 +208,24 @@
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
   <header class="bg-terminal-panel border-b border-terminal-border px-3 py-1 lg:px-3.5 z-30 shadow-lg shrink-0">
-    <div class="max-w-[1920px] mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-center gap-2 xl:gap-5">
-      
-      <!-- 左側：個股選單、即時報價與模式切換 -->
-      <div class="min-w-0 max-w-full flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
+    <div class="max-w-[1920px] mx-auto flex flex-col gap-1">
+      <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2.5 gap-y-1.5">
+
+        <!-- 可自由調整位置之頂部主工具列區 -->
+        <div id="headerLayoutZone" data-layout-zone="headerMain" data-layout-axis="x" class="flex-1 min-w-0 flex flex-wrap items-center justify-center xl:justify-start gap-x-2.5 gap-y-1.5">
+
+          <!-- 1. 品牌識別 -->
+          <div data-layout-item="hdr-brand" class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
             TW
           </div>
-          <div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-sm rounded-md px-1.5 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[190px]">
-                <option value="2330">2330 台積電</option>
-                <option value="2317">2317 鴻海</option>
-                <option value="2454">2454 聯發科</option>
-              </select>
-              <div class="relative">
-                <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-32 sm:w-44 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-[11px] rounded-md px-2 py-1 focus:outline-none focus:border-terminal-accent" />
-                <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
-              </div>
-              <!-- 我的關注擴充卡片 -->
-              <div id="watchlistCardWrap" class="relative">
-                <button id="watchlistToggleBtn" type="button" onclick="toggleWatchlistPanel()" title="展開/收合「我的關注」清單（在股號/名稱按滑鼠右鍵可加入）" class="flex items-center gap-1 bg-terminal-bg/95 hover:bg-slate-800/90 border border-amber-500/40 rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer">
-                  <span class="text-amber-400">★</span>
-                  <span class="font-semibold text-slate-200">關注</span>
-                  <span id="watchlistCountBadge" class="px-1 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
-                  <span class="text-[9px] text-terminal-muted">▼</span>
-                </button>
-                <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-1.5rem)] bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
-                  <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2">
-                    <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                      <span>★ 我的關注清單</span>
-                      <span id="watchlistPanelCount" class="text-[10px] font-mono text-terminal-muted"></span>
-                    </div>
-                    <span class="text-[10px] text-terminal-muted">股號/名稱按右鍵加入</span>
-                  </div>
-                  <div id="watchlistItemsContainer" class="max-h-64 overflow-y-auto space-y-1"></div>
-                </div>
-              </div>
-              <span id="stockSectorBadge" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu">上市 · 半導體</span>
-            </div>
+
+          <!-- 2. 個股選單與資料源徽章 -->
+          <div data-layout-item="hdr-stock" class="flex flex-col shrink-0">
+            <select id="stockSelector" title="查詢暫存 (預設150筆) · 右鍵點擊將目前個股加入「我的關注」" class="bg-terminal-bg border border-terminal-border text-white font-bold text-sm rounded-md px-1.5 py-0.5 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[190px]">
+              <option value="2330">2330 台積電</option>
+              <option value="2317">2317 鴻海</option>
+              <option value="2454">2454 聯發科</option>
+            </select>
             <div class="text-[11px] text-terminal-muted mt-0.5 flex flex-wrap items-center gap-1.5">
               <span id="stockEnName" title="右鍵點擊可加入「我的關注」" class="hidden cursor-context-menu truncate max-w-[220px]"></span>
               <button id="dataSourceBadge" type="button" onclick="toggleBridgeBar()" title="點擊展開/收合 XQ 即時橋接連線設定" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-terminal-bg/80 border border-terminal-border/80 hover:border-terminal-accent text-[11px] text-slate-300 transition-colors cursor-pointer">
@@ -163,80 +234,132 @@
                 <span class="text-[10px] text-sky-400/90">⚙</span>
               </button>
             </div>
-            <div id="bridgeConfigBar" class="hidden mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="text-terminal-muted">Bridge:</span>
-              <input id="bridgeUrlInput" type="text" value="http://127.0.0.1:8765" class="w-44 bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-mono text-[11px] text-white focus:outline-none focus:border-terminal-accent" />
-              <button onclick="saveAndReconnectBridge()" class="px-2 py-0.5 rounded bg-terminal-accent text-white text-[10px] hover:opacity-90">連線</button>
-              <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
+          </div>
+
+          <!-- 3. 全市場代號/名稱搜尋框 -->
+          <div data-layout-item="hdr-search" class="relative shrink-0">
+            <input id="marketSearchInput" type="text" autocomplete="off" placeholder="搜尋全市場代號/名稱 (如 0050, 6488)" class="w-32 sm:w-44 bg-terminal-bg border border-terminal-border text-slate-200 placeholder:text-slate-500 text-[11px] rounded-md px-2 py-1 focus:outline-none focus:border-terminal-accent" />
+            <div id="marketSearchResults" class="hidden absolute left-0 top-full mt-1 w-72 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 divide-y divide-terminal-border/60"></div>
+          </div>
+
+          <!-- 4. 我的關注擴充卡片 -->
+          <div id="watchlistCardWrap" data-layout-item="hdr-watchlist" class="relative shrink-0">
+            <button id="watchlistToggleBtn" type="button" onclick="toggleWatchlistPanel()" title="展開/收合「我的關注」清單（在股號/名稱按滑鼠右鍵可加入）" class="flex items-center gap-1 bg-terminal-bg/95 hover:bg-slate-800/90 border border-amber-500/40 rounded-md px-2 py-0.5 text-[11px] transition-colors cursor-pointer">
+              <span class="text-amber-400">★</span>
+              <span class="font-semibold text-slate-200">關注</span>
+              <span id="watchlistCountBadge" class="px-1 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">0</span>
+              <span class="text-[9px] text-terminal-muted">▼</span>
+            </button>
+            <div id="watchlistPanel" class="hidden absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-1.5rem)] bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl z-50 p-2.5">
+              <div class="flex items-center justify-between border-b border-terminal-border pb-1.5 mb-2">
+                <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <span>★ 我的關注清單</span>
+                  <span id="watchlistPanelCount" class="text-[10px] font-mono text-terminal-muted"></span>
+                </div>
+                <span class="text-[10px] text-terminal-muted">股號/名稱按右鍵加入</span>
+              </div>
+              <div id="watchlistItemsContainer" class="max-h-64 overflow-y-auto space-y-1"></div>
+            </div>
+          </div>
+
+          <!-- 5. 市場與產業分類徽章 -->
+          <span id="stockSectorBadge" data-layout-item="hdr-sector" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu shrink-0">上市 · 半導體</span>
+
+          <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌) -->
+          <div data-layout-item="hdr-price" class="flex items-baseline gap-2 shrink-0">
+            <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
+            <div class="flex flex-col font-mono text-[11px] font-semibold tabular-nums leading-tight">
+              <span id="hdrChange" class="text-terminal-up flex items-center gap-0.5">▲ +25.0</span>
+              <span id="hdrChangePct" class="text-terminal-up">(+2.40%)</span>
+            </div>
+          </div>
+
+          <!-- 7. 圖表模式切換按鈕 (即時走勢 vs K線圖) -->
+          <div data-layout-item="hdr-mode" class="flex items-center bg-terminal-bg p-0.5 rounded-lg border border-terminal-border shrink-0">
+            <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap">
+              即時走勢
+            </button>
+            <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap">
+              K線圖
+            </button>
+          </div>
+
+          <!-- 8. 開高低昨收、總量與適用基本面指標 + 字型縮放 -->
+          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
+            <span data-layout-grip="hdr-metrics" title="按住左鍵拖曳整張報價卡片" class="layout-card-grip px-1 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
+            <div data-layout-item="hm-open">
+              <div class="hm-label text-terminal-muted">開盤</div>
+              <div id="hdrOpen" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
+            </div>
+            <div data-layout-item="hm-high">
+              <div class="hm-label text-terminal-muted">最高</div>
+              <div id="hdrHigh" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,070.0</div>
+            </div>
+            <div data-layout-item="hm-low">
+              <div class="hm-label text-terminal-muted">最低</div>
+              <div id="hdrLow" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
+            </div>
+            <div data-layout-item="hm-prev">
+              <div class="hm-label text-terminal-muted">昨收</div>
+              <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
+            </div>
+            <div id="hdrMetricVolWrap" data-layout-item="hm-vol">
+              <div id="hdrVolumeLabel" class="hm-label text-terminal-muted">總量(張)</div>
+              <div id="hdrVolume" class="hm-val font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
+            </div>
+            <div id="hdrMetricAmtWrap" data-layout-item="hm-amt">
+              <div class="hm-label text-terminal-muted">成交值(億)</div>
+              <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
+            </div>
+            <div id="hdrMetricPEWrap" data-layout-item="hm-pe">
+              <div class="hm-label text-terminal-muted">本益比(PE)</div>
+              <div id="hdrPE" class="hm-val font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
+            </div>
+            <div id="hdrMetricYieldWrap" data-layout-item="hm-yield">
+              <div class="hm-label text-terminal-muted">殖利率</div>
+              <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
+            </div>
+            <div data-layout-exempt="true" class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2">
+              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
+                <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
+                <button type="button" onclick="adjustCardFont('headerMetricsCard', 0)" data-fs-badge="headerMetricsCard" class="hidden px-1 py-1 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
+                <button type="button" onclick="adjustCardFont('headerMetricsCard', 1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
             </div>
           </div>
         </div>
 
-        <div class="hidden sm:block h-7 w-px bg-terminal-border"></div>
-
-        <!-- 即時成交價與漲跌幅 (台股紅漲綠跌) -->
-        <div class="flex items-baseline gap-2">
-          <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
-          <div class="flex flex-col font-mono text-[11px] font-semibold tabular-nums leading-tight">
-            <span id="hdrChange" class="text-terminal-up flex items-center gap-0.5">▲ +25.0</span>
-            <span id="hdrChangePct" class="text-terminal-up">(+2.40%)</span>
-          </div>
-        </div>
-
-        <!-- 圖表模式切換按鈕 (即時走勢 vs K線圖) -->
-        <div class="flex items-center bg-terminal-bg p-0.5 rounded-lg border border-terminal-border ml-auto sm:ml-1 shrink-0">
-          <button id="btnModeIntraday" onclick="switchChartMode('intraday')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all text-terminal-muted hover:text-white whitespace-nowrap">
-            即時走勢
+        <!-- 固定右側：版面位置鎖定／調整開關 (預設鎖定) -->
+        <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0 ml-auto">
+          <button id="layoutResetBtn" type="button" onclick="resetWidgetLayoutOrders()" title="將所有下拉選單、輸入框、資料顯示與卡片恢復出廠預設位置" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-600/80 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
+            <span>↺ 還原位置</span>
           </button>
-          <button id="btnModeKline" onclick="switchChartMode('kline')" class="px-2 py-1 rounded-md text-[11px] font-medium transition-all bg-terminal-accent text-white shadow whitespace-nowrap">
-            K線圖
+          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="預設為鎖定狀態；點擊開啟後可按住滑鼠左鍵自由拖曳調整版面元件位置，完成後再點擊鎖定" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
+            <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            <span id="layoutLockLabel">位置鎖定</span>
           </button>
         </div>
       </div>
 
-      <!-- 右側（向中靠攏）：開高低昨收、總量與適用基本面指標 + 字型縮放 -->
-      <div id="headerMetricsCard" data-fs-card="headerMetricsCard" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-3 sm:gap-x-3.5 gap-y-1.5 bg-terminal-bg/75 px-3 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
-        <div>
-          <div class="hm-label text-terminal-muted">開盤</div>
-          <div id="hdrOpen" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,050.0</div>
-        </div>
-        <div>
-          <div class="hm-label text-terminal-muted">最高</div>
-          <div id="hdrHigh" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,070.0</div>
-        </div>
-        <div>
-          <div class="hm-label text-terminal-muted">最低</div>
-          <div id="hdrLow" class="hm-val font-mono font-semibold text-terminal-up mt-0.5">1,045.0</div>
-        </div>
-        <div>
-          <div class="hm-label text-terminal-muted">昨收</div>
-          <div id="hdrPrevClose" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">1,040.0</div>
-        </div>
-        <div id="hdrMetricVolWrap">
-          <div id="hdrVolumeLabel" class="hm-label text-terminal-muted">總量(張)</div>
-          <div id="hdrVolume" class="hm-val font-mono font-semibold text-amber-400 mt-0.5">34,892</div>
-        </div>
-        <div id="hdrMetricAmtWrap">
-          <div class="hm-label text-terminal-muted">成交值(億)</div>
-          <div id="hdrAmount" class="hm-val font-mono font-semibold text-slate-200 mt-0.5">371.4</div>
-        </div>
-        <div id="hdrMetricPEWrap">
-          <div class="hm-label text-terminal-muted">本益比(PE)</div>
-          <div id="hdrPE" class="hm-val font-mono font-semibold text-sky-400 mt-0.5">24.8x</div>
-        </div>
-        <div id="hdrMetricYieldWrap">
-          <div class="hm-label text-terminal-muted">殖利率</div>
-          <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
-        </div>
-        <div class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2">
-          <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
-            <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
-            <button type="button" onclick="adjustCardFont('headerMetricsCard', 0)" data-fs-badge="headerMetricsCard" class="hidden px-1 py-1 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
-            <button type="button" onclick="adjustCardFont('headerMetricsCard', 1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
-          </span>
-        </div>
+      <!-- Bridge 連線設定列 (獨立放置以保持拖曳不中斷) -->
+      <div id="bridgeConfigBar" data-layout-exempt="true" class="hidden flex flex-wrap items-center gap-1.5 text-[11px] pt-1 border-t border-terminal-border/60">
+        <span class="text-terminal-muted">Bridge:</span>
+        <input id="bridgeUrlInput" type="text" value="http://127.0.0.1:8765" class="w-44 bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-mono text-[11px] text-white focus:outline-none focus:border-terminal-accent" />
+        <button onclick="saveAndReconnectBridge()" class="px-2 py-0.5 rounded bg-terminal-accent text-white text-[10px] hover:opacity-90">連線</button>
+        <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
       </div>
 
+      <!-- 位置調整模式提示列 (預設隱藏，僅解鎖時顯示) -->
+      <div id="layoutEditBanner" data-layout-exempt="true" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-amber-500/12 border border-amber-500/40 text-[11px] text-amber-200">
+        <div class="flex items-center gap-1.5">
+          <span class="font-bold text-amber-300">🔓 調整位置模式</span>
+          <span class="text-amber-100/90">按住滑鼠左鍵拖曳虛線框即可移動元件位置（報價卡與右側大卡片請拖曳 ⋮⋮ 握把），調整完後請鎖定。</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="resetWidgetLayoutOrders()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 text-[10px] font-medium cursor-pointer">↺ 還原預設位置</button>
+          <button type="button" onclick="toggleLayoutEditMode(false)" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">🔒 完成鎖定</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -247,24 +370,25 @@
     <section id="leftChartSection" data-fs-card="leftChartSection" style="flex: 0 0 66.7%;" class="desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
       
       <!-- 頂部 XQ 風雙列圖表資訊與週期工具列 -->
-      <div class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
+      <div data-layout-zone="chartHeaderCols" data-layout-axis="x" class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
         <!-- 左側：日期＋星期幾框 (隨十字游標即時連動) -->
-        <div id="xqDateWeekdayBox" class="bg-[#080b11] border border-terminal-border/90 rounded-md px-2 py-1 flex items-center justify-center shrink-0 min-w-[116px] sm:min-w-[126px] font-mono text-xs sm:text-sm font-bold text-white tracking-tight tabular-nums select-none whitespace-nowrap">
+        <div id="xqDateWeekdayBox" data-layout-item="ct-date" class="bg-[#080b11] border border-terminal-border/90 rounded-md px-2 py-1 flex items-center justify-center shrink-0 min-w-[116px] sm:min-w-[126px] font-mono text-xs sm:text-sm font-bold text-white tracking-tight tabular-nums select-none whitespace-nowrap">
           --/--/--(-)
         </div>
 
         <!-- 右側雙列區：上排商品/週期/日期/開高低收量漲跌；下排分段週期鈕＋圖表操作按鈕 -->
-        <div class="flex-1 min-w-0 flex flex-col justify-between gap-1">
+        <div data-layout-item="ct-right-col" data-layout-grip-only="true" class="flex-1 min-w-0 flex flex-col justify-between gap-1">
           <!-- 第一列 -->
-          <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
-            <div id="xqBarReadout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight">
+          <div data-layout-zone="chartRow1" data-layout-axis="x" class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
+            <span data-layout-grip="ct-right-col" title="按住左鍵拖曳對調「日期框」與「右側工具列」左右位置" class="layout-card-grip px-1 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
+            <div id="xqBarReadout" data-layout-item="ct-readout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight min-w-0">
               <span class="text-slate-400">載入K線資訊中...</span>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span id="chartTitleBadge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 whitespace-nowrap">
-                <span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>
-                日線
-              </span>
+            <span id="chartTitleBadge" data-layout-item="ct-badge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-terminal-accent"></span>
+              日線
+            </span>
+            <div data-layout-exempt="true" class="flex items-center gap-1.5 shrink-0">
               <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整主圖卡片字型大小">
                 <button type="button" onclick="adjustCardFont('leftChartSection', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('leftChartSection', 0)" data-fs-badge="leftChartSection" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
@@ -273,74 +397,68 @@
             </div>
           </div>
 
-          <!-- 第二列 -->
-          <div class="flex flex-wrap items-center justify-between gap-1">
-            <div class="flex flex-wrap items-center gap-1 text-[11px]">
-              <!-- 分段式週期切換列 (1~60分 / 日 / 週 / 月) -->
-              <div id="klineTimeframeControls" class="inline-flex flex-wrap items-center divide-x divide-terminal-border/80 bg-[#080b11] rounded border border-terminal-border overflow-hidden">
-                <button onclick="setKlineTimeframe('1m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1m" title="1分線">1</button>
-                <button onclick="setKlineTimeframe('3m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="3m" title="3分線">3</button>
-                <button onclick="setKlineTimeframe('5m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="5m" title="5分線">5</button>
-                <button onclick="setKlineTimeframe('10m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="10m" title="10分線">10</button>
-                <button onclick="setKlineTimeframe('15m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="15m" title="15分線">15</button>
-                <button onclick="setKlineTimeframe('30m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="30m" title="30分線">30</button>
-                <button onclick="setKlineTimeframe('60m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="60m" title="60分線">60</button>
-                <button onclick="setKlineTimeframe('1D')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors" data-tf="1D" title="日線圖">日</button>
-                <button onclick="setKlineTimeframe('1W')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1W" title="週線圖">週</button>
-                <button onclick="setKlineTimeframe('1M')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1M" title="月線圖">月</button>
-              </div>
-              <!-- 原始值 / 還原值 切換 -->
-              <div id="priceAdjustControls" class="flex items-center gap-0.5 bg-[#080b11] p-0.5 rounded border border-terminal-border">
-                <button onclick="setPriceAdjustMode('raw')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium" data-adj="raw" title="未還原除權息之原始價格">原始</button>
-                <button onclick="setPriceAdjustMode('adj')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-adj="adj" title="依真實還原收盤價等比調整之還原權息價格">還原</button>
-              </div>
-              <!-- 區間快捷鍵 -->
-              <div id="klineRangeControls" class="flex items-center gap-0.5">
-                <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60" title="顯示 60 根 K 棒">60</button>
-                <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120" title="顯示 120 根 K 棒">120</button>
-                <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240" title="顯示 240 根 K 棒">240</button>
-                <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="0" title="顯示全部歷史資料">全部</button>
-              </div>
-              <span id="crosshairStatusBadge" onclick="toggleCrosshair()" class="cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none whitespace-nowrap" title="在 K 線圖上左鍵連點兩下也可切換十字游標">
-                十字:開
-              </span>
+          <!-- 第二列 (全部週期與工具按鈕可獨立左右拖曳調換位置) -->
+          <div data-layout-zone="chartRow2" data-layout-axis="x" class="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+            <!-- 分段式週期切換列 (1~60分 / 日 / 週 / 月) -->
+            <div id="klineTimeframeControls" data-layout-item="ct-tf" class="inline-flex flex-wrap items-center divide-x divide-terminal-border/80 bg-[#080b11] rounded border border-terminal-border overflow-hidden">
+              <button onclick="setKlineTimeframe('1m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1m" title="1分線">1</button>
+              <button onclick="setKlineTimeframe('3m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="3m" title="3分線">3</button>
+              <button onclick="setKlineTimeframe('5m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="5m" title="5分線">5</button>
+              <button onclick="setKlineTimeframe('10m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="10m" title="10分線">10</button>
+              <button onclick="setKlineTimeframe('15m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="15m" title="15分線">15</button>
+              <button onclick="setKlineTimeframe('30m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="30m" title="30分線">30</button>
+              <button onclick="setKlineTimeframe('60m')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="60m" title="60分線">60</button>
+              <button onclick="setKlineTimeframe('1D')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors" data-tf="1D" title="日線圖">日</button>
+              <button onclick="setKlineTimeframe('1W')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1W" title="週線圖">週</button>
+              <button onclick="setKlineTimeframe('1M')" class="tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" data-tf="1M" title="月線圖">月</button>
             </div>
-
-            <!-- 右上角：畫線工具 + 主圖旗艦指標 + 均線與副圖參數設定按鈕 + 重置按鈕 -->
-            <div class="flex flex-wrap items-center gap-1">
-              <button id="toggleDrawToolbarBtn" onclick="toggleDrawToolbar()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all whitespace-nowrap" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
-                <span>✎畫線</span>
-                <span id="drawToolbarArrow" class="text-[9px]">▼</span>
+            <!-- 原始值 / 還原值 切換 -->
+            <div id="priceAdjustControls" data-layout-item="ct-adj" class="flex items-center gap-0.5 bg-[#080b11] p-0.5 rounded border border-terminal-border">
+              <button onclick="setPriceAdjustMode('raw')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium" data-adj="raw" title="未還原除權息之原始價格">原始</button>
+              <button onclick="setPriceAdjustMode('adj')" class="adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white" data-adj="adj" title="依真實還原收盤價等比調整之還原權息價格">還原</button>
+            </div>
+            <!-- 區間快捷鍵 -->
+            <div id="klineRangeControls" data-layout-item="ct-range" class="flex items-center gap-0.5">
+              <button onclick="setVisibleBars(60)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="60" title="顯示 60 根 K 棒">60</button>
+              <button onclick="setVisibleBars(120)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="120" title="顯示 120 根 K 棒">120</button>
+              <button onclick="setVisibleBars(240)" class="range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium" data-bars="240" title="顯示 240 根 K 棒">240</button>
+              <button onclick="setVisibleBars(0)" class="range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800" data-bars="0" title="顯示全部歷史資料">全部</button>
+            </div>
+            <span id="crosshairStatusBadge" data-layout-item="ct-crosshair" onclick="toggleCrosshair()" class="cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none whitespace-nowrap" title="在 K 線圖上左鍵連點兩下也可切換十字游標">
+              十字:開
+            </span>
+            <button id="toggleDrawToolbarBtn" data-layout-item="ct-draw" onclick="toggleDrawToolbar()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all whitespace-nowrap" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
+              <span>✎畫線</span>
+              <span id="drawToolbarArrow" class="text-[9px]">▼</span>
+            </button>
+            <button id="toggleFlagshipBtn" data-layout-item="ct-flagship" onclick="toggleFlagshipDrawer()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all whitespace-nowrap" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
+              <span>旗艦指標</span>
+              <span id="flagshipDrawerArrow" class="text-[9px]">▼</span>
+            </button>
+            <button id="toggleParamPanelBtn" data-layout-item="ct-params" onclick="toggleParamDrawer()" class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all whitespace-nowrap" title="均線與副圖參數設定">
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+              <span>均線/副圖</span>
+              <span id="paramDrawerArrow" class="text-[9px]">▼</span>
+            </button>
+            <div id="resetPresetWrap" data-layout-item="ct-reset" class="relative inline-flex items-center">
+              <button type="button" id="resetDefaultBtn" onclick="resetAllIndicatorParams()" class="px-1.5 py-0.5 rounded-l text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all whitespace-nowrap" title="還原所有均線、主圖旗艦指標與副圖預設參數">
+                重設預設
               </button>
-              <button id="toggleFlagshipBtn" onclick="toggleFlagshipDrawer()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all whitespace-nowrap" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
-                <span>旗艦指標</span>
-                <span id="flagshipDrawerArrow" class="text-[9px]">▼</span>
+              <button type="button" id="resetPresetMenuToggle" onclick="toggleResetPresetMenu(event)" class="px-1 py-0.5 rounded-r text-[9px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-l-0 border-terminal-border transition-all" title="展開預設參數選項">
+                ▼
               </button>
-              <button id="toggleParamPanelBtn" onclick="toggleParamDrawer()" class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all whitespace-nowrap" title="均線與副圖參數設定">
-                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
-                <span>均線/副圖</span>
-                <span id="paramDrawerArrow" class="text-[9px]">▼</span>
-              </button>
-              <div id="resetPresetWrap" class="relative inline-flex items-center">
-                <button type="button" id="resetDefaultBtn" onclick="resetAllIndicatorParams()" class="px-1.5 py-0.5 rounded-l text-[11px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-terminal-border transition-all whitespace-nowrap" title="還原所有均線、主圖旗艦指標與副圖預設參數">
-                  重設預設
+              <div id="resetPresetMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 py-1 text-xs">
+                <button type="button" onclick="resetAllIndicatorParams(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2">
+                  <span>恢復預設參數</span>
+                  <span id="resetPresetTag" class="text-[10px] text-amber-400">出廠預設</span>
                 </button>
-                <button type="button" id="resetPresetMenuToggle" onclick="toggleResetPresetMenu(event)" class="px-1 py-0.5 rounded-r text-[9px] text-terminal-muted hover:text-white bg-terminal-bg hover:bg-slate-800 border border-l-0 border-terminal-border transition-all" title="展開預設參數選項">
-                  ▼
+                <button type="button" onclick="saveAsNewDefaultPreset(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-emerald-300 hover:bg-slate-800 font-medium">
+                  ★ 新設定預設值
                 </button>
-                <div id="resetPresetMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 py-1 text-xs">
-                  <button type="button" onclick="resetAllIndicatorParams(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2">
-                    <span>恢復預設參數</span>
-                    <span id="resetPresetTag" class="text-[10px] text-amber-400">出廠預設</span>
-                  </button>
-                  <button type="button" onclick="saveAsNewDefaultPreset(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-emerald-300 hover:bg-slate-800 font-medium">
-                    ★ 新設定預設值
-                  </button>
-                  <div class="border-t border-terminal-border/70 my-1"></div>
-                  <button type="button" onclick="resetAllIndicatorParams(true); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-[11px] text-slate-400 hover:text-white hover:bg-slate-800">
-                    還原出廠最初預設
-                  </button>
-                </div>
+                <div class="border-t border-terminal-border/70 my-1"></div>
+                <button type="button" onclick="resetAllIndicatorParams(true); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-[11px] text-slate-400 hover:text-white hover:bg-slate-800">
+                  還原出廠最初預設
+                </button>
               </div>
             </div>
           </div>
@@ -453,39 +571,49 @@
     </div>
 
     <!-- ==================== 右側：籌碼面與基本面三率分析區 ==================== -->
-    <aside id="rightCardsAside" class="desktop-viewport-lock w-full lg:flex-1 min-w-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
+    <aside id="rightCardsAside" data-layout-zone="rightCards" data-layout-axis="y" class="desktop-viewport-lock w-full lg:flex-1 min-w-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" data-fs-card="rightCard0" style="flex: 34 1 0%;" class="desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard0" data-fs-card="rightCard0" data-layout-item="rightCard0" data-layout-grip-only="true" style="flex: 34 1 0%;" class="desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div data-layout-grip="rightCard0" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
+          <span>⋮⋮ 拖曳卡片上下位置 (報價與智慧選股卡片)</span>
+          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+        </div>
         <div class="flex flex-wrap items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1">
-          <div class="flex flex-wrap items-center gap-1 min-w-0">
+          <div class="flex items-center gap-1 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
-            <select id="instCardModeSelect" onchange="switchInstCardMode(this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-white focus:outline-none focus:border-terminal-accent cursor-pointer">
-              <option value="institutional">三大法人買賣超 (張)</option>
-              <option value="xq_groups">XQ 報價組合</option>
-              <option value="special">台股特別報價</option>
-              <option value="watchlist">我的關注</option>
-              <option value="global" hidden>國際行情</option>
-              <option value="screener" hidden>智慧選股</option>
-            </select>
-            <select id="globalMarketSelect" onchange="selectGlobalMarketCategory(this.value)" title="選擇國際股市、油價能源、農產品、數位貨幣或美國公債殖利率" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-sky-300 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[138px]">
-              <option value="">🌐 國際報價 ▾</option>
-              <option value="global_stocks">1. 國際股市報價 (美股優先)</option>
-              <option value="global_energy">2. 國際油價能源產品</option>
-              <option value="global_agri">3. 國際農產品</option>
-              <option value="global_crypto">4. 數位貨幣</option>
-              <option value="global_rates">5. 公債殖利率</option>
-            </select>
-            <button id="smartScreenerBtn" type="button" onclick="openSmartScreenerMode()" title="依主圖旗艦指標、均線與副圖條件篩選並由 AI 判斷買進/賣出" class="inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-amber-400/70 hover:text-amber-300 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]">
-              <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
-              <span>智慧選股</span>
-            </button>
+            <div data-layout-zone="rightCard0Header" data-layout-axis="x" class="flex flex-wrap items-center gap-1 min-w-0">
+              <div data-layout-item="rc0-mode" class="inline-flex items-center">
+                <select id="instCardModeSelect" onchange="switchInstCardMode(this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-white focus:outline-none focus:border-terminal-accent cursor-pointer">
+                  <option value="institutional">三大法人買賣超 (張)</option>
+                  <option value="xq_groups">XQ 報價組合</option>
+                  <option value="special">台股特別報價</option>
+                  <option value="watchlist">我的關注</option>
+                  <option value="global" hidden>國際行情</option>
+                  <option value="screener" hidden>智慧選股</option>
+                </select>
+              </div>
+              <div data-layout-item="rc0-global" class="inline-flex items-center">
+                <select id="globalMarketSelect" onchange="selectGlobalMarketCategory(this.value)" title="選擇國際股市、油價能源、農產品、數位貨幣或美國公債殖利率" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-sky-300 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[138px]">
+                  <option value="">🌐 國際報價 ▾</option>
+                  <option value="global_stocks">1. 國際股市報價 (美股優先)</option>
+                  <option value="global_energy">2. 國際油價能源產品</option>
+                  <option value="global_agri">3. 國際農產品</option>
+                  <option value="global_crypto">4. 數位貨幣</option>
+                  <option value="global_rates">5. 公債殖利率</option>
+                </select>
+              </div>
+              <button id="smartScreenerBtn" data-layout-item="rc0-screener" type="button" onclick="openSmartScreenerMode()" title="依主圖旗艦指標、均線與副圖條件篩選並由 AI 判斷買進/賣出" class="inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-amber-400/70 hover:text-amber-300 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]">
+                <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+                <span>智慧選股</span>
+              </button>
+            </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <span id="instCumTotalBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-terminal-upBg text-terminal-up font-semibold shrink-0">
               20日合計: +54,280
             </span>
-            <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+            <span data-layout-exempt="true" class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
               <button type="button" onclick="adjustCardFont('rightCard0', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
               <button type="button" onclick="adjustCardFont('rightCard0', 0)" data-fs-badge="rightCard0" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
               <button type="button" onclick="adjustCardFont('rightCard0', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
@@ -653,7 +781,11 @@
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
-      <div id="rightCard1" data-fs-card="rightCard1" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard1" data-fs-card="rightCard1" data-layout-item="rightCard1" data-layout-grip-only="true" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div data-layout-grip="rightCard1" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
+          <span>⋮⋮ 拖曳卡片上下位置 (信用交易 / 即時走勢卡片)</span>
+          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+        </div>
         <div id="marginDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
             <div class="flex items-center gap-2 min-w-0">
@@ -664,7 +796,7 @@
               <span id="marginRatioBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                 券資比 6.84%
               </span>
-              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+              <span data-layout-exempt="true" class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
                 <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('rightCard1', 0)" data-fs-badge="rightCard1" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('rightCard1', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
@@ -701,7 +833,7 @@
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <span id="rightIntradayBadge" class="text-[10px] font-mono text-amber-300 shrink-0">均價 -</span>
-              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+              <span data-layout-exempt="true" class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
                 <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('rightCard1', 0)" data-fs-badge="rightCard1" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('rightCard1', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
@@ -729,7 +861,11 @@
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
-      <div id="rightCard2" data-fs-card="rightCard2" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div id="rightCard2" data-fs-card="rightCard2" data-layout-item="rightCard2" data-layout-grip-only="true" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div data-layout-grip="rightCard2" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
+          <span>⋮⋮ 拖曳卡片上下位置 (獲利能力三率 / 即時明細卡片)</span>
+          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+        </div>
         <div id="profitDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
             <div class="flex items-center gap-2 min-w-0">
@@ -738,7 +874,7 @@
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <span id="profitLatestQuarter" class="text-[11px] text-terminal-muted font-mono">最新: -</span>
-              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+              <span data-layout-exempt="true" class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
                 <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('rightCard2', 0)" data-fs-badge="rightCard2" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('rightCard2', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
@@ -776,7 +912,7 @@
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <span id="rightTapeTime" class="text-[10px] font-mono text-slate-300">--:--:--</span>
-              <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
+              <span data-layout-exempt="true" class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整此卡片字型大小">
                 <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('rightCard2', 0)" data-fs-badge="rightCard2" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('rightCard2', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
@@ -1267,6 +1403,15 @@
       visibleCount: 240,
       viewEndIndex: 360,
       hoverIndex: null,
+
+      // 版面元件自由拖曳與鎖定狀態 (每次重整預設鎖定)
+      layoutEditMode: false,
+      widgetLayoutOrders: (() => {
+        try {
+          const s = JSON.parse(localStorage.getItem('dashboard_widget_layout_v1') || '{}');
+          return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
+        } catch (_e) { return {}; }
+      })(),
     };
 
     const PERSISTED_SETTING_KEYS = new Set([
@@ -1295,6 +1440,7 @@
       'dashboard_ui_view_state_v1',
       'custom_default_indicator_preset_v1',
       'dashboard_card_font_scales_v1',
+      'dashboard_widget_layout_v1',
     ]);
     let _settingsHydrated = false;
     let _bridgeSyncTimer = null;
@@ -1436,6 +1582,13 @@
         if (savedFs && typeof savedFs === 'object') {
           state.cardFontScales = savedFs;
           applyAllCardFontScales();
+        }
+      } catch (_e) {}
+      try {
+        const savedWlLayout = JSON.parse(localStorage.getItem('dashboard_widget_layout_v1') || 'null');
+        if (savedWlLayout && typeof savedWlLayout === 'object' && !Array.isArray(savedWlLayout)) {
+          state.widgetLayoutOrders = savedWlLayout;
+          if (typeof applyAllWidgetLayoutOrders === 'function') applyAllWidgetLayoutOrders();
         }
       } catch (_e) {}
     }
@@ -7710,6 +7863,9 @@
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+          if (state.layoutEditMode && typeof toggleLayoutEditMode === 'function') {
+            toggleLayoutEditMode(false);
+          }
           closeStockContextMenu();
           closeScreenerCondModal();
           if (state.drawPendingPoint || state.drawDragState) {
@@ -8574,26 +8730,21 @@
 
     function applyLayoutRatios() {
       const leftEl = document.getElementById('leftChartSection');
-      const r0 = document.getElementById('rightCard0');
-      const r1 = document.getElementById('rightCard1');
-      const r2 = document.getElementById('rightCard2');
+      const aside = document.getElementById('rightCardsAside');
+      const orderedCards = aside
+        ? Array.from(aside.children).filter(el => el.matches('[data-layout-item]'))
+        : [document.getElementById('rightCard0'), document.getElementById('rightCard1'), document.getElementById('rightCard2')].filter(Boolean);
       const isSideBySide = window.innerWidth >= 1024;
       const isFineDesktop = window.innerWidth >= 1280 && window.innerHeight >= 760 && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
       if (leftEl) {
         leftEl.style.flex = isSideBySide ? `0 0 ${state.layoutRatios.leftPct}%` : '1 1 auto';
       }
       const rh = state.layoutRatios.rightHeights || [34, 33, 33];
-      if (r0 && r1 && r2) {
-        if (isFineDesktop) {
-          r0.style.flex = `${rh[0]} 1 0%`;
-          r1.style.flex = `${rh[1]} 1 0%`;
-          r2.style.flex = `${rh[2]} 1 0%`;
-        } else {
-          r0.style.flex = '0 0 auto';
-          r1.style.flex = '0 0 auto';
-          r2.style.flex = '0 0 auto';
-        }
-      }
+      orderedCards.forEach((card, idx) => {
+        if (!card) return;
+        const pct = rh[idx] ?? 33;
+        card.style.flex = isFineDesktop ? `${pct} 1 0%` : '0 0 auto';
+      });
     }
 
     function bindLayoutSplitters() {
@@ -8668,6 +8819,310 @@
           renderAllCharts();
         }
       });
+    }
+
+    // ==================== 元件自由左鍵拖曳換位與位置鎖定開關 ====================
+    const DEFAULT_WIDGET_LAYOUT_ORDERS = {};
+    let _activeWidgetDrag = null;
+    let _widgetDragSystemInited = false;
+
+    function captureDefaultWidgetLayoutOrders() {
+      document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+        const zoneName = zoneEl.dataset.layoutZone;
+        if (!zoneName || DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName]) return;
+        const ids = Array.from(zoneEl.children)
+          .filter(el => el.matches('[data-layout-item]'))
+          .map(el => el.dataset.layoutItem)
+          .filter(Boolean);
+        if (ids.length) DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName] = ids;
+      });
+    }
+
+    function updateLayoutLockUI() {
+      const isEdit = Boolean(state.layoutEditMode);
+      document.body.classList.toggle('layout-edit-mode', isEdit);
+      const toggleBtn = document.getElementById('layoutEditToggleBtn');
+      const lockIcon = document.getElementById('layoutLockIcon');
+      const lockLabel = document.getElementById('layoutLockLabel');
+      const resetBtn = document.getElementById('layoutResetBtn');
+      const banner = document.getElementById('layoutEditBanner');
+
+      if (toggleBtn) {
+        toggleBtn.className = isEdit
+          ? 'inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/80 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-bold text-amber-200 transition-colors cursor-pointer whitespace-nowrap select-none shadow-sm'
+          : 'inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none';
+      }
+      if (lockIcon) {
+        lockIcon.className = isEdit ? 'w-3.5 h-3.5 text-amber-300 shrink-0' : 'w-3.5 h-3.5 text-slate-400 shrink-0';
+        lockIcon.innerHTML = isEdit
+          ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path>'
+          : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>';
+      }
+      if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '位置鎖定';
+      if (resetBtn) resetBtn.classList.toggle('hidden', !isEdit);
+      if (banner) banner.classList.toggle('hidden', !isEdit);
+    }
+
+    function cleanupActiveWidgetDrag() {
+      if (!_activeWidgetDrag) return;
+      if (_activeWidgetDrag.ghostEl && _activeWidgetDrag.ghostEl.parentNode) {
+        _activeWidgetDrag.ghostEl.parentNode.removeChild(_activeWidgetDrag.ghostEl);
+      }
+      if (_activeWidgetDrag.itemEl) _activeWidgetDrag.itemEl.classList.remove('layout-dragging');
+      if (_activeWidgetDrag.dropTargetEl) {
+        _activeWidgetDrag.dropTargetEl.classList.remove('layout-drop-before', 'layout-drop-after');
+      }
+      document.body.classList.remove('layout-is-dragging');
+      _activeWidgetDrag = null;
+    }
+
+    function toggleLayoutEditMode(forceState) {
+      const next = (typeof forceState === 'boolean') ? forceState : !state.layoutEditMode;
+      state.layoutEditMode = next;
+      if (next) {
+        const searchBox = document.getElementById('marketSearchResults');
+        if (searchBox) searchBox.classList.add('hidden');
+        if (typeof toggleWatchlistPanel === 'function') toggleWatchlistPanel(false);
+        if (typeof toggleResetPresetMenu === 'function') toggleResetPresetMenu(false);
+        if (typeof closeStockContextMenu === 'function') closeStockContextMenu();
+      } else {
+        cleanupActiveWidgetDrag();
+      }
+      updateLayoutLockUI();
+      applyLayoutRatios();
+      requestAnimationFrame(() => renderAllCharts());
+      if (typeof showActionToast === 'function') {
+        showActionToast(next ? '已開啟調整模式：按住左鍵拖曳虛線元件可移動位置' : '版面位置已鎖定，恢復正常操作');
+      }
+    }
+
+    function applyZoneOrder(zoneEl, orderArr) {
+      if (!zoneEl || !Array.isArray(orderArr) || !orderArr.length) return;
+      const zoneName = zoneEl.dataset.layoutZone;
+      const allChildren = Array.from(zoneEl.children);
+      const itemChildren = allChildren.filter(el => el.matches('[data-layout-item]'));
+      const byId = new Map(itemChildren.map(el => [el.dataset.layoutItem, el]));
+
+      const finalIds = [];
+      const seen = new Set();
+      orderArr.forEach(id => {
+        if (id && byId.has(id) && !seen.has(id)) {
+          seen.add(id);
+          finalIds.push(id);
+        }
+      });
+      const fallback = DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName] || itemChildren.map(el => el.dataset.layoutItem);
+      fallback.forEach(id => {
+        if (id && byId.has(id) && !seen.has(id)) {
+          seen.add(id);
+          finalIds.push(id);
+        }
+      });
+
+      if (zoneName === 'rightCards') {
+        const sp0 = document.getElementById('rightSplitter0');
+        const sp1 = document.getElementById('rightSplitter1');
+        const cards = finalIds.map(id => byId.get(id)).filter(Boolean);
+        const seq = [cards[0], sp0, cards[1], sp1, cards[2]].filter(Boolean);
+        seq.forEach(node => zoneEl.appendChild(node));
+        applyLayoutRatios();
+        return;
+      }
+
+      const leadingNonItems = allChildren.filter(el => !el.matches('[data-layout-item]') && !el.hasAttribute('data-layout-exempt'));
+      const trailingExempt = allChildren.filter(el => !el.matches('[data-layout-item]') && el.hasAttribute('data-layout-exempt'));
+      const seq = [
+        ...leadingNonItems,
+        ...finalIds.map(id => byId.get(id)).filter(Boolean),
+        ...trailingExempt,
+      ];
+      seq.forEach(node => zoneEl.appendChild(node));
+    }
+
+    function applyAllWidgetLayoutOrders() {
+      captureDefaultWidgetLayoutOrders();
+      document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+        const z = zoneEl.dataset.layoutZone;
+        const order = state.widgetLayoutOrders?.[z];
+        if (Array.isArray(order) && order.length) applyZoneOrder(zoneEl, order);
+      });
+    }
+
+    function resetWidgetLayoutOrders() {
+      captureDefaultWidgetLayoutOrders();
+      state.widgetLayoutOrders = {};
+      localStorage.setItem('dashboard_widget_layout_v1', '{}');
+      document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+        const z = zoneEl.dataset.layoutZone;
+        if (DEFAULT_WIDGET_LAYOUT_ORDERS[z]) applyZoneOrder(zoneEl, DEFAULT_WIDGET_LAYOUT_ORDERS[z]);
+      });
+      applyLayoutRatios();
+      requestAnimationFrame(() => renderAllCharts());
+      if (typeof showActionToast === 'function') {
+        showActionToast('已還原所有下拉選單、輸入框、資料顯示與卡片預設位置');
+      }
+    }
+
+    function initWidgetLayoutDragSystem() {
+      if (_widgetDragSystemInited) return;
+      _widgetDragSystemInited = true;
+
+      // 編輯模式開啟時攔截非豁免元件的誤觸 click，鎖定後完全放行
+      document.addEventListener('click', (e) => {
+        if (!state.layoutEditMode) return;
+        if (e.target.closest('[data-layout-exempt]')) return;
+        if (e.target.closest('[data-layout-item]') || e.target.closest('[data-layout-grip]')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      document.addEventListener('pointerdown', (e) => {
+        if (!state.layoutEditMode || e.button !== 0) return;
+        if (e.target.closest('[data-layout-exempt]')) return;
+
+        let itemEl = null;
+        const gripEl = e.target.closest('[data-layout-grip]');
+        if (gripEl) {
+          const targetId = gripEl.dataset.layoutGrip;
+          itemEl = targetId ? gripEl.closest(`[data-layout-item="${targetId}"]`) : gripEl.closest('[data-layout-item]');
+        } else {
+          const hitItem = e.target.closest('[data-layout-item]');
+          if (hitItem && hitItem.dataset.layoutGripOnly !== 'true') {
+            itemEl = hitItem;
+          }
+        }
+        if (!itemEl) return;
+
+        const zoneEl = itemEl.parentElement?.closest('[data-layout-zone]');
+        if (!zoneEl || !zoneEl.dataset.layoutZone) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = itemEl.getBoundingClientRect();
+        _activeWidgetDrag = {
+          pointerId: e.pointerId,
+          zoneEl,
+          zoneName: zoneEl.dataset.layoutZone,
+          axis: zoneEl.dataset.layoutAxis === 'y' ? 'y' : 'x',
+          itemEl,
+          itemId: itemEl.dataset.layoutItem,
+          startX: e.clientX,
+          startY: e.clientY,
+          offsetX: e.clientX - rect.left,
+          offsetY: e.clientY - rect.top,
+          width: rect.width,
+          height: rect.height,
+          started: false,
+          ghostEl: null,
+          dropTargetEl: null,
+          dropPlace: null,
+        };
+      }, true);
+
+      window.addEventListener('pointermove', (e) => {
+        const drag = _activeWidgetDrag;
+        if (!drag) return;
+        const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+        if (!drag.started) {
+          if (dist < 4) return;
+          drag.started = true;
+          document.body.classList.add('layout-is-dragging');
+          drag.itemEl.classList.add('layout-dragging');
+
+          const ghost = drag.itemEl.cloneNode(true);
+          ghost.removeAttribute('id');
+          ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+          ghost.classList.remove('layout-dragging');
+          ghost.classList.add('layout-drag-ghost');
+          ghost.style.width = `${Math.max(24, Math.round(drag.width))}px`;
+          ghost.style.height = `${Math.max(20, Math.round(drag.height))}px`;
+          ghost.style.maxHeight = '140px';
+          ghost.style.overflow = 'hidden';
+          ghost.style.transform = `translate3d(${Math.round(e.clientX - drag.offsetX)}px, ${Math.round(e.clientY - drag.offsetY)}px, 0) scale(1.02)`;
+          document.body.appendChild(ghost);
+          drag.ghostEl = ghost;
+        }
+
+        if (drag.ghostEl) {
+          drag.ghostEl.style.transform = `translate3d(${Math.round(e.clientX - drag.offsetX)}px, ${Math.round(e.clientY - drag.offsetY)}px, 0) scale(1.02)`;
+        }
+
+        if (drag.dropTargetEl) {
+          drag.dropTargetEl.classList.remove('layout-drop-before', 'layout-drop-after');
+          drag.dropTargetEl = null;
+          drag.dropPlace = null;
+        }
+
+        const siblings = Array.from(drag.zoneEl.children).filter(
+          el => el.matches('[data-layout-item]') && el !== drag.itemEl && el.offsetParent !== null
+        );
+        if (!siblings.length) return;
+
+        let bestSib = null;
+        let bestScore = Infinity;
+        for (const sib of siblings) {
+          const r = sib.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          if (inside) {
+            bestSib = sib;
+            bestScore = -1;
+            break;
+          }
+          const dx = e.clientX < r.left ? (r.left - e.clientX) : (e.clientX > r.right ? (e.clientX - r.right) : 0);
+          const dy = e.clientY < r.top ? (r.top - e.clientY) : (e.clientY > r.bottom ? (e.clientY - r.bottom) : 0);
+          const score = drag.axis === 'x' ? (dy * 4 + dx) : (dx * 4 + dy);
+          if (score < bestScore) {
+            bestScore = score;
+            bestSib = sib;
+          }
+        }
+
+        if (bestSib) {
+          const r = bestSib.getBoundingClientRect();
+          const place = drag.axis === 'y'
+            ? (e.clientY < r.top + r.height / 2 ? 'before' : 'after')
+            : (e.clientX < r.left + r.width / 2 ? 'before' : 'after');
+          drag.dropTargetEl = bestSib;
+          drag.dropPlace = place;
+          bestSib.classList.add(place === 'before' ? 'layout-drop-before' : 'layout-drop-after');
+        }
+      });
+
+      const finishWidgetDrag = () => {
+        const drag = _activeWidgetDrag;
+        if (!drag) return;
+        const { started, zoneEl, zoneName, itemId, dropTargetEl, dropPlace } = drag;
+        cleanupActiveWidgetDrag();
+        if (!started || !dropTargetEl || !dropPlace) return;
+
+        const targetId = dropTargetEl.dataset.layoutItem;
+        if (!targetId || targetId === itemId) return;
+
+        const currentIds = Array.from(zoneEl.children)
+          .filter(el => el.matches('[data-layout-item]'))
+          .map(el => el.dataset.layoutItem)
+          .filter(id => id && id !== itemId);
+        const targetIdx = currentIds.indexOf(targetId);
+        if (targetIdx < 0) return;
+
+        const insertIdx = dropPlace === 'before' ? targetIdx : targetIdx + 1;
+        currentIds.splice(insertIdx, 0, itemId);
+
+        applyZoneOrder(zoneEl, currentIds);
+        state.widgetLayoutOrders = state.widgetLayoutOrders || {};
+        state.widgetLayoutOrders[zoneName] = currentIds;
+        localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+
+        if (zoneName === 'rightCards' || zoneName === 'chartHeaderCols') {
+          requestAnimationFrame(() => renderAllCharts());
+        }
+      };
+
+      window.addEventListener('pointerup', finishWidgetDrag);
+      window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
     }
 
     function renderRightIntradayChart() {
@@ -9154,6 +9609,9 @@
     window.onload = async function() {
       await resolveSmartBridgeUrl();
       await hydrateSettingsFromBridge();
+      applyAllWidgetLayoutOrders();
+      updateLayoutLockUI();
+      initWidgetLayoutDragSystem();
       applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
