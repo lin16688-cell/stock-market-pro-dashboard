@@ -394,6 +394,62 @@
       background: #232936;
       border-radius: 2px;
     }
+
+    /* 漲停亮紅燈 / 跌停亮綠燈（支援自訂顏色） */
+    :root {
+      --limit-up-color: #ff1744;
+      --limit-up-text: #ffffff;
+      --limit-down-color: #00c853;
+      --limit-down-text: #0b0e14;
+    }
+    .limit-lamp-up {
+      background-color: var(--limit-up-color, #ff1744) !important;
+      color: var(--limit-up-text, #ffffff) !important;
+      box-shadow: 0 0 12px color-mix(in srgb, var(--limit-up-color, #ff1744) 72%, transparent);
+      border-radius: 6px;
+      padding: 0 6px;
+    }
+    .limit-lamp-down {
+      background-color: var(--limit-down-color, #00c853) !important;
+      color: var(--limit-down-text, #0b0e14) !important;
+      box-shadow: 0 0 12px color-mix(in srgb, var(--limit-down-color, #00c853) 72%, transparent);
+      border-radius: 6px;
+      padding: 0 6px;
+    }
+    .limit-lamp-pill-up {
+      background-color: var(--limit-up-color, #ff1744) !important;
+      color: var(--limit-up-text, #ffffff) !important;
+      box-shadow: 0 0 8px color-mix(in srgb, var(--limit-up-color, #ff1744) 60%, transparent);
+      border-radius: 4px;
+      padding: 0 4px;
+      font-weight: 700;
+    }
+    .limit-lamp-pill-down {
+      background-color: var(--limit-down-color, #00c853) !important;
+      color: var(--limit-down-text, #0b0e14) !important;
+      box-shadow: 0 0 8px color-mix(in srgb, var(--limit-down-color, #00c853) 60%, transparent);
+      border-radius: 4px;
+      padding: 0 4px;
+      font-weight: 700;
+    }
+    .limit-lamp-dot-up {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background-color: var(--limit-up-color, #ff1744);
+      box-shadow: 0 0 7px var(--limit-up-color, #ff1744);
+      flex-shrink: 0;
+    }
+    .limit-lamp-dot-down {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background-color: var(--limit-down-color, #00c853);
+      box-shadow: 0 0 7px var(--limit-down-color, #00c853);
+      flex-shrink: 0;
+    }
   </style>
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-hidden flex flex-col selection:bg-blue-500/30">
@@ -457,9 +513,10 @@
           <!-- 5. 市場與產業分類徽章 -->
           <span id="stockSectorBadge" data-layout-item="hdr-sector" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu shrink-0">上市 · 半導體</span>
 
-          <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌) -->
-          <div data-layout-item="hdr-price" class="flex items-baseline gap-2 shrink-0">
-            <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-terminal-up tabular-nums tracking-tight">1,065.0</span>
+          <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌 + 漲停/跌停亮燈) -->
+          <div data-layout-item="hdr-price" class="flex items-center gap-2 shrink-0">
+            <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-terminal-up tabular-nums tracking-tight transition-colors">1,065.0</span>
+            <span id="hdrLimitBadge" class="hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0"></span>
             <div class="flex flex-col font-mono text-[11px] font-semibold tabular-nums leading-tight">
               <span id="hdrChange" class="text-terminal-up flex items-center gap-0.5">▲ +25.0</span>
               <span id="hdrChangePct" class="text-terminal-up">(+2.40%)</span>
@@ -1421,6 +1478,113 @@
       return cfg;
     }
 
+    const DEFAULT_LIMIT_LAMP_CFG = () => ({
+      enabled: true,
+      upColor: '#ff1744',
+      downColor: '#00c853',
+    });
+
+    function normalizeLimitLampCfg(raw) {
+      const def = DEFAULT_LIMIT_LAMP_CFG();
+      const s = (raw && typeof raw === 'object') ? raw : {};
+      const validHex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+      return {
+        enabled: s.enabled !== false,
+        upColor: validHex(s.upColor, def.upColor),
+        downColor: validHex(s.downColor, def.downColor),
+      };
+    }
+
+    function getLampContrastColor(hex) {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+      if (!m) return '#ffffff';
+      const n = parseInt(m[1], 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return (r * 299 + g * 587 + b * 114) / 1000 > 152 ? '#0b0e14' : '#ffffff';
+    }
+
+    function applyLimitLampTheme() {
+      const cfg = normalizeLimitLampCfg(state.limitLampCfg);
+      state.limitLampCfg = cfg;
+      const root = document.documentElement;
+      root.style.setProperty('--limit-up-color', cfg.upColor);
+      root.style.setProperty('--limit-up-text', getLampContrastColor(cfg.upColor));
+      root.style.setProperty('--limit-down-color', cfg.downColor);
+      root.style.setProperty('--limit-down-text', getLampContrastColor(cfg.downColor));
+    }
+
+    function getTwTickSize(price, isEtf = false) {
+      const p = Number(price);
+      if (!(p > 0)) return 0.01;
+      if (isEtf) return p < 50 ? 0.01 : 0.05;
+      if (p < 10) return 0.01;
+      if (p < 50) return 0.05;
+      if (p < 100) return 0.1;
+      if (p < 500) return 0.5;
+      if (p < 1000) return 1;
+      return 5;
+    }
+
+    function getTwLimitState(price, prevClose, code = '', market = '', sector = '') {
+      if (!state.limitLampCfg?.enabled) return null;
+      const p = Number(price);
+      const pc = Number(prevClose);
+      if (!(p > 0) || !(pc > 0)) return null;
+      const cU = String(code || '').toUpperCase();
+      const mL = String(market || '').toLowerCase();
+      const sec = String(sector || '');
+      if (mL === 'idx' || mL === 'fut' || mL === 'global') return null;
+      if (['TAIEX', 'TPEX', '^TWII'].includes(cU) || sec.includes('指數')) return null;
+      if (cU.includes('*') || cU.startsWith('FITX') || sec.includes('期貨')) return null;
+      if (Boolean(GLOBAL_QUOTES_META[code]) || sec.includes('國際') || cU.startsWith('^') || cU.includes('=') || cU.includes('-USD')) return null;
+
+      const isEtf = /^00\d/.test(cU);
+      const pct = (p - pc) / pc;
+      if (pct >= 0.09) {
+        const rawUp = pc * 1.10;
+        const tickUp = getTwTickSize(rawUp, isEtf);
+        const limitUp = Math.floor(rawUp / tickUp + 1e-7) * tickUp;
+        if (Math.abs(p - limitUp) <= Math.max(1e-4, tickUp * 0.25) || (!isEtf && pct >= 0.0985 && p >= limitUp - tickUp * 0.5)) {
+          return 'up';
+        }
+      } else if (pct <= -0.09) {
+        const rawDn = pc * 0.90;
+        const tickDn = getTwTickSize(rawDn, isEtf);
+        const limitDn = Math.ceil(rawDn / tickDn - 1e-7) * tickDn;
+        if (Math.abs(p - limitDn) <= Math.max(1e-4, tickDn * 0.25) || (!isEtf && pct <= -0.0985 && p <= limitDn + tickDn * 0.5)) {
+          return 'down';
+        }
+      }
+      return null;
+    }
+
+    function updateLimitLampCfg(key, val) {
+      state.limitLampCfg = normalizeLimitLampCfg({ ...(state.limitLampCfg || {}), [key]: val });
+      localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
+      applyLimitLampTheme();
+      renderTimeframeConfigUI();
+      if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
+      updateHeaderAndSidePanels();
+      renderMainFinancialChart();
+      if (state.instCardMode === 'xq_groups') renderXqGroupList();
+      else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+      else if (state.instCardMode === 'screener') renderSmartScreenerList();
+    }
+
+    function resetLimitLampCfg() {
+      state.limitLampCfg = DEFAULT_LIMIT_LAMP_CFG();
+      localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
+      applyLimitLampTheme();
+      renderTimeframeConfigUI();
+      if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
+      updateHeaderAndSidePanels();
+      renderMainFinancialChart();
+      if (state.instCardMode === 'xq_groups') renderXqGroupList();
+      else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+      else if (state.instCardMode === 'screener') renderSmartScreenerList();
+      if (typeof showActionToast === 'function') showActionToast('已還原漲跌停亮燈預設顏色');
+    }
+
     const DEFAULT_TF_CONFIGS = {
       '1M':  { label: '月線',   minutes: 0,  defaultBars: 120 },
       '1W':  { label: '周線',   minutes: 0,  defaultBars: 120 },
@@ -1601,6 +1765,13 @@
         } catch (_e) {}
         return normalizeFlagshipCfg(null);
       })(),
+      limitLampCfg: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('limit_lamp_cfg_v1') || 'null');
+          if (saved && typeof saved === 'object') return normalizeLimitLampCfg(saved);
+        } catch (_e) {}
+        return DEFAULT_LIMIT_LAMP_CFG();
+      })(),
 
       // 三大法人 / XQ報價組合 / 特別報價 / 我的關注 / 國際報價切換與懸停索引
       instCardMode: localStorage.getItem('inst_card_mode_v1') || 'xq_groups',
@@ -1722,6 +1893,7 @@
       'ma_configs_v2',
       'subchart_slots_v3',
       'flagship_main_cfg_v1',
+      'limit_lamp_cfg_v1',
       'dashboard_layout_ratios_v1',
       'inst_card_mode_v1',
       'last_xq_group_idx_v1',
@@ -1857,6 +2029,13 @@
           if (!savedFlag._kdjXqParityV1) {
             _origStorageSetItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
           }
+        }
+      } catch (_e) {}
+      try {
+        const savedLamp = JSON.parse(localStorage.getItem('limit_lamp_cfg_v1') || 'null');
+        if (savedLamp && typeof savedLamp === 'object') {
+          state.limitLampCfg = normalizeLimitLampCfg(savedLamp);
+          applyLimitLampTheme();
         }
       } catch (_e) {}
       try {
@@ -2479,6 +2658,23 @@
           <input type="number" value="${cfg.defaultBars}" min="0" max="5000" onchange="updateTimeframeConfig('${tf}', 'defaultBars', this.value)" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
         </label>
         <span class="text-[10px] text-terminal-muted">日/周/月線以完整歷史資料庫聚合；期指分線由 TAIFEX 歷史+即時逐筆聚合，ETF/個股分線由 Yahoo+本機歷史快取聚合</span>
+        <div class="w-full pt-1.5 mt-1 border-t border-terminal-border/70 flex flex-wrap items-center gap-2.5 text-[11px]">
+          <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white font-semibold">
+            <input id="limitLampEnabledInput" type="checkbox" ${state.limitLampCfg?.enabled !== false ? 'checked' : ''} onchange="updateLimitLampCfg('enabled', this.checked)" class="accent-amber-400">
+            <span>漲跌停亮燈</span>
+          </label>
+          <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300" title="調整漲停亮燈顏色">
+            <span>漲停燈</span>
+            <input id="limitUpColorInput" type="color" value="${state.limitLampCfg?.upColor || '#ff1744'}" oninput="updateLimitLampCfg('upColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer">
+          </label>
+          <span class="limit-lamp-pill-up text-[10px] font-mono">漲停</span>
+          <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300" title="調整跌停亮燈顏色">
+            <span>跌停燈</span>
+            <input id="limitDownColorInput" type="color" value="${state.limitLampCfg?.downColor || '#00c853'}" oninput="updateLimitLampCfg('downColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer">
+          </label>
+          <span class="limit-lamp-pill-down text-[10px] font-mono">跌停</span>
+          <button type="button" onclick="resetLimitLampCfg()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px]">預設色</button>
+        </div>
       `;
     }
 
@@ -2848,6 +3044,11 @@
           <div class="flex flex-wrap items-center gap-3">
             ${chk('enableSystem', '<strong class="text-amber-300">啟用主圖旗艦整合系統 (Plot1~Plot88)</strong>')}
             ${chk('showPlotK', 'K棒置頂 (PlotK)')}
+            <span class="inline-flex items-center gap-1.5 pl-2 border-l border-slate-700/80 text-[11px]">
+              <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="checkbox" ${state.limitLampCfg?.enabled !== false ? 'checked' : ''} onchange="updateLimitLampCfg('enabled', this.checked)" class="accent-amber-400"><span>漲跌停亮燈</span></label>
+              <label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-300" title="漲停亮燈顏色"><span>漲停</span><input type="color" value="${state.limitLampCfg?.upColor || '#ff1744'}" oninput="updateLimitLampCfg('upColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>
+              <label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-300" title="跌停亮燈顏色"><span>跌停</span><input type="color" value="${state.limitLampCfg?.downColor || '#00c853'}" oninput="updateLimitLampCfg('downColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>
+            </span>
           </div>
           <button onclick="resetFlagshipCfg()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-[11px]">恢復旗艦腳本預設值</button>
         </div>
@@ -3932,7 +4133,10 @@
         const isGlobal = r.market === 'global';
         const dec = getPriceDecimals(r.code, r.price);
         const pct = Number(r.changePct || 0);
-        const pCls = pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300');
+        const derivedPrev = (r.prevClose > 0) ? r.prevClose : ((r.price > 0 && Math.abs(1 + pct / 100) > 0.01) ? (r.price / (1 + pct / 100)) : 0);
+        const limSt = getTwLimitState(r.price, derivedPrev, r.code, r.market || 'tse');
+        const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
+        const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
         const aiCls = r.aiScore > 0
           ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-300 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/30')
           : (r.aiScore < 0
@@ -3946,13 +4150,14 @@
             <div class="flex items-center justify-between gap-1.5 tabular-nums">
               <div class="flex items-center gap-1.5 truncate min-w-0">
                 <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
+                ${limDot}
                 <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
                 <span class="text-slate-200 truncate">${r.name}</span>
                 <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
               </div>
               <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
-                <span class="${pCls} font-semibold w-14 text-right">${r.price != null ? fmtNum(r.price, dec) : '-'}</span>
-                <span class="${pCls} w-14 text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+                <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${r.price != null ? fmtNum(r.price, dec) : '-'}</span>
+                <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
               </div>
             </div>
             ${tagsHtml ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${tagsHtml}</div>` : ''}
@@ -4099,6 +4304,7 @@
         let chgStr = '-';
         let pctStr = '-';
         let cls = 'text-slate-300';
+        const limSt = getTwLimitState(price, prev, r.code, r.market || '');
         if (price != null && prev > 0) {
           const chg = price - prev;
           const pct = (chg / prev) * 100;
@@ -4108,6 +4314,8 @@
           chgStr = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
           pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
         }
+        const priceCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+        const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
         const isCurrent = state.currentStockId === r.code;
         const safeName = (r.name || r.code).replace(/'/g, "\\'");
         return `
@@ -4115,13 +4323,14 @@
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="text-slate-500 hover:text-sky-300 cursor-grab font-mono text-[10px] shrink-0" title="長按左鍵上下拖拉排序">⋮⋮</span>
               <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'}">${isCurrent ? '>>' : ''}</span>
+              ${limDot}
               <span class="font-mono font-bold text-white">${r.code}</span>
               <span class="text-slate-300 truncate">${r.name}</span>
             </div>
             <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
-              <span class="${cls} font-semibold w-14 text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
+              <span class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
               <span class="${cls} w-14 text-right">${chgStr}</span>
-              <span class="${cls} w-12 text-right">${pctStr}</span>
+              <span class="${limSt ? priceCls : cls} min-w-[3.2rem] text-right">${pctStr}</span>
               <span class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
             </div>
           </div>`;
@@ -4195,18 +4404,23 @@
       listEl.innerHTML = rows.map(r => {
         const isUp = r.change >= 0;
         const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+        const prevC = (r.price != null && r.change != null) ? (r.price - r.change) : 0;
+        const limSt = getTwLimitState(r.price, prevC, r.code, r.market || 'tse');
+        const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+        const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
         const safeName = (r.name || r.code).replace(/'/g, "\\'");
         const metricText = r.metricLabel || `${fmtNum(r.volume)}張`;
         return `
           <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 hover:bg-slate-800/70 rounded cursor-pointer tabular-nums">
             <div class="flex items-center gap-1.5 truncate">
+              ${limDot}
               <span class="font-mono font-bold text-white">${r.code}</span>
               <span class="text-slate-300 truncate">${r.name}</span>
             </div>
             <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
               <span class="text-sky-300">${metricText}</span>
-              <span class="${cls} font-semibold w-14 text-right">${fmtNum(r.price, 2)}</span>
-              <span class="${cls} w-14 text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
+              <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${fmtNum(r.price, 2)}</span>
+              <span class="${limSt ? pCls : cls} min-w-[3.5rem] text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
             </div>
           </div>`;
       }).join('');
@@ -6187,6 +6401,7 @@
       updateDataSourceBadge();
 
       const hdrPrice = document.getElementById('hdrPrice');
+      const hdrLimitBadge = document.getElementById('hdrLimitBadge');
       const hdrChange = document.getElementById('hdrChange');
       const hdrChangePct = document.getElementById('hdrChangePct');
       const codeU = String(state.currentStockId || '').toUpperCase();
@@ -6194,6 +6409,8 @@
       const isGlobal = !isIdx && ((cfg.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[state.currentStockId] || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
       const isFut = !isIdx && !isGlobal && ((cfg.sector || '').includes('期貨') || state.currentStockId.includes('*') || codeU.startsWith('FITX'));
       const dec = isGlobal ? getPriceDecimals(state.currentStockId, curPrice ?? curPrevClose) : 1;
+      const curMarketHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
+      const curLimitSt = getTwLimitState(curPrice, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
 
       if (curPrice !== null && curPrevClose) {
         const change = curPrice - curPrevClose;
@@ -6204,20 +6421,40 @@
         const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
 
         hdrPrice.textContent = fmtNum(curPrice, dec);
-        hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight ${colorClass}`;
+        const priceLampCls = curLimitSt === 'up' ? 'limit-lamp-up' : (curLimitSt === 'down' ? 'limit-lamp-down' : colorClass);
+        hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight transition-colors ${priceLampCls}`;
+        if (hdrLimitBadge) {
+          if (curLimitSt === 'up') {
+            hdrLimitBadge.innerHTML = '<span>●</span><span>漲停</span>';
+            hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-up';
+          } else if (curLimitSt === 'down') {
+            hdrLimitBadge.innerHTML = '<span>●</span><span>跌停</span>';
+            hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-down';
+          } else {
+            hdrLimitBadge.innerHTML = '';
+            hdrLimitBadge.className = 'hidden';
+          }
+        }
         hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, dec)}`;
         hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
         hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
         hdrChangePct.className = colorClass;
       } else {
         hdrPrice.textContent = '-';
+        hdrPrice.className = 'font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-slate-200';
+        if (hdrLimitBadge) { hdrLimitBadge.innerHTML = ''; hdrLimitBadge.className = 'hidden'; }
         hdrChange.textContent = '-';
         hdrChangePct.textContent = '(-)';
       }
 
-      const getPriceColor = (val) => (val !== null && curPrevClose)
-        ? (val > curPrevClose ? 'text-terminal-up' : (val < curPrevClose ? 'text-terminal-down' : 'text-slate-200'))
-        : 'text-slate-200';
+      const getPriceColor = (val) => {
+        const lim = getTwLimitState(val, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
+        if (lim === 'up') return 'limit-lamp-pill-up';
+        if (lim === 'down') return 'limit-lamp-pill-down';
+        return (val !== null && curPrevClose)
+          ? (val > curPrevClose ? 'text-terminal-up' : (val < curPrevClose ? 'text-terminal-down' : 'text-slate-200'))
+          : 'text-slate-200';
+      };
       const elOpen = document.getElementById('hdrOpen');
       elOpen.textContent = fmtNum(curOpen, dec);
       elOpen.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curOpen)}`;
@@ -6847,27 +7084,52 @@
           }
         }
 
-        // --- Layer 5: 繪製 K 棒 (PlotK 置頂) ---
+        // --- Layer 5: 繪製 K 棒 (PlotK 置頂，含日K漲停亮紅燈／跌停亮綠燈) ---
         if (!fActive || fCfg.showPlotK !== false) {
           const candleW = Math.max(1.5, Math.min(12, stepX * 0.68));
+          const isDailyLimitCheck = (state.klineTimeframe || '1D') === '1D' && Boolean(state.limitLampCfg?.enabled);
+          const lampUpCol = state.limitLampCfg?.upColor || '#ff1744';
+          const lampDnCol = state.limitLampCfg?.downColor || '#00c853';
+          const curSec = String(state.stockMeta?.sector || '');
           data.forEach((d, i) => {
             const x = getX(i);
             const isUp = d.close >= d.prevClose;
-            const color = isUp ? '#ef4444' : '#10b981';
+            const limSt = isDailyLimitCheck ? getTwLimitState(d.close, d.prevClose, state.currentStockId, '', curSec) : null;
+            const color = limSt === 'up' ? lampUpCol : (limSt === 'down' ? lampDnCol : (isUp ? '#ef4444' : '#10b981'));
 
             ctx.strokeStyle = color;
             ctx.fillStyle = color;
-            ctx.lineWidth = 1;
+            ctx.lineWidth = limSt ? 1.4 : 1;
 
+            const yHigh = getMainY(d.high);
+            const yLow = getMainY(d.low);
             ctx.beginPath();
-            ctx.moveTo(x, getMainY(d.high));
-            ctx.lineTo(x, getMainY(d.low));
+            ctx.moveTo(x, yHigh);
+            ctx.lineTo(x, yLow);
             ctx.stroke();
 
             const yOpen = getMainY(d.open);
             const yClose = getMainY(d.close);
-            const bodyH = Math.max(1.2, Math.abs(yClose - yOpen));
-            ctx.fillRect(x - candleW / 2, Math.min(yOpen, yClose), candleW, bodyH);
+            const bodyH = Math.max(limSt ? 2.2 : 1.2, Math.abs(yClose - yOpen));
+            const bodyTop = Math.min(yOpen, yClose);
+            if (limSt) {
+              ctx.save();
+              ctx.shadowColor = color;
+              ctx.shadowBlur = 7;
+              ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+              ctx.strokeStyle = getLampContrastColor(color);
+              ctx.lineWidth = 0.7;
+              ctx.strokeRect(x - candleW / 2, bodyTop, candleW, bodyH);
+              // 亮燈圓點標示（漲停置頂、跌停置底）
+              const dotY = limSt === 'up' ? Math.max(mainTop + 5, yHigh - 6) : Math.min(mainTop + mainH - 5, yLow + 6);
+              ctx.fillStyle = color;
+              ctx.beginPath();
+              ctx.arc(x, dotY, Math.max(2.2, Math.min(3.5, candleW * 0.42)), 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            } else {
+              ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+            }
           });
         }
 
@@ -8033,9 +8295,19 @@
         if (boxEl) boxEl.textContent = dw.boxText;
 
         const prevC = item.prevClose || item.open || item.close;
-        const pCol = (v) => (v !== null && prevC)
-          ? (v > prevC ? 'text-terminal-up' : (v < prevC ? 'text-terminal-down' : 'text-slate-100'))
-          : 'text-slate-100';
+        const mHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
+        const pCol = (v) => {
+          const lim = tf === '1D' ? getTwLimitState(v, prevC, code, mHint, meta.sector || '') : null;
+          if (lim === 'up') return 'limit-lamp-pill-up';
+          if (lim === 'down') return 'limit-lamp-pill-down';
+          return (v !== null && prevC)
+            ? (v > prevC ? 'text-terminal-up' : (v < prevC ? 'text-terminal-down' : 'text-slate-100'))
+            : 'text-slate-100';
+        };
+        const closeLim = tf === '1D' ? getTwLimitState(item.close, prevC, code, mHint, meta.sector || '') : null;
+        const limitTagHtml = closeLim === 'up'
+          ? '<span class="limit-lamp-pill-up text-[10px]">漲停</span>'
+          : (closeLim === 'down' ? '<span class="limit-lamp-pill-down text-[10px]">跌停</span>' : '');
         const dec = isGlobal
           ? getPriceDecimals(code, item.close)
           : (isIdx ? 2 : (Math.abs((item.close || 0) - Math.round((item.close || 0) * 10) / 10) > 1e-4 ? 2 : 1));
@@ -8068,6 +8340,7 @@
             <span class="text-slate-400">高 <b class="${pCol(item.high)}">${fmtNum(item.high, dec)}</b></span>
             <span class="text-slate-400">低 <b class="${pCol(item.low)}">${fmtNum(item.low, dec)}</b></span>
             <span class="text-slate-400">收 <b class="${pCol(item.close)}">${fmtNum(item.close, dec)}${arrow}</b>${isIdx ? '<span class="text-slate-200 ml-0.5">點</span>' : ''}</span>
+            ${limitTagHtml}
             <span class="text-slate-400">量 <b class="text-slate-100">${volStr}</b></span>
             <b class="${chgCls}">${chgStr}</b>
           `;
@@ -11695,6 +11968,7 @@
     window.onload = async function() {
       await resolveSmartBridgeUrl();
       await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(2000)]);
+      applyLimitLampTheme();
       applyAllWidgetLayoutOrders();
       updateLayoutLockUI();
       initWidgetLayoutDragSystem();
