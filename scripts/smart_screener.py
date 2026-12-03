@@ -98,9 +98,9 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "st_bear": "ST空頭軌道",
     "st_flip_sell": "ST近2日翻空",
     # 旗艦模組二 KDJ
-    "kdj_double_break": "KDJ雙重突破",
-    "kdj_above_target": "站上KDJ目標線(J>50)",
-    "kdj_below_target": "跌破KDJ目標線(J<50)",
+    "kdj_double_break": "KDJ雙重突破(對標+波段高)",
+    "kdj_above_target": "突破對標壓力線(=買)",
+    "kdj_below_target": "處於對標壓力線下",
     # 旗艦模組三 昨收步進線
     "step_up2": "漲幅達步進上階",
     "step_dn2": "跌幅達步進下階",
@@ -715,8 +715,15 @@ def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> d
     st_trend = 1
     k_val = 50.0
     d_val = 50.0
-    k_high_price = highs[0]
-    k_low_price = lows[0]
+    k_arr = [50.0] * n
+    diff_arr = [0.0] * n
+    xq_ready_bar = max(int(c_cfg.get("usLongLen") or 60), int(c_cfg.get("lookback") or 60), k_len + c_bars * 2 + 5) - 1
+    ready_start = max(2, c_bars * 2 + 1, xq_ready_bar if n > xq_ready_bar else 0)
+    target_price = 0.0
+    k_high_price = 0.0
+    k_low_price = 0.0
+    last_k_high = 0.0
+    last_k_low = 0.0
     is_k_high_active = False
     is_k_low_active = False
     ema1 = closes[0]
@@ -760,21 +767,40 @@ def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> d
         k_val = rsv if i == 0 else (k_val * (k_rsvt - 1) + rsv) / k_rsvt
         d_val = k_val if i == 0 else (d_val * (k_kt - 1) + k_val) / k_kt
         j_val = (3.0 * d_val - 2.0 * k_val) if k_jtype == 1 else (3.0 * k_val - 2.0 * d_val)
+        val_diff_kd = k_val - d_val
+        k_arr[i] = k_val
+        diff_arr[i] = val_diff_kd
 
-        if i >= 2 * c_bars:
-            p_idx = i - c_bars
-            high_ok = all(highs[j] < highs[p_idx] for j in range(p_idx - c_bars, p_idx + c_bars + 1) if j != p_idx)
-            low_ok = all(lows[j] > lows[p_idx] for j in range(p_idx - c_bars, p_idx + c_bars + 1) if j != p_idx)
-            if high_ok:
-                k_high_price = highs[p_idx]
+        is_double_break = False
+        if i >= ready_start:
+            if i >= 2 and diff_arr[i - 1] > diff_arr[i - 2] and diff_arr[i - 1] > diff_arr[i] and diff_arr[i - 1] > 0:
+                target_price = closes[i - 1]
+
+            win_k = k_arr[i - 2 * c_bars : i + 1]
+            highest_k = max(win_k)
+            lowest_k = min(win_k)
+            k_mid = k_arr[i - c_bars]
+            k_before_mid = k_arr[i - c_bars - 1]
+            is_swing_high = (k_mid == highest_k) and (k_mid > k_before_mid) and (k_val < k_mid)
+            is_swing_low = (k_mid == lowest_k) and (k_mid < k_before_mid) and (k_val > k_mid)
+
+            if is_swing_high and (not is_k_high_active or k_mid != last_k_high):
+                k_high_price = closes[i - c_bars]
+                last_k_high = k_mid
                 is_k_high_active = True
-            if low_ok:
-                k_low_price = lows[p_idx]
+
+            is_double_break = (target_price > 0 and c > target_price) and (is_k_high_active and c > k_high_price)
+
+            if is_k_high_active and (c > k_high_price or k_val > last_k_high):
+                is_k_high_active = False
+
+            if is_swing_low and (not is_k_low_active or k_mid != last_k_low):
+                k_low_price = closes[i - c_bars]
+                last_k_low = k_mid
                 is_k_low_active = True
-        target_price = ((k_high_price + k_low_price) / 2.0) if (is_k_high_active and is_k_low_active) else c
-        is_double_break = (
-            i > 0 and is_k_high_active and c > k_high_price and pc <= k_high_price and j_val > 50 and st_trend == 1
-        )
+
+            if is_k_low_active and (c < k_low_price or k_val < last_k_low):
+                is_k_low_active = False
 
         is_us_bull = us_short[i] > us_med[i] > us_long[i]
         is_us_bear = us_short[i] < us_med[i] < us_long[i]
@@ -909,8 +935,8 @@ def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> d
         "st_bear": cur_s["stTrend"] == -1,
         "st_flip_sell": cur_s["stSigDn"] or prev_s["stSigDn"],
         "kdj_double_break": cur_s["isDoubleBreak"] or prev_s["isDoubleBreak"],
-        "kdj_above_target": cur_s["close"] > cur_s["targetPrice"] and cur_s["jVal"] > 50.0,
-        "kdj_below_target": cur_s["close"] < cur_s["targetPrice"] and cur_s["jVal"] < 50.0,
+        "kdj_above_target": cur_s["targetPrice"] > 0 and cur_s["close"] > cur_s["targetPrice"],
+        "kdj_below_target": cur_s["targetPrice"] > 0 and cur_s["close"] <= cur_s["targetPrice"],
         "step_up2": pc_ref > 0 and cur_s["close"] >= pc_ref * d2,
         "step_dn2": pc_ref > 0 and cur_s["close"] <= pc_ref * dm2,
         "us_bull": cur_s["isUSBull"],

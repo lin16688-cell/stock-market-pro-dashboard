@@ -1356,10 +1356,10 @@
       // 模組一：SuperTrend
       enableST: true, stPeriods: 8, stMultiplier: 2.0, stChangeATR: true, stShowSignals: true,
       colSTUp: '#22c55e', colSTDn: '#ef4444', colSTSigUp: '#22c55e', colSTSigDn: '#ef4444',
-      // 模組二：KDJ 波段轉折 & 雙重突破
+      // 模組二：KDJ 波段轉折 & 雙重突破 (Plot5 / Plot6 / Plot44 / Plot45 / Plot53)
       enableKDJSwing: true, kdjLength: 21, kdjRSVt: 5, kdjKt: 2, kdjJType: 0, confirmBars: 2,
-      showTargetLine: true, showSwingHL: true, showDoubleBreak: true,
-      colTarget: '#f59e0b', colSwingHigh: '#f87171', colSwingLow: '#34d399', colDoubleBreak: '#fde047',
+      showTargetLine: true, showTargetBreak: true, showSwingHL: true, showSwingHigh: true, showSwingLow: true, showDoubleBreak: true,
+      colTarget: '#f59e0b', colTargetBreak: '#38bdf8', colSwingHigh: '#f87171', colSwingLow: '#34d399', colDoubleBreak: '#fde047',
       // 模組三：昨收強度步進雙重預顯線 (僅分線自動顯示)
       enableStepLines: true, showHistoryStep: false,
       d2: 1.02, d3: 1.03, d5: 1.05, d7: 1.07, dm2: 0.98, dm3: 0.97, dm5: 0.95, dm7: 0.93,
@@ -1393,11 +1393,26 @@
     });
 
     function normalizeFlagshipCfg(raw) {
-      const cfg = { ...DEFAULT_FLAGSHIP_CFG(), ...(raw && typeof raw === 'object' ? raw : {}) };
+      const hasRaw = Boolean(raw && typeof raw === 'object');
+      const cfg = { ...DEFAULT_FLAGSHIP_CFG(), ...(hasRaw ? raw : {}) };
       if (!cfg._riverFullLengthV1 && Number(cfg.displayDays) === 250) {
         cfg.displayDays = 0;
       }
       cfg._riverFullLengthV1 = true;
+      if (hasRaw) {
+        if (raw.showSwingHigh === undefined && raw.showSwingHL !== undefined) cfg.showSwingHigh = Boolean(raw.showSwingHL);
+        if (raw.showSwingLow === undefined && raw.showSwingHL !== undefined) cfg.showSwingLow = Boolean(raw.showSwingHL);
+      }
+      if (!cfg._kdjXqParityV1) {
+        cfg.enableKDJSwing = true;
+        cfg.showTargetLine = true;
+        cfg.showTargetBreak = true;
+        cfg.showSwingHigh = true;
+        cfg.showSwingLow = true;
+        cfg.showSwingHL = true;
+        cfg.showDoubleBreak = true;
+      }
+      cfg._kdjXqParityV1 = true;
       return cfg;
     }
 
@@ -1831,6 +1846,9 @@
         const savedFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
         if (savedFlag && typeof savedFlag === 'object') {
           state.flagshipCfg = normalizeFlagshipCfg(savedFlag);
+          if (!savedFlag._kdjXqParityV1) {
+            _origStorageSetItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+          }
         }
       } catch (_e) {}
       try {
@@ -2005,6 +2023,12 @@
         }
       } catch (_e) {}
       _settingsHydrated = true;
+      try {
+        const lsFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
+        if (lsFlag && typeof lsFlag === 'object' && !lsFlag._kdjXqParityV1) {
+          localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+        }
+      } catch (_e) {}
     }
 
     function fmtNum(num, decimals = 0) {
@@ -2835,14 +2859,16 @@
           <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
             <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
               ${chk('enableKDJSwing', '模組二 KDJ波段轉折')}
-              ${chk('showTargetLine', '目標線')}
-              ${chk('showSwingHL', '波段高低點')}
-              ${chk('showDoubleBreak', '雙重突破')}
+              ${chk('showTargetLine', '對標壓力線===')}
+              ${chk('showTargetBreak', '突破對標=買')}
+              ${chk('showSwingHigh', '波段K高點對應股價===')}
+              ${chk('showSwingLow', '波段K低點對應股價===')}
+              ${chk('showDoubleBreak', '▲雙重突破')}
             </div>
             <div class="flex flex-wrap items-center gap-2">
               ${num('kdjLength', '天數', 1)} ${num('kdjRSVt', 'RSVt', 1)} ${num('kdjKt', 'Kt', 1)} ${num('confirmBars', '確認K', 1)}
               ${sel('kdjJType', 'J模式', [[0, '0:3K-2D'], [1, '1:3D-2K']])}
-              ${col('colTarget', '目標')} ${col('colSwingHigh', '波段高')} ${col('colSwingLow', '波段低')} ${col('colDoubleBreak', '突破')}
+              ${col('colTarget', '對標壓力')} ${col('colTargetBreak', '突破買點')} ${col('colSwingHigh', '波段K高')} ${col('colSwingLow', '波段K低')} ${col('colDoubleBreak', '雙重突破')}
             </div>
           </div>
 
@@ -3438,9 +3464,9 @@
         isActive: (f) => f.enableSystem && f.enableKDJSwing,
         paramText: (f) => `(${f.kdjLength},${f.kdjRSVt},${f.kdjKt}) 確認${f.confirmBars}K`,
         items: [
-          { key: 'kdj_double_break', label: '近2日雙重突破', tone: 'bull' },
-          { key: 'kdj_above_target', label: '站上目標線且J>50', tone: 'bull' },
-          { key: 'kdj_below_target', label: '跌破目標線且J<50', tone: 'bear' },
+          { key: 'kdj_double_break', label: '近2日雙重突破(對標+波段高)', tone: 'bull' },
+          { key: 'kdj_above_target', label: '突破對標壓力線(=買)', tone: 'bull' },
+          { key: 'kdj_below_target', label: '處於對標壓力線下', tone: 'bear' },
         ],
       },
       {
@@ -5475,7 +5501,12 @@
       // 狀態變數
       let stFinalUp = 0, stFinalDn = 0, stTrend = 1;
       let kVal = 50, dVal = 50;
-      let kHighPrice = arr[0].high, kLowPrice = arr[0].low;
+      const kArr = new Array(n);
+      const diffArr = new Array(n);
+      const xqReadyBar = Math.max(Number(cfg.usLongLen) || 60, Number(cfg.lookback) || 60, kLen + cBars * 2 + 5) - 1;
+      const readyStart = Math.max(2, cBars * 2 + 1, n > xqReadyBar ? xqReadyBar : 0);
+      let targetPrice = 0;
+      let kHighPrice = 0, kLowPrice = 0, lastKHigh = 0, lastKLow = 0;
       let isKHighActive = false, isKLowActive = false;
       let stablePreClose = arr[0].prevClose || arr[0].open;
       let ema1 = arr[0].close, ema2 = arr[0].close, prevEmaDiff = 0;
@@ -5504,7 +5535,7 @@
         const stSigUp = i > 0 && stTrend === 1 && prevStTrend === -1;
         const stSigDn = i > 0 && stTrend === -1 && prevStTrend === 1;
 
-        // 2. KDJ + Swing High/Low + DoubleBreak
+        // 2. KDJ + 波段K高低點對應股價 + 對標壓力線 + 雙重突破 (完全對齊 XQ 腳本)
         let hh = -Infinity, ll = Infinity;
         for (let j = 0; j < Math.min(kLen, i + 1); j++) {
           hh = Math.max(hh, arr[i - j].high);
@@ -5514,21 +5545,59 @@
         kVal = i === 0 ? rsv : (kVal * (kRSVt - 1) + rsv) / kRSVt;
         dVal = i === 0 ? kVal : (dVal * (kKt - 1) + kVal) / kKt;
         const jVal = Number(cfg.kdjJType) === 1 ? (3 * dVal - 2 * kVal) : (3 * kVal - 2 * dVal);
+        const valDiffKD = kVal - dVal;
+        kArr[i] = kVal;
+        diffArr[i] = valDiffKD;
 
-        let isSwingHigh = false, isSwingLow = false;
-        if (i >= 2 * cBars) {
-          const pIdx = i - cBars;
-          let highOk = true, lowOk = true;
-          for (let j = pIdx - cBars; j <= pIdx + cBars; j++) {
-            if (j === pIdx) continue;
-            if (arr[j].high >= arr[pIdx].high) highOk = false;
-            if (arr[j].low <= arr[pIdx].low) lowOk = false;
+        let isSwingHigh = false, isSwingLow = false, isDoubleBreak = false;
+        let targetResistPrice = null, targetBreakPrice = null;
+        let barKHighPrice = null, barKLowPrice = null;
+        if (i >= readyStart) {
+          if (i >= 2 && diffArr[i - 1] > diffArr[i - 2] && diffArr[i - 1] > diffArr[i] && diffArr[i - 1] > 0) {
+            targetPrice = arr[i - 1].close;
           }
-          if (highOk) { isSwingHigh = true; kHighPrice = arr[pIdx].high; isKHighActive = true; }
-          if (lowOk) { isSwingLow = true; kLowPrice = arr[pIdx].low; isKLowActive = true; }
+
+          let highestK = -Infinity, lowestK = Infinity;
+          for (let j = i - 2 * cBars; j <= i; j++) {
+            if (kArr[j] > highestK) highestK = kArr[j];
+            if (kArr[j] < lowestK) lowestK = kArr[j];
+          }
+          const kMid = kArr[i - cBars];
+          const kBeforeMid = kArr[i - cBars - 1];
+          isSwingHigh = (kMid === highestK) && (kMid > kBeforeMid) && (kVal < kMid);
+          isSwingLow = (kMid === lowestK) && (kMid < kBeforeMid) && (kVal > kMid);
+
+          if (isSwingHigh && (!isKHighActive || kMid !== lastKHigh)) {
+            kHighPrice = arr[i - cBars].close;
+            lastKHigh = kMid;
+            isKHighActive = true;
+          }
+
+          // 雙重突破需在 isKHighActive 清除之前判斷
+          isDoubleBreak = (targetPrice > 0 && cur.close > targetPrice) && (isKHighActive && cur.close > kHighPrice);
+
+          if (isKHighActive && (cur.close > kHighPrice || kVal > lastKHigh)) {
+            isKHighActive = false;
+          }
+
+          if (isSwingLow && (!isKLowActive || kMid !== lastKLow)) {
+            kLowPrice = arr[i - cBars].close;
+            lastKLow = kMid;
+            isKLowActive = true;
+          }
+
+          if (isKLowActive && (cur.close < kLowPrice || kVal < lastKLow)) {
+            isKLowActive = false;
+          }
+
+          if (targetPrice > 0) {
+            if (cur.close <= targetPrice) targetResistPrice = targetPrice;
+            else targetBreakPrice = cur.close;
+          }
+          barKHighPrice = isKHighActive ? kHighPrice : null;
+          barKLowPrice = isKLowActive ? kLowPrice : null;
         }
-        const targetPrice = (isKHighActive && isKLowActive) ? (kHighPrice + kLowPrice) / 2 : cur.close;
-        const isDoubleBreak = i > 0 && isKHighActive && cur.close > kHighPrice && prev.close <= kHighPrice && jVal > 50 && stTrend === 1;
+        const plotOffset = tr[i] !== 0 ? tr[i] * 0.4 : cur.close * 0.003;
 
         // 3. Session Step Lines
         const curDay = String(cur.date).slice(0, 10);
@@ -5616,8 +5685,12 @@
 
         cur.flagship = {
           stValue, stTrend, stSigUp, stSigDn,
-          targetPrice, kHighPrice: isKHighActive ? kHighPrice : null, kLowPrice: isKLowActive ? kLowPrice : null,
-          isSwingHigh, isSwingLow, isDoubleBreak,
+          targetPrice: targetPrice > 0 ? targetPrice : null,
+          targetResistPrice,
+          targetBreakPrice,
+          kHighPrice: barKHighPrice,
+          kLowPrice: barKLowPrice,
+          isSwingHigh, isSwingLow, isDoubleBreak, plotOffset,
           stablePreClose, curDay,
           usShort: usShort[i], usMed: usMed[i], usLong: usLong[i],
           condBull, condBear, distBull, distBear,
@@ -6537,6 +6610,22 @@
               minP = Math.min(minP, fl.usShort, fl.usMed, fl.usLong);
               maxP = Math.max(maxP, fl.usShort, fl.usMed, fl.usLong);
             }
+            if (fCfg.enableKDJSwing) {
+              const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+              const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+              if (fCfg.showTargetLine && fl.targetResistPrice > 0) {
+                minP = Math.min(minP, fl.targetResistPrice);
+                maxP = Math.max(maxP, fl.targetResistPrice);
+              }
+              if (showHighLine && fl.kHighPrice > 0) {
+                minP = Math.min(minP, fl.kHighPrice);
+                maxP = Math.max(maxP, fl.kHighPrice);
+              }
+              if (showLowLine && fl.kLowPrice > 0) {
+                minP = Math.min(minP, fl.kLowPrice);
+                maxP = Math.max(maxP, fl.kLowPrice);
+              }
+            }
           }
         });
         const padP = (maxP - minP) * 0.06 || 1;
@@ -6681,25 +6770,6 @@
             }
           }
 
-          if (fCfg.enableKDJSwing) {
-            if (fCfg.showTargetLine) drawFlagshipSegLine(d => d.flagship?.targetPrice, fCfg.colTarget, 1.1, [3, 3]);
-            if (fCfg.showSwingHL) {
-              drawFlagshipSegLine(d => d.flagship?.kHighPrice, fCfg.colSwingHigh, 1.1, [2, 2]);
-              drawFlagshipSegLine(d => d.flagship?.kLowPrice, fCfg.colSwingLow, 1.1, [2, 2]);
-            }
-            if (fCfg.showDoubleBreak) {
-              data.forEach((d, i) => {
-                if (d.flagship?.isDoubleBreak) {
-                  ctx.fillStyle = fCfg.colDoubleBreak;
-                  const x = getX(i), y = getMainY(d.high) - 8;
-                  ctx.beginPath();
-                  ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y);
-                  ctx.closePath(); ctx.fill();
-                }
-              });
-            }
-          }
-
           if (fCfg.enableStepLines && String(state.klineTimeframe || '').endsWith('m')) {
             const lastDay = data[data.length - 1]?.flagship?.curDay;
             const stepFilter = (d) => d.flagship && (fCfg.showHistoryStep || d.flagship.curDay === lastDay);
@@ -6797,6 +6867,148 @@
           if (!maCfg.enabled) return;
           drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
         });
+
+        // --- Layer 5.5: 模組二 對標壓力線=== / 波段K高(低)點對應股價=== / 突破對標=買 / 雙重突破 (壓在 K 棒與河流圖上方確保清晰可見) ---
+        if (fActive && fCfg.enableKDJSwing) {
+          const drawFlagshipStepLevel = (getter, color, width = 2.0, dash = [6, 3]) => {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.setLineDash(dash);
+            const halfW = Math.max(2, stepX * 0.46);
+            let segStart = -1;
+            let segVal = null;
+            let lastHit = null;
+            const flushSeg = (endIdx) => {
+              if (segStart < 0 || segVal === null) return;
+              const y = getMainY(segVal);
+              const x1 = Math.max(padLeft, getX(segStart) - halfW);
+              const x2 = Math.min(padLeft + plotW, getX(endIdx) + halfW);
+              ctx.beginPath();
+              ctx.moveTo(x1, y);
+              ctx.lineTo(Math.max(x1 + 3, x2), y);
+              ctx.stroke();
+            };
+            for (let i = 0; i < data.length; i++) {
+              const v = getter(data[i], i);
+              const valid = v !== null && v !== undefined && Number.isFinite(v) && v > 0;
+              if (valid) {
+                lastHit = { idx: i, val: v };
+                if (segStart < 0) {
+                  segStart = i;
+                  segVal = v;
+                } else if (Math.abs(v - segVal) > 1e-6) {
+                  flushSeg(i - 1);
+                  segStart = i;
+                  segVal = v;
+                }
+              } else if (segStart >= 0) {
+                flushSeg(i - 1);
+                segStart = -1;
+                segVal = null;
+              }
+            }
+            if (segStart >= 0) flushSeg(data.length - 1);
+            ctx.restore();
+            return lastHit;
+          };
+
+          const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+          const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+
+          const lastResist = fCfg.showTargetLine
+            ? drawFlagshipStepLevel(d => d.flagship?.targetResistPrice, fCfg.colTarget || '#f59e0b', 2.0, [7, 3])
+            : null;
+          const lastKHigh = showHighLine
+            ? drawFlagshipStepLevel(d => d.flagship?.kHighPrice, fCfg.colSwingHigh || '#f87171', 1.9, [5, 2.5])
+            : null;
+          const lastKLow = showLowLine
+            ? drawFlagshipStepLevel(d => d.flagship?.kLowPrice, fCfg.colSwingLow || '#34d399', 1.9, [5, 2.5])
+            : null;
+
+          if (fCfg.showTargetBreak !== false) {
+            const breakCol = fCfg.colTargetBreak || '#38bdf8';
+            const rDot = Math.max(2.3, Math.min(3.6, stepX * 0.26));
+            data.forEach((d, i) => {
+              const tp = d.flagship?.targetBreakPrice;
+              if (!(tp > 0)) return;
+              const x = getX(i), y = getMainY(tp);
+              ctx.save();
+              ctx.fillStyle = breakCol;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.arc(x, y, rDot, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            });
+          }
+
+          if (fCfg.showDoubleBreak) {
+            const dbCol = fCfg.colDoubleBreak || '#fde047';
+            data.forEach((d, i) => {
+              const fl = d.flagship;
+              if (!fl?.isDoubleBreak) return;
+              const x = getX(i);
+              const rawY = getMainY(d.low - (fl.plotOffset || d.close * 0.003) * 2.4);
+              const y = Math.min(mainTop + mainH - 6, Math.max(mainTop + 10, rawY));
+              ctx.save();
+              ctx.fillStyle = dbCol;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(x, y - 5);
+              ctx.lineTo(x + 4, y + 3);
+              ctx.lineTo(x - 4, y + 3);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            });
+          }
+
+          // 右側精簡價格標籤（避免重疊）
+          const levelTags = [];
+          if (lastResist) levelTags.push({ label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', y: getMainY(lastResist.val) });
+          if (lastKHigh) levelTags.push({ label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', y: getMainY(lastKHigh.val) });
+          if (lastKLow) levelTags.push({ label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', y: getMainY(lastKLow.val) });
+          if (levelTags.length) {
+            levelTags.sort((a, b) => a.y - b.y);
+            for (let k = 1; k < levelTags.length; k++) {
+              if (levelTags[k].y - levelTags[k - 1].y < 16) {
+                levelTags[k].y = levelTags[k - 1].y + 16;
+              }
+            }
+            for (let k = levelTags.length - 1; k >= 0; k--) {
+              const maxY = mainTop + mainH - 10;
+              if (levelTags[k].y > maxY) levelTags[k].y = maxY;
+              if (k > 0 && levelTags[k - 1].y > levelTags[k].y - 16) {
+                levelTags[k - 1].y = levelTags[k].y - 16;
+              }
+            }
+            ctx.save();
+            ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            levelTags.forEach(t => {
+              if (t.y < mainTop + 8 || t.y > mainTop + mainH - 6) return;
+              const tw = ctx.measureText(t.label).width;
+              const pillW = tw + 8;
+              const pillH = 14;
+              const pillX = Math.max(padLeft + 4, padLeft + plotW - pillW - 4);
+              const pillY = t.y - pillH / 2;
+              ctx.fillStyle = 'rgba(11, 14, 20, 0.86)';
+              ctx.strokeStyle = t.color;
+              ctx.lineWidth = 1;
+              ctx.fillRect(pillX, pillY, pillW, pillH);
+              ctx.strokeRect(pillX, pillY, pillW, pillH);
+              ctx.fillStyle = t.color;
+              ctx.fillText(t.label, pillX + 4, t.y + 0.5);
+            });
+            ctx.restore();
+          }
+        }
 
         // 紀錄主圖座標換算資訊供畫線工具使用
         const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
