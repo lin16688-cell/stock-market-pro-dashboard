@@ -68,6 +68,13 @@
     [data-fs-card] .sm\:text-sm { font-size: calc(14px * var(--fs)); line-height: calc(20px * var(--fs)); }
     [data-fs-card] .text-base,
     [data-fs-card] .sm\:text-base { font-size: calc(16px * var(--fs)); line-height: calc(22px * var(--fs)); }
+    [data-fs-card] .text-lg { font-size: calc(18px * var(--fs)); line-height: calc(26px * var(--fs)); }
+    [data-fs-card] .text-xl { font-size: calc(20px * var(--fs)); line-height: calc(28px * var(--fs)); }
+    [data-fs-card] .sm\:text-2xl { font-size: calc(24px * var(--fs)); line-height: calc(30px * var(--fs)); }
+    [data-fs-card="headerBar"] #stockSelector { max-width: calc(190px * var(--fs)); }
+    [data-fs-card="headerBar"] #marketSearchInput { width: calc(11rem * var(--fs)); }
+    [data-fs-card="leftChartSection"] #xqDateWeekdayBox { min-width: calc(126px * var(--fs)); }
+    [data-fs-card="rightCard0"] #globalMarketSelect { max-width: calc(138px * var(--fs)); }
     [data-fs-card="rightCard0"] .w-16 { width: calc(4rem * var(--fs)); }
     [data-fs-card="rightCard0"] .w-14 { width: calc(3.5rem * var(--fs)); }
     [data-fs-card="rightCard0"] .w-12 { width: calc(3rem * var(--fs)); }
@@ -76,7 +83,11 @@
     .quote-drag-item.drag-over-top { box-shadow: inset 0 2px 0 #38bdf8; }
     .quote-drag-item.drag-over-bottom { box-shadow: inset 0 -2px 0 #38bdf8; }
     [data-fs-card] .card-fs-ctrl,
-    [data-fs-card] .card-fs-ctrl * { font-size: 11px !important; line-height: 1 !important; }
+    [data-fs-card] .card-fs-ctrl *,
+    [data-fs-card] .layout-edit-card-bar,
+    [data-fs-card] .layout-edit-card-bar *,
+    [data-fs-card] .layout-card-grip-bar,
+    [data-fs-card] .layout-card-grip-bar * { font-size: 11px !important; line-height: 1.1 !important; }
 
     /* ==================== 版面元件自由拖曳與鎖定編輯模式 ==================== */
     .layout-card-grip,
@@ -170,6 +181,73 @@
       user-select: none !important;
     }
 
+    /* 解鎖調整位置後：卡片圖框拖曳縮放握把與分割拉桿強化 */
+    .layout-edit-only {
+      display: none !important;
+    }
+    body.layout-edit-mode .layout-edit-only {
+      display: flex !important;
+    }
+    body.layout-edit-mode .layout-edit-only.inline-flex {
+      display: inline-flex !important;
+    }
+    .card-resize-handle {
+      display: none !important;
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      width: 16px;
+      height: 16px;
+      z-index: 30;
+      cursor: nwse-resize;
+      border-bottom-right-radius: 6px;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 2px;
+      user-select: none;
+    }
+    body.layout-edit-mode .card-resize-handle {
+      display: flex !important;
+    }
+    .card-resize-handle::after {
+      content: '';
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid rgba(56, 189, 248, 0.9);
+      border-bottom: 2px solid rgba(56, 189, 248, 0.9);
+      border-bottom-right-radius: 2px;
+      transition: border-color 140ms ease, transform 140ms ease;
+    }
+    .card-resize-handle:hover::after {
+      border-color: #fde047;
+      transform: scale(1.15);
+    }
+    @media (min-width: 1024px) {
+      body.layout-edit-mode #mainVSplitter {
+        width: 12px !important;
+        background: rgba(56, 189, 248, 0.08);
+        border-radius: 6px;
+      }
+      body.layout-edit-mode #mainVSplitter > div:first-child {
+        width: 3px !important;
+        background: rgba(56, 189, 248, 0.85) !important;
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      }
+      body.layout-edit-mode #rightSplitter0,
+      body.layout-edit-mode #rightSplitter1 {
+        height: 14px !important;
+        background: rgba(56, 189, 248, 0.08);
+        border-radius: 6px;
+        margin: 1px 0;
+      }
+      body.layout-edit-mode #rightSplitter0 > div:first-child,
+      body.layout-edit-mode #rightSplitter1 > div:first-child {
+        height: 3px !important;
+        width: 72px !important;
+        background: rgba(56, 189, 248, 0.85) !important;
+      }
+    }
+
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0b0e14; }
     ::-webkit-scrollbar-thumb { background: #2a3246; border-radius: 3px; }
@@ -212,7 +290,7 @@
       <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2.5 gap-y-1.5">
 
         <!-- 可自由調整位置之頂部主工具列區 -->
-        <div id="headerLayoutZone" data-layout-zone="headerMain" data-layout-axis="x" class="flex-1 min-w-0 flex flex-wrap items-center justify-center xl:justify-start gap-x-2.5 gap-y-1.5">
+        <div id="headerLayoutZone" data-fs-card="headerBar" data-layout-zone="headerMain" data-layout-axis="x" class="flex-1 min-w-0 flex flex-wrap items-center justify-center xl:justify-start gap-x-2.5 gap-y-1.5">
 
           <!-- 1. 品牌識別 -->
           <div data-layout-item="hdr-brand" class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500/20 to-amber-500/20 border border-red-500/40 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">
@@ -284,8 +362,8 @@
             </button>
           </div>
 
-          <!-- 8. 開高低昨收、總量與適用基本面指標 + 字型縮放 -->
-          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
+          <!-- 8. 開高低昨收、總量與適用基本面指標 + 字型縮放 + 圖框寬度調整 -->
+          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="relative grid grid-cols-4 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
             <span data-layout-grip="hdr-metrics" title="按住左鍵拖曳整張報價卡片" class="layout-card-grip px-1 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
             <div data-layout-item="hm-open">
               <div class="hm-label text-terminal-muted">開盤</div>
@@ -319,24 +397,32 @@
               <div class="hm-label text-terminal-muted">殖利率</div>
               <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
             </div>
-            <div data-layout-exempt="true" class="col-span-4 sm:col-span-1 flex items-center justify-end sm:border-l sm:border-terminal-border/70 sm:pl-2">
+            <div data-layout-exempt="true" class="col-span-4 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
+              <span class="layout-edit-only inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整報價卡片圖框寬度">
+                <button type="button" onclick="adjustHeaderMetricsWidth(-60)" class="px-1 py-1 text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮窄卡片圖框">框－</button>
+                <button type="button" onclick="adjustHeaderMetricsWidth(60)" class="px-1 py-1 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white transition-colors" title="拉寬卡片圖框">框＋</button>
+              </span>
               <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
                 <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('headerMetricsCard', 0)" data-fs-badge="headerMetricsCard" class="hidden px-1 py-1 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('headerMetricsCard', 1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
               </span>
             </div>
+            <div data-layout-exempt="true" data-card-resize="headerMetricsCard" title="按住左鍵左右拖曳調整報價卡片圖框寬度" class="layout-edit-only items-center justify-center w-2.5 self-stretch rounded bg-sky-500/20 hover:bg-sky-400/40 border border-sky-400/70 cursor-ew-resize text-[9px] text-sky-200 select-none shrink-0">⋮</div>
           </div>
         </div>
 
-        <!-- 固定右側：版面位置鎖定／調整開關 (預設鎖定) -->
+        <!-- 固定右側：版面位置／圖框／字體鎖定開關 (預設鎖定) -->
         <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0 ml-auto">
+          <button id="layoutResetSizeBtn" type="button" onclick="resetCardFramesAndFonts()" title="將所有卡片圖框大小與字體大小恢復預設" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-sky-500/50 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-sky-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
+            <span>↺ 還原大小</span>
+          </button>
           <button id="layoutResetBtn" type="button" onclick="resetWidgetLayoutOrders()" title="將所有下拉選單、輸入框、資料顯示與卡片恢復出廠預設位置" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-600/80 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
             <span>↺ 還原位置</span>
           </button>
-          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="預設為鎖定狀態；點擊開啟後可按住滑鼠左鍵自由拖曳調整版面元件位置，完成後再點擊鎖定" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
+          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="預設為鎖定狀態；點擊開啟後可按住滑鼠左鍵調整元件位置、拖曳調整卡片圖框大小及全區字體大小，完成後再點擊鎖定" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
-            <span id="layoutLockLabel">位置鎖定</span>
+            <span id="layoutLockLabel">版面鎖定</span>
           </button>
         </div>
       </div>
@@ -349,14 +435,27 @@
         <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
       </div>
 
-      <!-- 位置調整模式提示列 (預設隱藏，僅解鎖時顯示) -->
+      <!-- 版面調整模式提示列 (預設隱藏，僅解鎖時顯示) -->
       <div id="layoutEditBanner" data-layout-exempt="true" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-amber-500/12 border border-amber-500/40 text-[11px] text-amber-200">
-        <div class="flex items-center gap-1.5">
-          <span class="font-bold text-amber-300">🔓 調整位置模式</span>
-          <span class="text-amber-100/90">按住滑鼠左鍵拖曳虛線框即可移動元件位置（報價卡與右側大卡片請拖曳 ⋮⋮ 握把），調整完後請鎖定。</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-bold text-amber-300">🔓 版面調整模式</span>
+          <span class="text-amber-100/90">按左鍵拖曳虛線框換位 · 拖曳天藍分割條/卡片角標 ◢ 調圖框大小 · 用 A-/A+ 調字體大小</span>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="resetWidgetLayoutOrders()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 text-[10px] font-medium cursor-pointer">↺ 還原預設位置</button>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="調整頂部列選單與價量文字大小">
+            <span class="px-1.5 py-0.5 text-[10px] text-slate-300 border-r border-terminal-border/70">頂部字</span>
+            <button type="button" onclick="adjustCardFont('headerBar', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小頂部字體">A-</button>
+            <button type="button" onclick="adjustCardFont('headerBar', 0)" data-fs-badge="headerBar" data-fs-badge-always="true" class="px-1.5 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="點擊還原頂部字體 100%">100%</button>
+            <button type="button" onclick="adjustCardFont('headerBar', 1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大頂部字體">A+</button>
+          </span>
+          <span class="inline-flex items-center rounded border border-emerald-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="同步調整全頁面所有區塊字體大小">
+            <span class="px-1.5 py-0.5 text-[10px] text-emerald-300 border-r border-terminal-border/70">全區字</span>
+            <button type="button" onclick="adjustAllCardFonts(-1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體縮小一階">－</button>
+            <button type="button" onclick="adjustAllCardFonts(0)" class="px-1 py-0.5 text-emerald-300 border-x border-terminal-border/70 font-mono text-[10px] cursor-pointer" title="全頁字體還原 100%">100%</button>
+            <button type="button" onclick="adjustAllCardFonts(1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體放大一階">＋</button>
+          </span>
+          <button type="button" onclick="resetWidgetLayoutOrders()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 text-[10px] font-medium cursor-pointer">↺ 還原位置</button>
+          <button type="button" onclick="resetCardFramesAndFonts()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/50 text-[10px] font-medium cursor-pointer">↺ 還原圖框與字體</button>
           <button type="button" onclick="toggleLayoutEditMode(false)" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">🔒 完成鎖定</button>
         </div>
       </div>
@@ -367,8 +466,28 @@
   <main id="dashboardMainGrid" class="desktop-viewport-lock flex-1 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 flex flex-col lg:flex-row gap-2 lg:gap-0">
     
     <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
-    <section id="leftChartSection" data-fs-card="leftChartSection" style="flex: 0 0 66.7%;" class="desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
-      
+    <section id="leftChartSection" data-fs-card="leftChartSection" style="flex: 0 0 66.7%;" class="relative desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+
+      <!-- 編輯模式專用：主圖圖框寬度與字體快捷調整列 -->
+      <div data-layout-exempt="true" class="layout-edit-only layout-edit-card-bar items-center justify-between gap-2 px-2.5 py-1 bg-sky-500/10 border-b border-sky-400/40 rounded-t-xl shrink-0">
+        <div class="flex items-center gap-1.5 text-sky-300 font-medium">
+          <span>📐 主圖圖框</span>
+          <span id="leftCardWidthBadge" class="font-mono text-sky-200 bg-sky-500/20 px-1.5 py-0.5 rounded">寬 67%</span>
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none">
+            <button type="button" onclick="adjustLeftPanelWidth(-4)" class="px-1.5 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄主圖圖框寬度">寬－</button>
+            <button type="button" onclick="adjustLeftPanelWidth(4)" class="px-1.5 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬主圖圖框寬度">寬＋</button>
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-slate-300">主圖字</span>
+          <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden select-none">
+            <button type="button" onclick="adjustCardFont('leftChartSection', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小主圖字體">A-</button>
+            <button type="button" onclick="adjustCardFont('leftChartSection', 0)" data-fs-badge="leftChartSection" data-fs-badge-always="true" class="px-1.5 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原預設字體 100%">100%</button>
+            <button type="button" onclick="adjustCardFont('leftChartSection', 1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大主圖字體">A+</button>
+          </span>
+        </div>
+      </div>
+
       <!-- 頂部 XQ 風雙列圖表資訊與週期工具列 -->
       <div data-layout-zone="chartHeaderCols" data-layout-axis="x" class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
         <!-- 左側：日期＋星期幾框 (隨十字游標即時連動) -->
@@ -563,21 +682,34 @@
         </div>
       </div>
 
+      <div data-layout-exempt="true" data-card-resize="leftChartSection" title="按住滑鼠左鍵左右拖曳調整主圖圖框寬度" class="card-resize-handle"></div>
     </section>
 
     <!-- 左右主欄分割拉桿 -->
-    <div id="mainVSplitter" title="左右拖曳調整主圖與右側面板寬度" class="hidden lg:flex w-2 cursor-col-resize items-center justify-center group shrink-0 select-none">
+    <div id="mainVSplitter" data-layout-exempt="true" title="左右拖曳調整主圖與右側面板寬度" class="hidden lg:flex w-2 cursor-col-resize flex-col items-center justify-center group shrink-0 select-none">
       <div class="w-0.5 h-16 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+      <span class="layout-edit-only mt-1 text-[9px] text-sky-300 font-mono leading-none">⇔</span>
     </div>
 
     <!-- ==================== 右側：籌碼面與基本面三率分析區 ==================== -->
     <aside id="rightCardsAside" data-layout-zone="rightCards" data-layout-axis="y" class="desktop-viewport-lock w-full lg:flex-1 min-w-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
 
       <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" data-fs-card="rightCard0" data-layout-item="rightCard0" data-layout-grip-only="true" style="flex: 34 1 0%;" class="desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div data-layout-grip="rightCard0" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
-          <span>⋮⋮ 拖曳卡片上下位置 (報價與智慧選股卡片)</span>
-          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+      <div id="rightCard0" data-fs-card="rightCard0" data-layout-item="rightCard0" data-layout-grip-only="true" style="flex: 34 1 0%;" class="relative desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
+          <span data-layout-grip="rightCard0" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (報價/選股)</span>
+          <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
+            <span data-card-height-badge="rightCard0" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 34%</span>
+            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustRightCardHeight('rightCard0', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
+              <button type="button" onclick="adjustRightCardHeight('rightCard0', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
+            </span>
+            <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustCardFont('rightCard0', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
+              <button type="button" onclick="adjustCardFont('rightCard0', 0)" data-fs-badge="rightCard0" data-fs-badge-always="true" class="px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原字體 100%">100%</button>
+              <button type="button" onclick="adjustCardFont('rightCard0', 1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大字體">A+</button>
+            </span>
+          </div>
         </div>
         <div class="flex flex-wrap items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1">
           <div class="flex items-center gap-1 min-w-0">
@@ -773,18 +905,31 @@
           <div id="screenerStatusBar" class="text-[10px] text-terminal-muted mb-1 flex flex-wrap items-center gap-1 shrink-0 leading-tight"></div>
           <div id="smartScreenerList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-terminal-border rounded-lg px-1.5 py-1 text-xs"></div>
         </div>
+        <div data-layout-exempt="true" data-card-resize="rightCard0" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
       <!-- 右側卡片 1-2 分割拉桿 -->
-      <div id="rightSplitter0" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center group shrink-0 select-none">
+      <div id="rightSplitter0" data-layout-exempt="true" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center gap-1.5 group shrink-0 select-none">
         <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+        <span class="layout-edit-only text-[9px] text-sky-300 font-mono leading-none">⇕ 拖曳調高</span>
       </div>
 
       <!-- 3.2 信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
-      <div id="rightCard1" data-fs-card="rightCard1" data-layout-item="rightCard1" data-layout-grip-only="true" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div data-layout-grip="rightCard1" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
-          <span>⋮⋮ 拖曳卡片上下位置 (信用交易 / 即時走勢卡片)</span>
-          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+      <div id="rightCard1" data-fs-card="rightCard1" data-layout-item="rightCard1" data-layout-grip-only="true" style="flex: 33 1 0%;" class="relative desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
+          <span data-layout-grip="rightCard1" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (信用/走勢)</span>
+          <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
+            <span data-card-height-badge="rightCard1" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 33%</span>
+            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustRightCardHeight('rightCard1', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
+              <button type="button" onclick="adjustRightCardHeight('rightCard1', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
+            </span>
+            <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
+              <button type="button" onclick="adjustCardFont('rightCard1', 0)" data-fs-badge="rightCard1" data-fs-badge-always="true" class="px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原字體 100%">100%</button>
+              <button type="button" onclick="adjustCardFont('rightCard1', 1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大字體">A+</button>
+            </span>
+          </div>
         </div>
         <div id="marginDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
@@ -853,18 +998,31 @@
             <span id="outerPctText" class="text-terminal-up font-semibold shrink-0">外 50.0%</span>
           </div>
         </div>
+        <div data-layout-exempt="true" data-card-resize="rightCard1" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
       <!-- 右側卡片 2-3 分割拉桿 -->
-      <div id="rightSplitter1" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center group shrink-0 select-none">
+      <div id="rightSplitter1" data-layout-exempt="true" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center gap-1.5 group shrink-0 select-none">
         <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
+        <span class="layout-edit-only text-[9px] text-sky-300 font-mono leading-none">⇕ 拖曳調高</span>
       </div>
 
       <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
-      <div id="rightCard2" data-fs-card="rightCard2" data-layout-item="rightCard2" data-layout-grip-only="true" style="flex: 33 1 0%;" class="desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div data-layout-grip="rightCard2" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0">
-          <span>⋮⋮ 拖曳卡片上下位置 (獲利能力三率 / 即時明細卡片)</span>
-          <span class="font-mono text-[9px] text-amber-200/80">上/下換位</span>
+      <div id="rightCard2" data-fs-card="rightCard2" data-layout-item="rightCard2" data-layout-grip-only="true" style="flex: 33 1 0%;" class="relative desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
+          <span data-layout-grip="rightCard2" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (三率/明細)</span>
+          <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
+            <span data-card-height-badge="rightCard2" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 33%</span>
+            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustRightCardHeight('rightCard2', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
+              <button type="button" onclick="adjustRightCardHeight('rightCard2', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
+            </span>
+            <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
+              <button type="button" onclick="adjustCardFont('rightCard2', 0)" data-fs-badge="rightCard2" data-fs-badge-always="true" class="px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原字體 100%">100%</button>
+              <button type="button" onclick="adjustCardFont('rightCard2', 1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大字體">A+</button>
+            </span>
+          </div>
         </div>
         <div id="profitDefaultBody" class="flex-1 min-h-0 flex flex-col">
           <div class="flex items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1.5">
@@ -927,6 +1085,7 @@
             <div id="rightTickTapeList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/30 px-2 py-0.5 text-[11px] font-mono tabular-nums"></div>
           </div>
         </div>
+        <div data-layout-exempt="true" data-card-resize="rightCard2" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
     </aside>
@@ -1296,13 +1455,31 @@
         } catch (_e) {}
         return {};
       })(),
-      // 圖框大小比例設定 (左右欄寬度、右側三卡片高度、左側主圖與三副圖高度)
+      // 圖框大小比例設定 (左右欄寬度、右側三卡片依 ID 高度權重、自訂尺寸、左側主圖與三副圖高度)
       layoutRatios: (() => {
-        const def = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+        const def = {
+          leftPct: 66.7,
+          rightHeights: [34, 33, 33],
+          rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
+          chartHeights: [0.50, 0.16, 0.17, 0.17],
+          customCardSizes: {},
+        };
         try {
           const saved = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
           if (saved && typeof saved.leftPct === 'number' && Array.isArray(saved.rightHeights) && Array.isArray(saved.chartHeights)) {
-            return saved;
+            const rw = (saved.rightCardWeights && typeof saved.rightCardWeights === 'object')
+              ? { ...def.rightCardWeights, ...saved.rightCardWeights }
+              : {
+                  rightCard0: saved.rightHeights[0] || 34,
+                  rightCard1: saved.rightHeights[1] || 33,
+                  rightCard2: saved.rightHeights[2] || 33,
+                };
+            return {
+              ...def,
+              ...saved,
+              rightCardWeights: rw,
+              customCardSizes: (saved.customCardSizes && typeof saved.customCardSizes === 'object') ? saved.customCardSizes : {},
+            };
           }
         } catch (_e) {}
         return def;
@@ -1562,7 +1739,18 @@
       try {
         const savedRatios = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
         if (savedRatios && typeof savedRatios.leftPct === 'number' && Array.isArray(savedRatios.rightHeights) && Array.isArray(savedRatios.chartHeights)) {
-          state.layoutRatios = savedRatios;
+          const rw = (savedRatios.rightCardWeights && typeof savedRatios.rightCardWeights === 'object')
+            ? { rightCard0: 34, rightCard1: 33, rightCard2: 33, ...savedRatios.rightCardWeights }
+            : {
+                rightCard0: savedRatios.rightHeights[0] || 34,
+                rightCard1: savedRatios.rightHeights[1] || 33,
+                rightCard2: savedRatios.rightHeights[2] || 33,
+              };
+          state.layoutRatios = {
+            ...savedRatios,
+            rightCardWeights: rw,
+            customCardSizes: (savedRatios.customCardSizes && typeof savedRatios.customCardSizes === 'object') ? savedRatios.customCardSizes : {},
+          };
         }
       } catch (_e) {}
       try {
@@ -1593,9 +1781,11 @@
       } catch (_e) {}
     }
 
+    const ALL_FONT_SCALE_CARDS = ['headerBar', 'headerMetricsCard', 'leftChartSection', 'rightCard0', 'rightCard1', 'rightCard2'];
+
     function getCardFontScale(cardKey) {
       const v = Number(state.cardFontScales?.[cardKey]);
-      return Number.isFinite(v) && v >= 0.75 && v <= 1.6 ? v : 1;
+      return Number.isFinite(v) && v >= 0.65 && v <= 1.85 ? v : 1;
     }
 
     function cPx(cardKey, basePx) {
@@ -1609,34 +1799,70 @@
       document.querySelectorAll(`[data-fs-badge="${cardKey}"]`).forEach(badge => {
         const pct = Math.round(scale * 100);
         badge.textContent = `${pct}%`;
-        badge.classList.toggle('hidden', pct === 100);
+        const alwaysShow = badge.hasAttribute('data-fs-badge-always');
+        badge.classList.toggle('hidden', !alwaysShow && pct === 100);
       });
     }
 
     function applyAllCardFontScales() {
-      ['headerMetricsCard', 'leftChartSection', 'rightCard0', 'rightCard1', 'rightCard2'].forEach(applyCardFontScaleUI);
+      ALL_FONT_SCALE_CARDS.forEach(applyCardFontScaleUI);
     }
 
     function adjustCardFont(cardKey, delta) {
       const cur = getCardFontScale(cardKey);
       const next = delta === 0
         ? 1
-        : Math.max(0.8, Math.min(1.5, Math.round((cur + delta * 0.1) * 10) / 10));
+        : Math.max(0.7, Math.min(1.8, Math.round((cur + delta * 0.1) * 10) / 10));
       state.cardFontScales = state.cardFontScales || {};
       if (next === 1) delete state.cardFontScales[cardKey];
       else state.cardFontScales[cardKey] = next;
       localStorage.setItem('dashboard_card_font_scales_v1', JSON.stringify(state.cardFontScales));
       applyCardFontScaleUI(cardKey);
-      if (cardKey === 'leftChartSection') renderMainFinancialChart();
-      else if (cardKey === 'rightCard0') renderInstitutionalChart();
-      else if (cardKey === 'rightCard1') {
+      if (cardKey === 'headerBar' || cardKey === 'headerMetricsCard') {
+        applyLayoutRatios();
+        requestAnimationFrame(() => renderAllCharts());
+      } else if (cardKey === 'leftChartSection') {
+        renderMainFinancialChart();
+      } else if (cardKey === 'rightCard0') {
+        renderInstitutionalChart();
+      } else if (cardKey === 'rightCard1') {
         renderMarginChart();
         renderRightIntradayChart();
       } else if (cardKey === 'rightCard2') {
         renderProfitabilityChart();
+        renderRightTickTape();
       }
       if (typeof showActionToast === 'function') {
-        showActionToast(`已調整卡片字型大小：${Math.round(next * 100)}%`);
+        const nameMap = {
+          headerBar: '頂部選單區',
+          headerMetricsCard: '上方報價卡',
+          leftChartSection: '主圖卡片',
+          rightCard0: '右側報價/選股卡',
+          rightCard1: '右側信用/走勢卡',
+          rightCard2: '右側三率/明細卡',
+        };
+        showActionToast(`已調整${nameMap[cardKey] || '卡片'}字體大小：${Math.round(next * 100)}%`);
+      }
+    }
+
+    function adjustAllCardFonts(delta) {
+      state.cardFontScales = state.cardFontScales || {};
+      let refPct = 100;
+      ALL_FONT_SCALE_CARDS.forEach(k => {
+        const cur = getCardFontScale(k);
+        const next = delta === 0
+          ? 1
+          : Math.max(0.7, Math.min(1.8, Math.round((cur + delta * 0.1) * 10) / 10));
+        if (next === 1) delete state.cardFontScales[k];
+        else state.cardFontScales[k] = next;
+        refPct = Math.round(next * 100);
+      });
+      localStorage.setItem('dashboard_card_font_scales_v1', JSON.stringify(state.cardFontScales));
+      applyAllCardFontScales();
+      applyLayoutRatios();
+      requestAnimationFrame(() => renderAllCharts());
+      if (typeof showActionToast === 'function') {
+        showActionToast(delta === 0 ? '已還原全區字體為 100%' : `已同步調整全區字體（約 ${refPct}%）`);
       }
     }
 
@@ -8728,6 +8954,54 @@
       bindLayoutSplitters();
     }
 
+    let _resizeHudTimer = null;
+    function showResizeHud(text) {
+      const hud = document.getElementById('layoutResizeHud');
+      if (!hud) return;
+      clearTimeout(_resizeHudTimer);
+      hud.textContent = text;
+      hud.classList.remove('hidden');
+    }
+
+    function hideResizeHud(delayMs = 600) {
+      const hud = document.getElementById('layoutResizeHud');
+      if (!hud) return;
+      clearTimeout(_resizeHudTimer);
+      _resizeHudTimer = setTimeout(() => hud.classList.add('hidden'), delayMs);
+    }
+
+    function ensureRightCardWeights() {
+      if (!state.layoutRatios || typeof state.layoutRatios !== 'object') {
+        state.layoutRatios = {
+          leftPct: 66.7,
+          rightHeights: [34, 33, 33],
+          rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
+          chartHeights: [0.50, 0.16, 0.17, 0.17],
+          customCardSizes: {},
+        };
+      }
+      if (!state.layoutRatios.rightCardWeights || typeof state.layoutRatios.rightCardWeights !== 'object') {
+        const rh = state.layoutRatios.rightHeights || [34, 33, 33];
+        const aside = document.getElementById('rightCardsAside');
+        const orderedIds = aside
+          ? Array.from(aside.children).filter(el => el.matches('[data-layout-item]')).map(el => el.id)
+          : ['rightCard0', 'rightCard1', 'rightCard2'];
+        const rw = { rightCard0: 34, rightCard1: 33, rightCard2: 33 };
+        orderedIds.forEach((cid, i) => {
+          if (cid && Number.isFinite(Number(rh[i])) && Number(rh[i]) > 0) rw[cid] = Number(rh[i]);
+        });
+        state.layoutRatios.rightCardWeights = rw;
+      }
+      ['rightCard0', 'rightCard1', 'rightCard2'].forEach(cid => {
+        const v = Number(state.layoutRatios.rightCardWeights[cid]);
+        if (!Number.isFinite(v) || v < 12) state.layoutRatios.rightCardWeights[cid] = 33.3;
+      });
+      if (!state.layoutRatios.customCardSizes || typeof state.layoutRatios.customCardSizes !== 'object') {
+        state.layoutRatios.customCardSizes = {};
+      }
+      return state.layoutRatios.rightCardWeights;
+    }
+
     function applyLayoutRatios() {
       const leftEl = document.getElementById('leftChartSection');
       const aside = document.getElementById('rightCardsAside');
@@ -8736,15 +9010,52 @@
         : [document.getElementById('rightCard0'), document.getElementById('rightCard1'), document.getElementById('rightCard2')].filter(Boolean);
       const isSideBySide = window.innerWidth >= 1024;
       const isFineDesktop = window.innerWidth >= 1280 && window.innerHeight >= 760 && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+      const leftPct = Math.max(35, Math.min(82, Number(state.layoutRatios?.leftPct) || 66.7));
+      state.layoutRatios.leftPct = leftPct;
       if (leftEl) {
-        leftEl.style.flex = isSideBySide ? `0 0 ${state.layoutRatios.leftPct}%` : '1 1 auto';
+        leftEl.style.flex = isSideBySide ? `0 0 ${leftPct}%` : '1 1 auto';
       }
-      const rh = state.layoutRatios.rightHeights || [34, 33, 33];
+      const leftBadge = document.getElementById('leftCardWidthBadge');
+      if (leftBadge) leftBadge.textContent = `寬 ${Math.round(leftPct)}%`;
+
+      const rw = ensureRightCardWeights();
+      const rawWeights = orderedCards.map(c => Number(rw[c.id]) || 33.3);
+      const totalW = rawWeights.reduce((a, b) => a + b, 0) || 100;
+      const normPcts = rawWeights.map(w => Number(((w / totalW) * 100).toFixed(2)));
+      state.layoutRatios.rightHeights = normPcts;
+
+      const customSizes = state.layoutRatios.customCardSizes || {};
       orderedCards.forEach((card, idx) => {
         if (!card) return;
-        const pct = rh[idx] ?? 33;
-        card.style.flex = isFineDesktop ? `${pct} 1 0%` : '0 0 auto';
+        const pct = normPcts[idx] ?? 33;
+        if (isFineDesktop) {
+          card.style.flex = `${pct} 1 0%`;
+          card.style.height = '';
+        } else {
+          card.style.flex = '0 0 auto';
+          const customH = Number(customSizes?.[card.id]?.heightPx);
+          card.style.height = (Number.isFinite(customH) && customH >= 150) ? `${Math.round(customH)}px` : '';
+        }
+        document.querySelectorAll(`[data-card-height-badge="${card.id}"]`).forEach(el => {
+          el.textContent = `高 ${Math.round(pct)}%`;
+        });
       });
+
+      const hmCard = document.getElementById('headerMetricsCard');
+      if (hmCard) {
+        const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
+        if (Number.isFinite(hmWidth) && hmWidth >= 360) {
+          const wp = Math.max(360, Math.min(1200, Math.round(hmWidth)));
+          hmCard.style.minWidth = `${wp}px`;
+          hmCard.style.width = `${wp}px`;
+          hmCard.classList.add('sm:justify-between');
+        } else {
+          hmCard.style.minWidth = '';
+          hmCard.style.width = '';
+          hmCard.classList.remove('sm:justify-between');
+        }
+      }
     }
 
     function bindLayoutSplitters() {
@@ -8783,31 +9094,39 @@
         if (dragMode === 'h' && mainGrid) {
           const rect = mainGrid.getBoundingClientRect();
           const pct = ((e.clientX - rect.left) / rect.width) * 100;
-          state.layoutRatios.leftPct = Math.max(45, Math.min(82, Number(pct.toFixed(2))));
+          state.layoutRatios.leftPct = Math.max(35, Math.min(82, Number(pct.toFixed(2))));
           applyLayoutRatios();
           renderAllCharts();
+          showResizeHud(`主圖寬度 ${Math.round(state.layoutRatios.leftPct)}% ｜ 右欄 ${Math.round(100 - state.layoutRatios.leftPct)}%`);
         } else if ((dragMode === 'r0' || dragMode === 'r1') && aside) {
           const rect = aside.getBoundingClientRect();
           const relPct = ((e.clientY - rect.top) / rect.height) * 100;
-          const rh = [...(state.layoutRatios.rightHeights || [34, 33, 33])];
-          const sumAll = rh[0] + rh[1] + rh[2];
-          if (dragMode === 'r0') {
-            const pair = rh[0] + rh[1];
-            const next0 = Math.max(16, Math.min(pair - 16, (relPct / 100) * sumAll));
-            rh[0] = Number(next0.toFixed(2));
-            rh[1] = Number((pair - next0).toFixed(2));
-          } else {
-            const pair = rh[1] + rh[2];
-            const targetTop1 = (relPct / 100) * sumAll - rh[0];
-            const next1 = Math.max(16, Math.min(pair - 16, targetTop1));
-            rh[1] = Number(next1.toFixed(2));
-            rh[2] = Number((pair - next1).toFixed(2));
+          const rw = ensureRightCardWeights();
+          const orderedCards = Array.from(aside.children).filter(el => el.matches('[data-layout-item]'));
+          if (orderedCards.length === 3) {
+            const c0 = orderedCards[0].id, c1 = orderedCards[1].id, c2 = orderedCards[2].id;
+            const totalW = (rw[c0] + rw[c1] + rw[c2]) || 100;
+            const minW = totalW * 0.15;
+            if (dragMode === 'r0') {
+              const pair = rw[c0] + rw[c1];
+              const next0 = Math.max(minW, Math.min(pair - minW, (relPct / 100) * totalW));
+              rw[c0] = Number(next0.toFixed(2));
+              rw[c1] = Number((pair - next0).toFixed(2));
+              showResizeHud(`上方卡片 ${Math.round((rw[c0] / totalW) * 100)}% ｜ 中間卡片 ${Math.round((rw[c1] / totalW) * 100)}%`);
+            } else {
+              const pair = rw[c1] + rw[c2];
+              const targetTop1 = (relPct / 100) * totalW - rw[c0];
+              const next1 = Math.max(minW, Math.min(pair - minW, targetTop1));
+              rw[c1] = Number(next1.toFixed(2));
+              rw[c2] = Number((pair - next1).toFixed(2));
+              showResizeHud(`中間卡片 ${Math.round((rw[c1] / totalW) * 100)}% ｜ 下方卡片 ${Math.round((rw[c2] / totalW) * 100)}%`);
+            }
           }
-          state.layoutRatios.rightHeights = rh;
           applyLayoutRatios();
           renderInstitutionalChart();
           renderMarginChart();
           renderProfitabilityChart();
+          renderRightIntradayChart();
         }
       });
 
@@ -8815,10 +9134,188 @@
         if (dragMode) {
           dragMode = null;
           document.body.style.cursor = '';
+          hideResizeHud(650);
           localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
           renderAllCharts();
         }
       });
+    }
+
+    function adjustLeftPanelWidth(deltaPct) {
+      const cur = Number(state.layoutRatios?.leftPct) || 66.7;
+      const next = Math.max(35, Math.min(82, Number((cur + deltaPct).toFixed(1))));
+      state.layoutRatios.leftPct = next;
+      applyLayoutRatios();
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      requestAnimationFrame(() => renderAllCharts());
+      showResizeHud(`主圖寬度 ${Math.round(next)}% ｜ 右欄 ${Math.round(100 - next)}%`);
+      hideResizeHud(1100);
+    }
+
+    function adjustRightCardHeight(cardId, deltaPct) {
+      const rw = ensureRightCardWeights();
+      const ids = ['rightCard0', 'rightCard1', 'rightCard2'];
+      if (!ids.includes(cardId)) return;
+      const total = ids.reduce((s, id) => s + (Number(rw[id]) || 33.3), 0) || 100;
+      const curPct = ((Number(rw[cardId]) || 33.3) / total) * 100;
+      const nextPct = Math.max(16, Math.min(68, curPct + deltaPct));
+      const others = ids.filter(id => id !== cardId);
+      const oldOtherTotal = others.reduce((s, id) => s + (Number(rw[id]) || 33.3), 0) || 1;
+      const newOtherPctTotal = 100 - nextPct;
+
+      rw[cardId] = Number(nextPct.toFixed(2));
+      others.forEach(id => {
+        const share = ((Number(rw[id]) || 33.3) / oldOtherTotal) * newOtherPctTotal;
+        rw[id] = Number(Math.max(14, share).toFixed(2));
+      });
+      const normSum = ids.reduce((s, id) => s + rw[id], 0) || 100;
+      ids.forEach(id => { rw[id] = Number(((rw[id] / normSum) * 100).toFixed(2)); });
+
+      applyLayoutRatios();
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      requestAnimationFrame(() => renderAllCharts());
+      showResizeHud(`已調整卡片高度比例：${Math.round(rw[cardId])}%`);
+      hideResizeHud(1100);
+    }
+
+    function adjustHeaderMetricsWidth(deltaPx) {
+      const hmCard = document.getElementById('headerMetricsCard');
+      if (!hmCard) return;
+      state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+      if (deltaPx === 0) {
+        delete state.layoutRatios.customCardSizes.headerMetricsCard;
+      } else {
+        const curW = Number(state.layoutRatios.customCardSizes?.headerMetricsCard?.widthPx) || Math.round(hmCard.getBoundingClientRect().width);
+        const nextW = Math.max(360, Math.min(1200, Math.round(curW + deltaPx)));
+        state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
+        showResizeHud(`報價卡寬度：${nextW}px`);
+        hideResizeHud(1100);
+      }
+      applyLayoutRatios();
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      requestAnimationFrame(() => renderAllCharts());
+    }
+
+    function resetCardFramesAndFonts() {
+      state.layoutRatios = {
+        leftPct: 66.7,
+        rightHeights: [34, 33, 33],
+        rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
+        chartHeights: [0.50, 0.16, 0.17, 0.17],
+        customCardSizes: {},
+      };
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      state.cardFontScales = {};
+      localStorage.setItem('dashboard_card_font_scales_v1', '{}');
+      applyAllCardFontScales();
+      applyLayoutRatios();
+      requestAnimationFrame(() => renderAllCharts());
+      if (typeof showActionToast === 'function') {
+        showActionToast('已還原所有卡片圖框大小與字體大小預設值');
+      }
+    }
+
+    let _cardResizeHandlesInited = false;
+    function initCardFrameResizeHandles() {
+      if (_cardResizeHandlesInited) return;
+      _cardResizeHandlesInited = true;
+
+      let resizeSession = null;
+      document.addEventListener('pointerdown', (e) => {
+        if (!state.layoutEditMode || e.button !== 0) return;
+        const handle = e.target.closest('[data-card-resize]');
+        if (!handle) return;
+        const targetCard = handle.dataset.cardResize;
+        if (!targetCard) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const mainGrid = document.getElementById('dashboardMainGrid');
+        const aside = document.getElementById('rightCardsAside');
+        const hmCard = document.getElementById('headerMetricsCard');
+        const cardEl = document.getElementById(targetCard);
+        const rw = ensureRightCardWeights();
+
+        document.body.classList.add('layout-is-dragging');
+        resizeSession = {
+          targetCard,
+          startX: e.clientX,
+          startY: e.clientY,
+          gridW: mainGrid ? Math.max(320, mainGrid.getBoundingClientRect().width) : 1200,
+          asideH: aside ? Math.max(240, aside.getBoundingClientRect().height) : 700,
+          startLeftPct: Number(state.layoutRatios?.leftPct) || 66.7,
+          startHmW: hmCard ? hmCard.getBoundingClientRect().width : 540,
+          startCardH: cardEl ? cardEl.getBoundingClientRect().height : 300,
+          startWeights: { ...rw },
+        };
+      }, true);
+
+      window.addEventListener('pointermove', (e) => {
+        if (!resizeSession) return;
+        const { targetCard, startX, startY, gridW, asideH, startLeftPct, startHmW, startCardH, startWeights } = resizeSession;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (targetCard === 'leftChartSection') {
+          const nextPct = Math.max(35, Math.min(82, Number((startLeftPct + (dx / gridW) * 100).toFixed(2))));
+          state.layoutRatios.leftPct = nextPct;
+          applyLayoutRatios();
+          renderAllCharts();
+          showResizeHud(`主圖寬度 ${Math.round(nextPct)}% ｜ 右欄 ${Math.round(100 - nextPct)}%`);
+        } else if (targetCard === 'headerMetricsCard') {
+          const nextW = Math.max(360, Math.min(1200, Math.round(startHmW + dx)));
+          state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+          state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
+          applyLayoutRatios();
+          showResizeHud(`報價卡寬度：${nextW}px`);
+        } else if (['rightCard0', 'rightCard1', 'rightCard2'].includes(targetCard)) {
+          if (Math.abs(dx) >= 4) {
+            const nextLeft = Math.max(35, Math.min(82, Number((startLeftPct - (dx / gridW) * 100).toFixed(2))));
+            state.layoutRatios.leftPct = nextLeft;
+          }
+          const isFineDesktop = window.innerWidth >= 1280 && window.innerHeight >= 760 && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+          if (isFineDesktop) {
+            const rw = ensureRightCardWeights();
+            const ids = ['rightCard0', 'rightCard1', 'rightCard2'];
+            const baseSum = ids.reduce((s, id) => s + (startWeights[id] || 33.3), 0) || 100;
+            const startCardPct = ((startWeights[targetCard] || 33.3) / baseSum) * 100;
+            const nextCardPct = Math.max(16, Math.min(68, startCardPct + (dy / asideH) * 100));
+            const others = ids.filter(id => id !== targetCard);
+            const oldOtherSum = others.reduce((s, id) => s + (startWeights[id] || 33.3), 0) || 1;
+            const remPct = 100 - nextCardPct;
+            rw[targetCard] = Number(nextCardPct.toFixed(2));
+            others.forEach(id => {
+              rw[id] = Number(Math.max(14, ((startWeights[id] || 33.3) / oldOtherSum) * remPct).toFixed(2));
+            });
+            const norm = ids.reduce((s, id) => s + rw[id], 0) || 100;
+            ids.forEach(id => { rw[id] = Number(((rw[id] / norm) * 100).toFixed(2)); });
+            showResizeHud(`主圖 ${Math.round(state.layoutRatios.leftPct)}% ｜ 卡片高 ${Math.round(rw[targetCard])}%`);
+          } else {
+            const nextH = Math.max(170, Math.min(760, Math.round(startCardH + dy)));
+            state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+            state.layoutRatios.customCardSizes[targetCard] = { heightPx: nextH };
+            showResizeHud(`卡片高度：${nextH}px`);
+          }
+          applyLayoutRatios();
+          renderInstitutionalChart();
+          renderMarginChart();
+          renderProfitabilityChart();
+          renderRightIntradayChart();
+        }
+      });
+
+      const finishCardResize = () => {
+        if (!resizeSession) return;
+        resizeSession = null;
+        document.body.classList.remove('layout-is-dragging');
+        localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+        hideResizeHud(700);
+        requestAnimationFrame(() => renderAllCharts());
+      };
+
+      window.addEventListener('pointerup', finishCardResize);
+      window.addEventListener('pointercancel', finishCardResize);
     }
 
     // ==================== 元件自由左鍵拖曳換位與位置鎖定開關 ====================
@@ -8845,6 +9342,7 @@
       const lockIcon = document.getElementById('layoutLockIcon');
       const lockLabel = document.getElementById('layoutLockLabel');
       const resetBtn = document.getElementById('layoutResetBtn');
+      const resetSizeBtn = document.getElementById('layoutResetSizeBtn');
       const banner = document.getElementById('layoutEditBanner');
 
       if (toggleBtn) {
@@ -8858,8 +9356,9 @@
           ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path>'
           : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>';
       }
-      if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '位置鎖定';
+      if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '版面鎖定';
       if (resetBtn) resetBtn.classList.toggle('hidden', !isEdit);
+      if (resetSizeBtn) resetSizeBtn.classList.toggle('hidden', !isEdit);
       if (banner) banner.classList.toggle('hidden', !isEdit);
     }
 
@@ -9612,6 +10111,7 @@
       applyAllWidgetLayoutOrders();
       updateLayoutLockUI();
       initWidgetLayoutDragSystem();
+      initCardFrameResizeHandles();
       applyLayoutRatios();
       renderMAControlsUI();
       renderSubSlotsUI();
@@ -9658,5 +10158,6 @@
       connectLiveBridge();
     };
   </script>
+  <div id="layoutResizeHud" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none px-3 py-1 rounded-full bg-slate-900/95 border border-sky-400/80 text-sky-200 font-mono text-xs font-bold shadow-2xl"></div>
 </body>
 </html>
