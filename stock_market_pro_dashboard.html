@@ -204,10 +204,10 @@
         margin: 0 !important;
         min-height: 0 !important;
       }
-      body.layout-edit-mode .free-resize-edge,
-      body.layout-edit-mode .free-resize-corner {
-        display: block !important;
-      }
+      body.layout-edit-mode .free-resize-edge[data-free-resize="n"],
+      body.layout-edit-mode .free-resize-edge[data-free-resize="s"] { height: 7px; }
+      body.layout-edit-mode .free-resize-edge[data-free-resize="w"],
+      body.layout-edit-mode .free-resize-edge[data-free-resize="e"] { width: 7px; }
     }
     body.layout-edit-mode [data-free-card] {
       outline: 1.5px dashed rgba(56, 189, 248, 0.58);
@@ -217,7 +217,7 @@
     body.layout-edit-mode [data-free-card]:hover {
       outline-color: rgba(56, 189, 248, 0.92);
     }
-    body.layout-edit-mode [data-free-card].free-card-active {
+    [data-free-card].free-card-active {
       z-index: 60 !important;
       outline: 2px solid rgba(56, 189, 248, 0.98) !important;
       box-shadow: 0 22px 48px rgba(0, 0, 0, 0.72) !important;
@@ -241,31 +241,42 @@
       transition: background-color 120ms ease;
     }
     .free-resize-edge:hover {
-      background: rgba(56, 189, 248, 0.24);
+      background: rgba(56, 189, 248, 0.28);
       border-radius: 4px;
     }
-    .free-resize-edge[data-free-resize="n"] { top: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
-    .free-resize-edge[data-free-resize="s"] { bottom: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
-    .free-resize-edge[data-free-resize="w"] { left: 0; top: 16px; bottom: 16px; width: 7px; cursor: ew-resize; }
-    .free-resize-edge[data-free-resize="e"] { right: 0; top: 16px; bottom: 16px; width: 7px; cursor: ew-resize; }
+    .free-resize-edge[data-free-resize="n"] { top: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
+    .free-resize-edge[data-free-resize="s"] { bottom: 0; left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
+    .free-resize-edge[data-free-resize="w"] { left: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
+    .free-resize-edge[data-free-resize="e"] { right: 0; top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
     .free-resize-corner {
       z-index: 46;
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
     }
     .free-resize-corner::after {
       content: '';
       position: absolute;
-      width: 9px;
-      height: 9px;
-      border-color: rgba(56, 189, 248, 0.92);
+      width: 8px;
+      height: 8px;
+      border-color: transparent;
       border-style: solid;
       border-width: 0;
       transition: border-color 120ms ease, transform 120ms ease;
     }
+    .free-resize-corner[data-free-resize="se"]::after {
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+    body.layout-edit-mode .free-resize-corner::after {
+      border-color: rgba(56, 189, 248, 0.92);
+    }
     .free-resize-corner:hover::after {
-      border-color: #fde047;
-      transform: scale(1.15);
+      border-color: #fde047 !important;
+      transform: scale(1.18);
+    }
+    body.layout-edit-mode [data-card-resize="headerMetricsCard"] {
+      background: rgba(14, 165, 233, 0.2);
+      border-color: rgba(56, 189, 248, 0.72);
+      color: #bae6fd;
     }
     .free-resize-corner[data-free-resize="nw"] { left: 1px; top: 1px; cursor: nwse-resize; }
     .free-resize-corner[data-free-resize="nw"]::after { left: 2px; top: 2px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: 2px; }
@@ -275,6 +286,12 @@
     .free-resize-corner[data-free-resize="sw"]::after { left: 2px; bottom: 2px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 2px; }
     .free-resize-corner[data-free-resize="se"] { right: 1px; bottom: 1px; cursor: nwse-resize; }
     .free-resize-corner[data-free-resize="se"]::after { right: 2px; bottom: 2px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 2px; }
+    @media (min-width: 1024px) {
+      .free-resize-edge,
+      .free-resize-corner {
+        display: block !important;
+      }
+    }
     .snap-guide-v,
     .snap-guide-h {
       position: absolute;
@@ -444,11 +461,11 @@
                 <button type="button" onclick="adjustCardFont('headerMetricsCard', 1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
               </span>
             </div>
-            <div data-layout-exempt="true" data-card-resize="headerMetricsCard" title="按住左鍵左右拖曳調整報價卡片圖框寬度" class="layout-edit-only items-center justify-center w-2.5 self-stretch rounded bg-sky-500/20 hover:bg-sky-400/40 border border-sky-400/70 cursor-ew-resize text-[9px] text-sky-200 select-none shrink-0">⋮</div>
+            <div data-layout-exempt="true" data-card-resize="headerMetricsCard" title="按住左鍵左右拖曳調整報價卡片圖框寬度（鎖定時亦可調整）" class="hidden sm:flex items-center justify-center w-2 self-stretch rounded border border-transparent hover:border-sky-400/70 hover:bg-sky-500/25 cursor-ew-resize text-[9px] text-slate-500 hover:text-sky-200 select-none shrink-0 transition-colors">⋮</div>
           </div>
         </div>
 
-        <!-- 固定右側：版面位置／圖框／字體鎖定開關 (預設鎖定) -->
+        <!-- 固定右側：版面位置鎖定開關 (鎖定時仍可自由調整各卡片圖框大小) -->
         <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0 ml-auto">
           <button id="layoutResetSizeBtn" type="button" onclick="resetCardFramesAndFonts()" title="將所有卡片圖框大小與字體大小恢復預設" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-sky-500/50 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-sky-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
             <span>↺ 還原大小</span>
@@ -456,7 +473,7 @@
           <button id="layoutResetBtn" type="button" onclick="resetWidgetLayoutOrders()" title="將所有下拉選單、輸入框、資料顯示與卡片恢復出廠預設位置" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-600/80 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
             <span>↺ 還原位置</span>
           </button>
-          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="預設為鎖定狀態；點擊開啟後可按住滑鼠左鍵調整元件位置、拖曳調整卡片圖框大小及全區字體大小，完成後再點擊鎖定" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
+          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
           </button>
@@ -9264,9 +9281,15 @@
         });
       });
 
-      // 解鎖模式下阻止卡片內部 canvas 觸發 K 線平移／畫線
+      // 阻擋畫布等內部互動誤觸（鎖定時僅攔截拖曳縮放握把；解鎖時允許抓卡片空白處移動）
       document.addEventListener('mousedown', (e) => {
-        if (!state.layoutEditMode || e.button !== 0) return;
+        if (e.button !== 0) return;
+        if (e.target.closest('[data-free-resize]') || e.target.closest('[data-card-resize]')) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (!state.layoutEditMode) return;
         if (e.target.closest('[data-layout-exempt]')) return;
         const cardEl = e.target.closest('[data-free-card]');
         if (cardEl && !e.target.closest('[data-layout-item]')) {
@@ -9286,14 +9309,14 @@
       };
 
       document.addEventListener('pointerdown', (e) => {
-        if (!state.layoutEditMode || e.button !== 0) return;
+        if (e.button !== 0) return;
 
-        // 1) 四邊／四角 8 方向獨立縮放
+        // 1) 四邊／四角 8 方向獨立縮放（鎖定與解鎖狀態皆可自由調整大小）
         const resizeEl = e.target.closest('[data-free-resize]');
         if (resizeEl) {
           const cardEl = resizeEl.closest('[data-free-card]');
           const stageEl = document.getElementById('freeCardStage');
-          if (!cardEl || !stageEl) return;
+          if (!cardEl || !stageEl || window.innerWidth < 1024) return;
           const cardId = cardEl.dataset.freeCard;
           state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
           const origRect = { ...state.layoutRatios.freeCardRects[cardId] };
@@ -9320,7 +9343,7 @@
           return;
         }
 
-        // 2) 上方報價卡寬度握把
+        // 2) 上方報價卡寬度握把（鎖定與解鎖狀態皆可自由調整寬度）
         const hmHandle = e.target.closest('[data-card-resize="headerMetricsCard"]');
         if (hmHandle) {
           const hmCard = document.getElementById('headerMetricsCard');
@@ -9337,6 +9360,9 @@
           };
           return;
         }
+
+        // 鎖定狀態下禁止拖曳移動卡片位置
+        if (!state.layoutEditMode) return;
 
         // 3) 自由 2D 移動整張卡片（優先判斷 [data-free-move] 握把，其餘再套用 exempt 防誤觸過濾）
         let moveCardId = null;
@@ -9574,7 +9600,7 @@
       applyFreeCardRects();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
-        showActionToast(next ? '已開啟自由調整：左鍵拖曳任一卡片移動位置、四邊角獨立縮放，或拖曳選單換順序' : '版面位置與圖框已鎖定，恢復正常操作');
+        showActionToast(next ? '已開啟自由調整：左鍵拖曳任一卡片移動位置、四邊角獨立縮放，或拖曳選單換順序' : '位置已鎖定（鎖定時仍可拖曳各卡片邊角自由調整大小）');
       }
     }
 
