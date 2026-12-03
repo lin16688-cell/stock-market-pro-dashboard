@@ -49,12 +49,8 @@
     @media (min-width: 1280px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
       body.desktop-viewport-lock { height: 100vh; overflow: hidden; }
       #dashboardMainGrid.desktop-viewport-lock { min-height: 0; overflow: hidden; }
-      #leftChartSection.desktop-viewport-lock { height: 100%; min-height: 0; }
+      #freeCardStage.desktop-viewport-lock { height: 100%; min-height: 0; }
       #chartContainer.desktop-viewport-lock { height: auto; flex: 1 1 0%; min-height: 0; }
-      #rightCardsAside.desktop-viewport-lock { height: 100%; min-height: 0; }
-      #rightCard0.desktop-viewport-lock,
-      #rightCard1.desktop-viewport-lock,
-      #rightCard2.desktop-viewport-lock { height: auto; min-height: 0; }
     }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     [data-fs-card] { --fs: 1; }
@@ -181,7 +177,7 @@
       user-select: none !important;
     }
 
-    /* 解鎖調整位置後：卡片圖框拖曳縮放握把與分割拉桿強化 */
+    /* 解鎖調整位置後：自由 2D 卡片工作區與四邊／四角 8 方向縮放 */
     .layout-edit-only {
       display: none !important;
     }
@@ -191,61 +187,101 @@
     body.layout-edit-mode .layout-edit-only.inline-flex {
       display: inline-flex !important;
     }
-    .card-resize-handle {
-      display: none !important;
-      position: absolute;
-      right: 2px;
-      bottom: 2px;
-      width: 16px;
-      height: 16px;
-      z-index: 30;
-      cursor: nwse-resize;
-      border-bottom-right-radius: 6px;
-      align-items: flex-end;
-      justify-content: flex-end;
-      padding: 2px;
+    @media (min-width: 1024px) {
+      #freeCardStage {
+        position: relative;
+        width: 100%;
+        flex: 1 1 0%;
+        min-height: calc(100vh - 110px);
+      }
+      [data-free-card] {
+        position: absolute !important;
+        left: calc(var(--cx, 0) * 1%) !important;
+        top: calc(var(--cy, 0) * 1%) !important;
+        width: calc(var(--cw, 50) * 1%) !important;
+        height: calc(var(--ch, 50) * 1%) !important;
+        z-index: var(--cz, 1);
+        margin: 0 !important;
+        min-height: 0 !important;
+      }
+      body.layout-edit-mode .free-resize-edge,
+      body.layout-edit-mode .free-resize-corner {
+        display: block !important;
+      }
+    }
+    body.layout-edit-mode [data-free-card] {
+      outline: 1.5px dashed rgba(56, 189, 248, 0.58);
+      outline-offset: -1px;
+      transition: outline-color 120ms ease, box-shadow 120ms ease;
+    }
+    body.layout-edit-mode [data-free-card]:hover {
+      outline-color: rgba(56, 189, 248, 0.92);
+    }
+    body.layout-edit-mode [data-free-card].free-card-active {
+      z-index: 60 !important;
+      outline: 2px solid rgba(56, 189, 248, 0.98) !important;
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.72) !important;
+    }
+    body.layout-edit-mode [data-free-move] {
+      cursor: move !important;
       user-select: none;
     }
-    body.layout-edit-mode .card-resize-handle {
-      display: flex !important;
+    body.layout-edit-mode [data-free-card] canvas {
+      cursor: move !important;
     }
-    .card-resize-handle::after {
+    .free-resize-edge,
+    .free-resize-corner {
+      display: none !important;
+      position: absolute;
+      user-select: none;
+      touch-action: none;
+    }
+    .free-resize-edge {
+      z-index: 45;
+      transition: background-color 120ms ease;
+    }
+    .free-resize-edge:hover {
+      background: rgba(56, 189, 248, 0.24);
+      border-radius: 4px;
+    }
+    .free-resize-edge[data-free-resize="n"] { top: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
+    .free-resize-edge[data-free-resize="s"] { bottom: 0; left: 16px; right: 16px; height: 7px; cursor: ns-resize; }
+    .free-resize-edge[data-free-resize="w"] { left: 0; top: 16px; bottom: 16px; width: 7px; cursor: ew-resize; }
+    .free-resize-edge[data-free-resize="e"] { right: 0; top: 16px; bottom: 16px; width: 7px; cursor: ew-resize; }
+    .free-resize-corner {
+      z-index: 46;
+      width: 15px;
+      height: 15px;
+    }
+    .free-resize-corner::after {
       content: '';
+      position: absolute;
       width: 9px;
       height: 9px;
-      border-right: 2px solid rgba(56, 189, 248, 0.9);
-      border-bottom: 2px solid rgba(56, 189, 248, 0.9);
-      border-bottom-right-radius: 2px;
-      transition: border-color 140ms ease, transform 140ms ease;
+      border-color: rgba(56, 189, 248, 0.92);
+      border-style: solid;
+      border-width: 0;
+      transition: border-color 120ms ease, transform 120ms ease;
     }
-    .card-resize-handle:hover::after {
+    .free-resize-corner:hover::after {
       border-color: #fde047;
       transform: scale(1.15);
     }
-    @media (min-width: 1024px) {
-      body.layout-edit-mode #mainVSplitter {
-        width: 12px !important;
-        background: rgba(56, 189, 248, 0.08);
-        border-radius: 6px;
-      }
-      body.layout-edit-mode #mainVSplitter > div:first-child {
-        width: 3px !important;
-        background: rgba(56, 189, 248, 0.85) !important;
-        box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
-      }
-      body.layout-edit-mode #rightSplitter0,
-      body.layout-edit-mode #rightSplitter1 {
-        height: 14px !important;
-        background: rgba(56, 189, 248, 0.08);
-        border-radius: 6px;
-        margin: 1px 0;
-      }
-      body.layout-edit-mode #rightSplitter0 > div:first-child,
-      body.layout-edit-mode #rightSplitter1 > div:first-child {
-        height: 3px !important;
-        width: 72px !important;
-        background: rgba(56, 189, 248, 0.85) !important;
-      }
+    .free-resize-corner[data-free-resize="nw"] { left: 1px; top: 1px; cursor: nwse-resize; }
+    .free-resize-corner[data-free-resize="nw"]::after { left: 2px; top: 2px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: 2px; }
+    .free-resize-corner[data-free-resize="ne"] { right: 1px; top: 1px; cursor: nesw-resize; }
+    .free-resize-corner[data-free-resize="ne"]::after { right: 2px; top: 2px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: 2px; }
+    .free-resize-corner[data-free-resize="sw"] { left: 1px; bottom: 1px; cursor: nesw-resize; }
+    .free-resize-corner[data-free-resize="sw"]::after { left: 2px; bottom: 2px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 2px; }
+    .free-resize-corner[data-free-resize="se"] { right: 1px; bottom: 1px; cursor: nwse-resize; }
+    .free-resize-corner[data-free-resize="se"]::after { right: 2px; bottom: 2px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 2px; }
+    .snap-guide-v,
+    .snap-guide-h {
+      position: absolute;
+      pointer-events: none;
+      z-index: 70;
+      background: rgba(56, 189, 248, 0.82);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
     }
 
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -438,10 +474,16 @@
       <!-- 版面調整模式提示列 (預設隱藏，僅解鎖時顯示) -->
       <div id="layoutEditBanner" data-layout-exempt="true" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-amber-500/12 border border-amber-500/40 text-[11px] text-amber-200">
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-bold text-amber-300">🔓 版面調整模式</span>
-          <span class="text-amber-100/90">按左鍵拖曳虛線框換位 · 拖曳天藍分割條/卡片角標 ◢ 調圖框大小 · 用 A-/A+ 調字體大小</span>
+          <span class="font-bold text-amber-300">🔓 版面自由調整模式</span>
+          <span class="text-amber-100/90">按左鍵拖曳任一卡片移動位置（X/Y）· 拖曳四邊／四角獨立縮放（寬/高）· 拖曳虛線選單換順序 · A-/A+ 調字體</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="一鍵套用常用卡片排版">
+            <span class="px-1.5 py-0.5 text-[10px] text-sky-300 border-r border-terminal-border/70">排版</span>
+            <button type="button" onclick="applyFreeCardPreset('default')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="左主圖右三卡經典版面">預設版面</button>
+            <button type="button" onclick="applyFreeCardPreset('grid2x2')" class="px-1.5 py-0.5 text-slate-200 border-x border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="四張卡片 2x2 均分格">田 2×2</button>
+            <button type="button" onclick="applyFreeCardPreset('swapLR')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="主圖移至右側、三卡片移至左側">⇄ 左右對調</button>
+          </span>
           <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="調整頂部列選單與價量文字大小">
             <span class="px-1.5 py-0.5 text-[10px] text-slate-300 border-r border-terminal-border/70">頂部字</span>
             <button type="button" onclick="adjustCardFont('headerBar', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小頂部字體">A-</button>
@@ -462,24 +504,26 @@
     </div>
   </header>
 
-  <!-- ==================== 2. 主視覺可調式雙欄佈局 ==================== -->
-  <main id="dashboardMainGrid" class="desktop-viewport-lock flex-1 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 flex flex-col lg:flex-row gap-2 lg:gap-0">
-    
-    <!-- ==================== 左側：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
-    <section id="leftChartSection" data-fs-card="leftChartSection" style="flex: 0 0 66.7%;" class="relative desktop-viewport-lock w-full lg:w-auto min-w-0 flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-x-clip shadow-xl">
+  <!-- ==================== 2. 主視覺自由 2D 卡片工作區 ==================== -->
+  <main id="dashboardMainGrid" class="desktop-viewport-lock flex-1 max-w-[1920px] w-full mx-auto p-1.5 lg:p-2 flex flex-col">
+    <div id="freeCardStage" class="desktop-viewport-lock relative w-full flex-1 min-h-0 flex flex-col gap-2 lg:block">
 
-      <!-- 編輯模式專用：主圖圖框寬度與字體快捷調整列 -->
-      <div data-layout-exempt="true" class="layout-edit-only layout-edit-card-bar items-center justify-between gap-2 px-2.5 py-1 bg-sky-500/10 border-b border-sky-400/40 rounded-t-xl shrink-0">
-        <div class="flex items-center gap-1.5 text-sky-300 font-medium">
-          <span>📐 主圖圖框</span>
-          <span id="leftCardWidthBadge" class="font-mono text-sky-200 bg-sky-500/20 px-1.5 py-0.5 rounded">寬 67%</span>
+    <!-- ==================== 卡片 0：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
+    <section id="leftChartSection" data-fs-card="leftChartSection" data-free-card="leftChartSection" style="--cx: 0; --cy: 0; --cw: 66.5; --ch: 100; --cz: 1;" class="relative desktop-viewport-lock w-full flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-hidden shadow-xl">
+
+      <!-- 編輯模式專用：拖曳移動主圖卡片 + 寬高微調 + 字體大小 -->
+      <div class="layout-edit-only layout-edit-card-bar items-center justify-between gap-2 px-2.5 py-1 bg-amber-500/12 border-b border-amber-400/50 rounded-t-xl shrink-0">
+        <span data-free-move="leftChartSection" title="按住滑鼠左鍵拖曳移動主圖卡片至畫面任意位置" class="flex-1 min-w-0 truncate text-amber-300 font-bold cursor-move select-none">⋮⋮ 拖曳移動「主圖卡片」</span>
+        <div data-layout-exempt="true" class="flex items-center gap-1.5 shrink-0">
+          <span data-card-size-badge="leftChartSection" class="font-mono text-sky-200 bg-sky-500/20 px-1.5 py-0.5 rounded">67%×100%</span>
           <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none">
-            <button type="button" onclick="adjustLeftPanelWidth(-4)" class="px-1.5 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄主圖圖框寬度">寬－</button>
-            <button type="button" onclick="adjustLeftPanelWidth(4)" class="px-1.5 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬主圖圖框寬度">寬＋</button>
+            <button type="button" onclick="nudgeFreeCardSize('leftChartSection', -4, 0)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄卡片寬度">寬-</button>
+            <button type="button" onclick="nudgeFreeCardSize('leftChartSection', 4, 0)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬卡片寬度">寬+</button>
           </span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <span class="text-slate-300">主圖字</span>
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none">
+            <button type="button" onclick="nudgeFreeCardSize('leftChartSection', 0, -4)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="降低卡片高度">高-</button>
+            <button type="button" onclick="nudgeFreeCardSize('leftChartSection', 0, 4)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="拉高卡片高度">高+</button>
+          </span>
           <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden select-none">
             <button type="button" onclick="adjustCardFont('leftChartSection', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小主圖字體">A-</button>
             <button type="button" onclick="adjustCardFont('leftChartSection', 0)" data-fs-badge="leftChartSection" data-fs-badge-always="true" class="px-1.5 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原預設字體 100%">100%</button>
@@ -681,36 +725,29 @@
           <button onclick="zoomChart(20)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="縮小檢視更多天數">－ 縮小</button>
         </div>
       </div>
-
-      <div data-layout-exempt="true" data-card-resize="leftChartSection" title="按住滑鼠左鍵左右拖曳調整主圖圖框寬度" class="card-resize-handle"></div>
     </section>
 
-    <!-- 左右主欄分割拉桿 -->
-    <div id="mainVSplitter" data-layout-exempt="true" title="左右拖曳調整主圖與右側面板寬度" class="hidden lg:flex w-2 cursor-col-resize flex-col items-center justify-center group shrink-0 select-none">
-      <div class="w-0.5 h-16 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
-      <span class="layout-edit-only mt-1 text-[9px] text-sky-300 font-mono leading-none">⇔</span>
-    </div>
-
-    <!-- ==================== 右側：籌碼面與基本面三率分析區 ==================== -->
-    <aside id="rightCardsAside" data-layout-zone="rightCards" data-layout-axis="y" class="desktop-viewport-lock w-full lg:flex-1 min-w-0 flex flex-col md:grid md:grid-cols-2 lg:flex lg:flex-col gap-2 lg:gap-0">
-
-      <!-- 3.1 三大法人買賣超 / 台股特別報價 / 我的關注 (可切換) -->
-      <div id="rightCard0" data-fs-card="rightCard0" data-layout-item="rightCard0" data-layout-grip-only="true" style="flex: 34 1 0%;" class="relative desktop-viewport-lock md:col-span-2 h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
-          <span data-layout-grip="rightCard0" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (報價/選股)</span>
-          <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
-            <span data-card-height-badge="rightCard0" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 34%</span>
-            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
-              <button type="button" onclick="adjustRightCardHeight('rightCard0', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
-              <button type="button" onclick="adjustRightCardHeight('rightCard0', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
-            </span>
-            <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
-              <button type="button" onclick="adjustCardFont('rightCard0', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
-              <button type="button" onclick="adjustCardFont('rightCard0', 0)" data-fs-badge="rightCard0" data-fs-badge-always="true" class="px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原字體 100%">100%</button>
-              <button type="button" onclick="adjustCardFont('rightCard0', 1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大字體">A+</button>
-            </span>
-          </div>
+    <!-- ==================== 卡片 1：三大法人 / XQ報價組合 / 國際報價 / 智慧選股 ==================== -->
+    <div id="rightCard0" data-fs-card="rightCard0" data-free-card="rightCard0" style="--cx: 67.1; --cy: 0; --cw: 32.9; --ch: 33.6; --cz: 2;" class="relative desktop-viewport-lock h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+      <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+        <span data-free-move="rightCard0" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(報價/選股)</span>
+        <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
+          <span data-card-size-badge="rightCard0" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×34%</span>
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+            <button type="button" onclick="nudgeFreeCardSize('rightCard0', -4, 0)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄寬度">寬-</button>
+            <button type="button" onclick="nudgeFreeCardSize('rightCard0', 4, 0)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬寬度">寬+</button>
+          </span>
+          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+            <button type="button" onclick="nudgeFreeCardSize('rightCard0', 0, -4)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="降低高度">高-</button>
+            <button type="button" onclick="nudgeFreeCardSize('rightCard0', 0, 4)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大高度">高+</button>
+          </span>
+          <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
+            <button type="button" onclick="adjustCardFont('rightCard0', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
+            <button type="button" onclick="adjustCardFont('rightCard0', 0)" data-fs-badge="rightCard0" data-fs-badge-always="true" class="px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="還原字體 100%">100%</button>
+            <button type="button" onclick="adjustCardFont('rightCard0', 1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大字體">A+</button>
+          </span>
         </div>
+      </div>
         <div class="flex flex-wrap items-center justify-between border-b border-terminal-border pb-1 mb-1.5 shrink-0 gap-1">
           <div class="flex items-center gap-1 min-w-0">
             <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
@@ -905,24 +942,21 @@
           <div id="screenerStatusBar" class="text-[10px] text-terminal-muted mb-1 flex flex-wrap items-center gap-1 shrink-0 leading-tight"></div>
           <div id="smartScreenerList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-terminal-border rounded-lg px-1.5 py-1 text-xs"></div>
         </div>
-        <div data-layout-exempt="true" data-card-resize="rightCard0" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
-      <!-- 右側卡片 1-2 分割拉桿 -->
-      <div id="rightSplitter0" data-layout-exempt="true" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center gap-1.5 group shrink-0 select-none">
-        <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
-        <span class="layout-edit-only text-[9px] text-sky-300 font-mono leading-none">⇕ 拖曳調高</span>
-      </div>
-
-      <!-- 3.2 信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
-      <div id="rightCard1" data-fs-card="rightCard1" data-layout-item="rightCard1" data-layout-grip-only="true" style="flex: 33 1 0%;" class="relative desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
-          <span data-layout-grip="rightCard1" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (信用/走勢)</span>
+      <!-- 卡片 2：信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
+      <div id="rightCard1" data-fs-card="rightCard1" data-free-card="rightCard1" style="--cx: 67.1; --cy: 34.4; --cw: 32.9; --ch: 32.4; --cz: 3;" class="relative desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+          <span data-free-move="rightCard1" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(信用/走勢)</span>
           <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
-            <span data-card-height-badge="rightCard1" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 33%</span>
+            <span data-card-size-badge="rightCard1" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×32%</span>
             <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
-              <button type="button" onclick="adjustRightCardHeight('rightCard1', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
-              <button type="button" onclick="adjustRightCardHeight('rightCard1', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard1', -4, 0)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄寬度">寬-</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard1', 4, 0)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬寬度">寬+</button>
+            </span>
+            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="nudgeFreeCardSize('rightCard1', 0, -4)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="降低高度">高-</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard1', 0, 4)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大高度">高+</button>
             </span>
             <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
               <button type="button" onclick="adjustCardFont('rightCard1', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
@@ -998,24 +1032,21 @@
             <span id="outerPctText" class="text-terminal-up font-semibold shrink-0">外 50.0%</span>
           </div>
         </div>
-        <div data-layout-exempt="true" data-card-resize="rightCard1" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
-      <!-- 右側卡片 2-3 分割拉桿 -->
-      <div id="rightSplitter1" data-layout-exempt="true" title="上下拖曳調整圖框高度" class="hidden lg:flex h-2 cursor-row-resize items-center justify-center gap-1.5 group shrink-0 select-none">
-        <div class="h-0.5 w-14 rounded-full bg-slate-700/80 group-hover:bg-terminal-accent transition-colors"></div>
-        <span class="layout-edit-only text-[9px] text-sky-300 font-mono leading-none">⇕ 拖曳調高</span>
-      </div>
-
-      <!-- 4. 基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
-      <div id="rightCard2" data-fs-card="rightCard2" data-layout-item="rightCard2" data-layout-grip-only="true" style="flex: 33 1 0%;" class="relative desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1.5">
-          <span data-layout-grip="rightCard2" title="按住滑鼠左鍵上下拖曳調整此卡片順序" class="flex-1 min-w-0 truncate cursor-grab select-none">⋮⋮ 拖曳卡片上下換位 (三率/明細)</span>
+      <!-- 卡片 3：基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
+      <div id="rightCard2" data-fs-card="rightCard2" data-free-card="rightCard2" style="--cx: 67.1; --cy: 67.6; --cw: 32.9; --ch: 32.4; --cz: 4;" class="relative desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
+        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+          <span data-free-move="rightCard2" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(三率/明細)</span>
           <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
-            <span data-card-height-badge="rightCard2" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">高 33%</span>
+            <span data-card-size-badge="rightCard2" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×32%</span>
             <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
-              <button type="button" onclick="adjustRightCardHeight('rightCard2', -5)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="減小卡片高度">高-</button>
-              <button type="button" onclick="adjustRightCardHeight('rightCard2', 5)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大卡片高度">高+</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard2', -4, 0)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="縮窄寬度">寬-</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard2', 4, 0)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加寬寬度">寬+</button>
+            </span>
+            <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden">
+              <button type="button" onclick="nudgeFreeCardSize('rightCard2', 0, -4)" class="px-1 py-0.5 text-sky-300 hover:bg-slate-800 cursor-pointer" title="降低高度">高-</button>
+              <button type="button" onclick="nudgeFreeCardSize('rightCard2', 0, 4)" class="px-1 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="加大高度">高+</button>
             </span>
             <span class="inline-flex items-center rounded border border-amber-500/40 bg-[#0b0e14]/90 overflow-hidden">
               <button type="button" onclick="adjustCardFont('rightCard2', -1)" class="px-1 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小字體">A-</button>
@@ -1085,10 +1116,11 @@
             <div id="rightTickTapeList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/30 px-2 py-0.5 text-[11px] font-mono tabular-nums"></div>
           </div>
         </div>
-        <div data-layout-exempt="true" data-card-resize="rightCard2" title="按住左鍵拖曳調整卡片圖框寬度與高度" class="card-resize-handle"></div>
       </div>
 
-    </aside>
+      <div id="snapGuideV" class="hidden snap-guide-v top-0 bottom-0 w-px"></div>
+      <div id="snapGuideH" class="hidden snap-guide-h left-0 right-0 h-px"></div>
+    </div>
   </main>
 
   <!-- RS-MACD 多空 1~74 標註圖示獨立啟閉與顏色設定視窗 -->
@@ -1455,30 +1487,32 @@
         } catch (_e) {}
         return {};
       })(),
-      // 圖框大小比例設定 (左右欄寬度、右側三卡片依 ID 高度權重、自訂尺寸、左側主圖與三副圖高度)
+      // 圖框大小比例與自由 2D 卡片位置/寬高設定
       layoutRatios: (() => {
+        const defRects = {
+          leftChartSection: { x: 0, y: 0, w: 66.5, h: 100, z: 1 },
+          rightCard0: { x: 67.1, y: 0, w: 32.9, h: 33.6, z: 2 },
+          rightCard1: { x: 67.1, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+          rightCard2: { x: 67.1, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+        };
         const def = {
           leftPct: 66.7,
           rightHeights: [34, 33, 33],
-          rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
           chartHeights: [0.50, 0.16, 0.17, 0.17],
           customCardSizes: {},
+          freeCardRects: JSON.parse(JSON.stringify(defRects)),
         };
         try {
           const saved = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
-          if (saved && typeof saved.leftPct === 'number' && Array.isArray(saved.rightHeights) && Array.isArray(saved.chartHeights)) {
-            const rw = (saved.rightCardWeights && typeof saved.rightCardWeights === 'object')
-              ? { ...def.rightCardWeights, ...saved.rightCardWeights }
-              : {
-                  rightCard0: saved.rightHeights[0] || 34,
-                  rightCard1: saved.rightHeights[1] || 33,
-                  rightCard2: saved.rightHeights[2] || 33,
-                };
+          if (saved && typeof saved === 'object') {
             return {
               ...def,
               ...saved,
-              rightCardWeights: rw,
+              chartHeights: Array.isArray(saved.chartHeights) ? saved.chartHeights : def.chartHeights,
               customCardSizes: (saved.customCardSizes && typeof saved.customCardSizes === 'object') ? saved.customCardSizes : {},
+              freeCardRects: (saved.freeCardRects && typeof saved.freeCardRects === 'object')
+                ? { ...defRects, ...saved.freeCardRects }
+                : JSON.parse(JSON.stringify(defRects)),
             };
           }
         } catch (_e) {}
@@ -1738,18 +1772,16 @@
       } catch (_e) {}
       try {
         const savedRatios = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
-        if (savedRatios && typeof savedRatios.leftPct === 'number' && Array.isArray(savedRatios.rightHeights) && Array.isArray(savedRatios.chartHeights)) {
-          const rw = (savedRatios.rightCardWeights && typeof savedRatios.rightCardWeights === 'object')
-            ? { rightCard0: 34, rightCard1: 33, rightCard2: 33, ...savedRatios.rightCardWeights }
-            : {
-                rightCard0: savedRatios.rightHeights[0] || 34,
-                rightCard1: savedRatios.rightHeights[1] || 33,
-                rightCard2: savedRatios.rightHeights[2] || 33,
-              };
+        if (savedRatios && typeof savedRatios === 'object') {
+          const curChartH = Array.isArray(savedRatios.chartHeights) ? savedRatios.chartHeights : [0.50, 0.16, 0.17, 0.17];
           state.layoutRatios = {
+            ...(state.layoutRatios || {}),
             ...savedRatios,
-            rightCardWeights: rw,
+            chartHeights: curChartH,
             customCardSizes: (savedRatios.customCardSizes && typeof savedRatios.customCardSizes === 'object') ? savedRatios.customCardSizes : {},
+            freeCardRects: (typeof normalizeFreeCardRects === 'function')
+              ? normalizeFreeCardRects(savedRatios.freeCardRects)
+              : (savedRatios.freeCardRects || state.layoutRatios?.freeCardRects),
           };
         }
       } catch (_e) {}
@@ -8951,8 +8983,20 @@
           localStorage.setItem('last_view_end_offset_v1', String(offset));
         } catch (_e) {}
       });
-      bindLayoutSplitters();
     }
+
+    const DEFAULT_FREE_CARD_RECTS = {
+      leftChartSection: { x: 0, y: 0, w: 66.5, h: 100, z: 1 },
+      rightCard0: { x: 67.1, y: 0, w: 32.9, h: 33.6, z: 2 },
+      rightCard1: { x: 67.1, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+      rightCard2: { x: 67.1, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+    };
+    const FREE_CARD_NAMES = {
+      leftChartSection: '主圖卡片',
+      rightCard0: '報價/選股卡',
+      rightCard1: '信用/走勢卡',
+      rightCard2: '三率/明細卡',
+    };
 
     let _resizeHudTimer = null;
     function showResizeHud(text) {
@@ -8970,75 +9014,59 @@
       _resizeHudTimer = setTimeout(() => hud.classList.add('hidden'), delayMs);
     }
 
-    function ensureRightCardWeights() {
+    function normalizeFreeCardRects(raw) {
+      const out = {};
+      Object.keys(DEFAULT_FREE_CARD_RECTS).forEach(id => {
+        const d = DEFAULT_FREE_CARD_RECTS[id];
+        const s = (raw && typeof raw === 'object' && raw[id] && typeof raw[id] === 'object') ? raw[id] : {};
+        const w = Math.max(14, Math.min(100, Number.isFinite(Number(s.w)) ? Number(s.w) : d.w));
+        const h = Math.max(14, Math.min(100, Number.isFinite(Number(s.h)) ? Number(s.h) : d.h));
+        const x = Math.max(0, Math.min(100 - w, Number.isFinite(Number(s.x)) ? Number(s.x) : d.x));
+        const y = Math.max(0, Math.min(100 - h, Number.isFinite(Number(s.y)) ? Number(s.y) : d.y));
+        const z = Math.max(1, Math.min(50, Math.round(Number.isFinite(Number(s.z)) ? Number(s.z) : d.z)));
+        out[id] = {
+          x: Number(x.toFixed(2)),
+          y: Number(y.toFixed(2)),
+          w: Number(w.toFixed(2)),
+          h: Number(h.toFixed(2)),
+          z,
+        };
+      });
+      return out;
+    }
+
+    function applyFreeCardRects() {
       if (!state.layoutRatios || typeof state.layoutRatios !== 'object') {
         state.layoutRatios = {
           leftPct: 66.7,
           rightHeights: [34, 33, 33],
-          rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
           chartHeights: [0.50, 0.16, 0.17, 0.17],
           customCardSizes: {},
+          freeCardRects: normalizeFreeCardRects(null),
         };
       }
-      if (!state.layoutRatios.rightCardWeights || typeof state.layoutRatios.rightCardWeights !== 'object') {
-        const rh = state.layoutRatios.rightHeights || [34, 33, 33];
-        const aside = document.getElementById('rightCardsAside');
-        const orderedIds = aside
-          ? Array.from(aside.children).filter(el => el.matches('[data-layout-item]')).map(el => el.id)
-          : ['rightCard0', 'rightCard1', 'rightCard2'];
-        const rw = { rightCard0: 34, rightCard1: 33, rightCard2: 33 };
-        orderedIds.forEach((cid, i) => {
-          if (cid && Number.isFinite(Number(rh[i])) && Number(rh[i]) > 0) rw[cid] = Number(rh[i]);
-        });
-        state.layoutRatios.rightCardWeights = rw;
-      }
-      ['rightCard0', 'rightCard1', 'rightCard2'].forEach(cid => {
-        const v = Number(state.layoutRatios.rightCardWeights[cid]);
-        if (!Number.isFinite(v) || v < 12) state.layoutRatios.rightCardWeights[cid] = 33.3;
-      });
-      if (!state.layoutRatios.customCardSizes || typeof state.layoutRatios.customCardSizes !== 'object') {
-        state.layoutRatios.customCardSizes = {};
-      }
-      return state.layoutRatios.rightCardWeights;
-    }
-
-    function applyLayoutRatios() {
-      const leftEl = document.getElementById('leftChartSection');
-      const aside = document.getElementById('rightCardsAside');
-      const orderedCards = aside
-        ? Array.from(aside.children).filter(el => el.matches('[data-layout-item]'))
-        : [document.getElementById('rightCard0'), document.getElementById('rightCard1'), document.getElementById('rightCard2')].filter(Boolean);
-      const isSideBySide = window.innerWidth >= 1024;
-      const isFineDesktop = window.innerWidth >= 1280 && window.innerHeight >= 760 && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-      const leftPct = Math.max(35, Math.min(82, Number(state.layoutRatios?.leftPct) || 66.7));
-      state.layoutRatios.leftPct = leftPct;
-      if (leftEl) {
-        leftEl.style.flex = isSideBySide ? `0 0 ${leftPct}%` : '1 1 auto';
-      }
-      const leftBadge = document.getElementById('leftCardWidthBadge');
-      if (leftBadge) leftBadge.textContent = `寬 ${Math.round(leftPct)}%`;
-
-      const rw = ensureRightCardWeights();
-      const rawWeights = orderedCards.map(c => Number(rw[c.id]) || 33.3);
-      const totalW = rawWeights.reduce((a, b) => a + b, 0) || 100;
-      const normPcts = rawWeights.map(w => Number(((w / totalW) * 100).toFixed(2)));
-      state.layoutRatios.rightHeights = normPcts;
-
+      state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+      const rects = state.layoutRatios.freeCardRects;
+      const isDesktopFree = window.innerWidth >= 1024;
       const customSizes = state.layoutRatios.customCardSizes || {};
-      orderedCards.forEach((card, idx) => {
+
+      Object.keys(rects).forEach(cardId => {
+        const card = document.getElementById(cardId);
         if (!card) return;
-        const pct = normPcts[idx] ?? 33;
-        if (isFineDesktop) {
-          card.style.flex = `${pct} 1 0%`;
-          card.style.height = '';
-        } else {
-          card.style.flex = '0 0 auto';
-          const customH = Number(customSizes?.[card.id]?.heightPx);
+        const r = rects[cardId];
+        card.style.setProperty('--cx', String(r.x));
+        card.style.setProperty('--cy', String(r.y));
+        card.style.setProperty('--cw', String(r.w));
+        card.style.setProperty('--ch', String(r.h));
+        card.style.setProperty('--cz', String(r.z));
+        if (!isDesktopFree) {
+          const customH = Number(customSizes?.[cardId]?.heightPx);
           card.style.height = (Number.isFinite(customH) && customH >= 150) ? `${Math.round(customH)}px` : '';
+        } else {
+          card.style.height = '';
         }
-        document.querySelectorAll(`[data-card-height-badge="${card.id}"]`).forEach(el => {
-          el.textContent = `高 ${Math.round(pct)}%`;
+        document.querySelectorAll(`[data-card-size-badge="${cardId}"]`).forEach(el => {
+          el.textContent = `${Math.round(r.w)}%×${Math.round(r.h)}%`;
         });
       });
 
@@ -9058,124 +9086,106 @@
       }
     }
 
-    function bindLayoutSplitters() {
-      const mainGrid = document.getElementById('dashboardMainGrid');
-      const vSplit = document.getElementById('mainVSplitter');
-      const aside = document.getElementById('rightCardsAside');
-      const rSplit0 = document.getElementById('rightSplitter0');
-      const rSplit1 = document.getElementById('rightSplitter1');
+    function applyLayoutRatios() {
+      applyFreeCardRects();
+    }
 
-      let dragMode = null; // 'h' | 'r0' | 'r1'
-
-      if (vSplit) {
-        vSplit.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          dragMode = 'h';
-          document.body.style.cursor = 'col-resize';
-        });
-      }
-      if (rSplit0) {
-        rSplit0.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          dragMode = 'r0';
-          document.body.style.cursor = 'row-resize';
-        });
-      }
-      if (rSplit1) {
-        rSplit1.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          dragMode = 'r1';
-          document.body.style.cursor = 'row-resize';
-        });
-      }
-
-      window.addEventListener('mousemove', (e) => {
-        if (!dragMode) return;
-        if (dragMode === 'h' && mainGrid) {
-          const rect = mainGrid.getBoundingClientRect();
-          const pct = ((e.clientX - rect.left) / rect.width) * 100;
-          state.layoutRatios.leftPct = Math.max(35, Math.min(82, Number(pct.toFixed(2))));
-          applyLayoutRatios();
-          renderAllCharts();
-          showResizeHud(`主圖寬度 ${Math.round(state.layoutRatios.leftPct)}% ｜ 右欄 ${Math.round(100 - state.layoutRatios.leftPct)}%`);
-        } else if ((dragMode === 'r0' || dragMode === 'r1') && aside) {
-          const rect = aside.getBoundingClientRect();
-          const relPct = ((e.clientY - rect.top) / rect.height) * 100;
-          const rw = ensureRightCardWeights();
-          const orderedCards = Array.from(aside.children).filter(el => el.matches('[data-layout-item]'));
-          if (orderedCards.length === 3) {
-            const c0 = orderedCards[0].id, c1 = orderedCards[1].id, c2 = orderedCards[2].id;
-            const totalW = (rw[c0] + rw[c1] + rw[c2]) || 100;
-            const minW = totalW * 0.15;
-            if (dragMode === 'r0') {
-              const pair = rw[c0] + rw[c1];
-              const next0 = Math.max(minW, Math.min(pair - minW, (relPct / 100) * totalW));
-              rw[c0] = Number(next0.toFixed(2));
-              rw[c1] = Number((pair - next0).toFixed(2));
-              showResizeHud(`上方卡片 ${Math.round((rw[c0] / totalW) * 100)}% ｜ 中間卡片 ${Math.round((rw[c1] / totalW) * 100)}%`);
-            } else {
-              const pair = rw[c1] + rw[c2];
-              const targetTop1 = (relPct / 100) * totalW - rw[c0];
-              const next1 = Math.max(minW, Math.min(pair - minW, targetTop1));
-              rw[c1] = Number(next1.toFixed(2));
-              rw[c2] = Number((pair - next1).toFixed(2));
-              showResizeHud(`中間卡片 ${Math.round((rw[c1] / totalW) * 100)}% ｜ 下方卡片 ${Math.round((rw[c2] / totalW) * 100)}%`);
-            }
-          }
-          applyLayoutRatios();
-          renderInstitutionalChart();
-          renderMarginChart();
-          renderProfitabilityChart();
-          renderRightIntradayChart();
-        }
+    function bringFreeCardToFront(cardId) {
+      const rects = state.layoutRatios?.freeCardRects;
+      if (!rects || !rects[cardId]) return;
+      const ids = Object.keys(rects).sort((a, b) => (rects[a].z || 1) - (rects[b].z || 1));
+      let z = 1;
+      ids.forEach(id => {
+        if (id !== cardId) rects[id].z = z++;
       });
-
-      window.addEventListener('mouseup', () => {
-        if (dragMode) {
-          dragMode = null;
-          document.body.style.cursor = '';
-          hideResizeHud(650);
-          localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
-          renderAllCharts();
-        }
+      rects[cardId].z = z;
+      Object.keys(rects).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.setProperty('--cz', String(rects[id].z));
       });
     }
 
-    function adjustLeftPanelWidth(deltaPct) {
-      const cur = Number(state.layoutRatios?.leftPct) || 66.7;
-      const next = Math.max(35, Math.min(82, Number((cur + deltaPct).toFixed(1))));
-      state.layoutRatios.leftPct = next;
-      applyLayoutRatios();
-      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
-      requestAnimationFrame(() => renderAllCharts());
-      showResizeHud(`主圖寬度 ${Math.round(next)}% ｜ 右欄 ${Math.round(100 - next)}%`);
-      hideResizeHud(1100);
+    function computeFreeSnap(val, targets, tol = 1.0) {
+      let best = val;
+      let bestDist = tol;
+      let snappedAt = null;
+      for (const t of targets) {
+        const d = Math.abs(val - t);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = t;
+          snappedAt = t;
+        }
+      }
+      return { val: Number(best.toFixed(2)), guide: snappedAt };
     }
 
-    function adjustRightCardHeight(cardId, deltaPct) {
-      const rw = ensureRightCardWeights();
-      const ids = ['rightCard0', 'rightCard1', 'rightCard2'];
-      if (!ids.includes(cardId)) return;
-      const total = ids.reduce((s, id) => s + (Number(rw[id]) || 33.3), 0) || 100;
-      const curPct = ((Number(rw[cardId]) || 33.3) / total) * 100;
-      const nextPct = Math.max(16, Math.min(68, curPct + deltaPct));
-      const others = ids.filter(id => id !== cardId);
-      const oldOtherTotal = others.reduce((s, id) => s + (Number(rw[id]) || 33.3), 0) || 1;
-      const newOtherPctTotal = 100 - nextPct;
+    function showSnapGuides(gx, gy) {
+      const sv = document.getElementById('snapGuideV');
+      const sh = document.getElementById('snapGuideH');
+      if (sv) {
+        if (gx !== null && gx !== undefined) {
+          sv.style.left = `${gx}%`;
+          sv.classList.remove('hidden');
+        } else {
+          sv.classList.add('hidden');
+        }
+      }
+      if (sh) {
+        if (gy !== null && gy !== undefined) {
+          sh.style.top = `${gy}%`;
+          sh.classList.remove('hidden');
+        } else {
+          sh.classList.add('hidden');
+        }
+      }
+    }
 
-      rw[cardId] = Number(nextPct.toFixed(2));
-      others.forEach(id => {
-        const share = ((Number(rw[id]) || 33.3) / oldOtherTotal) * newOtherPctTotal;
-        rw[id] = Number(Math.max(14, share).toFixed(2));
-      });
-      const normSum = ids.reduce((s, id) => s + rw[id], 0) || 100;
-      ids.forEach(id => { rw[id] = Number(((rw[id] / normSum) * 100).toFixed(2)); });
-
-      applyLayoutRatios();
+    function nudgeFreeCardSize(cardId, dw, dh) {
+      state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+      const r = state.layoutRatios.freeCardRects[cardId];
+      if (!r) return;
+      const nextW = Math.max(14, Math.min(100, Number((r.w + dw).toFixed(2))));
+      const nextH = Math.max(14, Math.min(100, Number((r.h + dh).toFixed(2))));
+      r.w = nextW;
+      r.h = nextH;
+      r.x = Number(Math.max(0, Math.min(100 - nextW, r.x)).toFixed(2));
+      r.y = Number(Math.max(0, Math.min(100 - nextH, r.y)).toFixed(2));
+      bringFreeCardToFront(cardId);
+      applyFreeCardRects();
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       requestAnimationFrame(() => renderAllCharts());
-      showResizeHud(`已調整卡片高度比例：${Math.round(rw[cardId])}%`);
-      hideResizeHud(1100);
+      showResizeHud(`${FREE_CARD_NAMES[cardId] || cardId} · ${Math.round(r.w)}% × ${Math.round(r.h)}%`);
+      hideResizeHud(1000);
+    }
+
+    function applyFreeCardPreset(presetName) {
+      let rects;
+      if (presetName === 'grid2x2') {
+        rects = {
+          leftChartSection: { x: 0, y: 0, w: 49.7, h: 49.4, z: 1 },
+          rightCard0: { x: 50.3, y: 0, w: 49.7, h: 49.4, z: 2 },
+          rightCard1: { x: 0, y: 50.6, w: 49.7, h: 49.4, z: 3 },
+          rightCard2: { x: 50.3, y: 50.6, w: 49.7, h: 49.4, z: 4 },
+        };
+      } else if (presetName === 'swapLR') {
+        rects = {
+          leftChartSection: { x: 33.5, y: 0, w: 66.5, h: 100, z: 1 },
+          rightCard0: { x: 0, y: 0, w: 32.9, h: 33.6, z: 2 },
+          rightCard1: { x: 0, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+          rightCard2: { x: 0, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+        };
+      } else {
+        rects = normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS);
+      }
+      state.layoutRatios.freeCardRects = normalizeFreeCardRects(rects);
+      applyFreeCardRects();
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      requestAnimationFrame(() => renderAllCharts());
+      if (typeof showActionToast === 'function') {
+        const labels = { default: '經典雙欄版面', grid2x2: '2×2 四格均分版面', swapLR: '左右對調版面' };
+        showActionToast(`已套用「${labels[presetName] || '自訂排版'}」`);
+      }
     }
 
     function adjustHeaderMetricsWidth(deltaPx) {
@@ -9191,7 +9201,7 @@
         showResizeHud(`報價卡寬度：${nextW}px`);
         hideResizeHud(1100);
       }
-      applyLayoutRatios();
+      applyFreeCardRects();
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       requestAnimationFrame(() => renderAllCharts());
     }
@@ -9200,122 +9210,294 @@
       state.layoutRatios = {
         leftPct: 66.7,
         rightHeights: [34, 33, 33],
-        rightCardWeights: { rightCard0: 34, rightCard1: 33, rightCard2: 33 },
         chartHeights: [0.50, 0.16, 0.17, 0.17],
         customCardSizes: {},
+        freeCardRects: normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS),
       };
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       state.cardFontScales = {};
       localStorage.setItem('dashboard_card_font_scales_v1', '{}');
       applyAllCardFontScales();
-      applyLayoutRatios();
+      applyFreeCardRects();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
-        showActionToast('已還原所有卡片圖框大小與字體大小預設值');
+        showActionToast('已還原所有卡片預設位置、圖框大小與字體大小');
       }
     }
 
-    let _cardResizeHandlesInited = false;
-    function initCardFrameResizeHandles() {
-      if (_cardResizeHandlesInited) return;
-      _cardResizeHandlesInited = true;
+    let _freeCardWorkspaceInited = false;
+    let _activeFreeOp = null;
 
-      let resizeSession = null;
+    function cleanupActiveFreeCardOp() {
+      if (!_activeFreeOp) return;
+      if (_activeFreeOp.cardEl) _activeFreeOp.cardEl.classList.remove('free-card-active');
+      document.body.classList.remove('layout-is-dragging');
+      showSnapGuides(null, null);
+      hideResizeHud(500);
+      _activeFreeOp = null;
+    }
+
+    function initFreeCardWorkspace() {
+      if (_freeCardWorkspaceInited) return;
+      _freeCardWorkspaceInited = true;
+
+      // 自動為四張自由卡片注入 8 方向縮放邊角握把 (上/下/左/右/四角)
+      const dirs = [
+        ['n', 'edge', '拖曳上方邊框調整高度'],
+        ['s', 'edge', '拖曳下方邊框調整高度'],
+        ['w', 'edge', '拖曳左側邊框調整寬度'],
+        ['e', 'edge', '拖曳右側邊框調整寬度'],
+        ['nw', 'corner', '拖曳左上角調整寬與高'],
+        ['ne', 'corner', '拖曳右上角調整寬與高'],
+        ['sw', 'corner', '拖曳左下角調整寬與高'],
+        ['se', 'corner', '拖曳右下角調整寬與高'],
+      ];
+      document.querySelectorAll('[data-free-card]').forEach(cardEl => {
+        dirs.forEach(([dir, kind, title]) => {
+          if (cardEl.querySelector(`[data-free-resize="${dir}"]`)) return;
+          const h = document.createElement('div');
+          h.className = kind === 'edge' ? 'free-resize-edge' : 'free-resize-corner';
+          h.dataset.freeResize = dir;
+          h.setAttribute('data-layout-exempt', 'true');
+          h.title = title;
+          cardEl.appendChild(h);
+        });
+      });
+
+      // 解鎖模式下阻止卡片內部 canvas 觸發 K 線平移／畫線
+      document.addEventListener('mousedown', (e) => {
+        if (!state.layoutEditMode || e.button !== 0) return;
+        if (e.target.closest('[data-layout-exempt]')) return;
+        const cardEl = e.target.closest('[data-free-card]');
+        if (cardEl && !e.target.closest('[data-layout-item]')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      let chartRafPending = false;
+      const scheduleChartsRedraw = () => {
+        if (chartRafPending) return;
+        chartRafPending = true;
+        requestAnimationFrame(() => {
+          chartRafPending = false;
+          renderAllCharts();
+        });
+      };
+
       document.addEventListener('pointerdown', (e) => {
         if (!state.layoutEditMode || e.button !== 0) return;
-        const handle = e.target.closest('[data-card-resize]');
-        if (!handle) return;
-        const targetCard = handle.dataset.cardResize;
-        if (!targetCard) return;
 
+        // 1) 四邊／四角 8 方向獨立縮放
+        const resizeEl = e.target.closest('[data-free-resize]');
+        if (resizeEl) {
+          const cardEl = resizeEl.closest('[data-free-card]');
+          const stageEl = document.getElementById('freeCardStage');
+          if (!cardEl || !stageEl) return;
+          const cardId = cardEl.dataset.freeCard;
+          state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+          const origRect = { ...state.layoutRatios.freeCardRects[cardId] };
+          const sr = stageEl.getBoundingClientRect();
+          if (sr.width < 100 || sr.height < 100) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+          bringFreeCardToFront(cardId);
+          cardEl.classList.add('free-card-active');
+          document.body.classList.add('layout-is-dragging');
+          _activeFreeOp = {
+            mode: 'resize',
+            dir: resizeEl.dataset.freeResize,
+            cardId,
+            cardEl,
+            startX: e.clientX,
+            startY: e.clientY,
+            stageW: sr.width,
+            stageH: sr.height,
+            orig: origRect,
+            started: true,
+          };
+          return;
+        }
+
+        // 2) 上方報價卡寬度握把
+        const hmHandle = e.target.closest('[data-card-resize="headerMetricsCard"]');
+        if (hmHandle) {
+          const hmCard = document.getElementById('headerMetricsCard');
+          if (!hmCard) return;
+          e.preventDefault();
+          e.stopPropagation();
+          document.body.classList.add('layout-is-dragging');
+          _activeFreeOp = {
+            mode: 'hmResize',
+            cardEl: hmCard,
+            startX: e.clientX,
+            startHmW: hmCard.getBoundingClientRect().width,
+            started: true,
+          };
+          return;
+        }
+
+        // 3) 自由 2D 移動整張卡片（優先判斷 [data-free-move] 握把，其餘再套用 exempt 防誤觸過濾）
+        let moveCardId = null;
+        const moveEl = e.target.closest('[data-free-move]');
+        if (moveEl) {
+          moveCardId = moveEl.dataset.freeMove;
+        } else {
+          if (e.target.closest('[data-layout-exempt]')) return;
+          const freeCard = e.target.closest('[data-free-card]');
+          if (freeCard && !e.target.closest('[data-layout-item]')) {
+            moveCardId = freeCard.dataset.freeCard;
+          }
+        }
+        if (!moveCardId) return;
+
+        const cardEl = document.getElementById(moveCardId);
+        const stageEl = document.getElementById('freeCardStage');
+        if (!cardEl || !stageEl || window.innerWidth < 1024) return;
+        const sr = stageEl.getBoundingClientRect();
+        if (sr.width < 100 || sr.height < 100) return;
+
+        state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+        const origRect = { ...state.layoutRatios.freeCardRects[moveCardId] };
         e.preventDefault();
         e.stopPropagation();
-
-        const mainGrid = document.getElementById('dashboardMainGrid');
-        const aside = document.getElementById('rightCardsAside');
-        const hmCard = document.getElementById('headerMetricsCard');
-        const cardEl = document.getElementById(targetCard);
-        const rw = ensureRightCardWeights();
-
-        document.body.classList.add('layout-is-dragging');
-        resizeSession = {
-          targetCard,
+        _activeFreeOp = {
+          mode: 'move',
+          cardId: moveCardId,
+          cardEl,
           startX: e.clientX,
           startY: e.clientY,
-          gridW: mainGrid ? Math.max(320, mainGrid.getBoundingClientRect().width) : 1200,
-          asideH: aside ? Math.max(240, aside.getBoundingClientRect().height) : 700,
-          startLeftPct: Number(state.layoutRatios?.leftPct) || 66.7,
-          startHmW: hmCard ? hmCard.getBoundingClientRect().width : 540,
-          startCardH: cardEl ? cardEl.getBoundingClientRect().height : 300,
-          startWeights: { ...rw },
+          stageW: sr.width,
+          stageH: sr.height,
+          orig: origRect,
+          started: false,
         };
       }, true);
 
       window.addEventListener('pointermove', (e) => {
-        if (!resizeSession) return;
-        const { targetCard, startX, startY, gridW, asideH, startLeftPct, startHmW, startCardH, startWeights } = resizeSession;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
+        const op = _activeFreeOp;
+        if (!op) return;
+        const dx = e.clientX - op.startX;
+        const dy = e.clientY - op.startY;
 
-        if (targetCard === 'leftChartSection') {
-          const nextPct = Math.max(35, Math.min(82, Number((startLeftPct + (dx / gridW) * 100).toFixed(2))));
-          state.layoutRatios.leftPct = nextPct;
-          applyLayoutRatios();
-          renderAllCharts();
-          showResizeHud(`主圖寬度 ${Math.round(nextPct)}% ｜ 右欄 ${Math.round(100 - nextPct)}%`);
-        } else if (targetCard === 'headerMetricsCard') {
-          const nextW = Math.max(360, Math.min(1200, Math.round(startHmW + dx)));
+        if (op.mode === 'hmResize') {
+          const nextW = Math.max(360, Math.min(1200, Math.round(op.startHmW + dx)));
           state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
           state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
-          applyLayoutRatios();
+          applyFreeCardRects();
           showResizeHud(`報價卡寬度：${nextW}px`);
-        } else if (['rightCard0', 'rightCard1', 'rightCard2'].includes(targetCard)) {
-          if (Math.abs(dx) >= 4) {
-            const nextLeft = Math.max(35, Math.min(82, Number((startLeftPct - (dx / gridW) * 100).toFixed(2))));
-            state.layoutRatios.leftPct = nextLeft;
+          return;
+        }
+
+        if (!op.started) {
+          if (Math.hypot(dx, dy) < 4) return;
+          op.started = true;
+          bringFreeCardToFront(op.cardId);
+          op.cardEl.classList.add('free-card-active');
+          document.body.classList.add('layout-is-dragging');
+        }
+
+        const rects = state.layoutRatios.freeCardRects;
+        const otherIds = Object.keys(rects).filter(id => id !== op.cardId);
+        const xTargets = [0, 100];
+        const yTargets = [0, 100];
+        otherIds.forEach(oid => {
+          const o = rects[oid];
+          xTargets.push(o.x, Number((o.x + o.w).toFixed(2)), Number((o.x + o.w + 0.6).toFixed(2)));
+          yTargets.push(o.y, Number((o.y + o.h).toFixed(2)), Number((o.y + o.h + 0.8).toFixed(2)));
+        });
+
+        const dxPct = (dx / op.stageW) * 100;
+        const dyPct = (dy / op.stageH) * 100;
+        let gx = null, gy = null;
+
+        if (op.mode === 'move') {
+          let nx = Math.max(0, Math.min(100 - op.orig.w, op.orig.x + dxPct));
+          let ny = Math.max(0, Math.min(100 - op.orig.h, op.orig.y + dyPct));
+          const sxL = computeFreeSnap(nx, xTargets, 0.9);
+          const sxR = computeFreeSnap(nx + op.orig.w, xTargets, 0.9);
+          if (sxL.guide !== null) {
+            nx = Math.max(0, Math.min(100 - op.orig.w, sxL.val));
+            gx = sxL.guide;
+          } else if (sxR.guide !== null) {
+            nx = Math.max(0, Math.min(100 - op.orig.w, sxR.val - op.orig.w));
+            gx = sxR.guide;
           }
-          const isFineDesktop = window.innerWidth >= 1280 && window.innerHeight >= 760 && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-          if (isFineDesktop) {
-            const rw = ensureRightCardWeights();
-            const ids = ['rightCard0', 'rightCard1', 'rightCard2'];
-            const baseSum = ids.reduce((s, id) => s + (startWeights[id] || 33.3), 0) || 100;
-            const startCardPct = ((startWeights[targetCard] || 33.3) / baseSum) * 100;
-            const nextCardPct = Math.max(16, Math.min(68, startCardPct + (dy / asideH) * 100));
-            const others = ids.filter(id => id !== targetCard);
-            const oldOtherSum = others.reduce((s, id) => s + (startWeights[id] || 33.3), 0) || 1;
-            const remPct = 100 - nextCardPct;
-            rw[targetCard] = Number(nextCardPct.toFixed(2));
-            others.forEach(id => {
-              rw[id] = Number(Math.max(14, ((startWeights[id] || 33.3) / oldOtherSum) * remPct).toFixed(2));
-            });
-            const norm = ids.reduce((s, id) => s + rw[id], 0) || 100;
-            ids.forEach(id => { rw[id] = Number(((rw[id] / norm) * 100).toFixed(2)); });
-            showResizeHud(`主圖 ${Math.round(state.layoutRatios.leftPct)}% ｜ 卡片高 ${Math.round(rw[targetCard])}%`);
-          } else {
-            const nextH = Math.max(170, Math.min(760, Math.round(startCardH + dy)));
-            state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
-            state.layoutRatios.customCardSizes[targetCard] = { heightPx: nextH };
-            showResizeHud(`卡片高度：${nextH}px`);
+          const syT = computeFreeSnap(ny, yTargets, 0.9);
+          const syB = computeFreeSnap(ny + op.orig.h, yTargets, 0.9);
+          if (syT.guide !== null) {
+            ny = Math.max(0, Math.min(100 - op.orig.h, syT.val));
+            gy = syT.guide;
+          } else if (syB.guide !== null) {
+            ny = Math.max(0, Math.min(100 - op.orig.h, syB.val - op.orig.h));
+            gy = syB.guide;
           }
-          applyLayoutRatios();
-          renderInstitutionalChart();
-          renderMarginChart();
-          renderProfitabilityChart();
-          renderRightIntradayChart();
+          rects[op.cardId].x = Number(nx.toFixed(2));
+          rects[op.cardId].y = Number(ny.toFixed(2));
+          showSnapGuides(gx, gy);
+          applyFreeCardRects();
+          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 位置 (${Math.round(rects[op.cardId].x)}%, ${Math.round(rects[op.cardId].y)}%)`);
+          return;
+        }
+
+        if (op.mode === 'resize') {
+          const minSize = 14;
+          const origRight = op.orig.x + op.orig.w;
+          const origBottom = op.orig.y + op.orig.h;
+          let nx = op.orig.x, ny = op.orig.y, nw = op.orig.w, nh = op.orig.h;
+
+          if (op.dir.includes('e')) {
+            let right = Math.max(nx + minSize, Math.min(100, origRight + dxPct));
+            const sR = computeFreeSnap(right, xTargets, 0.9);
+            if (sR.guide !== null && sR.val - nx >= minSize) { right = sR.val; gx = sR.guide; }
+            nw = right - nx;
+          }
+          if (op.dir.includes('w')) {
+            let left = Math.max(0, Math.min(origRight - minSize, op.orig.x + dxPct));
+            const sL = computeFreeSnap(left, xTargets, 0.9);
+            if (sL.guide !== null && origRight - sL.val >= minSize) { left = sL.val; gx = sL.guide; }
+            nx = left;
+            nw = origRight - left;
+          }
+          if (op.dir.includes('s')) {
+            let bottom = Math.max(ny + minSize, Math.min(100, origBottom + dyPct));
+            const sB = computeFreeSnap(bottom, yTargets, 0.9);
+            if (sB.guide !== null && sB.val - ny >= minSize) { bottom = sB.val; gy = sB.guide; }
+            nh = bottom - ny;
+          }
+          if (op.dir.includes('n')) {
+            let top = Math.max(0, Math.min(origBottom - minSize, op.orig.y + dyPct));
+            const sT = computeFreeSnap(top, yTargets, 0.9);
+            if (sT.guide !== null && origBottom - sT.val >= minSize) { top = sT.val; gy = sT.guide; }
+            ny = top;
+            nh = origBottom - top;
+          }
+
+          rects[op.cardId].x = Number(nx.toFixed(2));
+          rects[op.cardId].y = Number(ny.toFixed(2));
+          rects[op.cardId].w = Number(nw.toFixed(2));
+          rects[op.cardId].h = Number(nh.toFixed(2));
+          showSnapGuides(gx, gy);
+          applyFreeCardRects();
+          scheduleChartsRedraw();
+          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 大小 ${Math.round(nw)}% × ${Math.round(nh)}%`);
         }
       });
 
-      const finishCardResize = () => {
-        if (!resizeSession) return;
-        resizeSession = null;
-        document.body.classList.remove('layout-is-dragging');
-        localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
-        hideResizeHud(700);
-        requestAnimationFrame(() => renderAllCharts());
+      const finishFreeOp = () => {
+        const op = _activeFreeOp;
+        if (!op) return;
+        const hadChanges = op.started;
+        cleanupActiveFreeCardOp();
+        if (hadChanges) {
+          localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+          requestAnimationFrame(() => renderAllCharts());
+        }
       };
 
-      window.addEventListener('pointerup', finishCardResize);
-      window.addEventListener('pointercancel', finishCardResize);
+      window.addEventListener('pointerup', finishFreeOp);
+      window.addEventListener('pointercancel', cleanupActiveFreeCardOp);
     }
 
     // ==================== 元件自由左鍵拖曳換位與位置鎖定開關 ====================
@@ -9386,12 +9568,13 @@
         if (typeof closeStockContextMenu === 'function') closeStockContextMenu();
       } else {
         cleanupActiveWidgetDrag();
+        cleanupActiveFreeCardOp();
       }
       updateLayoutLockUI();
-      applyLayoutRatios();
+      applyFreeCardRects();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
-        showActionToast(next ? '已開啟調整模式：按住左鍵拖曳虛線元件可移動位置' : '版面位置已鎖定，恢復正常操作');
+        showActionToast(next ? '已開啟自由調整：左鍵拖曳任一卡片移動位置、四邊角獨立縮放，或拖曳選單換順序' : '版面位置與圖框已鎖定，恢復正常操作');
       }
     }
 
@@ -9417,16 +9600,6 @@
           finalIds.push(id);
         }
       });
-
-      if (zoneName === 'rightCards') {
-        const sp0 = document.getElementById('rightSplitter0');
-        const sp1 = document.getElementById('rightSplitter1');
-        const cards = finalIds.map(id => byId.get(id)).filter(Boolean);
-        const seq = [cards[0], sp0, cards[1], sp1, cards[2]].filter(Boolean);
-        seq.forEach(node => zoneEl.appendChild(node));
-        applyLayoutRatios();
-        return;
-      }
 
       const leadingNonItems = allChildren.filter(el => !el.matches('[data-layout-item]') && !el.hasAttribute('data-layout-exempt'));
       const trailingExempt = allChildren.filter(el => !el.matches('[data-layout-item]') && el.hasAttribute('data-layout-exempt'));
@@ -9455,10 +9628,14 @@
         const z = zoneEl.dataset.layoutZone;
         if (DEFAULT_WIDGET_LAYOUT_ORDERS[z]) applyZoneOrder(zoneEl, DEFAULT_WIDGET_LAYOUT_ORDERS[z]);
       });
-      applyLayoutRatios();
+      if (state.layoutRatios) {
+        state.layoutRatios.freeCardRects = normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS);
+        localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      }
+      applyFreeCardRects();
       requestAnimationFrame(() => renderAllCharts());
       if (typeof showActionToast === 'function') {
-        showActionToast('已還原所有下拉選單、輸入框、資料顯示與卡片預設位置');
+        showActionToast('已還原所有元件與卡片預設位置');
       }
     }
 
@@ -9470,7 +9647,7 @@
       document.addEventListener('click', (e) => {
         if (!state.layoutEditMode) return;
         if (e.target.closest('[data-layout-exempt]')) return;
-        if (e.target.closest('[data-layout-item]') || e.target.closest('[data-layout-grip]')) {
+        if (e.target.closest('[data-layout-item]') || e.target.closest('[data-layout-grip]') || e.target.closest('[data-free-card]') || e.target.closest('[data-free-move]')) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -10111,8 +10288,8 @@
       applyAllWidgetLayoutOrders();
       updateLayoutLockUI();
       initWidgetLayoutDragSystem();
-      initCardFrameResizeHandles();
-      applyLayoutRatios();
+      initFreeCardWorkspace();
+      applyFreeCardRects();
       renderMAControlsUI();
       renderSubSlotsUI();
       renderTimeframeConfigUI();
