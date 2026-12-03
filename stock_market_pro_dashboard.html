@@ -1167,8 +1167,8 @@
         </div>
       </div>
 
-      <div id="snapGuideV" class="hidden snap-guide-v top-0 bottom-0 w-px"></div>
-      <div id="snapGuideH" class="hidden snap-guide-h left-0 right-0 h-px"></div>
+      <div id="snapGuideV" class="hidden snap-guide-v top-0 bottom-0 w-[2px]"></div>
+      <div id="snapGuideH" class="hidden snap-guide-h left-0 right-0 h-[2px]"></div>
     </div>
   </main>
 
@@ -9271,7 +9271,14 @@
       });
     }
 
-    function computeFreeSnap(val, targets, tol = 1.0) {
+    const FREE_GAP_X = 0.6;
+    const FREE_GAP_Y = 0.8;
+    const FREE_DOCK_TOL_X = 2.0;
+    const FREE_DOCK_TOL_Y = 2.4;
+    const FREE_SNAP_TOL_X = 2.6;
+    const FREE_SNAP_TOL_Y = 3.2;
+
+    function computeFreeSnap(val, targets, tol = FREE_SNAP_TOL_X) {
       let best = val;
       let bestDist = tol;
       let snappedAt = null;
@@ -9283,7 +9290,7 @@
           snappedAt = t;
         }
       }
-      return { val: Number(best.toFixed(2)), guide: snappedAt };
+      return { val: Number(best.toFixed(2)), guide: snappedAt, dist: bestDist };
     }
 
     function showSnapGuides(gx, gy) {
@@ -9470,7 +9477,37 @@
           if (!cardEl || !stageEl || window.innerWidth < 1024) return;
           const cardId = cardEl.dataset.freeCard;
           state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
-          const origRect = { ...state.layoutRatios.freeCardRects[cardId] };
+          const allRects = state.layoutRatios.freeCardRects;
+          const origAll = {};
+          Object.keys(allRects).forEach(k => { origAll[k] = { ...allRects[k] }; });
+          const origRect = { ...origAll[cardId] };
+          const dir = resizeEl.dataset.freeResize;
+          const origRight = origRect.x + origRect.w;
+          const origBottom = origRect.y + origRect.h;
+          const coupledX = [];
+          const coupledY = [];
+          Object.keys(origAll).forEach(oid => {
+            if (oid === cardId) return;
+            const o = origAll[oid];
+            const oRight = o.x + o.w;
+            const oBottom = o.y + o.h;
+            const overlapY = Math.min(oBottom, origBottom) - Math.max(o.y, origRect.y);
+            const overlapX = Math.min(oRight, origRight) - Math.max(o.x, origRect.x);
+            if (overlapY >= 3) {
+              if (dir.includes('e') && (Math.abs(o.x - (origRight + FREE_GAP_X)) <= FREE_DOCK_TOL_X || Math.abs(o.x - origRight) <= FREE_DOCK_TOL_X)) {
+                coupledX.push({ id: oid, origRight: oRight, origLeft: o.x });
+              } else if (dir.includes('w') && (Math.abs(oRight - (origRect.x - FREE_GAP_X)) <= FREE_DOCK_TOL_X || Math.abs(oRight - origRect.x) <= FREE_DOCK_TOL_X)) {
+                coupledX.push({ id: oid, origRight: oRight, origLeft: o.x });
+              }
+            }
+            if (overlapX >= 3) {
+              if (dir.includes('s') && (Math.abs(o.y - (origBottom + FREE_GAP_Y)) <= FREE_DOCK_TOL_Y || Math.abs(o.y - origBottom) <= FREE_DOCK_TOL_Y)) {
+                coupledY.push({ id: oid, origBottom: oBottom, origTop: o.y });
+              } else if (dir.includes('n') && (Math.abs(oBottom - (origRect.y - FREE_GAP_Y)) <= FREE_DOCK_TOL_Y || Math.abs(oBottom - origRect.y) <= FREE_DOCK_TOL_Y)) {
+                coupledY.push({ id: oid, origBottom: oBottom, origTop: o.y });
+              }
+            }
+          });
           const sr = stageEl.getBoundingClientRect();
           if (sr.width < 100 || sr.height < 100) return;
 
@@ -9481,14 +9518,19 @@
           document.body.classList.add('layout-is-dragging');
           _activeFreeOp = {
             mode: 'resize',
-            dir: resizeEl.dataset.freeResize,
+            dir,
             cardId,
             cardEl,
             startX: e.clientX,
             startY: e.clientY,
             stageW: sr.width,
             stageH: sr.height,
+            stageRect: sr,
+            cardRect: cardEl.getBoundingClientRect(),
             orig: origRect,
+            origAll,
+            coupledX,
+            coupledY,
             started: true,
           };
           return;
@@ -9547,6 +9589,8 @@
           startY: e.clientY,
           stageW: sr.width,
           stageH: sr.height,
+          stageRect: sr,
+          cardRect: cardEl.getBoundingClientRect(),
           orig: origRect,
           started: false,
         };
@@ -9578,44 +9622,74 @@
 
         const rects = state.layoutRatios.freeCardRects;
         const otherIds = Object.keys(rects).filter(id => id !== op.cardId);
-        const xTargets = [0, 100];
-        const yTargets = [0, 100];
-        otherIds.forEach(oid => {
-          const o = rects[oid];
-          xTargets.push(o.x, Number((o.x + o.w).toFixed(2)), Number((o.x + o.w + 0.6).toFixed(2)));
-          yTargets.push(o.y, Number((o.y + o.h).toFixed(2)), Number((o.y + o.h + 0.8).toFixed(2)));
-        });
-
         const dxPct = (dx / op.stageW) * 100;
         const dyPct = (dy / op.stageH) * 100;
+        const outOfStage = Boolean(op.stageRect && (
+          e.clientX < op.stageRect.left - 18 ||
+          e.clientX > op.stageRect.right + 18 ||
+          e.clientY < op.stageRect.top - 18 ||
+          e.clientY > op.stageRect.bottom + 18
+        ));
         let gx = null, gy = null;
 
         if (op.mode === 'move') {
           let nx = Math.max(0, Math.min(100 - op.orig.w, op.orig.x + dxPct));
           let ny = Math.max(0, Math.min(100 - op.orig.h, op.orig.y + dyPct));
-          const sxL = computeFreeSnap(nx, xTargets, 0.9);
-          const sxR = computeFreeSnap(nx + op.orig.w, xTargets, 0.9);
-          if (sxL.guide !== null) {
-            nx = Math.max(0, Math.min(100 - op.orig.w, sxL.val));
-            gx = sxL.guide;
-          } else if (sxR.guide !== null) {
-            nx = Math.max(0, Math.min(100 - op.orig.w, sxR.val - op.orig.w));
-            gx = sxR.guide;
-          }
-          const syT = computeFreeSnap(ny, yTargets, 0.9);
-          const syB = computeFreeSnap(ny + op.orig.h, yTargets, 0.9);
-          if (syT.guide !== null) {
-            ny = Math.max(0, Math.min(100 - op.orig.h, syT.val));
-            gy = syT.guide;
-          } else if (syB.guide !== null) {
-            ny = Math.max(0, Math.min(100 - op.orig.h, syB.val - op.orig.h));
-            gy = syB.guide;
+          const outOfRef = Boolean(e.altKey || outOfStage);
+          let snappedMove = false;
+          if (!outOfRef) {
+            const xLeftTargets = [0];
+            const xRightTargets = [100];
+            const yTopTargets = [0];
+            const yBottomTargets = [100];
+            otherIds.forEach(oid => {
+              const o = rects[oid];
+              const oRight = Number((o.x + o.w).toFixed(2));
+              const oBottom = Number((o.y + o.h).toFixed(2));
+              xLeftTargets.push(o.x);
+              xRightTargets.push(oRight);
+              yTopTargets.push(o.y);
+              yBottomTargets.push(oBottom);
+              const nearY = Math.min(ny + op.orig.h, oBottom) - Math.max(ny, o.y) >= -4;
+              if (nearY) {
+                xLeftTargets.push(Number((oRight + FREE_GAP_X).toFixed(2)));
+                xRightTargets.push(Number((o.x - FREE_GAP_X).toFixed(2)));
+              }
+              const nearX = Math.min(nx + op.orig.w, oRight) - Math.max(nx, o.x) >= -4;
+              if (nearX) {
+                yTopTargets.push(Number((oBottom + FREE_GAP_Y).toFixed(2)));
+                yBottomTargets.push(Number((o.y - FREE_GAP_Y).toFixed(2)));
+              }
+            });
+            const sxL = computeFreeSnap(nx, xLeftTargets, FREE_SNAP_TOL_X);
+            const sxR = computeFreeSnap(nx + op.orig.w, xRightTargets, FREE_SNAP_TOL_X);
+            if (sxL.guide !== null && (sxR.guide === null || sxL.dist <= sxR.dist)) {
+              nx = Math.max(0, Math.min(100 - op.orig.w, sxL.val));
+              gx = sxL.guide;
+              snappedMove = true;
+            } else if (sxR.guide !== null) {
+              nx = Math.max(0, Math.min(100 - op.orig.w, sxR.val - op.orig.w));
+              gx = sxR.guide;
+              snappedMove = true;
+            }
+            const syT = computeFreeSnap(ny, yTopTargets, FREE_SNAP_TOL_Y);
+            const syB = computeFreeSnap(ny + op.orig.h, yBottomTargets, FREE_SNAP_TOL_Y);
+            if (syT.guide !== null && (syB.guide === null || syT.dist <= syB.dist)) {
+              ny = Math.max(0, Math.min(100 - op.orig.h, syT.val));
+              gy = syT.guide;
+              snappedMove = true;
+            } else if (syB.guide !== null) {
+              ny = Math.max(0, Math.min(100 - op.orig.h, syB.val - op.orig.h));
+              gy = syB.guide;
+              snappedMove = true;
+            }
           }
           rects[op.cardId].x = Number(nx.toFixed(2));
           rects[op.cardId].y = Number(ny.toFixed(2));
           showSnapGuides(gx, gy);
           applyFreeCardRects();
-          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 位置 (${Math.round(rects[op.cardId].x)}%, ${Math.round(rects[op.cardId].y)}%)`);
+          const moveTag = outOfRef ? ' · 已離基準出框（自由移動）' : (snappedMove ? ' · 🧲 已自動吸附' : '');
+          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 位置 (${Math.round(rects[op.cardId].x)}%, ${Math.round(rects[op.cardId].y)}%)${moveTag}`);
           return;
         }
 
@@ -9625,31 +9699,216 @@
           const origBottom = op.orig.y + op.orig.h;
           let nx = op.orig.x, ny = op.orig.y, nw = op.orig.w, nh = op.orig.h;
 
+          // 先還原原本貼靠連動的鄰居卡片位置，確保「離基準出框」時立刻乾淨脫離
+          (op.coupledX || []).forEach(c => {
+            if (rects[c.id] && op.origAll?.[c.id]) {
+              rects[c.id].x = op.origAll[c.id].x;
+              rects[c.id].w = op.origAll[c.id].w;
+            }
+          });
+          (op.coupledY || []).forEach(c => {
+            if (rects[c.id] && op.origAll?.[c.id]) {
+              rects[c.id].y = op.origAll[c.id].y;
+              rects[c.id].h = op.origAll[c.id].h;
+            }
+          });
+
+          const outOfRefX = Boolean(e.altKey || outOfStage || (
+            op.cardRect && (op.dir === 'e' || op.dir === 'w') &&
+            (e.clientY < op.cardRect.top - 24 || e.clientY > op.cardRect.bottom + 24)
+          ));
+          const outOfRefY = Boolean(e.altKey || outOfStage || (
+            op.cardRect && (op.dir === 'n' || op.dir === 's') &&
+            (e.clientX < op.cardRect.left - 24 || e.clientX > op.cardRect.right + 24)
+          ));
+          const coupledXIds = new Set((op.coupledX || []).map(c => c.id));
+          const coupledYIds = new Set((op.coupledY || []).map(c => c.id));
+          let snappedResize = false;
+
           if (op.dir.includes('e')) {
-            let right = Math.max(nx + minSize, Math.min(100, origRight + dxPct));
-            const sR = computeFreeSnap(right, xTargets, 0.9);
-            if (sR.guide !== null && sR.val - nx >= minSize) { right = sR.val; gx = sR.guide; }
-            nw = right - nx;
+            if (!outOfRefX && op.coupledX && op.coupledX.length) {
+              const maxCoupledRight = Math.max(
+                nx + minSize,
+                Math.min(100, ...op.coupledX.map(c => c.origRight - minSize - FREE_GAP_X))
+              );
+              let right = Math.max(nx + minSize, Math.min(maxCoupledRight, origRight + dxPct));
+              const nonCoupledRightTargets = [100];
+              otherIds.forEach(oid => {
+                if (coupledXIds.has(oid)) return;
+                const o = op.origAll?.[oid] || rects[oid];
+                nonCoupledRightTargets.push(Number((o.x - FREE_GAP_X).toFixed(2)), Number((o.x + o.w).toFixed(2)), o.x);
+              });
+              const sR = computeFreeSnap(right, nonCoupledRightTargets, FREE_SNAP_TOL_X);
+              if (sR.guide !== null && sR.val - nx >= minSize && sR.val <= maxCoupledRight) {
+                right = sR.val;
+              }
+              op.coupledX.forEach(c => {
+                const targetX = Number((right + FREE_GAP_X).toFixed(2));
+                if (rects[c.id]) {
+                  rects[c.id].x = targetX;
+                  rects[c.id].w = Number(Math.max(minSize, c.origRight - targetX).toFixed(2));
+                }
+              });
+              nw = right - nx;
+              gx = Number(right.toFixed(2));
+              snappedResize = true;
+            } else {
+              let right = Math.max(nx + minSize, Math.min(100, origRight + dxPct));
+              if (!outOfRefX) {
+                const xTargetsR = [100];
+                otherIds.forEach(oid => {
+                  const o = rects[oid];
+                  xTargetsR.push(Number((o.x - FREE_GAP_X).toFixed(2)), Number((o.x + o.w).toFixed(2)), o.x);
+                });
+                const sR = computeFreeSnap(right, xTargetsR, FREE_SNAP_TOL_X);
+                if (sR.guide !== null && sR.val - nx >= minSize) {
+                  right = sR.val;
+                  gx = sR.guide;
+                  snappedResize = true;
+                }
+              }
+              nw = right - nx;
+            }
           }
+
           if (op.dir.includes('w')) {
-            let left = Math.max(0, Math.min(origRight - minSize, op.orig.x + dxPct));
-            const sL = computeFreeSnap(left, xTargets, 0.9);
-            if (sL.guide !== null && origRight - sL.val >= minSize) { left = sL.val; gx = sL.guide; }
-            nx = left;
-            nw = origRight - left;
+            if (!outOfRefX && op.coupledX && op.coupledX.length) {
+              const minCoupledLeft = Math.min(
+                origRight - minSize,
+                Math.max(0, ...op.coupledX.map(c => c.origLeft + minSize + FREE_GAP_X))
+              );
+              let left = Math.max(minCoupledLeft, Math.min(origRight - minSize, op.orig.x + dxPct));
+              const nonCoupledLeftTargets = [0];
+              otherIds.forEach(oid => {
+                if (coupledXIds.has(oid)) return;
+                const o = op.origAll?.[oid] || rects[oid];
+                nonCoupledLeftTargets.push(Number((o.x + o.w + FREE_GAP_X).toFixed(2)), o.x, Number((o.x + o.w).toFixed(2)));
+              });
+              const sL = computeFreeSnap(left, nonCoupledLeftTargets, FREE_SNAP_TOL_X);
+              if (sL.guide !== null && origRight - sL.val >= minSize && sL.val >= minCoupledLeft) {
+                left = sL.val;
+              }
+              op.coupledX.forEach(c => {
+                if (rects[c.id]) {
+                  rects[c.id].x = c.origLeft;
+                  rects[c.id].w = Number(Math.max(minSize, left - FREE_GAP_X - c.origLeft).toFixed(2));
+                }
+              });
+              nx = left;
+              nw = origRight - left;
+              gx = Number(left.toFixed(2));
+              snappedResize = true;
+            } else {
+              let left = Math.max(0, Math.min(origRight - minSize, op.orig.x + dxPct));
+              if (!outOfRefX) {
+                const xTargetsL = [0];
+                otherIds.forEach(oid => {
+                  const o = rects[oid];
+                  xTargetsL.push(Number((o.x + o.w + FREE_GAP_X).toFixed(2)), o.x, Number((o.x + o.w).toFixed(2)));
+                });
+                const sL = computeFreeSnap(left, xTargetsL, FREE_SNAP_TOL_X);
+                if (sL.guide !== null && origRight - sL.val >= minSize) {
+                  left = sL.val;
+                  gx = sL.guide;
+                  snappedResize = true;
+                }
+              }
+              nx = left;
+              nw = origRight - left;
+            }
           }
+
           if (op.dir.includes('s')) {
-            let bottom = Math.max(ny + minSize, Math.min(100, origBottom + dyPct));
-            const sB = computeFreeSnap(bottom, yTargets, 0.9);
-            if (sB.guide !== null && sB.val - ny >= minSize) { bottom = sB.val; gy = sB.guide; }
-            nh = bottom - ny;
+            if (!outOfRefY && op.coupledY && op.coupledY.length) {
+              const maxCoupledBottom = Math.max(
+                ny + minSize,
+                Math.min(100, ...op.coupledY.map(c => c.origBottom - minSize - FREE_GAP_Y))
+              );
+              let bottom = Math.max(ny + minSize, Math.min(maxCoupledBottom, origBottom + dyPct));
+              const nonCoupledBottomTargets = [100];
+              otherIds.forEach(oid => {
+                if (coupledYIds.has(oid)) return;
+                const o = op.origAll?.[oid] || rects[oid];
+                nonCoupledBottomTargets.push(Number((o.y - FREE_GAP_Y).toFixed(2)), Number((o.y + o.h).toFixed(2)), o.y);
+              });
+              const sB = computeFreeSnap(bottom, nonCoupledBottomTargets, FREE_SNAP_TOL_Y);
+              if (sB.guide !== null && sB.val - ny >= minSize && sB.val <= maxCoupledBottom) {
+                bottom = sB.val;
+              }
+              op.coupledY.forEach(c => {
+                const targetY = Number((bottom + FREE_GAP_Y).toFixed(2));
+                if (rects[c.id]) {
+                  rects[c.id].y = targetY;
+                  rects[c.id].h = Number(Math.max(minSize, c.origBottom - targetY).toFixed(2));
+                }
+              });
+              nh = bottom - ny;
+              gy = Number(bottom.toFixed(2));
+              snappedResize = true;
+            } else {
+              let bottom = Math.max(ny + minSize, Math.min(100, origBottom + dyPct));
+              if (!outOfRefY) {
+                const yTargetsB = [100];
+                otherIds.forEach(oid => {
+                  const o = rects[oid];
+                  yTargetsB.push(Number((o.y - FREE_GAP_Y).toFixed(2)), Number((o.y + o.h).toFixed(2)), o.y);
+                });
+                const sB = computeFreeSnap(bottom, yTargetsB, FREE_SNAP_TOL_Y);
+                if (sB.guide !== null && sB.val - ny >= minSize) {
+                  bottom = sB.val;
+                  gy = sB.guide;
+                  snappedResize = true;
+                }
+              }
+              nh = bottom - ny;
+            }
           }
+
           if (op.dir.includes('n')) {
-            let top = Math.max(0, Math.min(origBottom - minSize, op.orig.y + dyPct));
-            const sT = computeFreeSnap(top, yTargets, 0.9);
-            if (sT.guide !== null && origBottom - sT.val >= minSize) { top = sT.val; gy = sT.guide; }
-            ny = top;
-            nh = origBottom - top;
+            if (!outOfRefY && op.coupledY && op.coupledY.length) {
+              const minCoupledTop = Math.min(
+                origBottom - minSize,
+                Math.max(0, ...op.coupledY.map(c => c.origTop + minSize + FREE_GAP_Y))
+              );
+              let top = Math.max(minCoupledTop, Math.min(origBottom - minSize, op.orig.y + dyPct));
+              const nonCoupledTopTargets = [0];
+              otherIds.forEach(oid => {
+                if (coupledYIds.has(oid)) return;
+                const o = op.origAll?.[oid] || rects[oid];
+                nonCoupledTopTargets.push(Number((o.y + o.h + FREE_GAP_Y).toFixed(2)), o.y, Number((o.y + o.h).toFixed(2)));
+              });
+              const sT = computeFreeSnap(top, nonCoupledTopTargets, FREE_SNAP_TOL_Y);
+              if (sT.guide !== null && origBottom - sT.val >= minSize && sT.val >= minCoupledTop) {
+                top = sT.val;
+              }
+              op.coupledY.forEach(c => {
+                if (rects[c.id]) {
+                  rects[c.id].y = c.origTop;
+                  rects[c.id].h = Number(Math.max(minSize, top - FREE_GAP_Y - c.origTop).toFixed(2));
+                }
+              });
+              ny = top;
+              nh = origBottom - top;
+              gy = Number(top.toFixed(2));
+              snappedResize = true;
+            } else {
+              let top = Math.max(0, Math.min(origBottom - minSize, op.orig.y + dyPct));
+              if (!outOfRefY) {
+                const yTargetsT = [0];
+                otherIds.forEach(oid => {
+                  const o = rects[oid];
+                  yTargetsT.push(Number((o.y + o.h + FREE_GAP_Y).toFixed(2)), o.y, Number((o.y + o.h).toFixed(2)));
+                });
+                const sT = computeFreeSnap(top, yTargetsT, FREE_SNAP_TOL_Y);
+                if (sT.guide !== null && origBottom - sT.val >= minSize) {
+                  top = sT.val;
+                  gy = sT.guide;
+                  snappedResize = true;
+                }
+              }
+              ny = top;
+              nh = origBottom - top;
+            }
           }
 
           rects[op.cardId].x = Number(nx.toFixed(2));
@@ -9659,7 +9918,9 @@
           showSnapGuides(gx, gy);
           applyFreeCardRects();
           scheduleChartsRedraw();
-          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 大小 ${Math.round(nw)}% × ${Math.round(nh)}%`);
+          const detachedAxis = (op.dir.includes('e') || op.dir.includes('w')) ? outOfRefX : outOfRefY;
+          const resTag = detachedAxis ? ' · 已離基準出框（自由調整）' : (snappedResize ? ' · 🧲 已自動吸附' : '');
+          showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 大小 ${Math.round(nw)}% × ${Math.round(nh)}%${resTag}`);
         }
       });
 
