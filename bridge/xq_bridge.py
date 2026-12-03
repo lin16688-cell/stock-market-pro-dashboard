@@ -513,12 +513,23 @@ def _last_trading_date_str(is_fut: bool = False) -> str:
     now = dt.datetime.now(tz_tw)
     d = now.date()
     hhmm = now.hour * 100 + now.minute
+    if is_fut:
+        if d.weekday() == 5:
+            d += dt.timedelta(days=2)
+        elif d.weekday() == 6:
+            d += dt.timedelta(days=1)
+        elif hhmm >= 1500:
+            # 台指期近全夜盤 (15:00 開盤) 屬於次一營業日之交易日
+            d += dt.timedelta(days=1)
+            while d.weekday() >= 5:
+                d += dt.timedelta(days=1)
+        return d.strftime("%Y/%m/%d")
     if d.weekday() == 5:
         d -= dt.timedelta(days=1)
     elif d.weekday() == 6:
         d -= dt.timedelta(days=2)
-    elif (not is_fut and hhmm < 900) or (is_fut and 505 < hhmm < 845):
-        # 尚未開盤前（現貨 <09:00、期貨 05:05~08:45），報價仍屬前一交易日，避免凌晨提前多出一根未開盤 K 棒
+    elif hhmm < 900:
+        # 尚未開盤前（現貨 <09:00），報價仍屬前一交易日，避免凌晨提前多出一根未開盤 K 棒
         d -= dt.timedelta(days=1)
         while d.weekday() >= 5:
             d -= dt.timedelta(days=1)
@@ -914,16 +925,37 @@ def _poll_dde_once(
         if p_val is None:
             continue
         fetched_any = True
-        o_val = request_first_float(dde_client, prefix, ["Open", "DailyOpen", "開盤"]) or p_val
-        h_val = request_first_float(dde_client, prefix, ["High", "DailyHigh", "最高"]) or p_val
-        l_val = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"]) or p_val
-        y_val = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"]) or o_val
-        v_val = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"]) or 0
+        is_fut_item = mkt == "fut" or "*" in code or code.upper().startswith("FITX")
+        q_date = fut_trade_date if is_fut_item else cash_trade_date
+        with store.lock:
+            prev_q = store.quotes.get(code)
+            same_day_prev = dict(prev_q) if (prev_q and prev_q.get("date") == q_date) else None
+
+        raw_o = request_first_float(dde_client, prefix, ["Open", "DailyOpen", "開盤"])
+        raw_h = request_first_float(dde_client, prefix, ["High", "DailyHigh", "最高"])
+        raw_l = request_first_float(dde_client, prefix, ["Low", "DailyLow", "最低"])
+        raw_y = request_first_float(dde_client, prefix, ["PreClose", "RefPrice", "參考價"])
+        raw_v = request_first_float(dde_client, prefix, ["TotalVolume", "DailyVolume", "總量"])
         amt_val = request_first_float(dde_client, prefix, ["TotalAmount", "Amount", "DailyAmount", "成交金額", "成交值"])
         bid_val = request_first_float(dde_client, prefix, ["Bid", "買進"])
         ask_val = request_first_float(dde_client, prefix, ["Ask", "賣出"])
 
-        is_fut_item = mkt == "fut" or "*" in code or code.upper().startswith("FITX")
+        prev_o = same_day_prev.get("open") if same_day_prev else None
+        prev_h = same_day_prev.get("high") if same_day_prev else None
+        prev_l = same_day_prev.get("low") if same_day_prev else None
+        prev_y = same_day_prev.get("prevClose") if same_day_prev else None
+        prev_v = same_day_prev.get("volume") if same_day_prev else None
+
+        o_val = raw_o if (raw_o is not None and raw_o > 0) else (prev_o if (prev_o is not None and prev_o > 0) else p_val)
+        h_base = raw_h if (raw_h is not None and raw_h > 0) else (prev_h if (prev_h is not None and prev_h > 0) else p_val)
+        l_base = raw_l if (raw_l is not None and raw_l > 0) else (prev_l if (prev_l is not None and prev_l > 0) else p_val)
+        h_val = max(h_base, o_val, p_val)
+        l_val = min(l_base, o_val, p_val)
+        y_val = raw_y if (raw_y is not None and raw_y > 0) else (prev_y if (prev_y is not None and prev_y > 0) else o_val)
+        v_val = raw_v if (raw_v is not None and raw_v >= 0) else (prev_v if (prev_v is not None and prev_v >= 0) else 0)
+        if amt_val is None and same_day_prev is not None:
+            amt_val = same_day_prev.get("amount")
+
         q = {
             "code": code,
             "name": stock["name"],
@@ -937,7 +969,7 @@ def _poll_dde_once(
             "bid": bid_val,
             "ask": ask_val,
             "time": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S"),
-            "date": fut_trade_date if is_fut_item else cash_trade_date,
+            "date": q_date,
             "source": "xq_dde",
         }
         with store.lock:
@@ -1170,7 +1202,9 @@ def _merge_today_live_bar(
     last_date = str(last.get("date", ""))
 
     if q_date == last_date:
-        last["open"] = round(o, 2)
+        existing_o = float(last.get("open") or 0)
+        keep_open = existing_o if (existing_o > 0 and round(o, 2) == round(c, 2)) else round(o, 2)
+        last["open"] = keep_open
         last["high"] = round(max(float(last.get("high") or h), h), 2)
         last["low"] = round(min(float(last.get("low") or l), l), 2)
         last["close"] = round(c, 2)

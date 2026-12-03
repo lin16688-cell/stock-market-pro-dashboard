@@ -4570,10 +4570,11 @@
     function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '') {
       if (!intraday || !intraday.length) return [];
       const mStep = Math.max(1, Number(minutes) || 5);
-      const dStr = tradeDate || state.liveQuote?.date || new Date().toISOString().slice(0, 10).replace(/-/g, '/');
+      const fallbackDate = tradeDate || state.liveQuote?.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
       const buckets = new Map();
       for (const tick of intraday) {
-        const bkInfo = getMinuteBucketKey(dStr, tick.time, mStep);
+        const tickDate = (tick.rawDate && String(tick.rawDate).length >= 10) ? String(tick.rawDate).slice(0, 10) : fallbackDate;
+        const bkInfo = getMinuteBucketKey(tickDate, tick.time, mStep);
         const price = tick.price ?? tick.close;
         if (!buckets.has(bkInfo.fullKey)) {
           buckets.set(bkInfo.fullKey, {
@@ -4697,25 +4698,34 @@
             }
           } catch (_e) {}
         }
-        if (!series.length && state.intradayData.length) {
-          series = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
-        } else if (series.length && state.intradayData.length) {
-          const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, state.liveQuote?.date || '');
-          const byDate = new Map(series.map(b => [b.date, b]));
-          liveBars.forEach(lb => {
-            const ex = byDate.get(lb.date);
-            if (ex) {
-              ex.high = Math.max(ex.high, lb.high);
-              ex.low = Math.min(ex.low, lb.low);
-              ex.close = lb.close;
-              ex.volume = Math.max(ex.volume || 0, lb.volume || 0);
-            } else {
-              byDate.set(lb.date, lb);
+        if (state.intradayData.length) {
+          const twCalDateTf = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+          const codeU_tf = String(state.currentStockId || '').toUpperCase();
+          const sec_tf = String(state.stockMeta?.sector || '');
+          const isFut_tf = codeU_tf.includes('*') || codeU_tf.startsWith('FITX') || sec_tf.includes('期貨');
+          const minTradeDate = (isFut_tf && state.liveQuote?.date && String(state.liveQuote.date) > twCalDateTf)
+            ? twCalDateTf
+            : (state.liveQuote?.date || twCalDateTf);
+          if (!series.length) {
+            series = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate);
+          } else {
+            const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate);
+            const byDate = new Map(series.map(b => [b.date, b]));
+            liveBars.forEach(lb => {
+              const ex = byDate.get(lb.date);
+              if (ex) {
+                ex.high = Math.max(ex.high, lb.high);
+                ex.low = Math.min(ex.low, lb.low);
+                ex.close = lb.close;
+                ex.volume = Math.max(ex.volume || 0, lb.volume || 0);
+              } else {
+                byDate.set(lb.date, lb);
+              }
+            });
+            series = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+            for (let i = 0; i < series.length; i++) {
+              series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
             }
-          });
-          series = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-          for (let i = 0; i < series.length; i++) {
-            series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
           }
         }
       }
@@ -4887,7 +4897,9 @@
       const marketOpenedForNewBar = isGlobalQuote
         ? true
         : (isFutQuote
-          ? (quote.date < twDateStr || (quote.date === twDateStr && (twHHMM <= '05:05' || twHHMM >= '08:45')))
+          ? (quote.date < twDateStr ||
+            (quote.date === twDateStr && (twHHMM <= '05:05' || twHHMM >= '08:45')) ||
+            (quote.date > twDateStr && (twHHMM >= '15:00' || twNow.getDay() === 0 || twNow.getDay() === 6)))
           : (quote.date < twDateStr || (quote.date === twDateStr && twHHMM >= '09:00')));
       const rawLastForDup = state.rawDailyKlineData.length ? state.rawDailyKlineData[state.rawDailyKlineData.length - 1] : null;
       const isSameOhlcvAsLast = Boolean(
@@ -4981,6 +4993,7 @@
             : quote.price;
           state.intradayData.push({
             time: qHHMM,
+            rawDate: `${(isFutQuote && qHHMM >= '15:00') ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/') : (quote.date || '')} ${qHHMM}`,
             price: quote.price,
             close: quote.price,
             avgPrice: prevAvg,
@@ -4996,9 +5009,12 @@
         const { isWeekday, canPushNewDailyBar } = syncDailyBarWithLiveQuote(quote, isGlobalQuote, isFutQuote);
         const tf = state.klineTimeframe || '1D';
 
+        const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+        const minBarDate = (isFutQuote && qHHMM >= '15:00') ? twCalDate : quote.date;
+
         if (!state.klineData.length && tf.endsWith('m') && inCashSession) {
           const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
-          const bk = getMinuteBucketKey(quote.date, quote.time, mins);
+          const bk = getMinuteBucketKey(minBarDate, quote.time, mins);
           state.klineData.push({
             date: bk.fullKey,
             shortDate: bk.shortKey,
@@ -5022,7 +5038,7 @@
               // 現貨收盤後 (13:30 之後) 不再產生假橫盤分 K 棒
             } else {
               const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
-              const bk = getMinuteBucketKey(quote.date, quote.time, mins);
+              const bk = getMinuteBucketKey(minBarDate, quote.time, mins);
               if (last.date === bk.fullKey) {
                 last.close = quote.price;
                 last.high = Math.max(last.high, quote.price);
@@ -8425,6 +8441,12 @@
             tooltip.style.left = '16px';
           }
 
+          const ttCodeU = String(state.currentStockId || '').toUpperCase();
+          const ttSec = String(state.stockMeta?.sector || '');
+          const ttIsFut = ttCodeU.includes('*') || ttCodeU.startsWith('FITX') || ttSec.includes('期貨');
+          const ttIsGlobal = !ttIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || ttSec.includes('國際') || (!['TAIEX', 'TPEX', '^TWII'].includes(ttCodeU) && (ttCodeU.startsWith('^') || ttCodeU.includes('=') || ttCodeU.includes('-USD'))));
+          const ttUnit = ttIsFut ? ' 口' : (ttIsGlobal ? '' : ' 張');
+
           if (state.chartMode === 'kline') {
             const chg = item.close - item.prevClose;
             const chgPct = (chg / item.prevClose) * 100;
@@ -8435,7 +8457,7 @@
               <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, 1)}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-              <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)} 張</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
               <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
                 <span class="text-sky-400">DIF:${item.dif != null ? item.dif.toFixed(1) : '-'}</span>
                 <span class="text-amber-400">DEM:${item.dea != null ? item.dea.toFixed(1) : '-'}</span>
@@ -8450,7 +8472,7 @@
             document.getElementById('ttBody').innerHTML = `
               <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
-              <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>
+              <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}</span></div>
               <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span></div>
             `;
           }
