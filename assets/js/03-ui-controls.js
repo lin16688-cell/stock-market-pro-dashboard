@@ -800,6 +800,9 @@ function toggleFlagshipDrawer() {
 function updateFlagshipCfg(key, val) {
   state.flagshipCfg[key] = val;
   localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+  if ((key === 'enableMtf3K' || key === 'enableSystem') && state.flagshipCfg.enableSystem && state.flagshipCfg.enableMtf3K && typeof ensureMtf3KData === 'function') {
+    ensureMtf3KData(state.currentStockId);
+  }
   recalculateIndicators();
   renderMainFinancialChart();
 }
@@ -936,6 +939,31 @@ function renderFlagshipDrawerUI() {
           ${num('entanglePct', '糾結寬度%', 0.1, 'w-12')}
           ${col('colTrend1', '1.強多')} ${col('colTrend2', '2.多回檔')} ${col('colTrend3', '3.多反轉')}
           ${col('colTrend4', '4.強空')} ${col('colTrend5', '5.空反彈')} ${col('colTrend6', '6.空轉多')} ${col('colTrend7', '7.糾結')}
+        </div>
+      </div>
+
+      <div class="xl:col-span-2 bg-slate-900/70 border border-cyan-500/35 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5 font-semibold text-cyan-300">
+          ${chk('enableMtf3K', '模組六 3K多週期進場流程 (1D定方向 · 1H找機會 · 5M回測買點)')}
+          ${chk('mtfShowBuyLine', '參考買點線')}
+          ${chk('mtfShowT1', 'T1(5M波段高)')}
+          ${chk('mtfShowT2', 'T2(1H區間高)')}
+          ${chk('mtfShowSignals', '進場標註')}
+          ${chk('mtfShowHud', '3步驟狀態卡')}
+          ${chk('mtfStrict1D', '僅限1D偏多過濾')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${chk('mtfRequireOutside1D', '1D嚴格包覆(高破昨高+低破昨低)')}
+          ${chk('mtfRequireOutside1H', '1H嚴格包覆')}
+          ${num('mtf1DValidDays', '1D有效日', 1, 'w-11')}
+          ${num('mtf1HValidHours', '1H有效時', 1, 'w-11')}
+          ${num('mtf5MImpulseAtr', '5M起漲ATR倍', 0.1, 'w-12')}
+          ${num('mtfRetestTolPct', '回測容許%', 0.05, 'w-12')}
+          ${sel('mtfBaseCandleMode', '起漲基準K', [[0, '紅K陽線(收≥開)'], [1, '黑K陰線(美盤紅K·收<開)']])}
+          ${col('colMtfBuy', '參考買點')}
+          ${col('colMtfT1', 'T1目標')}
+          ${col('colMtfT2', 'T2目標')}
+          ${col('colMtfSignal', '買進標註')}
         </div>
       </div>
     </div>

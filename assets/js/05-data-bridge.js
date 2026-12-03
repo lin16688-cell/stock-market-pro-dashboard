@@ -287,6 +287,9 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
 
   await applyKlineTimeframe();
   updateDataSourceBadge();
+  if (state.flagshipCfg?.enableSystem && state.flagshipCfg?.enableMtf3K) {
+    ensureMtf3KData(stockId, market, reqSeq);
+  }
   intradayPromise.then(async () => {
     if (reqSeq === state.loadSeq) {
       if (state.klineTimeframe.endsWith('m') && !state.klineData.length && state.intradayData.length) {
@@ -299,6 +302,75 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
       }
     }
   });
+}
+
+const _mtf3KFetchInFlight = new Set();
+
+function resolveCurrentMarketHint(stockId) {
+  const info = state.marketByCode[stockId] || {};
+  const qInfo = state.liveQuotesMap[stockId] || {};
+  const gInfo = GLOBAL_QUOTES_META[stockId] || state.globalQuotesMap[stockId] || null;
+  const sec = String(state.stockMeta?.sector || '');
+  const codeU = String(stockId || '').toUpperCase();
+  const isIdx = ['TAIEX', 'TPEX', '^TWII'].includes(codeU) || sec.includes('指數');
+  const isGlobal = !isIdx && (Boolean(gInfo) || sec.includes('國際') || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
+  if (isIdx) return 'idx';
+  if (isGlobal) return 'global';
+  if (codeU.includes('*') || codeU.startsWith('FITX') || sec.includes('期貨')) return 'fut';
+  return sec.includes('上櫃') ? 'otc' : (info.market || qInfo.market || 'tse');
+}
+
+async function ensureMtf3KData(stockId = state.currentStockId, marketHint = '', reqSeq = null) {
+  if (!stockId || !state.bridgeUrl) return;
+  if (!state.flagshipCfg?.enableSystem || !state.flagshipCfg?.enableMtf3K) return;
+  const market = marketHint || resolveCurrentMarketHint(stockId);
+  const nowTs = Date.now();
+  const ttlMs = state.bridgeStatus?.marketOpen ? 60000 : 180000;
+  const targets = [
+    { tf: '60m', mins: 60 },
+    { tf: '5m', mins: 5 },
+  ];
+  const need = targets.filter(t => {
+    if (state.klineTimeframe === t.tf && state.klineData?.length >= 15) {
+      const k = `${stockId}_${t.tf}_${t.mins}`;
+      state.intradayKlineCache[k] = { ts: nowTs, bars: state.klineData };
+      return false;
+    }
+    const k = `${stockId}_${t.tf}_${t.mins}`;
+    const hit = state.intradayKlineCache[k];
+    if (hit && Array.isArray(hit.bars) && hit.bars.length >= 10 && (nowTs - hit.ts) < ttlMs) return false;
+    return !_mtf3KFetchInFlight.has(k);
+  });
+  if (!need.length) return;
+
+  let anyLoaded = false;
+  await Promise.all(need.map(async (t) => {
+    const k = `${stockId}_${t.tf}_${t.mins}`;
+    _mtf3KFetchInFlight.add(k);
+    try {
+      const resp = await fetch(
+        `${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=${t.mins}`,
+        { cache: 'no-store' }
+      );
+      if (resp.ok) {
+        const pl = await resp.json();
+        if (pl && Array.isArray(pl.bars) && pl.bars.length) {
+          state.intradayKlineCache[k] = { ts: Date.now(), bars: pl.bars };
+          anyLoaded = true;
+        }
+      }
+    } catch (_e) {
+    } finally {
+      _mtf3KFetchInFlight.delete(k);
+    }
+  }));
+
+  if (anyLoaded && stockId === state.currentStockId && (reqSeq === null || reqSeq === state.loadSeq)) {
+    if (typeof computeFlagshipIndicators === 'function' && state.flagshipCfg?.enableSystem) {
+      computeFlagshipIndicators(state.klineData);
+    }
+    if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+  }
 }
 
 function aggregateDailyToWeekly(daily) {

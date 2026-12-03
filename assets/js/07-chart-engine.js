@@ -526,6 +526,14 @@ function renderMainFinancialChart() {
             maxP = Math.max(maxP, fl.kLowPrice);
           }
         }
+        if (fCfg.enableMtf3K && fl.mtf3k) {
+          const m3 = fl.mtf3k;
+          const refMid = d.close || 1;
+          const inBound = (v) => v > 0 && Math.abs(v - refMid) <= refMid * 0.18;
+          if (fCfg.mtfShowBuyLine !== false && inBound(m3.lineBuy)) { minP = Math.min(minP, m3.lineBuy); maxP = Math.max(maxP, m3.lineBuy); }
+          if (fCfg.mtfShowT1 !== false && inBound(m3.lineT1)) { minP = Math.min(minP, m3.lineT1); maxP = Math.max(maxP, m3.lineT1); }
+          if (fCfg.mtfShowT2 !== false && inBound(m3.lineT2)) { minP = Math.min(minP, m3.lineT2); maxP = Math.max(maxP, m3.lineT2); }
+        }
       }
     });
     const padP = (maxP - minP) * 0.06 || 1;
@@ -793,8 +801,8 @@ function renderMainFinancialChart() {
       drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
     });
 
-    // --- Layer 5.5: 模組二 對標壓力線=== / 波段K高(低)點對應股價=== / 突破對標=買 / 雙重突破 (壓在 K 棒與河流圖上方確保清晰可見) ---
-    if (fActive && fCfg.enableKDJSwing) {
+    // --- Layer 5.5: 模組二 (對標壓力線 / 波段K高低) 與 模組六 (3K多週期進場流程) ---
+    if (fActive && (fCfg.enableKDJSwing || fCfg.enableMtf3K)) {
       const drawFlagshipStepLevel = (getter, color, width = 2.0, dash = [6, 3]) => {
         ctx.save();
         ctx.strokeStyle = color;
@@ -838,66 +846,259 @@ function renderMainFinancialChart() {
         return lastHit;
       };
 
-      const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
-      const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+      const levelTags = [];
 
-      const lastResist = fCfg.showTargetLine
-        ? drawFlagshipStepLevel(d => d.flagship?.targetResistPrice, fCfg.colTarget || '#f59e0b', 2.0, [7, 3])
-        : null;
-      const lastKHigh = showHighLine
-        ? drawFlagshipStepLevel(d => d.flagship?.kHighPrice, fCfg.colSwingHigh || '#f87171', 1.9, [5, 2.5])
-        : null;
-      const lastKLow = showLowLine
-        ? drawFlagshipStepLevel(d => d.flagship?.kLowPrice, fCfg.colSwingLow || '#34d399', 1.9, [5, 2.5])
-        : null;
+      if (fCfg.enableKDJSwing) {
+        const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+        const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
 
-      if (fCfg.showTargetBreak !== false) {
-        const breakCol = fCfg.colTargetBreak || '#38bdf8';
-        const rDot = Math.max(2.3, Math.min(3.6, stepX * 0.26));
-        data.forEach((d, i) => {
-          const tp = d.flagship?.targetBreakPrice;
-          if (!(tp > 0)) return;
-          const x = getX(i), y = getMainY(tp);
-          ctx.save();
-          ctx.fillStyle = breakCol;
-          ctx.strokeStyle = '#0b0e14';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(x, y, rDot, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
-        });
+        const lastResist = fCfg.showTargetLine
+          ? drawFlagshipStepLevel(d => d.flagship?.targetResistPrice, fCfg.colTarget || '#f59e0b', 2.0, [7, 3])
+          : null;
+        const lastKHigh = showHighLine
+          ? drawFlagshipStepLevel(d => d.flagship?.kHighPrice, fCfg.colSwingHigh || '#f87171', 1.9, [5, 2.5])
+          : null;
+        const lastKLow = showLowLine
+          ? drawFlagshipStepLevel(d => d.flagship?.kLowPrice, fCfg.colSwingLow || '#34d399', 1.9, [5, 2.5])
+          : null;
+
+        if (fCfg.showTargetBreak !== false) {
+          const breakCol = fCfg.colTargetBreak || '#38bdf8';
+          const rDot = Math.max(2.3, Math.min(3.6, stepX * 0.26));
+          data.forEach((d, i) => {
+            const tp = d.flagship?.targetBreakPrice;
+            if (!(tp > 0)) return;
+            const x = getX(i), y = getMainY(tp);
+            ctx.save();
+            ctx.fillStyle = breakCol;
+            ctx.strokeStyle = '#0b0e14';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(x, y, rDot, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          });
+        }
+
+        if (fCfg.showDoubleBreak) {
+          const dbCol = fCfg.colDoubleBreak || '#fde047';
+          data.forEach((d, i) => {
+            const fl = d.flagship;
+            if (!fl?.isDoubleBreak) return;
+            const x = getX(i);
+            const rawY = getMainY(d.low - (fl.plotOffset || d.close * 0.003) * 2.4);
+            const y = Math.min(mainTop + mainH - 6, Math.max(mainTop + 10, rawY));
+            ctx.save();
+            ctx.fillStyle = dbCol;
+            ctx.strokeStyle = '#0b0e14';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(x, y - 5);
+            ctx.lineTo(x + 4, y + 3);
+            ctx.lineTo(x - 4, y + 3);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          });
+        }
+
+        if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
+        if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
+        if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
       }
 
-      if (fCfg.showDoubleBreak) {
-        const dbCol = fCfg.colDoubleBreak || '#fde047';
-        data.forEach((d, i) => {
-          const fl = d.flagship;
-          if (!fl?.isDoubleBreak) return;
-          const x = getX(i);
-          const rawY = getMainY(d.low - (fl.plotOffset || d.close * 0.003) * 2.4);
-          const y = Math.min(mainTop + mainH - 6, Math.max(mainTop + 10, rawY));
+      // --- 模組六：3K 多週期進場流程 (參考買點線 / T1 / T2 / 1D·1H·5M 訊號標註 / 3步驟狀態卡) ---
+      if (fCfg.enableMtf3K) {
+        const colBuy = fCfg.colMtfBuy || '#22d3ee';
+        const colT1 = fCfg.colMtfT1 || '#facc15';
+        const colT2 = fCfg.colMtfT2 || '#fb923c';
+        const colSig = fCfg.colMtfSignal || '#f43f5e';
+
+        const lastMtfBuy = fCfg.mtfShowBuyLine !== false
+          ? drawFlagshipStepLevel(d => d.flagship?.mtf3k?.lineBuy, colBuy, 1.9, [6, 3])
+          : null;
+        const lastMtfT1 = fCfg.mtfShowT1 !== false
+          ? drawFlagshipStepLevel(d => d.flagship?.mtf3k?.lineT1, colT1, 1.7, [4, 3])
+          : null;
+        const lastMtfT2 = fCfg.mtfShowT2 !== false
+          ? drawFlagshipStepLevel(d => d.flagship?.mtf3k?.lineT2, colT2, 1.8, [8, 3, 2, 3])
+          : null;
+
+        if (fCfg.mtfShowSignals !== false) {
           ctx.save();
-          ctx.fillStyle = dbCol;
-          ctx.strokeStyle = '#0b0e14';
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(x, y - 5);
-          ctx.lineTo(x + 4, y + 3);
-          ctx.lineTo(x - 4, y + 3);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          data.forEach((d, i) => {
+            const m3 = d.flagship?.mtf3k;
+            if (!m3) return;
+            const x = getX(i);
+            const off = d.flagship?.plotOffset || d.close * 0.003;
+
+            // 1D 日線破底翻方向標記
+            if (m3.sweep1D) {
+              const y = Math.min(mainTop + mainH - 12, Math.max(mainTop + 14, getMainY(d.low - off * 1.4)));
+              ctx.fillStyle = colBuy;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x, y - 5);
+              ctx.lineTo(x + 4.5, y);
+              ctx.lineTo(x, y + 5);
+              ctx.lineTo(x - 4.5, y);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              if (stepX >= 7) {
+                ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+                ctx.fillStyle = colBuy;
+                ctx.fillText(m3.sweep1D.isOutside ? '1D包覆多' : '1D偏多', x, Math.min(mainTop + mainH - 5, y + 11));
+              }
+            }
+
+            // 1H 掃低收回機會標記
+            if (m3.sweep1H) {
+              const y = Math.min(mainTop + mainH - 12, Math.max(mainTop + 14, getMainY(d.low - off * 1.5)));
+              ctx.fillStyle = colT2;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x, y - 5);
+              ctx.lineTo(x + 4.5, y + 3.5);
+              ctx.lineTo(x - 4.5, y + 3.5);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              if (stepX >= 7) {
+                ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+                ctx.fillStyle = colT2;
+                ctx.fillText('1H收回', x, Math.min(mainTop + mainH - 5, y + 11));
+              }
+            }
+
+            // 5M 起漲基準紅K小點提示
+            if (m3.base5M) {
+              const y = Math.min(mainTop + mainH - 8, Math.max(mainTop + 10, getMainY(d.low - off * 0.9)));
+              ctx.fillStyle = colBuy;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+
+            // 5M 回測參考買點 → 買進建議標註
+            if (m3.buySig5M) {
+              const y = Math.min(mainTop + mainH - 16, Math.max(mainTop + 16, getMainY(d.low - off * 2.1)));
+              const label = m3.buySig5M.has1DBull ? '★3K買進' : '3K買進';
+              ctx.font = 'bold 9.5px "Noto Sans TC", "JetBrains Mono", sans-serif';
+              const tw = ctx.measureText(label).width;
+              const bw = tw + 8;
+              const bh = 14;
+              const bx = Math.max(padLeft + 2, Math.min(padLeft + plotW - bw - 2, x - bw / 2));
+              const by = Math.min(mainTop + mainH - bh - 2, y + 3);
+              // 箭頭指向 K 棒低點
+              ctx.fillStyle = colSig;
+              ctx.strokeStyle = '#0b0e14';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x, by - 5);
+              ctx.lineTo(x + 4.5, by + 1);
+              ctx.lineTo(x - 4.5, by + 1);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              // 膠囊文字框
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+              ctx.strokeStyle = colSig;
+              ctx.lineWidth = 1.3;
+              ctx.fillRect(bx, by, bw, bh);
+              ctx.strokeRect(bx, by, bw, bh);
+              ctx.fillStyle = colSig;
+              ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
+            }
+          });
           ctx.restore();
-        });
+        }
+
+        if (lastMtfBuy) levelTags.push({ key: 'mtfBuy', label: `3K買點 ${fmtNum(lastMtfBuy.val, 1)}`, color: colBuy, lineY: getMainY(lastMtfBuy.val), y: getMainY(lastMtfBuy.val) });
+        if (lastMtfT1) levelTags.push({ key: 'mtfT1', label: `T1(5M高) ${fmtNum(lastMtfT1.val, 1)}`, color: colT1, lineY: getMainY(lastMtfT1.val), y: getMainY(lastMtfT1.val) });
+        if (lastMtfT2) levelTags.push({ key: 'mtfT2', label: `T2(1H高) ${fmtNum(lastMtfT2.val, 1)}`, color: colT2, lineY: getMainY(lastMtfT2.val), y: getMainY(lastMtfT2.val) });
+
+        // 3 步驟多週期狀態面板 (1D方向 / 1H機會 / 5M進場) — 精簡呈現於主圖左上角（不干擾K線）
+        const mtf = state.mtf3KAnalysis;
+        if (fCfg.mtfShowHud !== false && mtf && mainH >= 85) {
+          const d1 = mtf.dir1D;
+          const h1 = mtf.h1Latest;
+          const m5 = mtf.m5Active;
+          const s1Text = d1?.isBull
+            ? `1D方向: 隔天偏多 (${String(d1.activeSweep?.date || '').slice(5)}破底翻)`
+            : (d1?.formingToday ? `1D方向: 今日破底翻→明日偏多` : `1D方向: 觀望 (等破昨低收回)`);
+          const s1Col = (d1?.isBull || d1?.formingToday) ? '#34d399' : '#94a3b8';
+
+          const s2Text = !mtf.has1HData
+            ? `1H機會: 載入60分K中...`
+            : (h1
+              ? `1H機會: 掃低收回 (${String(h1.time || '').slice(5)}) · T2=${fmtNum(h1.rangeHighT2, 1)}`
+              : `1H機會: 等待1H掃低收回`);
+          const s2Col = h1 ? colT2 : '#94a3b8';
+
+          let s3Text = !mtf.has5MData ? `5M進場: 載入5分K中...` : `5M進場: 等待明顯上漲建立買點`;
+          let s3Col = '#94a3b8';
+          if (m5) {
+            if (m5.status === 'triggered') {
+              s3Text = `5M進場: ★已回測買進 ${fmtNum(m5.refBuy, 1)} | T1 ${fmtNum(m5.t1, 1)} | T2 ${fmtNum(m5.t2, 1)}`;
+              s3Col = colSig;
+            } else if (m5.status === 'waiting_retest') {
+              s3Text = `5M進場: 不追高·等回測 ${fmtNum(m5.refBuy, 1)} | T1 ${fmtNum(m5.t1, 1)} | T2 ${fmtNum(m5.t2, 1)}`;
+              s3Col = colBuy;
+            } else {
+              s3Text = `5M進場: 前單結束(${m5.hitT2 ? '達T2' : '失效'})·等新上漲`;
+              s3Col = '#94a3b8';
+            }
+          }
+
+          ctx.save();
+          ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          const lines = [
+            { text: `3K流程 · ${s1Text}`, color: s1Col },
+            { text: s2Text, color: s2Col },
+            { text: s3Text, color: s3Col },
+          ];
+          const maxTw = Math.max(...lines.map(l => ctx.measureText(l.text).width));
+          const boxW = Math.min(plotW - 12, maxTw + 14);
+          const rowH = 14;
+          const boxH = lines.length * rowH + 8;
+          const customHud = fCfg.levelTagPos?.mtfHud;
+          const hasHudPos = Boolean(customHud && Number.isFinite(Number(customHud.rx)) && Number.isFinite(Number(customHud.ry)));
+          const minHX = padLeft + 4;
+          const maxHX = Math.max(minHX, padLeft + plotW - boxW - 4);
+          const minHY = mainTop + 4;
+          const maxHY = Math.max(minHY, mainTop + mainH - boxH - 4);
+          const bx = hasHudPos ? (minHX + Math.max(0, Math.min(1, Number(customHud.rx))) * (maxHX - minHX)) : minHX;
+          const by = hasHudPos ? (minHY + Math.max(0, Math.min(1, Number(customHud.ry))) * (maxHY - minHY)) : minHY;
+          const hudActive = state.activeFlagshipTagKey === 'mtfHud';
+          const hudHover = state.hoveredFlagshipTagKey === 'mtfHud';
+
+          ctx.fillStyle = (hudActive || hudHover) ? 'rgba(15, 23, 42, 0.94)' : 'rgba(11, 14, 20, 0.78)';
+          ctx.strokeStyle = hudActive ? '#38bdf8' : 'rgba(34, 211, 238, 0.45)';
+          ctx.lineWidth = hudActive ? 1.8 : 1;
+          ctx.fillRect(bx, by, boxW, boxH);
+          ctx.strokeRect(bx, by, boxW, boxH);
+          lines.forEach((ln, idx) => {
+            ctx.fillStyle = ln.color;
+            ctx.fillText(ln.text, bx + 7, by + 4 + idx * rowH + rowH / 2);
+          });
+          state.flagshipLevelTagRects.push({ key: 'mtfHud', x: bx, y: by, w: boxW, h: boxH, lineY: NaN });
+          ctx.restore();
+        }
       }
 
       // 右側精簡價格標籤（支援滑鼠左鍵長壓自由拖曳移動 + 雙擊還原預設位置）
-      const levelTags = [];
-      if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
-      if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
-      if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
       if (levelTags.length) {
         const customPosMap = (fCfg.levelTagPos && typeof fCfg.levelTagPos === 'object' && !Array.isArray(fCfg.levelTagPos)) ? fCfg.levelTagPos : {};
         const hasCustomPos = (k) => {

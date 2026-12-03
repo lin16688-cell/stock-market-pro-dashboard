@@ -469,6 +469,336 @@ function computeFlagshipIndicators(fullArr) {
       trendCode, atrTrail, atrTrend
     };
   }
+
+  // 9. 模組六：3K 多週期進場流程 (1D定方向 · 1H找機會 · 5M回測參考買點 · T1/T2目標)
+  if (cfg.enableMtf3K) {
+    computeMtf3KFlow(arr, cfg);
+  } else {
+    state.mtf3KAnalysis = null;
+  }
+}
+
+function parseMtfDateMs(dateStr) {
+  const s = String(dateStr || '').trim();
+  if (!s) return 0;
+  const iso = s.length <= 10
+    ? `${s.replace(/\//g, '-')}T00:00:00+08:00`
+    : `${s.slice(0, 10).replace(/\//g, '-')}T${s.slice(11, 16)}:00+08:00`;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : 0;
+}
+
+function computeMtf3KFlow(chartArr, cfg) {
+  const stockId = state.currentStockId;
+  const tf = state.klineTimeframe || '1D';
+  const dailySrc = (state.rawDailyKlineData && state.rawDailyKlineData.length) ? state.rawDailyKlineData : (tf === '1D' ? chartArr : []);
+  const h1Cache = state.intradayKlineCache?.[`${stockId}_60m_60`]?.bars;
+  const m5Cache = state.intradayKlineCache?.[`${stockId}_5m_5`]?.bars;
+  const h1Src = (tf === '60m' && chartArr.length) ? chartArr : (Array.isArray(h1Cache) ? h1Cache : []);
+  const m5Src = (tf === '5m' && chartArr.length) ? chartArr : (Array.isArray(m5Cache) ? m5Cache : []);
+
+  const validDays1D = Math.max(1, Math.min(5, Number(cfg.mtf1DValidDays) || 2));
+  const validHours1H = Math.max(1, Math.min(24, Number(cfg.mtf1HValidHours) || 8));
+  const impulseAtrMult = Math.max(0.5, Number(cfg.mtf5MImpulseAtr) || 1.3);
+  const retestTol = Math.max(0, Number(cfg.mtfRetestTolPct ?? 0.2)) / 100;
+  const baseMode = Number(cfg.mtfBaseCandleMode) === 1 ? 1 : 0; // 0=紅K陽線(收>=開), 1=黑K陰線(美盤紅K·收<開)
+  const strict1D = Boolean(cfg.mtfStrict1D);
+  const reqOut1D = Boolean(cfg.mtfRequireOutside1D);
+  const reqOut1H = Boolean(cfg.mtfRequireOutside1H);
+
+  // ---------- Stage 1: 1D 看方向（跌破昨天低點又收回 → 跌破失敗 → 隔天偏多） ----------
+  const dailySweepsByDate = new Map();
+  const bullBiasDates = new Map();
+  let lastSweep1D = null;
+  for (let i = 1; i < dailySrc.length; i++) {
+    const prev = dailySrc[i - 1];
+    const cur = dailySrc[i];
+    if (!prev || !cur) continue;
+    const brokeHigh = cur.high > prev.high;
+    const brokeLow = cur.low < prev.low;
+    const reclaimedLow = cur.close >= prev.low;
+    const isOutside = brokeHigh && brokeLow && reclaimedLow;
+    const pass = reqOut1D ? isOutside : (brokeLow && reclaimedLow);
+    if (!pass) continue;
+
+    const dKey = String(cur.date || '').slice(0, 10);
+    const info = {
+      date: dKey,
+      prevLow: prev.low,
+      prevHigh: prev.high,
+      sweepLow: cur.low,
+      sweepHigh: cur.high,
+      close: cur.close,
+      isOutside,
+      idx: i,
+    };
+    dailySweepsByDate.set(dKey, info);
+    lastSweep1D = info;
+    // 隔天（與有效日數內）偏多方向
+    for (let step = 1; step <= validDays1D; step++) {
+      if (i + step < dailySrc.length) {
+        const nextDayKey = String(dailySrc[i + step].date || '').slice(0, 10);
+        bullBiasDates.set(nextDayKey, info);
+      }
+    }
+  }
+
+  const latestDaily = dailySrc.length ? dailySrc[dailySrc.length - 1] : null;
+  const latestDayKey = latestDaily ? String(latestDaily.date || '').slice(0, 10) : '';
+  const active1DBias = latestDayKey ? (bullBiasDates.get(latestDayKey) || null) : null;
+  const todayForming1D = latestDayKey ? (dailySweepsByDate.get(latestDayKey) || null) : null;
+  // 若今天日線本身正在發生跌破失敗收回，也同步視同盤中偏多訊號提示
+  const effective1DForToday = active1DBias || todayForming1D;
+
+  // ---------- Stage 2: 1H 找機會（掃過 1H 低點又收回 → 買方拒絕下跌；T2 = 1H 區間高點） ----------
+  const h1Events = [];
+  const h1SweepsByTime = new Map();
+  for (let j = 1; j < h1Src.length; j++) {
+    const prev = h1Src[j - 1];
+    const cur = h1Src[j];
+    if (!prev || !cur) continue;
+    const brokeHigh = cur.high > prev.high;
+    const brokeLow = cur.low < prev.low;
+    const reclaimedLow = cur.close >= prev.low;
+    const isOutside = brokeHigh && brokeLow && reclaimedLow;
+    const pass = reqOut1H ? isOutside : (brokeLow && reclaimedLow);
+    if (!pass) continue;
+
+    const dayKey = String(cur.date || '').slice(0, 10);
+    const has1DBull = bullBiasDates.has(dayKey) || (dayKey === latestDayKey && Boolean(effective1DForToday));
+    const ev = {
+      time: String(cur.date || ''),
+      tsMs: parseMtfDateMs(cur.date),
+      dayKey,
+      prevLow: prev.low,
+      sweepLow: cur.low,
+      rangeHighT2: Math.max(cur.high, prev.high),
+      close: cur.close,
+      isOutside,
+      has1DBull,
+      idx: j,
+    };
+    h1Events.push(ev);
+    h1SweepsByTime.set(ev.time, ev);
+  }
+  const latestH1Ev = h1Events.length ? h1Events[h1Events.length - 1] : null;
+
+  // ---------- Stage 3: 5M 進場（等明顯上漲 → 找起漲前最後一根紅K收盤＝參考買點 → 回測買進） ----------
+  const m5Len = m5Src.length;
+  const atr5 = new Array(m5Len).fill(0);
+  let atrSum = 0;
+  for (let k = 0; k < m5Len; k++) {
+    const c = m5Src[k];
+    const tr5 = k === 0
+      ? (c.high - c.low)
+      : Math.max(c.high - c.low, Math.abs(c.high - m5Src[k - 1].close), Math.abs(c.low - m5Src[k - 1].close));
+    if (k < 14) { atrSum += tr5; atr5[k] = atrSum / (k + 1); }
+    else atr5[k] = (atr5[k - 1] * 13 + tr5) / 14;
+  }
+
+  const m5Setups = [];
+  const buySignalsByTime = new Map();
+  const baseCandlesByTime = new Map();
+  const usedH1Times = new Set();
+  let curSetup = null;
+  let h1Ptr = 0;
+  let activeH1 = null;
+
+  const isBaseCandle = (bar) => (baseMode === 0 ? (bar.close >= bar.open) : (bar.close < bar.open));
+
+  for (let k = 2; k < m5Len; k++) {
+    const bar = m5Src[k];
+    const barMs = parseMtfDateMs(bar.date);
+    if (!barMs) continue;
+
+    // 推進已完成的 1H 機會（每次 1H 掃低收回只觸發一次高品質 5M 進場流程）
+    while (h1Ptr < h1Events.length && h1Events[h1Ptr].tsMs <= barMs) {
+      const cand = h1Events[h1Ptr];
+      if (!strict1D || cand.has1DBull) {
+        activeH1 = cand;
+        if (curSetup && curSetup.status !== 'waiting_retest') {
+          curSetup = null;
+        }
+      }
+      h1Ptr++;
+    }
+
+    if (activeH1 && (barMs - activeH1.tsMs) > validHours1H * 3600 * 1000) {
+      activeH1 = null;
+    }
+
+    // 若已有等待回測中的 5M Setup：檢查創新高更新 T1、回測參考買點觸發買進、或跌破失效
+    if (curSetup) {
+      const expired = (barMs - curSetup.createdMs) > validHours1H * 3600 * 1000;
+      const hitStop = bar.close < curSetup.stopRef - atr5[k] * 0.25;
+      if (expired || hitStop) {
+        curSetup.endTime = bar.date;
+        curSetup.endMs = barMs;
+        if (curSetup.status === 'waiting_retest') curSetup.status = 'invalidated';
+        curSetup = null;
+      } else if (curSetup.status === 'waiting_retest') {
+        if (bar.high > curSetup.t1) {
+          curSetup.t1 = bar.high;
+        }
+        // 等回測「參考買點」再標註買進建議（不可在起漲當根追高，須至少往後 1 根）
+        if (k > curSetup.impulseEndIdx) {
+          const touchBuy = bar.low <= curSetup.refBuy * (1 + retestTol);
+          const holdSupport = bar.close >= Math.min(curSetup.refBuy * (1 - retestTol * 2.5), curSetup.baseLow);
+          if (touchBuy && holdSupport) {
+            curSetup.status = 'triggered';
+            curSetup.triggerTime = bar.date;
+            curSetup.triggerMs = barMs;
+            curSetup.triggerPrice = bar.close;
+            curSetup.triggerLow = bar.low;
+            buySignalsByTime.set(bar.date, curSetup);
+            usedH1Times.add(curSetup.h1Time);
+          }
+        }
+      } else if (curSetup.status === 'triggered') {
+        if (bar.high >= curSetup.t2) {
+          curSetup.hitT2 = true;
+          curSetup.endTime = bar.date;
+          curSetup.endMs = barMs;
+          curSetup = null;
+        } else if (bar.high >= curSetup.t1) {
+          curSetup.hitT1 = true;
+        }
+      }
+    }
+
+    // 尚未建立 Setup 且處於全新未使用的 1H 機會視窗內：偵測 5M 一波明顯上漲
+    if (!curSetup && activeH1 && !usedH1Times.has(activeH1.time) && barMs >= activeH1.tsMs) {
+      const lookW = 3;
+      const startK = Math.max(0, k - lookW);
+      let winLow = Infinity, bullCnt = 0;
+      for (let m = startK; m <= k; m++) {
+        if (m5Src[m].low < winLow) winLow = m5Src[m].low;
+        if (m5Src[m].close > m5Src[m].open) bullCnt++;
+      }
+      const impulseMove = bar.high - winLow;
+      const a5 = Math.max(atr5[k], bar.close * 0.0005);
+      const isClearRally = bullCnt >= 2 && bar.close > m5Src[startK].open && impulseMove >= a5 * impulseAtrMult;
+
+      if (isClearRally) {
+        // 找出上漲前最後一根目標 K 棒（預設：台股紅K陽線 close >= open）
+        let baseIdx = startK;
+        const scanMin = Math.max(0, startK - 5);
+        for (let b = startK; b >= scanMin; b--) {
+          if (parseMtfDateMs(m5Src[b].date) < activeH1.tsMs) break;
+          if (isBaseCandle(m5Src[b])) {
+            baseIdx = b;
+            break;
+          }
+        }
+        const baseBar = m5Src[baseIdx];
+        const refBuy = baseBar.close;
+        const t1 = Math.max(bar.high, m5Src[k - 1]?.high || bar.high);
+        const t2 = activeH1.rangeHighT2;
+        // 只有當波段高點確實明顯高於參考買點（具拉回空間）才建立等待回測單
+        if (t1 > refBuy && refBuy >= activeH1.sweepLow * 0.995) {
+          curSetup = {
+            id: `${activeH1.time}_${bar.date}`,
+            status: 'waiting_retest',
+            has1DBull: activeH1.has1DBull,
+            h1Time: activeH1.time,
+            h1SweepLow: activeH1.sweepLow,
+            baseTime: baseBar.date,
+            baseLow: baseBar.low,
+            refBuy,
+            t1,
+            t2,
+            stopRef: Math.min(baseBar.low, activeH1.sweepLow),
+            createdTime: bar.date,
+            createdMs: barMs,
+            impulseEndIdx: k,
+            triggerTime: null,
+            triggerMs: 0,
+            endTime: null,
+            endMs: 0,
+            hitT1: false,
+            hitT2: false,
+          };
+          m5Setups.push(curSetup);
+          baseCandlesByTime.set(baseBar.date, curSetup);
+        }
+      }
+    }
+  }
+
+  // 挑選最新且仍有效（或最近剛觸發）的 5M Setup 作為主圖水平線與狀態面板顯示
+  const latestSetup = curSetup || (m5Setups.length ? m5Setups[m5Setups.length - 1] : null);
+
+  // ---------- Stage 4: 將 1D / 1H / 5M 標註映射到當前圖表每一根 K 棒 ----------
+  const isIntradayChart = tf.endsWith('m');
+  const stepMs = isIntradayChart ? (Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5) * 60 * 1000) : 86400000;
+  const sigEntries = Array.from(buySignalsByTime.values());
+
+  for (let i = 0; i < chartArr.length; i++) {
+    const cur = chartArr[i];
+    if (!cur.flagship) continue;
+    const dStr = String(cur.date || '');
+    const dDay = dStr.slice(0, 10);
+    const curMs = parseMtfDateMs(dStr);
+
+    const sweep1D = tf === '1D' ? (dailySweepsByDate.get(dDay) || null) : null;
+    const sweep1H = tf === '60m' ? (h1SweepsByTime.get(dStr) || null) : null;
+    let buySig5M = null;
+    let base5M = null;
+
+    if (tf === '5m') {
+      buySig5M = buySignalsByTime.get(dStr) || null;
+      base5M = baseCandlesByTime.get(dStr) || null;
+    } else if (isIntradayChart && (Number(state.tfConfigs[tf]?.minutes) || 5) <= 15 && curMs > 0) {
+      // 僅在短週期分線 (1m/3m/10m/15m) 疊加 5M 買進訊號，60m 維持乾淨的 1H 掃低收回視角
+      for (let s = 0; s < sigEntries.length; s++) {
+        const sg = sigEntries[s];
+        if (sg.triggerMs >= curMs && sg.triggerMs < curMs + stepMs) {
+          buySig5M = sg;
+          break;
+        }
+      }
+    }
+
+    let lineBuy = null, lineT1 = null, lineT2 = null;
+    if (latestSetup) {
+      if (isIntradayChart && curMs >= latestSetup.createdMs && (!latestSetup.endMs || curMs <= latestSetup.endMs)) {
+        lineBuy = latestSetup.refBuy;
+        lineT1 = latestSetup.t1;
+        lineT2 = latestSetup.t2;
+      } else if (!isIntradayChart && i >= Math.max(0, chartArr.length - 12)) {
+        lineBuy = latestSetup.refBuy;
+        lineT1 = latestSetup.t1;
+        lineT2 = latestSetup.t2;
+      }
+    }
+
+    cur.flagship.mtf3k = {
+      sweep1D,
+      sweep1H,
+      buySig5M,
+      base5M,
+      lineBuy,
+      lineT1,
+      lineT2,
+    };
+  }
+
+  state.mtf3KAnalysis = {
+    stockId,
+    has1HData: h1Src.length > 0,
+    has5MData: m5Src.length > 0,
+    dir1D: {
+      isBull: Boolean(active1DBias),
+      formingToday: Boolean(todayForming1D),
+      activeSweep: effective1DForToday,
+      lastSweep: lastSweep1D,
+    },
+    h1Latest: latestH1Ev,
+    m5Active: latestSetup,
+    total1DSweeps: dailySweepsByDate.size,
+    total1HSweeps: h1Events.length,
+    total5MBuySignals: buySignalsByTime.size,
+  };
 }
 
 function computeRsMacdSeries(arr, slot, sIdx) {
