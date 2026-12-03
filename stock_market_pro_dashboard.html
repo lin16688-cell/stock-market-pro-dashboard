@@ -85,7 +85,7 @@
     [data-fs-card] .layout-card-grip-bar,
     [data-fs-card] .layout-card-grip-bar * { font-size: 11px !important; line-height: 1.1 !important; }
 
-    /* ==================== 版面元件自由拖曳與鎖定編輯模式 ==================== */
+    /* ==================== 版面元件自由拖曳與鎖定編輯模式 (Zero-Shift 浮動層) ==================== */
     .layout-card-grip,
     .layout-card-grip-bar {
       display: none !important;
@@ -97,20 +97,57 @@
       cursor: grab !important;
       user-select: none;
     }
+    body.layout-edit-mode [data-layout-grip="hdr-metrics"] {
+      position: absolute;
+      left: 6px;
+      top: calc(100% - 4px);
+      z-index: 42;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+    }
+    body.layout-edit-mode [data-layout-grip="ct-right-col"] {
+      position: absolute;
+      left: 0;
+      top: calc(100% - 2px);
+      z-index: 42;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+    }
+    body.layout-edit-mode #headerMetricsCard .hm-width-overlay {
+      position: absolute;
+      right: 22px;
+      top: calc(100% - 4px);
+      z-index: 42;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+    }
     body.layout-edit-mode .layout-card-grip:hover {
       background: rgba(245, 158, 11, 0.28) !important;
       border-color: rgba(251, 191, 36, 0.85) !important;
     }
-    body.layout-edit-mode .layout-card-grip-bar {
+    body.layout-edit-mode .layout-card-grip-bar,
+    body.layout-edit-mode .layout-edit-card-bar {
       display: flex !important;
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      z-index: 42;
       align-items: center;
       justify-content: space-between;
-      cursor: grab !important;
+      background: rgba(15, 23, 42, 0.94) !important;
+      backdrop-filter: blur(8px);
+      border-radius: 7px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62);
       user-select: none;
     }
-    body.layout-edit-mode .layout-card-grip-bar:hover {
-      background: rgba(245, 158, 11, 0.22) !important;
-      border-color: rgba(251, 191, 36, 0.8) !important;
+    body.layout-edit-mode #leftChartSection > .layout-edit-card-bar {
+      top: 66px;
+    }
+    body.layout-edit-mode #rightCard0 > .layout-card-grip-bar,
+    body.layout-edit-mode #rightCard1 > .layout-card-grip-bar,
+    body.layout-edit-mode #rightCard2 > .layout-card-grip-bar {
+      top: 34px;
+    }
+    body.layout-edit-mode .layout-card-grip-bar:hover,
+    body.layout-edit-mode .layout-edit-card-bar:hover {
+      border-color: rgba(251, 191, 36, 0.85) !important;
     }
     body.layout-edit-mode [data-layout-item] {
       transition: outline-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
@@ -451,9 +488,9 @@
               <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
             </div>
             <div data-layout-exempt="true" class="col-span-4 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
-              <span class="layout-edit-only inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整報價卡片圖框寬度">
-                <button type="button" onclick="adjustHeaderMetricsWidth(-60)" class="px-1 py-1 text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮窄卡片圖框">框－</button>
-                <button type="button" onclick="adjustHeaderMetricsWidth(60)" class="px-1 py-1 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white transition-colors" title="拉寬卡片圖框">框＋</button>
+              <span class="hm-width-overlay layout-edit-only inline-flex items-center rounded border border-sky-500/70 bg-[#0b0e14]/95 overflow-hidden shrink-0 select-none" title="調整報價卡片圖框寬度">
+                <button type="button" onclick="adjustHeaderMetricsWidth(-60)" class="px-1.5 py-0.5 text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮窄卡片圖框">框－</button>
+                <button type="button" onclick="adjustHeaderMetricsWidth(60)" class="px-1.5 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white transition-colors" title="拉寬卡片圖框">框＋</button>
               </span>
               <span class="card-fs-ctrl inline-flex items-center rounded border border-terminal-border bg-[#0b0e14]/90 overflow-hidden shrink-0 select-none" title="調整上方報價卡片字型大小">
                 <button type="button" onclick="adjustCardFont('headerMetricsCard', -1)" class="px-1.5 py-1 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
@@ -465,15 +502,9 @@
           </div>
         </div>
 
-        <!-- 固定右側：版面位置鎖定開關 (鎖定時仍可自由調整各卡片圖框大小) -->
-        <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0 ml-auto">
-          <button id="layoutResetSizeBtn" type="button" onclick="resetCardFramesAndFonts()" title="將所有卡片圖框大小與字體大小恢復預設" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-sky-500/50 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-sky-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
-            <span>↺ 還原大小</span>
-          </button>
-          <button id="layoutResetBtn" type="button" onclick="resetWidgetLayoutOrders()" title="將所有下拉選單、輸入框、資料顯示與卡片恢復出廠預設位置" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-600/80 bg-terminal-bg hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap">
-            <span>↺ 還原位置</span>
-          </button>
-          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
+        <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
+        <div data-layout-exempt="true" class="flex items-center shrink-0 ml-auto">
+          <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
           </button>
@@ -487,37 +518,6 @@
         <button onclick="saveAndReconnectBridge()" class="px-2 py-0.5 rounded bg-terminal-accent text-white text-[10px] hover:opacity-90">連線</button>
         <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
       </div>
-
-      <!-- 版面調整模式提示列 (預設隱藏，僅解鎖時顯示) -->
-      <div id="layoutEditBanner" data-layout-exempt="true" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-amber-500/12 border border-amber-500/40 text-[11px] text-amber-200">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="font-bold text-amber-300">🔓 版面自由調整模式</span>
-          <span class="text-amber-100/90">按左鍵拖曳任一卡片移動位置（X/Y）· 拖曳四邊／四角獨立縮放（寬/高）· 拖曳虛線選單換順序 · A-/A+ 調字體</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="一鍵套用常用卡片排版">
-            <span class="px-1.5 py-0.5 text-[10px] text-sky-300 border-r border-terminal-border/70">排版</span>
-            <button type="button" onclick="applyFreeCardPreset('default')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="左主圖右三卡經典版面">預設版面</button>
-            <button type="button" onclick="applyFreeCardPreset('grid2x2')" class="px-1.5 py-0.5 text-slate-200 border-x border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="四張卡片 2x2 均分格">田 2×2</button>
-            <button type="button" onclick="applyFreeCardPreset('swapLR')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="主圖移至右側、三卡片移至左側">⇄ 左右對調</button>
-          </span>
-          <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="調整頂部列選單與價量文字大小">
-            <span class="px-1.5 py-0.5 text-[10px] text-slate-300 border-r border-terminal-border/70">頂部字</span>
-            <button type="button" onclick="adjustCardFont('headerBar', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小頂部字體">A-</button>
-            <button type="button" onclick="adjustCardFont('headerBar', 0)" data-fs-badge="headerBar" data-fs-badge-always="true" class="px-1.5 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="點擊還原頂部字體 100%">100%</button>
-            <button type="button" onclick="adjustCardFont('headerBar', 1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大頂部字體">A+</button>
-          </span>
-          <span class="inline-flex items-center rounded border border-emerald-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="同步調整全頁面所有區塊字體大小">
-            <span class="px-1.5 py-0.5 text-[10px] text-emerald-300 border-r border-terminal-border/70">全區字</span>
-            <button type="button" onclick="adjustAllCardFonts(-1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體縮小一階">－</button>
-            <button type="button" onclick="adjustAllCardFonts(0)" class="px-1 py-0.5 text-emerald-300 border-x border-terminal-border/70 font-mono text-[10px] cursor-pointer" title="全頁字體還原 100%">100%</button>
-            <button type="button" onclick="adjustAllCardFonts(1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體放大一階">＋</button>
-          </span>
-          <button type="button" onclick="resetWidgetLayoutOrders()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 text-[10px] font-medium cursor-pointer">↺ 還原位置</button>
-          <button type="button" onclick="resetCardFramesAndFonts()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/50 text-[10px] font-medium cursor-pointer">↺ 還原圖框與字體</button>
-          <button type="button" onclick="toggleLayoutEditMode(false)" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">🔒 完成鎖定</button>
-        </div>
-      </div>
     </div>
   </header>
 
@@ -528,8 +528,8 @@
     <!-- ==================== 卡片 0：主圖 + 三大同步技術副圖 + 自訂參數設定面板 ==================== -->
     <section id="leftChartSection" data-fs-card="leftChartSection" data-free-card="leftChartSection" style="--cx: 0; --cy: 0; --cw: 66.5; --ch: 100; --cz: 1;" class="relative desktop-viewport-lock w-full flex flex-col bg-terminal-panel border border-terminal-border rounded-xl overflow-hidden shadow-xl">
 
-      <!-- 編輯模式專用：拖曳移動主圖卡片 + 寬高微調 + 字體大小 -->
-      <div class="layout-edit-only layout-edit-card-bar items-center justify-between gap-2 px-2.5 py-1 bg-amber-500/12 border-b border-amber-400/50 rounded-t-xl shrink-0">
+      <!-- 編輯模式專用 (浮動覆蓋層)：拖曳移動主圖卡片 + 寬高微調 + 字體大小 -->
+      <div class="layout-edit-only layout-edit-card-bar gap-2 px-2.5 py-1 border border-amber-400/70">
         <span data-free-move="leftChartSection" title="按住滑鼠左鍵拖曳移動主圖卡片至畫面任意位置" class="flex-1 min-w-0 truncate text-amber-300 font-bold cursor-move select-none">⋮⋮ 拖曳移動「主圖卡片」</span>
         <div data-layout-exempt="true" class="flex items-center gap-1.5 shrink-0">
           <span data-card-size-badge="leftChartSection" class="font-mono text-sky-200 bg-sky-500/20 px-1.5 py-0.5 rounded">67%×100%</span>
@@ -559,7 +559,7 @@
         <!-- 右側雙列區：上排商品/週期/日期/開高低收量漲跌；下排分段週期鈕＋圖表操作按鈕 -->
         <div data-layout-item="ct-right-col" data-layout-grip-only="true" class="flex-1 min-w-0 flex flex-col justify-between gap-1">
           <!-- 第一列 -->
-          <div data-layout-zone="chartRow1" data-layout-axis="x" class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
+          <div data-layout-zone="chartRow1" data-layout-axis="x" class="relative flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
             <span data-layout-grip="ct-right-col" title="按住左鍵拖曳對調「日期框」與「右側工具列」左右位置" class="layout-card-grip px-1 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
             <div id="xqBarReadout" data-layout-item="ct-readout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight min-w-0">
               <span class="text-slate-400">載入K線資訊中...</span>
@@ -746,7 +746,7 @@
 
     <!-- ==================== 卡片 1：三大法人 / XQ報價組合 / 國際報價 / 智慧選股 ==================== -->
     <div id="rightCard0" data-fs-card="rightCard0" data-free-card="rightCard0" style="--cx: 67.1; --cy: 0; --cw: 32.9; --ch: 33.6; --cz: 2;" class="relative desktop-viewport-lock h-[340px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-      <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+      <div class="layout-card-grip-bar px-2 py-0.5 border border-amber-400/70 text-[10px] text-amber-300 font-medium gap-1">
         <span data-free-move="rightCard0" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(報價/選股)</span>
         <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
           <span data-card-size-badge="rightCard0" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×34%</span>
@@ -963,7 +963,7 @@
 
       <!-- 卡片 2：信用交易指標 (融資 / 融券) / 個股即時走勢圖 -->
       <div id="rightCard1" data-fs-card="rightCard1" data-free-card="rightCard1" style="--cx: 67.1; --cy: 34.4; --cw: 32.9; --ch: 32.4; --cz: 3;" class="relative desktop-viewport-lock h-[310px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+        <div class="layout-card-grip-bar px-2 py-0.5 border border-amber-400/70 text-[10px] text-amber-300 font-medium gap-1">
           <span data-free-move="rightCard1" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(信用/走勢)</span>
           <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
             <span data-card-size-badge="rightCard1" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×32%</span>
@@ -1053,7 +1053,7 @@
 
       <!-- 卡片 3：基本面獲利能力 (毛利率 / 營業利益率 / 稅後淨利率) / 即時報價與成交明細 -->
       <div id="rightCard2" data-fs-card="rightCard2" data-free-card="rightCard2" style="--cx: 67.1; --cy: 67.6; --cw: 32.9; --ch: 32.4; --cz: 4;" class="relative desktop-viewport-lock h-[330px] bg-terminal-panel border border-terminal-border rounded-xl p-2.5 shadow-xl min-h-0 overflow-hidden flex flex-col">
-        <div class="layout-card-grip-bar mb-1 px-2 py-0.5 rounded bg-amber-500/12 border border-amber-400/50 text-[10px] text-amber-300 font-medium shrink-0 gap-1">
+        <div class="layout-card-grip-bar px-2 py-0.5 border border-amber-400/70 text-[10px] text-amber-300 font-medium gap-1">
           <span data-free-move="rightCard2" title="按住滑鼠左鍵拖曳移動此卡片至任意位置" class="flex-1 min-w-0 truncate cursor-move select-none">⋮⋮ 移動(三率/明細)</span>
           <div data-layout-exempt="true" class="flex items-center gap-1 shrink-0">
             <span data-card-size-badge="rightCard2" class="font-mono text-sky-300 bg-sky-500/15 px-1 rounded">33%×32%</span>
@@ -9549,14 +9549,12 @@
       const toggleBtn = document.getElementById('layoutEditToggleBtn');
       const lockIcon = document.getElementById('layoutLockIcon');
       const lockLabel = document.getElementById('layoutLockLabel');
-      const resetBtn = document.getElementById('layoutResetBtn');
-      const resetSizeBtn = document.getElementById('layoutResetSizeBtn');
       const banner = document.getElementById('layoutEditBanner');
 
       if (toggleBtn) {
         toggleBtn.className = isEdit
-          ? 'inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/80 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-bold text-amber-200 transition-colors cursor-pointer whitespace-nowrap select-none shadow-sm'
-          : 'inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none';
+          ? 'min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/80 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-bold text-amber-200 transition-colors cursor-pointer whitespace-nowrap select-none shadow-sm'
+          : 'min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none';
       }
       if (lockIcon) {
         lockIcon.className = isEdit ? 'w-3.5 h-3.5 text-amber-300 shrink-0' : 'w-3.5 h-3.5 text-slate-400 shrink-0';
@@ -9565,8 +9563,6 @@
           : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>';
       }
       if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '版面鎖定';
-      if (resetBtn) resetBtn.classList.toggle('hidden', !isEdit);
-      if (resetSizeBtn) resetSizeBtn.classList.toggle('hidden', !isEdit);
       if (banner) banner.classList.toggle('hidden', !isEdit);
     }
 
@@ -9595,6 +9591,16 @@
       } else {
         cleanupActiveWidgetDrag();
         cleanupActiveFreeCardOp();
+        try {
+          if (state.layoutRatios) {
+            state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+            localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+          }
+          if (state.widgetLayoutOrders) {
+            localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+          }
+          scheduleSyncSettingsToBridge(true);
+        } catch (_e) {}
       }
       updateLayoutLockUI();
       applyFreeCardRects();
@@ -10361,6 +10367,35 @@
       connectLiveBridge();
     };
   </script>
+  <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="font-bold text-amber-300">🔓 版面調整</span>
+      <span class="text-amber-100/90 hidden xl:inline">左鍵拖曳卡片移動 · 四邊角縮放 · 虛線選單換順序</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="一鍵套用常用卡片排版">
+        <span class="px-1.5 py-0.5 text-[10px] text-sky-300 border-r border-terminal-border/70">排版</span>
+        <button type="button" onclick="applyFreeCardPreset('default')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="左主圖右三卡經典版面">預設版面</button>
+        <button type="button" onclick="applyFreeCardPreset('grid2x2')" class="px-1.5 py-0.5 text-slate-200 border-x border-terminal-border/70 hover:bg-slate-800 cursor-pointer" title="四張卡片 2x2 均分格">田 2×2</button>
+        <button type="button" onclick="applyFreeCardPreset('swapLR')" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="主圖移至右側、三卡片移至左側">⇄ 左右對調</button>
+      </span>
+      <span class="inline-flex items-center rounded border border-sky-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="調整頂部列選單與價量文字大小">
+        <span class="px-1.5 py-0.5 text-[10px] text-slate-300 border-r border-terminal-border/70">頂部字</span>
+        <button type="button" onclick="adjustCardFont('headerBar', -1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="縮小頂部字體">A-</button>
+        <button type="button" onclick="adjustCardFont('headerBar', 0)" data-fs-badge="headerBar" data-fs-badge-always="true" class="px-1.5 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono cursor-pointer" title="點擊還原頂部字體 100%">100%</button>
+        <button type="button" onclick="adjustCardFont('headerBar', 1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="放大頂部字體">A+</button>
+      </span>
+      <span class="inline-flex items-center rounded border border-emerald-500/50 bg-[#0b0e14]/90 overflow-hidden select-none" title="同步調整全頁面所有區塊字體大小">
+        <span class="px-1.5 py-0.5 text-[10px] text-emerald-300 border-r border-terminal-border/70">全區字</span>
+        <button type="button" onclick="adjustAllCardFonts(-1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體縮小一階">－</button>
+        <button type="button" onclick="adjustAllCardFonts(0)" class="px-1 py-0.5 text-emerald-300 border-x border-terminal-border/70 font-mono text-[10px] cursor-pointer" title="全頁字體還原 100%">100%</button>
+        <button type="button" onclick="adjustAllCardFonts(1)" class="px-1.5 py-0.5 text-slate-200 hover:bg-slate-800 cursor-pointer" title="全頁字體放大一階">＋</button>
+      </span>
+      <button id="layoutResetBtn" type="button" onclick="resetWidgetLayoutOrders()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 text-[10px] font-medium cursor-pointer">↺ 還原位置</button>
+      <button id="layoutResetSizeBtn" type="button" onclick="resetCardFramesAndFonts()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/50 text-[10px] font-medium cursor-pointer">↺ 還原圖框與字體</button>
+      <button type="button" onclick="toggleLayoutEditMode(false)" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">🔒 完成鎖定</button>
+    </div>
+  </div>
   <div id="layoutResizeHud" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none px-3 py-1 rounded-full bg-slate-900/95 border border-sky-400/80 text-sky-200 font-mono text-xs font-bold shadow-2xl"></div>
 </body>
 </html>
