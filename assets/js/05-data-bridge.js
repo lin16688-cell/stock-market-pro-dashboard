@@ -1029,6 +1029,11 @@ function handleBridgeSnapshotPayload(payload) {
   if (!payload || typeof payload !== 'object') return;
   _lastBridgeMsgTs = Date.now();
   state.bridgeStatus = payload.status || null;
+  const remoteSettingsTs = Number(payload.status?.settingsUpdatedAt || 0);
+  const localSettingsTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
+  if (remoteSettingsTs > localSettingsTs && typeof rehydrateSettingsIfNewer === 'function') {
+    rehydrateSettingsIfNewer();
+  }
   if (payload.quotes) {
     Object.assign(state.liveQuotesMap, payload.quotes);
     if (state.instCardMode === 'xq_groups') renderXqGroupList();

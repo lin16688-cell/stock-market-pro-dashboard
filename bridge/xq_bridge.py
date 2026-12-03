@@ -279,6 +279,13 @@ class LiveQuoteStore:
         self.last_total_vol: dict[str, float] = {}
         self._last_intraday_save_ts: float = 0.0
         self._load_today_intraday_cache()
+        init_settings_ts = 0
+        try:
+            us_path = ON_DEMAND_CACHE_DIR / "user_settings.json"
+            if us_path.exists():
+                init_settings_ts = int(json.loads(us_path.read_text(encoding="utf-8")).get("updatedAt") or 0)
+        except Exception:
+            init_settings_ts = 0
         self.status: dict[str, Any] = {
             "ddeConnected": False,
             "ddeService": None,
@@ -288,6 +295,7 @@ class LiveQuoteStore:
             "misFallbackEnabled": enable_mis_fallback,
             "lastError": None,
             "updatedAt": None,
+            "settingsUpdatedAt": init_settings_ts,
         }
         self.subscribers: set[threading.Condition] = set()
         self.focus_event: threading.Event = threading.Event()
@@ -1505,6 +1513,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         tmp.write_text(json.dumps(data_obj, ensure_ascii=False), encoding="utf-8")
                         tmp.replace(target)
                         saved_ts = updated_at
+                        with self.store.lock:
+                            self.store.status["settingsUpdatedAt"] = saved_ts
+                        self.store.notify()
                     else:
                         saved_ts = existing_ts
                 self._send_json({"ok": True, "updatedAt": saved_ts})

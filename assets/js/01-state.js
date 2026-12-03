@@ -268,12 +268,27 @@ function getTwLimitState(price, prevClose, code = '', market = '', sector = '') 
   return null;
 }
 
-function updateLimitLampCfg(key, val) {
+function updateLimitLampCfg(key, val, isLiveInput = false) {
   state.limitLampCfg = normalizeLimitLampCfg({ ...(state.limitLampCfg || {}), [key]: val });
   localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
   applyLimitLampTheme();
-  renderTimeframeConfigUI();
-  if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
+  if (isLiveInput) {
+    // Live-sync sibling inputs across both drawers without rebuilding DOM (keeps native color picker open)
+    document.querySelectorAll('[data-limit-lamp-key]').forEach(el => {
+      const k = el.getAttribute('data-limit-lamp-key');
+      if (k !== key) return;
+      if (el.type === 'checkbox') el.checked = Boolean(state.limitLampCfg[k]);
+      else if (el.value !== state.limitLampCfg[k]) el.value = state.limitLampCfg[k];
+    });
+  } else {
+    renderTimeframeConfigUI();
+    if (state.flagshipDrawerOpen) {
+      const dEl = document.getElementById('flagshipDrawer');
+      const prevScroll = dEl ? dEl.scrollTop : 0;
+      renderFlagshipDrawerUI();
+      if (dEl) dEl.scrollTop = prevScroll;
+    }
+  }
   updateHeaderAndSidePanels();
   renderMainFinancialChart();
   if (state.instCardMode === 'xq_groups') renderXqGroupList();

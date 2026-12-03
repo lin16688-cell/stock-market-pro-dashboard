@@ -72,6 +72,7 @@ function scheduleSyncSettingsToBridge(immediate = false) {
   if (!_settingsHydrated || !state.bridgeUrl) return;
   if (!_settingsHydrationOk && !_localSettingsDirty) return;
   const sendNow = () => {
+    _bridgeSyncTimer = null;
     try {
       const payloadStr = JSON.stringify(collectPersistedSettingsSnapshot());
       const endpoint = `${state.bridgeUrl}/api/user_settings`;
@@ -90,13 +91,15 @@ function scheduleSyncSettingsToBridge(immediate = false) {
   };
   if (immediate) {
     clearTimeout(_bridgeSyncTimer);
+    _bridgeSyncTimer = null;
     sendNow();
     return;
   }
   clearTimeout(_bridgeSyncTimer);
-  _bridgeSyncTimer = setTimeout(sendNow, 350);
+  _bridgeSyncTimer = setTimeout(sendNow, 150);
 }
 
+let _lastLocalEditTs = 0;
 localStorage.setItem = function(k, v) {
   const prevVal = localStorage.getItem(k);
   const nextVal = String(v);
@@ -106,7 +109,8 @@ localStorage.setItem = function(k, v) {
       return;
     }
     _localSettingsDirty = true;
-    _origStorageSetItem('dashboard_settings_updated_at_v1', String(Date.now()));
+    _lastLocalEditTs = Date.now();
+    _origStorageSetItem('dashboard_settings_updated_at_v1', String(_lastLocalEditTs));
     scheduleSyncSettingsToBridge(false);
   }
 };
@@ -372,8 +376,63 @@ async function hydrateSettingsFromBridge() {
   } catch (_e) {}
 }
 
+function applySyncedIndicatorAndLayoutUI() {
+  const activeEl = document.activeElement;
+  const paramDrawerEl = document.getElementById('indicatorParamDrawer');
+  const flagDrawerEl = document.getElementById('flagshipDrawer');
+  const editingParamDrawer = Boolean(activeEl && paramDrawerEl && paramDrawerEl.contains(activeEl) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName));
+  const editingFlagDrawer = Boolean(activeEl && flagDrawerEl && flagDrawerEl.contains(activeEl) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName));
+
+  if (typeof applyLimitLampTheme === 'function') applyLimitLampTheme();
+  if (!editingParamDrawer) {
+    if (typeof renderMAControlsUI === 'function') renderMAControlsUI();
+    if (typeof renderSubSlotsUI === 'function') renderSubSlotsUI();
+    if (typeof renderTimeframeConfigUI === 'function') renderTimeframeConfigUI();
+  }
+  if (!editingFlagDrawer && typeof renderFlagshipDrawerUI === 'function' && state.flagshipDrawerOpen) {
+    const prevScroll = flagDrawerEl ? flagDrawerEl.scrollTop : 0;
+    renderFlagshipDrawerUI();
+    if (flagDrawerEl) flagDrawerEl.scrollTop = prevScroll;
+  }
+  if (typeof renderRsMacdCondModalGrid === 'function') {
+    const rsModal = document.getElementById('rsMacdCondModal');
+    if (rsModal && !rsModal.classList.contains('hidden')) renderRsMacdCondModalGrid();
+  }
+  if (typeof syncScreenerControlsUI === 'function') syncScreenerControlsUI();
+  if (typeof renderScreenerCondModalGrid === 'function') {
+    const scModal = document.getElementById('screenerCondModal');
+    if (scModal && !scModal.classList.contains('hidden')) renderScreenerCondModalGrid();
+  }
+  if (state.flagshipCfg?.enableSystem && state.flagshipCfg?.enableMtf3K && typeof ensureMtf3KData === 'function') {
+    ensureMtf3KData(state.currentStockId);
+  }
+  if (typeof recalculateIndicators === 'function') recalculateIndicators();
+  if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
+  if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+  if (typeof updateHeaderAndSidePanels === 'function') updateHeaderAndSidePanels();
+  if (typeof renderAllCharts === 'function') renderAllCharts();
+}
+
+// 即時跨分頁／跨裝置同步時保留各分頁當下檢視的個股與週期，避免 1D/60m 資料錯位
+function reloadLiveSyncedSettingsPreserveView() {
+  const keepStock = state.currentStockId;
+  const keepTf = state.klineTimeframe;
+  const keepMode = state.chartMode;
+  const keepAdj = state.priceAdjustMode;
+  const keepInstMode = state.instCardMode;
+  reloadStateFromLocalStorage();
+  if (keepStock) state.currentStockId = keepStock;
+  if (keepTf) state.klineTimeframe = keepTf;
+  if (keepMode) state.chartMode = keepMode;
+  if (keepAdj) state.priceAdjustMode = keepAdj;
+  if (keepInstMode) state.instCardMode = keepInstMode;
+}
+
+let _rehydrateInFlight = false;
 async function rehydrateSettingsIfNewer() {
-  if (!_settingsHydrated || !state.bridgeUrl) return;
+  if (!_settingsHydrated || !state.bridgeUrl || _rehydrateInFlight) return;
+  if (_bridgeSyncTimer !== null || (Date.now() - _lastLocalEditTs) < 600) return;
+  _rehydrateInFlight = true;
   try {
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 3000);
@@ -394,11 +453,23 @@ async function rehydrateSettingsIfNewer() {
           }
         });
         _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
-        reloadStateFromLocalStorage();
-        if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
-        if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
-        if (typeof renderAllCharts === 'function') renderAllCharts();
+        reloadLiveSyncedSettingsPreserveView();
+        applySyncedIndicatorAndLayoutUI();
       }
     }
-  } catch (_e) {}
+  } catch (_e) {
+  } finally {
+    _rehydrateInFlight = false;
+  }
+}
+
+// 同瀏覽器多分頁即時同步：任一分頁勾選或修改指標設定時，其餘分頁立即重算並重繪（維持各分頁當下檢視商品與週期）
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (!e || !e.key) return;
+    if (e.key === 'dashboard_settings_updated_at_v1' || PERSISTED_SETTING_KEYS.has(e.key)) {
+      reloadLiveSyncedSettingsPreserveView();
+      applySyncedIndicatorAndLayoutUI();
+    }
+  });
 }
