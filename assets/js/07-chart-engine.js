@@ -811,22 +811,22 @@ function renderMainFinancialChart() {
         const halfW = Math.max(2, stepX * 0.46);
         let segStart = -1;
         let segVal = null;
-        let lastHit = null;
+        let lastSeg = null;
         const flushSeg = (endIdx) => {
           if (segStart < 0 || segVal === null) return;
           const y = getMainY(segVal);
           const x1 = Math.max(padLeft, getX(segStart) - halfW);
-          const x2 = Math.min(padLeft + plotW, getX(endIdx) + halfW);
+          const x2 = Math.max(x1 + 3, Math.min(padLeft + plotW, getX(endIdx) + halfW));
           ctx.beginPath();
           ctx.moveTo(x1, y);
-          ctx.lineTo(Math.max(x1 + 3, x2), y);
+          ctx.lineTo(x2, y);
           ctx.stroke();
+          lastSeg = { idx: endIdx, startIdx: segStart, endIdx, startX: x1, endX: x2, val: segVal };
         };
         for (let i = 0; i < data.length; i++) {
           const v = getter(data[i], i);
           const valid = v !== null && v !== undefined && Number.isFinite(v) && v > 0;
           if (valid) {
-            lastHit = { idx: i, val: v };
             if (segStart < 0) {
               segStart = i;
               segVal = v;
@@ -843,7 +843,7 @@ function renderMainFinancialChart() {
         }
         if (segStart >= 0) flushSeg(data.length - 1);
         ctx.restore();
-        return lastHit;
+        return lastSeg;
       };
 
       const levelTags = [];
@@ -904,9 +904,9 @@ function renderMainFinancialChart() {
           });
         }
 
-        if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
-        if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
-        if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
+        if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', anchorX: lastResist.startX, lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
+        if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', anchorX: lastKHigh.startX, lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
+        if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', anchorX: lastKLow.startX, lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
       }
 
       // --- 模組六：3K 多週期進場流程 (參考買點線 / T1 / T2 / 1D·1H·5M 訊號標註 / 3步驟狀態卡) ---
@@ -1023,9 +1023,9 @@ function renderMainFinancialChart() {
           ctx.restore();
         }
 
-        if (lastMtfBuy) levelTags.push({ key: 'mtfBuy', label: `3K買點 ${fmtNum(lastMtfBuy.val, 1)}`, color: colBuy, lineY: getMainY(lastMtfBuy.val), y: getMainY(lastMtfBuy.val) });
-        if (lastMtfT1) levelTags.push({ key: 'mtfT1', label: `T1(5M高) ${fmtNum(lastMtfT1.val, 1)}`, color: colT1, lineY: getMainY(lastMtfT1.val), y: getMainY(lastMtfT1.val) });
-        if (lastMtfT2) levelTags.push({ key: 'mtfT2', label: `T2(1H高) ${fmtNum(lastMtfT2.val, 1)}`, color: colT2, lineY: getMainY(lastMtfT2.val), y: getMainY(lastMtfT2.val) });
+        if (lastMtfBuy) levelTags.push({ key: 'mtfBuy', label: `3K買點 ${fmtNum(lastMtfBuy.val, 1)}`, color: colBuy, anchorX: lastMtfBuy.startX, lineY: getMainY(lastMtfBuy.val), y: getMainY(lastMtfBuy.val) });
+        if (lastMtfT1) levelTags.push({ key: 'mtfT1', label: `T1(5M高) ${fmtNum(lastMtfT1.val, 1)}`, color: colT1, anchorX: lastMtfT1.startX, lineY: getMainY(lastMtfT1.val), y: getMainY(lastMtfT1.val) });
+        if (lastMtfT2) levelTags.push({ key: 'mtfT2', label: `T2(1H高) ${fmtNum(lastMtfT2.val, 1)}`, color: colT2, anchorX: lastMtfT2.startX, lineY: getMainY(lastMtfT2.val), y: getMainY(lastMtfT2.val) });
 
         // 3 步驟多週期狀態面板 (1D方向 / 1H機會 / 5M進場) — 精簡呈現於主圖左上角（不干擾K線）
         const mtf = state.mtf3KAnalysis;
@@ -1128,6 +1128,9 @@ function renderMainFinancialChart() {
         ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
+
+        // Pass 1: 計算所有提示窗口最終座標
+        const placedTags = [];
         drawOrder.forEach(t => {
           const isCustom = hasCustomPos(t.key);
           if (!isCustom && (t.y < mainTop + 8 || t.y > mainTop + mainH - 6)) return;
@@ -1149,21 +1152,59 @@ function renderMainFinancialChart() {
             pillX = Math.max(minX, padLeft + plotW - pillW - 4);
             pillY = Math.max(minY, Math.min(maxY, t.y - pillH / 2));
           }
-          const isActive = state.activeFlagshipTagKey === t.key;
-          const isHover = state.hoveredFlagshipTagKey === t.key;
-          if (isActive && Number.isFinite(t.lineY)) {
-            const guideY = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, t.lineY));
-            ctx.save();
-            ctx.globalAlpha = 0.5;
+          placedTags.push({
+            t,
+            pillX,
+            pillY,
+            pillW,
+            pillH,
+            isActive: state.activeFlagshipTagKey === t.key,
+            isHover: state.hoveredFlagshipTagKey === t.key,
+          });
+        });
+
+        // Pass 2: 持續繪製從每個提示窗口外框連往「發生線段起始點」的虛線＋起點圓點（拖曳調整位置仍保持連接，關閉指標即消失）
+        placedTags.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
+          if (!Number.isFinite(t.anchorX) || !Number.isFinite(t.lineY)) return;
+          const ax = Math.max(padLeft + 1, Math.min(padLeft + plotW - 1, t.anchorX));
+          const ay = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, t.lineY));
+          const cx = pillX + pillW / 2;
+          const cy = pillY + pillH / 2;
+          const dx = ax - cx;
+          const dy = ay - cy;
+          const insideBox = ax >= pillX && ax <= pillX + pillW && ay >= pillY && ay <= pillY + pillH;
+
+          ctx.save();
+          if (!insideBox && Math.hypot(dx, dy) > 2) {
+            const sx = Math.abs(dx) > 1e-6 ? (pillW / 2) / Math.abs(dx) : Infinity;
+            const sy = Math.abs(dy) > 1e-6 ? (pillH / 2) / Math.abs(dy) : Infinity;
+            const s = Math.min(sx, sy);
+            const ex = cx + dx * s;
+            const ey = cy + dy * s;
+            ctx.globalAlpha = isActive ? 0.95 : (isHover ? 0.88 : 0.72);
             ctx.strokeStyle = t.color;
-            ctx.lineWidth = 1;
-            ctx.setLineDash([3, 3]);
+            ctx.lineWidth = isActive ? 1.6 : (isHover ? 1.3 : 1.05);
+            ctx.setLineDash([4, 3]);
             ctx.beginPath();
-            ctx.moveTo(pillX + pillW / 2, pillY + pillH / 2);
-            ctx.lineTo(pillX + pillW / 2, guideY);
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ax, ay);
             ctx.stroke();
-            ctx.restore();
           }
+          // 發生線段起始點圓形錨點
+          ctx.setLineDash([]);
+          ctx.globalAlpha = isActive ? 1 : 0.9;
+          ctx.fillStyle = t.color;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(ax, ay, isActive ? 3.2 : 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Pass 3: 繪製提示窗口本體（置於虛線上方避免遮字）
+        placedTags.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
           ctx.fillStyle = (isActive || isHover) ? 'rgba(15, 23, 42, 0.96)' : 'rgba(11, 14, 20, 0.86)';
           ctx.strokeStyle = t.color;
           ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
