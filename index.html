@@ -1390,6 +1390,8 @@
       // 系統三：ATR 動態軌道追蹤
       enableATR_TS: true, atrtsLength: 10, atrtsMultiplier: 2.0,
       colATRUp: '#f472b6', colATRDn: '#2dd4bf',
+      // 模組二價格標註框自訂拖曳位置 ({ resist, kHigh, kLow } -> { rx, ry })
+      levelTagPos: {},
     });
 
     function normalizeFlagshipCfg(raw) {
@@ -1413,6 +1415,9 @@
         cfg.showDoubleBreak = true;
       }
       cfg._kdjXqParityV1 = true;
+      cfg.levelTagPos = (hasRaw && raw.levelTagPos && typeof raw.levelTagPos === 'object' && !Array.isArray(raw.levelTagPos))
+        ? { ...raw.levelTagPos }
+        : {};
       return cfg;
     }
 
@@ -1585,6 +1590,9 @@
       chartSplitYs: [],
       hoverChartSplitter: null,
       activeChartSplitter: null,
+      flagshipLevelTagRects: [],
+      hoveredFlagshipTagKey: null,
+      activeFlagshipTagKey: null,
       flagshipDrawerOpen: false,
       flagshipCfg: (() => {
         try {
@@ -6430,6 +6438,7 @@
     }
 
     function renderMainFinancialChart() {
+      state.flagshipLevelTagRects = [];
       const canvas = document.getElementById('financialCanvas');
       const container = document.getElementById('chartContainer');
       const surface = initCanvas(canvas, container);
@@ -6968,43 +6977,84 @@
             });
           }
 
-          // 右側精簡價格標籤（避免重疊）
+          // 右側精簡價格標籤（支援滑鼠左鍵長壓自由拖曳移動 + 雙擊還原預設位置）
           const levelTags = [];
-          if (lastResist) levelTags.push({ label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', y: getMainY(lastResist.val) });
-          if (lastKHigh) levelTags.push({ label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', y: getMainY(lastKHigh.val) });
-          if (lastKLow) levelTags.push({ label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', y: getMainY(lastKLow.val) });
+          if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
+          if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
+          if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
           if (levelTags.length) {
-            levelTags.sort((a, b) => a.y - b.y);
-            for (let k = 1; k < levelTags.length; k++) {
-              if (levelTags[k].y - levelTags[k - 1].y < 16) {
-                levelTags[k].y = levelTags[k - 1].y + 16;
+            const customPosMap = (fCfg.levelTagPos && typeof fCfg.levelTagPos === 'object' && !Array.isArray(fCfg.levelTagPos)) ? fCfg.levelTagPos : {};
+            const hasCustomPos = (k) => {
+              const p = customPosMap[k];
+              return Boolean(p && Number.isFinite(Number(p.rx)) && Number.isFinite(Number(p.ry)));
+            };
+            const defaultTags = levelTags.filter(t => !hasCustomPos(t.key));
+            const customTags = levelTags.filter(t => hasCustomPos(t.key));
+            if (defaultTags.length) {
+              defaultTags.sort((a, b) => a.y - b.y);
+              for (let k = 1; k < defaultTags.length; k++) {
+                if (defaultTags[k].y - defaultTags[k - 1].y < 16) {
+                  defaultTags[k].y = defaultTags[k - 1].y + 16;
+                }
+              }
+              for (let k = defaultTags.length - 1; k >= 0; k--) {
+                const maxClampY = mainTop + mainH - 10;
+                if (defaultTags[k].y > maxClampY) defaultTags[k].y = maxClampY;
+                if (k > 0 && defaultTags[k - 1].y > defaultTags[k].y - 16) {
+                  defaultTags[k - 1].y = defaultTags[k].y - 16;
+                }
               }
             }
-            for (let k = levelTags.length - 1; k >= 0; k--) {
-              const maxY = mainTop + mainH - 10;
-              if (levelTags[k].y > maxY) levelTags[k].y = maxY;
-              if (k > 0 && levelTags[k - 1].y > levelTags[k].y - 16) {
-                levelTags[k - 1].y = levelTags[k].y - 16;
-              }
-            }
+            const drawOrder = [...defaultTags, ...customTags];
+            drawOrder.sort((a, b) => (a.key === state.activeFlagshipTagKey ? 1 : (b.key === state.activeFlagshipTagKey ? -1 : 0)));
             ctx.save();
             ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
             ctx.textBaseline = 'middle';
             ctx.textAlign = 'left';
-            levelTags.forEach(t => {
-              if (t.y < mainTop + 8 || t.y > mainTop + mainH - 6) return;
+            drawOrder.forEach(t => {
+              const isCustom = hasCustomPos(t.key);
+              if (!isCustom && (t.y < mainTop + 8 || t.y > mainTop + mainH - 6)) return;
               const tw = ctx.measureText(t.label).width;
               const pillW = tw + 8;
               const pillH = 14;
-              const pillX = Math.max(padLeft + 4, padLeft + plotW - pillW - 4);
-              const pillY = t.y - pillH / 2;
-              ctx.fillStyle = 'rgba(11, 14, 20, 0.86)';
+              const minX = padLeft + 2;
+              const maxX = Math.max(minX, padLeft + plotW - pillW - 2);
+              const minY = mainTop + 2;
+              const maxY = Math.max(minY, mainTop + mainH - pillH - 2);
+              let pillX, pillY;
+              if (isCustom) {
+                const p = customPosMap[t.key];
+                const rx = Math.max(0, Math.min(1, Number(p.rx)));
+                const ry = Math.max(0, Math.min(1, Number(p.ry)));
+                pillX = minX + rx * (maxX - minX);
+                pillY = minY + ry * (maxY - minY);
+              } else {
+                pillX = Math.max(minX, padLeft + plotW - pillW - 4);
+                pillY = Math.max(minY, Math.min(maxY, t.y - pillH / 2));
+              }
+              const isActive = state.activeFlagshipTagKey === t.key;
+              const isHover = state.hoveredFlagshipTagKey === t.key;
+              if (isActive && Number.isFinite(t.lineY)) {
+                const guideY = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, t.lineY));
+                ctx.save();
+                ctx.globalAlpha = 0.5;
+                ctx.strokeStyle = t.color;
+                ctx.lineWidth = 1;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(pillX + pillW / 2, pillY + pillH / 2);
+                ctx.lineTo(pillX + pillW / 2, guideY);
+                ctx.stroke();
+                ctx.restore();
+              }
+              ctx.fillStyle = (isActive || isHover) ? 'rgba(15, 23, 42, 0.96)' : 'rgba(11, 14, 20, 0.86)';
               ctx.strokeStyle = t.color;
-              ctx.lineWidth = 1;
+              ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
               ctx.fillRect(pillX, pillY, pillW, pillH);
               ctx.strokeRect(pillX, pillY, pillW, pillH);
               ctx.fillStyle = t.color;
-              ctx.fillText(t.label, pillX + 4, t.y + 0.5);
+              ctx.fillText(t.label, pillX + 4, pillY + pillH / 2 + 0.5);
+              state.flagshipLevelTagRects.push({ key: t.key, x: pillX, y: pillY, w: pillW, h: pillH, lineY: t.lineY });
             });
             ctx.restore();
           }
@@ -8693,6 +8743,21 @@
       };
 
       let klinePanState = null;
+      let flagshipTagDragState = null;
+      const hitTestFlagshipTag = (clientX, clientY) => {
+        const list = state.flagshipLevelTagRects || [];
+        if (!list.length) return null;
+        const rect = mainCanvas.getBoundingClientRect();
+        const relX = clientX - rect.left;
+        const relY = clientY - rect.top;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const r = list[i];
+          if (relX >= r.x - 2 && relX <= r.x + r.w + 2 && relY >= r.y - 2 && relY <= r.y + r.h + 2) {
+            return { rect: r, relX, relY };
+          }
+        }
+        return null;
+      };
       mainCanvas.addEventListener('mousedown', (e) => {
         if (state.hoverChartSplitter !== null) {
           e.preventDefault();
@@ -8730,7 +8795,7 @@
       });
 
       mainCanvas.addEventListener('mousemove', (e) => {
-        if (state.activeChartSplitter !== null || klinePanState?.moved) return;
+        if (state.activeChartSplitter !== null || klinePanState?.moved || flagshipTagDragState) return;
         const rect = mainCanvas.getBoundingClientRect();
         const relY = e.clientY - rect.top;
         let hitSplitter = null;
@@ -8754,6 +8819,7 @@
       });
       mainCanvas.addEventListener('mouseleave', () => {
         state.hoverChartSplitter = null;
+        if (!flagshipTagDragState) state.hoveredFlagshipTagKey = null;
         mainCanvas.style.cursor = 'crosshair';
         if (!state.crosshairLocked) {
           state.hoverIndex = null;
@@ -8762,6 +8828,18 @@
         renderMainFinancialChart();
       });
       mainCanvas.addEventListener('dblclick', (e) => {
+        if (state.drawTool === 'pointer') {
+          const tagHit = hitTestFlagshipTag(e.clientX, e.clientY);
+          if (tagHit) {
+            if (state.flagshipCfg.levelTagPos && state.flagshipCfg.levelTagPos[tagHit.rect.key]) {
+              delete state.flagshipCfg.levelTagPos[tagHit.rect.key];
+              localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+              renderMainFinancialChart();
+              if (typeof showActionToast === 'function') showActionToast('已還原標註框預設位置');
+            }
+            return;
+          }
+        }
         const pt = getMainDataPoint(e.clientX, e.clientY);
         if (pt && state.drawTool !== 'eraser') {
           const hit = hitTestDrawing(pt.relX, pt.relY);
@@ -8899,6 +8977,27 @@
 
       mainCanvas.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || state.hoverChartSplitter !== null) return;
+        if (state.drawTool === 'pointer') {
+          const tagHit = hitTestFlagshipTag(e.clientX, e.clientY);
+          if (tagHit) {
+            e.preventDefault();
+            flagshipTagDragState = {
+              key: tagHit.rect.key,
+              grabOffsetX: tagHit.relX - tagHit.rect.x,
+              grabOffsetY: tagHit.relY - tagHit.rect.y,
+              w: tagHit.rect.w,
+              h: tagHit.rect.h,
+              startX: e.clientX,
+              startY: e.clientY,
+              moved: false,
+            };
+            state.activeFlagshipTagKey = tagHit.rect.key;
+            state.hoveredFlagshipTagKey = tagHit.rect.key;
+            mainCanvas.style.cursor = 'grabbing';
+            renderMainFinancialChart();
+            return;
+          }
+        }
         const pt = getMainDataPoint(e.clientX, e.clientY);
         if (!pt) {
           if (state.drawTool === 'pointer') {
@@ -9051,7 +9150,22 @@
         }
       });
       mainCanvas.addEventListener('mousemove', (e) => {
-        if (klinePanState?.moved) return;
+        if (klinePanState?.moved || flagshipTagDragState) return;
+        if (!state.drawDragState && state.hoverChartSplitter === null && state.drawTool === 'pointer') {
+          const tagHit = hitTestFlagshipTag(e.clientX, e.clientY);
+          if (tagHit) {
+            mainCanvas.style.cursor = 'grab';
+            if (state.hoveredFlagshipTagKey !== tagHit.rect.key) {
+              state.hoveredFlagshipTagKey = tagHit.rect.key;
+              state.hoveredDrawingId = null;
+              renderMainFinancialChart();
+            }
+            return;
+          } else if (state.hoveredFlagshipTagKey !== null) {
+            state.hoveredFlagshipTagKey = null;
+            renderMainFinancialChart();
+          }
+        }
         const pt = getMainDataPoint(e.clientX, e.clientY, !!state.drawDragState);
         if (state.drawDragState && pt) {
           const ds = state.drawDragState;
@@ -9132,6 +9246,34 @@
         }
       });
       window.addEventListener('mousemove', (e) => {
+        if (flagshipTagDragState) {
+          const rect = mainCanvas.getBoundingClientRect();
+          const relX = e.clientX - rect.left;
+          const relY = e.clientY - rect.top;
+          if (Math.hypot(e.clientX - flagshipTagDragState.startX, e.clientY - flagshipTagDragState.startY) >= 2) {
+            flagshipTagDragState.moved = true;
+          }
+          const sc = state.lastMainScale;
+          if (!sc) return;
+          const minX = sc.padLeft + 2;
+          const maxX = Math.max(minX, sc.padLeft + sc.plotW - flagshipTagDragState.w - 2);
+          const minY = sc.mainTop + 2;
+          const maxY = Math.max(minY, sc.mainTop + sc.mainH - flagshipTagDragState.h - 2);
+          const nextX = Math.max(minX, Math.min(maxX, relX - flagshipTagDragState.grabOffsetX));
+          const nextY = Math.max(minY, Math.min(maxY, relY - flagshipTagDragState.grabOffsetY));
+          const rx = maxX > minX ? (nextX - minX) / (maxX - minX) : 1;
+          const ry = maxY > minY ? (nextY - minY) / (maxY - minY) : 0.5;
+          if (!state.flagshipCfg.levelTagPos || typeof state.flagshipCfg.levelTagPos !== 'object') {
+            state.flagshipCfg.levelTagPos = {};
+          }
+          state.flagshipCfg.levelTagPos[flagshipTagDragState.key] = {
+            rx: Number(rx.toFixed(4)),
+            ry: Number(ry.toFixed(4)),
+          };
+          mainCanvas.style.cursor = 'grabbing';
+          renderMainFinancialChart();
+          return;
+        }
         if (!klinePanState) return;
         const dx = e.clientX - klinePanState.startX;
         if (Math.abs(dx) >= 4) {
@@ -9153,7 +9295,18 @@
           renderMainFinancialChart();
         }
       });
-      window.addEventListener('mouseup', () => {
+      window.addEventListener('mouseup', (e) => {
+        if (flagshipTagDragState) {
+          const td = flagshipTagDragState;
+          flagshipTagDragState = null;
+          state.activeFlagshipTagKey = null;
+          mainCanvas.style.cursor = (e && hitTestFlagshipTag(e.clientX, e.clientY)) ? 'grab' : 'crosshair';
+          if (td.moved) {
+            localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+          }
+          renderMainFinancialChart();
+          return;
+        }
         if (klinePanState) {
           const ps = klinePanState;
           klinePanState = null;
@@ -9227,6 +9380,12 @@
           mainCanvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: t.clientX, clientY: t.clientY, bubbles: true }));
           return;
         }
+        if (hitTestFlagshipTag(t.clientX, t.clientY)) {
+          e.preventDefault();
+          touchStartMeta.mouseDownSent = true;
+          mainCanvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: t.clientX, clientY: t.clientY, bubbles: true }));
+          return;
+        }
         const pt = getMainDataPoint(t.clientX, t.clientY);
         if (pt && hitTestDrawing(pt.relX, pt.relY)) {
           e.preventDefault();
@@ -9240,7 +9399,7 @@
         if (touchStartMeta && Math.hypot(t.clientX - touchStartMeta.x, t.clientY - touchStartMeta.y) > 6) {
           touchStartMeta.moved = true;
         }
-        if (state.activeChartSplitter !== null || state.drawDragState || state.drawTool !== 'pointer') {
+        if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState || state.drawTool !== 'pointer') {
           e.preventDefault();
           window.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
           mainCanvas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
@@ -9257,7 +9416,7 @@
         }
       }, { passive: false });
       mainCanvas.addEventListener('touchend', () => {
-        if (state.activeChartSplitter !== null || state.drawDragState) {
+        if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
           window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
         }
         if (touchStartMeta && !touchStartMeta.moved && !touchStartMeta.mouseDownSent && state.drawTool === 'pointer') {
