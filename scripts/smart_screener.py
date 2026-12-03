@@ -201,7 +201,7 @@ def _load_directory_map() -> dict[str, dict[str, str]]:
 
 
 def _fetch_hot_tw_symbols(limit: int = 60) -> list[dict[str, str]]:
-    """Fetch top active common stocks & ETFs from TWSE STOCK_DAY_ALL by volume."""
+    """Fetch top active common stocks & ETFs from TWSE + TPEx by volume."""
     global _HOT_TW_CACHE
     now_mono = time.monotonic()
     with _HOT_TW_LOCK:
@@ -209,30 +209,55 @@ def _fetch_hot_tw_symbols(limit: int = 60) -> list[dict[str, str]]:
             return _HOT_TW_CACHE[1][:limit]
 
     dir_map = _load_directory_map()
-    ranked: list[tuple[float, str, str]] = []
+    ranked: list[tuple[float, str, str, str]] = []
     try:
-        rows = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=8)
-        for row in rows:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f_tse = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 8)
+            f_otc = pool.submit(http_get_json, "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", 8)
+            tse_rows = []
+            otc_rows = []
+            try:
+                tse_rows = f_tse.result() or []
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                otc_rows = f_otc.result() or []
+            except Exception:  # noqa: BLE001
+                pass
+
+        for row in tse_rows:
             code = str(row.get("Code", "")).strip()
-            if not code:
-                continue
-            # 過濾 6 碼普通權證，保留一般股票與 ETF (00xxxx)
-            if len(code) > 5 and not code.startswith("00"):
+            if not code or (len(code) > 5 and not code.startswith("00")):
                 continue
             cp = parse_num(row.get("ClosingPrice"))
             vol = parse_num(row.get("TradeVolume")) or 0.0
             if cp is None or cp <= 0 or vol <= 0:
                 continue
             name = str(row.get("Name", "")).strip() or dir_map.get(code, {}).get("name", code)
-            ranked.append((vol, code, name))
+            ranked.append((vol, code, name, "tse"))
+
+        for row in otc_rows:
+            code = str(row.get("SecuritiesCompanyCode", "")).strip()
+            if not code or (len(code) > 5 and not code.startswith("00")):
+                continue
+            cp = parse_num(row.get("Close"))
+            vol = parse_num(row.get("TradingShares")) or 0.0
+            if cp is None or cp <= 0 or vol <= 0:
+                continue
+            name = str(row.get("CompanyName", "")).strip() or dir_map.get(code, {}).get("name", code)
+            ranked.append((vol, code, name, "otc"))
+
         ranked.sort(key=lambda x: x[0], reverse=True)
     except Exception:  # noqa: BLE001
         pass
 
     out: list[dict[str, str]] = []
-    for _vol, code, name in ranked[:80]:
-        mkt = dir_map.get(code, {}).get("market", "tse")
-        out.append({"code": code, "name": name, "market": mkt})
+    seen: set[str] = set()
+    for _vol, code, name, mkt in ranked[:100]:
+        if code in seen:
+            continue
+        seen.add(code)
+        out.append({"code": code, "name": name, "market": dir_map.get(code, {}).get("market", mkt)})
 
     if not out:
         # 離線備援：以 market_directory 前面與本機既有熱門股代碼為標的池

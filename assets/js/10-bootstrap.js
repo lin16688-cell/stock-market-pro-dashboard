@@ -1,0 +1,206 @@
+/* Module: 10-bootstrap.js — Smart bridge URL resolution, UI view state persistence, lifecycle listeners, and bootstrap */
+
+async function resolveSmartBridgeUrl() {
+  // 若為本機環境或直接透過 :8765 / trycloudflare 通道開啟，直接沿用目前設定
+  if (window.location.port === '8765' || (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))) {
+    state.bridgeUrl = window.location.origin;
+    return;
+  }
+  try {
+    const qUrl = new URLSearchParams(window.location.search).get('bridge');
+    if (qUrl) {
+      state.bridgeUrl = qUrl.replace(/\/+$/, '');
+      return;
+    }
+  } catch (_e) {}
+
+  // 若目前設定為本機 127.0.0.1 或自訂區域網路 Bridge，先快速探測；連得上就直接保留，不覆蓋使用者設定
+  if (state.bridgeUrl && !state.bridgeUrl.includes('trycloudflare.com')) {
+    let savedOk = false;
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), state.bridgeUrl.includes('127.0.0.1') || state.bridgeUrl.includes('localhost') ? 450 : 750);
+      const r = await fetch(`${state.bridgeUrl}/api/status`, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tid);
+      savedOk = r.ok;
+    } catch (_e) {}
+    if (savedOk) return;
+  }
+
+  // 從 GitHub Pages 同源讀取電腦端自動同步的 Cloudflare HTTPS 通道網址
+  try {
+    const tResp = await fetch(`./data/tunnel_url.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (tResp.ok) {
+      const tData = await tResp.json();
+      if (tData && typeof tData.url === 'string' && tData.url.startsWith('https://')) {
+        state.bridgeUrl = tData.url.replace(/\/+$/, '');
+        const inp = document.getElementById('bridgeUrlInput');
+        if (inp) inp.value = state.bridgeUrl;
+      }
+    }
+  } catch (_e) {}
+}
+
+function saveUiViewState() {
+  try {
+    const snapshot = {
+      paramDrawerOpen: Boolean(state.paramDrawerOpen),
+      flagshipDrawerOpen: Boolean(state.flagshipDrawerOpen),
+      drawDrawerOpen: Boolean(state.drawDrawerOpen),
+      drawTool: state.drawTool || 'pointer',
+      drawColor: state.drawColor || '#facc15',
+      drawLineWidth: Number(state.drawLineWidth) || 2,
+      drawShapeSize: Number(state.drawShapeSize) || 18,
+      crosshairEnabled: Boolean(state.crosshairEnabled),
+      crosshairLocked: Boolean(state.crosshairLocked),
+      crosshairAnchor: state.crosshairAnchor || null,
+      selectedXqGroupIdx: Number(state.selectedXqGroupIdx) || 0,
+      specialQuoteTab: state.specialQuoteTab || 'byVol',
+      instVisible: state.instVisible || { foreign: true, trust: true, dealer: true },
+      instMaEnabled: document.getElementById('instMaEnabled')?.checked ?? true,
+      instMaPeriod: document.getElementById('instMaPeriod')?.value ?? '5',
+    };
+    const nextSnapStr = JSON.stringify(snapshot);
+    if (nextSnapStr !== localStorage.getItem('dashboard_ui_view_state_v1')) {
+      localStorage.setItem('dashboard_ui_view_state_v1', nextSnapStr);
+    }
+    if (state.klineData && state.klineData.length) {
+      const nextOffsetStr = String(Math.max(0, state.klineData.length - state.viewEndIndex));
+      if (nextOffsetStr !== localStorage.getItem('last_view_end_offset_v1')) {
+        localStorage.setItem('last_view_end_offset_v1', nextOffsetStr);
+      }
+    }
+  } catch (_e) {}
+}
+
+function applySavedUiViewStatePreLoad() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('dashboard_ui_view_state_v1') || 'null');
+    if (!saved || typeof saved !== 'object') return;
+    state.paramDrawerOpen = Boolean(saved.paramDrawerOpen);
+    document.getElementById('indicatorParamDrawer')?.classList.toggle('hidden', !state.paramDrawerOpen);
+    const pArr = document.getElementById('paramDrawerArrow');
+    if (pArr) pArr.textContent = state.paramDrawerOpen ? '▲' : '▼';
+
+    state.flagshipDrawerOpen = Boolean(saved.flagshipDrawerOpen);
+    document.getElementById('flagshipDrawer')?.classList.toggle('hidden', !state.flagshipDrawerOpen);
+    const fArr = document.getElementById('flagshipDrawerArrow');
+    if (fArr) fArr.textContent = state.flagshipDrawerOpen ? '▲' : '▼';
+
+    state.drawDrawerOpen = Boolean(saved.drawDrawerOpen);
+    document.getElementById('drawToolbarDrawer')?.classList.toggle('hidden', !state.drawDrawerOpen);
+    const dArr = document.getElementById('drawToolbarArrow');
+    if (dArr) dArr.textContent = state.drawDrawerOpen ? '▲' : '▼';
+
+    if (saved.drawColor) state.drawColor = saved.drawColor;
+    if (saved.drawLineWidth) state.drawLineWidth = Number(saved.drawLineWidth) || 2;
+    if (saved.drawShapeSize) state.drawShapeSize = Number(saved.drawShapeSize) || 18;
+    const cInp = document.getElementById('drawColorInput');
+    const wInp = document.getElementById('drawWidthInput');
+    const sInp = document.getElementById('drawSizeInput');
+    if (cInp) cInp.value = state.drawColor;
+    if (wInp) wInp.value = state.drawLineWidth;
+    if (sInp) sInp.value = state.drawShapeSize;
+    if (saved.drawTool) setDrawTool(saved.drawTool);
+
+    if (saved.crosshairEnabled !== undefined) state.crosshairEnabled = Boolean(saved.crosshairEnabled);
+    state.crosshairLocked = Boolean(saved.crosshairLocked);
+    state.crosshairAnchor = saved.crosshairAnchor || null;
+    const chBadge = document.getElementById('crosshairStatusBadge');
+    if (chBadge) {
+      chBadge.textContent = state.crosshairEnabled ? '十字:開' : '十字:關';
+      chBadge.className = state.crosshairEnabled
+        ? 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 select-none whitespace-nowrap'
+        : 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none whitespace-nowrap';
+    }
+
+    if (typeof saved.selectedXqGroupIdx === 'number') state.selectedXqGroupIdx = saved.selectedXqGroupIdx;
+    if (saved.specialQuoteTab) state.specialQuoteTab = saved.specialQuoteTab;
+    if (saved.instVisible && typeof saved.instVisible === 'object') {
+      state.instVisible = { ...state.instVisible, ...saved.instVisible };
+      ['foreign', 'trust', 'dealer'].forEach(k => {
+        const btn = document.getElementById(`leg-inst-${k}`);
+        if (btn) btn.classList.toggle('opacity-40', !state.instVisible[k]);
+      });
+    }
+    const instMaChk = document.getElementById('instMaEnabled');
+    const instMaPer = document.getElementById('instMaPeriod');
+    if (instMaChk && saved.instMaEnabled !== undefined) instMaChk.checked = Boolean(saved.instMaEnabled);
+    if (instMaPer && saved.instMaPeriod) instMaPer.value = String(saved.instMaPeriod);
+  } catch (_e) {}
+}
+
+window.addEventListener('beforeunload', () => {
+  saveUiViewState();
+  scheduleSyncSettingsToBridge(true);
+});
+window.addEventListener('pagehide', () => {
+  saveUiViewState();
+  scheduleSyncSettingsToBridge(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saveUiViewState();
+    scheduleSyncSettingsToBridge(true);
+  } else if (document.visibilityState === 'visible') {
+    pollBridgeQuotesOnce(3500);
+    if (typeof rehydrateSettingsIfNewer === 'function') rehydrateSettingsIfNewer();
+  }
+});
+
+window.onload = async function() {
+  await resolveSmartBridgeUrl();
+  await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(2000)]);
+  applyLimitLampTheme();
+  applyAllWidgetLayoutOrders();
+  updateLayoutLockUI();
+  initWidgetLayoutDragSystem();
+  initFreeCardWorkspace();
+  applyFreeCardRects();
+  applyHeaderFreeCoords();
+  renderMAControlsUI();
+  renderSubSlotsUI();
+  renderTimeframeConfigUI();
+  renderFlagshipDrawerUI();
+  applySavedUiViewStatePreLoad();
+  applyAllCardFontScales();
+  renderElementStyleSheet();
+  initElementStyleContextMenu();
+  updateResetPresetMenuUI();
+  Object.keys(state.tfConfigs).forEach(tf => {
+    const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
+    if (btn && tf.endsWith('m')) btn.textContent = `${state.tfConfigs[tf].minutes}`;
+    if (btn) {
+      btn.className = tf === state.klineTimeframe
+        ? 'tf-btn px-1.5 py-0.5 text-[11px] font-mono bg-slate-700 text-white font-bold transition-colors'
+        : 'tf-btn px-1.5 py-0.5 text-[11px] font-mono text-sky-300 hover:bg-slate-800 hover:text-white transition-colors';
+    }
+  });
+  document.querySelectorAll('#priceAdjustControls .adj-btn').forEach(btn => {
+    const active = btn.dataset.adj === state.priceAdjustMode;
+    btn.className = active
+      ? 'adj-btn px-1.5 py-0.5 rounded text-[11px] bg-amber-500/20 text-amber-300 font-medium'
+      : 'adj-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white';
+  });
+  renderQueryHistorySelector();
+  renderWatchlistCard();
+  const instSel = document.getElementById('instCardModeSelect');
+  if (instSel) instSel.value = state.instCardMode;
+  const globalSel = document.getElementById('globalMarketSelect');
+  if (globalSel) globalSel.value = state.instCardMode === 'global' ? (state.globalQuoteCategory || 'global_stocks') : '';
+  syncScreenerControlsUI();
+  bindEvents();
+  await loadStocksIndex();
+  await loadStockData(state.currentStockId);
+  const minEnd = state.visibleCount;
+  const maxEnd = state.klineData.length;
+  const sliderEl = document.getElementById('timeSlider');
+  if (sliderEl && maxEnd > minEnd) {
+    sliderEl.value = Math.round(((state.viewEndIndex - minEnd) / (maxEnd - minEnd)) * 100);
+  }
+  updateHeaderAndSidePanels();
+  switchChartMode(state.chartMode);
+  renderAllCharts();
+  switchInstCardMode(state.instCardMode);
+  connectLiveBridge();
+};

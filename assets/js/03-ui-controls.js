@@ -1,0 +1,943 @@
+/* Module: 03-ui-controls.js — Formatting helpers and MA/subchart/RS-MACD/timeframe/limit-lamp/drawing/flagship UI controls */
+
+function fmtNum(num, decimals = 0) {
+  if (num === null || num === undefined || isNaN(num)) return '-';
+  return Number(num).toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
+
+function fmtSigned(num) {
+  if (num === null || num === undefined || isNaN(num)) return '-';
+  const n = Math.round(num);
+  return (n > 0 ? '+' : '') + n.toLocaleString('en-US');
+}
+
+function toggleBridgeBar() {
+  document.getElementById('bridgeConfigBar').classList.toggle('hidden');
+}
+
+function saveAndReconnectBridge() {
+  const val = document.getElementById('bridgeUrlInput').value.trim().replace(/\/+$/, '');
+  if (val) {
+    state.bridgeUrl = val;
+    localStorage.setItem('xq_bridge_url', val);
+  }
+  connectLiveBridge();
+}
+
+function updateDataSourceBadge() {
+  const badge = document.getElementById('dataSourceBadge');
+  const dot = document.getElementById('dataSourceDot');
+  const txt = document.getElementById('dataSourceText');
+  const detail = document.getElementById('bridgeStatusDetail');
+  const bs = state.bridgeStatus;
+  const modeTag = bs && bs.marketOpen ? '開盤高頻(XQ優先)' : '非開盤(XQ輔助)';
+  const tStr = state.liveQuote?.time || '';
+
+  if (bs && bs.activeSource === 'xq_dde') {
+    dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
+    txt.className = 'text-emerald-400 font-medium';
+    txt.textContent = `XQ 即時${tStr ? ' · ' + tStr : ''}`;
+    const fullMsg = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}`;
+    detail.textContent = fullMsg;
+    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+  } else if (bs && bs.activeSource === 'twse_mis') {
+    dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse shrink-0';
+    txt.className = 'text-sky-400 font-medium';
+    txt.textContent = `MIS 即時${tStr ? ' · ' + tStr : ''}`;
+    const fullMsg = bs.lastError || `TWSE MIS 官方即時備援 · ${modeTag}`;
+    detail.textContent = fullMsg;
+    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+  } else if (bs && bs.updatedAt) {
+    dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0';
+    txt.className = 'text-amber-300 font-medium';
+    txt.textContent = 'Bridge 待連線';
+    const fullMsg = bs.lastError || '等待 XQ DDE 連線';
+    detail.textContent = fullMsg;
+    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+  } else {
+    dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0';
+    txt.className = 'text-slate-300';
+    const latestBar = state.klineData[state.klineData.length - 1];
+    const dateTag = latestBar ? latestBar.date : '無資料';
+    txt.textContent = `盤後資料 (${dateTag})`;
+    const fullMsg = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
+    detail.textContent = fullMsg;
+    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+  }
+}
+
+/**
+ * ============================================================================
+ * 2. 渲染自訂 MA 控制項 DOM
+ * ============================================================================
+ */
+function renderMAControlsUI() {
+  const container = document.getElementById('maControlsContainer');
+  container.innerHTML = state.maConfigs.map((ma, idx) => `
+    <div class="flex items-center justify-between bg-terminal-bg border border-terminal-border rounded px-2 py-1 gap-1">
+      <div class="flex items-center gap-1.5 text-[11px] font-mono select-none">
+        <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
+        <input type="color" value="${ma.color}" onchange="updateMAConfig(${idx}, 'color', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" title="點擊修改均線顏色">
+        <span class="text-slate-300">MA</span>
+      </div>
+      <input type="number" value="${ma.period}" min="1" max="240" onchange="updateMAConfig(${idx}, 'period', this.value)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center font-mono text-[11px] text-white focus:border-terminal-accent focus:outline-none">
+    </div>
+  `).join('');
+}
+
+function updateMAConfig(idx, field, val) {
+  if (field === 'enabled') {
+    state.maConfigs[idx].enabled = Boolean(val);
+  } else if (field === 'period') {
+    state.maConfigs[idx].period = Math.max(1, Math.min(240, parseInt(val, 10) || 1));
+  } else if (field === 'color') {
+    state.maConfigs[idx].color = String(val);
+    renderMAControlsUI();
+  }
+  localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+function renderSubSlotsUI() {
+  const container = document.getElementById('subSlotsContainer');
+  const slotTitles = ['副圖一', '副圖二', '副圖三'];
+  container.innerHTML = state.subSlots.map((slot, idx) => {
+    let paramsHtml = '';
+    if (slot.type === 'vol') {
+      paramsHtml = `
+        <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
+          <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.vma1Color}">
+            <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma1Color}">
+            <input type="color" value="${slot.vma1Color}" onchange="onSubSlotParamChange(${idx}, 'vma1Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA短線顏色">
+            <span>短</span>
+          </label>
+          <input type="number" value="${slot.vma1Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.vma2Color}">
+            <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma2Color}">
+            <input type="color" value="${slot.vma2Color}" onchange="onSubSlotParamChange(${idx}, 'vma2Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA長線顏色">
+            <span>長</span>
+          </label>
+          <input type="number" value="${slot.vma2Period}" min="1" max="240" onchange="onSubSlotParamChange(${idx}, 'vma2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        </div>`;
+    } else if (slot.type === 'macd') {
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 text-[11px]">
+            <input type="number" value="${slot.macdFast}" min="2" max="120" title="快線 Fast EMA" onchange="onSubSlotParamChange(${idx}, 'macdFast', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-sky-300 focus:border-terminal-accent focus:outline-none">
+            <span class="text-terminal-muted">/</span>
+            <input type="number" value="${slot.macdSlow}" min="3" max="200" title="慢線 Slow EMA" onchange="onSubSlotParamChange(${idx}, 'macdSlow', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-300 focus:border-terminal-accent focus:outline-none">
+            <span class="text-terminal-muted">/</span>
+            <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
+          </div>
+          <div class="flex items-center gap-2 text-[10px]">
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.difColor}"><input type="color" value="${slot.difColor}" onchange="onSubSlotParamChange(${idx}, 'difColor', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DIF</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.deaColor}"><input type="color" value="${slot.deaColor}" onchange="onSubSlotParamChange(${idx}, 'deaColor', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DEA</span></label>
+          </div>
+        </div>`;
+    } else if (slot.type === 'rsi') {
+      paramsHtml = `
+        <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
+          <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.rsi1Color}">
+            <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi1Color}">
+            <input type="color" value="${slot.rsi1Color}" onchange="onSubSlotParamChange(${idx}, 'rsi1Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI1顏色">
+            <span>R1</span>
+          </label>
+          <input type="number" value="${slot.rsi1Period}" min="2" max="100" onchange="onSubSlotParamChange(${idx}, 'rsi1Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.rsi2Color}">
+            <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi2Color}">
+            <input type="color" value="${slot.rsi2Color}" onchange="onSubSlotParamChange(${idx}, 'rsi2Color', this.value)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI2顏色">
+            <span>R2</span>
+          </label>
+          <input type="number" value="${slot.rsi2Period}" min="2" max="120" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        </div>`;
+    } else if (slot.type === 'bbp_rsi') {
+      const cCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+      const cNum = (k, t, v, min=1, max=200) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 flex-wrap">
+            ${cNum('bbpLen1', '短E', slot.bbpLen1)}
+            ${cNum('bbpLen2', '長E', slot.bbpLen2)}
+            ${cNum('bbpRsiLen', 'R1', slot.bbpRsiLen)}
+            ${cNum('bbpRsiLen2', 'R2', slot.bbpRsiLen2)}
+            ${cNum('bbpRsiNeutral', '中軸', slot.bbpRsiNeutral, 10, 90)}
+            ${cNum('bbpLookback', '回測', slot.bbpLookback)}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowPower ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowPower', this.checked)" class="accent-rose-400 rounded"><span>牛熊柱</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowMarks', this.checked)" class="accent-amber-400 rounded"><span>訊號標註</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowRsi2 ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowRsi2', this.checked)" class="accent-sky-400 rounded"><span>顯示R長</span></label>
+            ${cCol('bbpRsi1Color', 'R1')}
+            ${cCol('bbpAsRsiColor', 'BBP')}
+            ${cCol('bbpRsi2Color', 'R長')}
+            ${cCol('bbpMidColor', '中軸')}
+            ${cCol('bbpSyncColor', '共振')}
+            ${cCol('bbpCommonBuyColor', '共買')}
+            ${cCol('bbpTrendColor', '多趨')}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${cCol('bbpEntryColor', '多進')}
+            ${cCol('bbpExitColor', '空進')}
+            ${cCol('bbpBullPosColor', '多牛')}
+            ${cCol('bbpBearPosColor', '多熊')}
+            ${cCol('bbpBearNegColor', '空熊')}
+            ${cCol('bbpBullNegColor', '空牛')}
+            ${cCol('bbpCond1Color', '標1')}
+            ${cCol('bbpCond2Color', '標2')}
+          </div>
+        </div>`;
+    } else if (slot.type === 'rs_macd') {
+      const rCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+      const rNum = (k, t, v, min=1, max=240) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+      const rChk = (k, t, cls='accent-sky-400') => `<label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot[k] !== false ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, '${k}', this.checked)" class="${cls} rounded"><span>${t}</span></label>`;
+      const disCnt = Object.values(slot.rsCondEnabled || {}).filter(v => v === false).length;
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 flex-wrap">
+            ${rNum('rsFastLen', '快', slot.rsFastLen, 1, 120)}
+            ${rNum('rsSlowLen', '慢', slot.rsSlowLen, 2, 240)}
+            ${rNum('rsMacdLen', '平', slot.rsMacdLen, 1, 240)}
+            ${rNum('rsRsiShortLen', 'R短', slot.rsRsiShortLen, 2, 120)}
+            ${rNum('rsRsiLongLen', 'R長', slot.rsRsiLongLen, 2, 240)}
+            ${rNum('rsShortPeakLen', '前高', slot.rsShortPeakLen, 0, 120)}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${rChk('rsShowDif', 'DIF')}
+            ${rChk('rsShowMacd', 'MACD', 'accent-fuchsia-400')}
+            ${rChk('rsShowOsc', 'OSC柱', 'accent-rose-400')}
+            ${rChk('rsShowRsiShort', 'R短', 'accent-yellow-400')}
+            ${rChk('rsShowRsiLong', 'R長', 'accent-orange-400')}
+            ${rChk('rsShowRsiMid', '中軸50', 'accent-slate-400')}
+            ${rChk('rsShowSignals', '多空圖示', 'accent-emerald-400')}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${rCol('rsDifColor', 'DIF')}
+            ${rCol('rsMacdColor', 'MACD')}
+            ${rCol('rsOscPosUpColor', '正增')}
+            ${rCol('rsOscPosDnColor', '正減')}
+            ${rCol('rsOscNegUpColor', '負增')}
+            ${rCol('rsOscNegDnColor', '負減')}
+            ${rCol('rsRsiShortColor', 'R短')}
+            ${rCol('rsRsiLongColor', 'R長')}
+            ${rCol('rsRsiMidColor', '中軸')}
+            <button type="button" onclick="openRsMacdCondModal(${idx})" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 cursor-pointer">多空1~74圖示(${74 - disCnt}/74)</button>
+          </div>
+        </div>`;
+    } else {
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="text-slate-400">反轉</span>
+            <input type="number" value="${slot.towerLen}" min="1" max="60" title="反轉計算期數" onchange="onSubSlotParamChange(${idx}, 'towerLen', this.value)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            <select onchange="onSubSlotParamChange(${idx}, 'towerMode', this.value)" title="趨勢反轉判斷模式" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <option value="1" ${Number(slot.towerMode) === 1 ? 'selected' : ''}>收盤極值</option>
+              <option value="2" ${Number(slot.towerMode) === 2 ? 'selected' : ''}>K線高低</option>
+              <option value="3" ${Number(slot.towerMode) === 3 ? 'selected' : ''}>寶塔高低</option>
+            </select>
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.towerMAColor}" title="顯示寶塔線均線">
+              <input type="checkbox" ${slot.towerShowMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowMA', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.towerMAColor}">
+              <input type="color" value="${slot.towerMAColor}" onchange="onSubSlotParamChange(${idx}, 'towerMAColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer">
+              <span>均</span>
+            </label>
+            <input type="number" value="${slot.towerMALen}" min="1" max="120" title="寶塔線均線期數" onchange="onSubSlotParamChange(${idx}, 'towerMALen', this.value)" class="w-8 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.towerTrendMAColor}" title="顯示寶塔線趨勢均線">
+              <input type="checkbox" ${slot.towerShowTrendMA ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowTrendMA', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.towerTrendMAColor}">
+              <input type="color" value="${slot.towerTrendMAColor}" onchange="onSubSlotParamChange(${idx}, 'towerTrendMAColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer">
+              <span>趨</span>
+            </label>
+            <input type="number" value="${slot.towerTrendMALen}" min="1" max="240" title="寶塔線趨勢均線期數" onchange="onSubSlotParamChange(${idx}, 'towerTrendMALen', this.value)" class="w-8 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          </div>
+          <div class="flex items-center gap-1 flex-wrap text-[10px] text-slate-300">
+            <label class="flex items-center gap-0.5 cursor-pointer" title="多頭磚顏色"><input type="color" value="${slot.towerUpColor}" onchange="onSubSlotParamChange(${idx}, 'towerUpColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>紅</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer" title="空頭磚顏色"><input type="color" value="${slot.towerDownColor}" onchange="onSubSlotParamChange(${idx}, 'towerDownColor', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>綠</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowSignal ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowSignal', this.checked)" class="accent-red-400 rounded cursor-pointer"><span>買賣</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowPullback ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowPullback', this.checked)" class="accent-amber-400 rounded cursor-pointer"><span>回檔</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowRebound ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowRebound', this.checked)" class="accent-sky-400 rounded cursor-pointer"><span>反彈</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowOtherStates ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowOtherStates', this.checked)" class="accent-teal-400 rounded cursor-pointer"><span>狀態</span></label>
+            <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowBestMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowBestMarks', this.checked)" class="accent-yellow-400 rounded cursor-pointer"><span>最佳</span></label>
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="bg-terminal-panel/90 border border-terminal-border rounded-lg p-2 ${slot.enabled === false ? 'opacity-60' : ''}">
+        <div class="font-semibold text-slate-200 text-[11px] mb-1.5 flex items-center justify-between gap-1">
+          <label class="flex items-center gap-1 cursor-pointer select-none">
+            <input type="checkbox" ${slot.enabled !== false ? 'checked' : ''} onchange="onSubSlotEnabledChange(${idx}, this.checked)" class="accent-sky-400 rounded cursor-pointer">
+            <span>${slotTitles[idx]}</span>
+          </label>
+          <div class="flex items-center gap-1">
+            <select onchange="onSubSlotParamChange(${idx}, 'tfLevel', this.value)" title="副圖指標級別 (可獨立切換周線/月線)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-amber-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
+              <option value="auto" ${(slot.tfLevel || 'auto') === 'auto' ? 'selected' : ''}>隨主圖</option>
+              <option value="1D" ${slot.tfLevel === '1D' ? 'selected' : ''}>日線</option>
+              <option value="1W" ${slot.tfLevel === '1W' ? 'selected' : ''}>周線</option>
+              <option value="1M" ${slot.tfLevel === '1M' ? 'selected' : ''}>月線</option>
+            </select>
+            <select onchange="onSubSlotTypeChange(${idx}, this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10px] text-sky-300 focus:border-terminal-accent focus:outline-none cursor-pointer">
+            <option value="vol" ${slot.type === 'vol' ? 'selected' : ''}>成交量(VOL)</option>
+            <option value="macd" ${slot.type === 'macd' ? 'selected' : ''}>MACD</option>
+            <option value="rsi" ${slot.type === 'rsi' ? 'selected' : ''}>RSI</option>
+            <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
+            <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
+            <option value="rs_macd" ${slot.type === 'rs_macd' ? 'selected' : ''}>RS-MACD</option>
+          </select>
+          </div>
+        </div>
+        ${paramsHtml}
+      </div>`;
+  }).join('');
+}
+
+function onSubSlotEnabledChange(slotIdx, isEnabled) {
+  state.subSlots[slotIdx].enabled = Boolean(isEnabled);
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  renderSubSlotsUI();
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+function onSubSlotTypeChange(slotIdx, newType) {
+  state.subSlots[slotIdx].type = newType;
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  renderSubSlotsUI();
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
+  const slot = state.subSlots[slotIdx];
+  if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow')) {
+    slot[field] = Boolean(val);
+  } else if (field === 'tfLevel') {
+    slot[field] = String(val || 'auto');
+  } else if (field.endsWith('Color')) {
+    slot[field] = String(val);
+    if (!skipRebuild) renderSubSlotsUI();
+  } else {
+    const bounds = {
+      vma1Period: [1, 240, 5], vma2Period: [1, 240, 10],
+      macdFast: [2, 120, 12], macdSlow: [3, 200, 26], macdSignal: [2, 60, 9],
+      rsi1Period: [2, 100, 6], rsi2Period: [2, 120, 12],
+      towerLen: [1, 60, 3], towerMode: [1, 3, 1],
+      towerMALen: [1, 120, 5], towerTrendMALen: [1, 240, 20],
+      towerFloorLen: [5, 120, 30],
+      bbpLen1: [1, 120, 5], bbpLen2: [1, 240, 20],
+      bbpRsiLen: [2, 120, 5], bbpRsiLen2: [2, 240, 20],
+      bbpRsiNeutral: [10, 90, 50], bbpLookback: [1, 120, 10],
+      rsFastLen: [1, 120, 6], rsSlowLen: [2, 240, 38], rsMacdLen: [1, 240, 64],
+      rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsShortPeakLen: [0, 120, 5],
+    }[field] || [1, 240, 5];
+    const parsed = parseInt(val, 10);
+    slot[field] = Math.max(bounds[0], Math.min(bounds[1], isNaN(parsed) ? bounds[2] : parsed));
+  }
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+const RS_MACD_BULL_SET = new Set([1, 2, 3, 16, 20, 24, 25, 32, 34, 37, 39, 40, 44, 51, 55, 58, 60, 64, 65, 68, 73, 74]);
+const RS_MACD_BEAR_SET = new Set([5, 6, 9, 12, 14, 15, 17, 18, 21, 23, 27, 29, 30, 38, 45, 46, 47, 49, 53, 54, 57, 59, 63, 71]);
+function getDefaultRsCondColor(num) {
+  if (num === 73 || num === 74) return '#fde047';
+  if (num === 16 || num === 32 || num === 65) return '#ff2d55';
+  if (RS_MACD_BULL_SET.has(num)) return '#ef4444';
+  if (RS_MACD_BEAR_SET.has(num)) return '#10b981';
+  return '#38bdf8';
+}
+function getRsCondColor(slot, num) {
+  return (slot?.rsCondColors && slot.rsCondColors[num]) || getDefaultRsCondColor(num);
+}
+let _activeRsModalSlotIdx = null;
+function openRsMacdCondModal(slotIdx) {
+  _activeRsModalSlotIdx = slotIdx;
+  renderRsMacdCondModalGrid();
+  document.getElementById('rsMacdCondModal')?.classList.remove('hidden');
+}
+function closeRsMacdCondModal() {
+  document.getElementById('rsMacdCondModal')?.classList.add('hidden');
+  _activeRsModalSlotIdx = null;
+}
+function renderRsMacdCondModalGrid() {
+  const grid = document.getElementById('rsMacdCondGrid');
+  if (!grid || _activeRsModalSlotIdx === null) return;
+  const slot = state.subSlots[_activeRsModalSlotIdx];
+  if (!slot) return;
+  if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+  if (!slot.rsCondColors) slot.rsCondColors = {};
+  let html = '';
+  for (let num = 1; num <= 74; num++) {
+    const enabled = slot.rsCondEnabled[num] !== false;
+    const col = getRsCondColor(slot, num);
+    html += `
+      <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-terminal-panel border border-terminal-border ${enabled ? '' : 'opacity-50'}">
+        <label class="flex items-center gap-1.5 cursor-pointer flex-1 min-w-0">
+          <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.checked)" class="accent-sky-400 rounded cursor-pointer">
+          <span class="truncate text-slate-200">多空${num}</span>
+        </label>
+        <input type="color" value="${col}" oninput="colorRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.value, true)" onchange="colorRsCondItem(${_activeRsModalSlotIdx}, ${num}, this.value, false)" class="w-5 h-5 p-0 border border-slate-600 rounded bg-transparent cursor-pointer shrink-0">
+      </div>`;
+  }
+  grid.innerHTML = html;
+}
+function toggleRsCondItem(slotIdx, num, checked) {
+  const slot = state.subSlots[slotIdx];
+  if (!slot) return;
+  if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+  slot.rsCondEnabled[num] = Boolean(checked);
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  renderSubSlotsUI();
+  renderMainFinancialChart();
+}
+function colorRsCondItem(slotIdx, num, color, skipModalRebuild) {
+  const slot = state.subSlots[slotIdx];
+  if (!slot) return;
+  if (!slot.rsCondColors) slot.rsCondColors = {};
+  slot.rsCondColors[num] = String(color);
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  if (!skipModalRebuild) renderRsMacdCondModalGrid();
+  renderMainFinancialChart();
+}
+function batchSetRsConds(action) {
+  if (_activeRsModalSlotIdx === null) return;
+  const slot = state.subSlots[_activeRsModalSlotIdx];
+  if (!slot) return;
+  if (!slot.rsCondEnabled) slot.rsCondEnabled = {};
+  if (!slot.rsCondColors) slot.rsCondColors = {};
+  for (let num = 1; num <= 74; num++) {
+    if (action === 'enableAll') slot.rsCondEnabled[num] = true;
+    else if (action === 'disableAll') slot.rsCondEnabled[num] = false;
+    else if (action === 'resetColors') delete slot.rsCondColors[num];
+  }
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  renderRsMacdCondModalGrid();
+  renderSubSlotsUI();
+  renderMainFinancialChart();
+}
+
+function renderTimeframeConfigUI() {
+  const box = document.getElementById('timeframeConfigContainer');
+  if (!box) return;
+  const tf = state.klineTimeframe;
+  const cfg = state.tfConfigs[tf] || { label: tf, minutes: 0, defaultBars: 0 };
+  const isMinute = tf.endsWith('m');
+  box.innerHTML = `
+    <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+      <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+      K線週期與分線參數設定
+    </span>
+    <span class="text-terminal-muted">目前週期：<b class="text-sky-300">${cfg.label}</b></span>
+    ${isMinute ? `
+      <label class="flex items-center gap-1 font-mono text-slate-300">
+        <span>分線週期(分)</span>
+        <input type="number" value="${cfg.minutes}" min="1" max="240" onchange="updateTimeframeConfig('${tf}', 'minutes', this.value)" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+      </label>
+    ` : ''}
+    <label class="flex items-center gap-1 font-mono text-slate-300">
+      <span>預設顯示K棒數 (0=全部資料)</span>
+      <input type="number" value="${cfg.defaultBars}" min="0" max="5000" onchange="updateTimeframeConfig('${tf}', 'defaultBars', this.value)" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+    </label>
+    <span class="text-[10px] text-terminal-muted">日/周/月線以完整歷史資料庫聚合；期指分線由 TAIFEX 歷史+即時逐筆聚合，ETF/個股分線由 Yahoo+本機歷史快取聚合</span>
+    <div class="w-full pt-1.5 mt-1 border-t border-terminal-border/70 flex flex-wrap items-center gap-2.5 text-[11px]">
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white font-semibold">
+        <input id="limitLampEnabledInput" type="checkbox" ${state.limitLampCfg?.enabled !== false ? 'checked' : ''} onchange="updateLimitLampCfg('enabled', this.checked)" class="accent-amber-400">
+        <span>漲跌停亮燈</span>
+      </label>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300" title="調整漲停亮燈顏色">
+        <span>漲停燈</span>
+        <input id="limitUpColorInput" type="color" value="${state.limitLampCfg?.upColor || '#ff1744'}" oninput="updateLimitLampCfg('upColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer">
+      </label>
+      <span class="limit-lamp-pill-up text-[10px] font-mono">漲停</span>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300" title="調整跌停亮燈顏色">
+        <span>跌停燈</span>
+        <input id="limitDownColorInput" type="color" value="${state.limitLampCfg?.downColor || '#00c853'}" oninput="updateLimitLampCfg('downColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer">
+      </label>
+      <span class="limit-lamp-pill-down text-[10px] font-mono">跌停</span>
+      <button type="button" onclick="resetLimitLampCfg()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px]">預設色</button>
+    </div>
+  `;
+}
+
+async function updateTimeframeConfig(tf, field, val) {
+  const cfg = state.tfConfigs[tf];
+  if (!cfg) return;
+  if (field === 'minutes') {
+    cfg.minutes = Math.max(1, Math.min(240, parseInt(val, 10) || 5));
+    cfg.label = `${cfg.minutes}分線`;
+    const btn = document.querySelector(`#klineTimeframeControls .tf-btn[data-tf="${tf}"]`);
+    if (btn) btn.textContent = `${cfg.minutes}`;
+    Object.keys(state.intradayKlineCache).forEach(k => {
+      if (k.startsWith(`${state.currentStockId}_${tf}_`)) delete state.intradayKlineCache[k];
+    });
+  } else if (field === 'defaultBars') {
+    cfg.defaultBars = Math.max(0, Math.min(5000, parseInt(val, 10) || 0));
+  }
+  localStorage.setItem('kline_tf_configs_v3', JSON.stringify(state.tfConfigs));
+  renderTimeframeConfigUI();
+  await applyKlineTimeframe();
+  renderMainFinancialChart();
+}
+
+function toggleResetPresetMenu(forceOrEvent = null) {
+  const menu = document.getElementById('resetPresetMenu');
+  if (!menu) return;
+  if (forceOrEvent && typeof forceOrEvent === 'object' && typeof forceOrEvent.stopPropagation === 'function') {
+    forceOrEvent.stopPropagation();
+    menu.classList.toggle('hidden');
+  } else if (forceOrEvent === false) {
+    menu.classList.add('hidden');
+  } else if (forceOrEvent === true) {
+    menu.classList.remove('hidden');
+  } else {
+    menu.classList.toggle('hidden');
+  }
+  updateResetPresetMenuUI();
+}
+
+function updateResetPresetMenuUI() {
+  const hasCustom = Boolean(localStorage.getItem('custom_default_indicator_preset_v1'));
+  const tagEl = document.getElementById('resetPresetTag');
+  const btnEl = document.getElementById('resetDefaultBtn');
+  if (tagEl) {
+    tagEl.textContent = hasCustom ? '★已設自訂' : '出廠預設';
+    tagEl.className = hasCustom ? 'text-[10px] text-emerald-400 font-semibold' : 'text-[10px] text-slate-400';
+  }
+  if (btnEl) {
+    btnEl.title = hasCustom
+      ? '還原為您設定的「新設定預設值」(含均線/主圖旗艦指標/副圖/版面)'
+      : '還原所有均線、主圖旗艦指標與副圖預設參數';
+  }
+}
+
+function saveAsNewDefaultPreset() {
+  let visibleBarsMap = {};
+  try {
+    visibleBarsMap = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || '{}') || {};
+  } catch (_e) {}
+  const preset = {
+    savedAt: Date.now(),
+    maConfigs: JSON.parse(JSON.stringify(state.maConfigs)),
+    subSlots: JSON.parse(JSON.stringify(state.subSlots)),
+    flagshipCfg: JSON.parse(JSON.stringify(state.flagshipCfg)),
+    tfConfigs: JSON.parse(JSON.stringify(state.tfConfigs)),
+    layoutRatios: JSON.parse(JSON.stringify(state.layoutRatios)),
+    priceAdjustMode: state.priceAdjustMode || 'raw',
+    visibleBarsMap,
+  };
+  localStorage.setItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+  updateResetPresetMenuUI();
+  showActionToast('★ 已將目前指標與版面存為預設參數！之後按「恢復預設參數」即套用此設定');
+}
+
+function resetAllIndicatorParams(forceFactory = false) {
+  let customPreset = null;
+  if (!forceFactory) {
+    try {
+      customPreset = JSON.parse(localStorage.getItem('custom_default_indicator_preset_v1') || 'null');
+    } catch (_e) {}
+  }
+  if (customPreset && typeof customPreset === 'object' && Array.isArray(customPreset.maConfigs) && Array.isArray(customPreset.subSlots)) {
+    state.maConfigs = customPreset.maConfigs.map((m, i) => ({ ...DEFAULT_PARAMS.maConfigs[i], ...m }));
+    state.subSlots = customPreset.subSlots.map((s, i) => ({ ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s }));
+    if (customPreset.flagshipCfg && typeof customPreset.flagshipCfg === 'object') {
+      state.flagshipCfg = normalizeFlagshipCfg(customPreset.flagshipCfg);
+    }
+    if (customPreset.tfConfigs && typeof customPreset.tfConfigs === 'object') {
+      Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
+        state.tfConfigs[k] = { ...DEFAULT_TF_CONFIGS[k], ...(customPreset.tfConfigs[k] || {}) };
+      });
+    }
+    if (customPreset.layoutRatios && typeof customPreset.layoutRatios.leftPct === 'number') {
+      state.layoutRatios = JSON.parse(JSON.stringify(customPreset.layoutRatios));
+    }
+    if (customPreset.priceAdjustMode) {
+      state.priceAdjustMode = customPreset.priceAdjustMode;
+      localStorage.setItem('kline_price_adjust_v1', state.priceAdjustMode);
+    }
+    if (customPreset.visibleBarsMap && typeof customPreset.visibleBarsMap === 'object') {
+      localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(customPreset.visibleBarsMap));
+    }
+    showActionToast('已套用您設定的預設參數');
+  } else {
+    if (forceFactory) {
+      localStorage.removeItem('custom_default_indicator_preset_v1');
+      localStorage.setItem('dashboard_settings_updated_at_v1', String(Date.now()));
+      scheduleSyncSettingsToBridge(false);
+    }
+    state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+    state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+    state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
+    state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+    state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+    showActionToast(forceFactory ? '已還原出廠最初預設參數' : '已恢復預設參數');
+  }
+  localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
+  localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
+  localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+  localStorage.setItem('kline_tf_configs_v3', JSON.stringify(state.tfConfigs));
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+
+  applyLayoutRatios();
+  renderMAControlsUI();
+  renderSubSlotsUI();
+  renderTimeframeConfigUI();
+  renderFlagshipDrawerUI();
+  updateResetPresetMenuUI();
+  applyKlineTimeframe().then(() => renderMainFinancialChart());
+}
+
+function toggleParamDrawer() {
+  state.paramDrawerOpen = !state.paramDrawerOpen;
+  const drawer = document.getElementById('indicatorParamDrawer');
+  const arrow = document.getElementById('paramDrawerArrow');
+  if (state.paramDrawerOpen) {
+    drawer.classList.remove('hidden');
+    arrow.textContent = '▲';
+  } else {
+    drawer.classList.add('hidden');
+    arrow.textContent = '▼';
+  }
+  renderMainFinancialChart();
+  saveUiViewState();
+}
+
+function getDrawingKey() {
+  return `${state.currentStockId}_${state.klineTimeframe || '1D'}`;
+}
+
+function toggleDrawToolbar() {
+  state.drawDrawerOpen = !state.drawDrawerOpen;
+  const drawer = document.getElementById('drawToolbarDrawer');
+  const arrow = document.getElementById('drawToolbarArrow');
+  if (drawer) drawer.classList.toggle('hidden', !state.drawDrawerOpen);
+  if (arrow) arrow.textContent = state.drawDrawerOpen ? '▲' : '▼';
+  if (!state.drawDrawerOpen) setDrawTool('pointer');
+  renderMainFinancialChart();
+  saveUiViewState();
+}
+
+function setDrawTool(tool) {
+  state.drawTool = tool;
+  state.drawPendingPoint = null;
+  state.drawPreviewPoint = null;
+  const fc = document.getElementById('financialCanvas');
+  if (fc) fc.style.touchAction = tool !== 'pointer' ? 'none' : 'pan-y';
+  if (tool === 'arrow_up') {
+    state.drawColor = '#ef4444';
+    const inp = document.getElementById('drawColorInput');
+    if (inp) inp.value = '#ef4444';
+  } else if (tool === 'arrow_down') {
+    state.drawColor = '#22c55e';
+    const inp = document.getElementById('drawColorInput');
+    if (inp) inp.value = '#22c55e';
+  }
+  document.querySelectorAll('#drawToolButtons .draw-tool-btn').forEach(btn => {
+    const active = btn.dataset.tool === tool;
+    btn.className = active
+      ? 'draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
+      : `draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg border border-terminal-border ${btn.dataset.tool === 'arrow_up' ? 'text-red-400 font-bold' : (btn.dataset.tool === 'arrow_down' ? 'text-emerald-400 font-bold' : 'text-slate-300 hover:text-white')}`;
+  });
+  const hint = document.getElementById('drawHintText');
+  if (hint) {
+    const hints = {
+      pointer: '點選已畫好的線條/圖形即可即時預覽修改、拖曳移動或縮放；雙擊斜線可頭尾自動延伸/還原',
+      vline: '移動預覽，點擊放置直線（點既有圖形可直接修改）',
+      hline: '移動預覽，點擊放置橫線（點既有圖形可直接修改）',
+      trendline: '按住拖曳或兩點點擊畫斜線；雙擊線段可頭尾自動延伸/還原 (右鍵/Esc取消)',
+      circle: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
+      square: '按住拖曳可畫任意長方形/正方形，不限大小（點既有圖形可直接修改）',
+      arrow_up: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
+      arrow_down: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
+      eraser: '點選欲刪除的單一線條或圖形即可移除',
+    };
+    hint.textContent = hints[tool] || '';
+  }
+  renderMainFinancialChart();
+}
+
+function getDrawingDashPattern(dashStyle, lineWidth = 2) {
+  const lw = Math.max(1, Number(lineWidth) || 2);
+  switch (dashStyle) {
+    case 'dashed': return [Math.max(8, lw * 4), Math.max(5, lw * 2.5)];
+    case 'dotted': return [Math.max(1.5, lw), Math.max(3, lw * 2.2)];
+    case 'dashdot': return [Math.max(10, lw * 4.5), Math.max(4, lw * 1.8), Math.max(2, lw), Math.max(4, lw * 1.8)];
+    default: return [];
+  }
+}
+
+function getExtendedTrendCoords(x1, y1, x2, y2, minX, maxX, minY, maxY) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  if (Math.hypot(dx, dy) < 1e-4) return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  if (Math.abs(dx) >= 1e-6) {
+    const tx1 = (minX - x1) / dx;
+    const tx2 = (maxX - x1) / dx;
+    tMin = Math.max(tMin, Math.min(tx1, tx2));
+    tMax = Math.min(tMax, Math.max(tx1, tx2));
+  } else if (x1 < minX || x1 > maxX) {
+    return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+  }
+  if (Math.abs(dy) >= 1e-6) {
+    const ty1 = (minY - y1) / dy;
+    const ty2 = (maxY - y1) / dy;
+    tMin = Math.max(tMin, Math.min(ty1, ty2));
+    tMax = Math.min(tMax, Math.max(ty1, ty2));
+  } else if (y1 < minY || y1 > maxY) {
+    return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+  }
+  if (tMin > tMax || !Number.isFinite(tMin) || !Number.isFinite(tMax)) {
+    return { ex1: x1, ey1: y1, ex2: x2, ey2: y2 };
+  }
+  return {
+    ex1: x1 + tMin * dx,
+    ey1: y1 + tMin * dy,
+    ex2: x1 + tMax * dx,
+    ey2: y1 + tMax * dy,
+  };
+}
+
+function updateDrawStyle() {
+  const col = document.getElementById('drawColorInput')?.value;
+  const wid = Number(document.getElementById('drawWidthInput')?.value);
+  const dash = document.getElementById('drawDashInput')?.value;
+  const sz = Number(document.getElementById('drawSizeInput')?.value);
+  if (col) state.drawColor = col;
+  if (!isNaN(wid) && wid >= 1) state.drawLineWidth = Math.max(1, wid);
+  if (dash) state.drawDashStyle = dash;
+  if (!isNaN(sz) && sz >= 8) state.drawShapeSize = Math.max(8, sz);
+  if (state.selectedDrawingId) {
+    const list = state.chartDrawings[getDrawingKey()] || [];
+    const sel = list.find(d => d.id === state.selectedDrawingId);
+    if (sel) {
+      if (col) sel.color = state.drawColor;
+      sel.lineWidth = state.drawLineWidth;
+      sel.dashStyle = state.drawDashStyle;
+      sel.size = state.drawShapeSize;
+      localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+    }
+  }
+  renderMainFinancialChart();
+}
+
+function duplicateSelectedDrawing(sourceItem = null) {
+  const k = getDrawingKey();
+  const list = state.chartDrawings[k];
+  if (!Array.isArray(list) || !list.length) return;
+  const src = sourceItem || list.find(d => d.id === state.selectedDrawingId);
+  if (!src) {
+    const hint = document.getElementById('drawHintText');
+    if (hint) hint.textContent = '請先滑鼠點選要複製的線條或圖形';
+    return;
+  }
+  const fullArr = state.klineData || [];
+  const maxIdx = Math.max(0, fullArr.length - 1);
+  const sc = state.lastMainScale;
+  const priceSpan = sc ? Math.max(1e-4, sc.maxP - sc.minP) : Math.max(1, (src.price1 || 100) * 0.05);
+  const dPrice = src.type === 'vline' ? 0 : -priceSpan * 0.035;
+  const stepIdx = src.type === 'hline' ? 0 : Math.max(1, Math.round((sc?.dataLen || 60) * 0.03));
+  const copy = { ...src, id: Date.now() + Math.floor(Math.random() * 1000) };
+  if (fullArr.length && copy.idx1 !== undefined) {
+    const maxOriginalIdx = (copy.idx2 !== undefined) ? Math.max(copy.idx1, copy.idx2) : copy.idx1;
+    const dir = (maxOriginalIdx + stepIdx <= maxIdx) ? 1 : -1;
+    const ni1 = Math.min(maxIdx, Math.max(0, copy.idx1 + dir * stepIdx));
+    copy.idx1 = ni1;
+    copy.date1 = fullArr[ni1]?.date || copy.date1;
+    if (copy.idx2 !== undefined) {
+      const ni2 = Math.min(maxIdx, Math.max(0, copy.idx2 + dir * stepIdx));
+      copy.idx2 = ni2;
+      copy.date2 = fullArr[ni2]?.date || copy.date2;
+    }
+  }
+  if (copy.price1 !== undefined) copy.price1 = copy.price1 + dPrice;
+  if (copy.price2 !== undefined) copy.price2 = copy.price2 + dPrice;
+  list.push(copy);
+  state.selectedDrawingId = copy.id;
+  localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+  renderMainFinancialChart();
+}
+
+function undoLastDrawing() {
+  const k = getDrawingKey();
+  const list = state.chartDrawings[k];
+  if (Array.isArray(list) && list.length) {
+    list.pop();
+    localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+    renderMainFinancialChart();
+  }
+}
+
+function clearCurrentDrawings() {
+  const k = getDrawingKey();
+  if (state.chartDrawings[k]) {
+    delete state.chartDrawings[k];
+    localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+  }
+  state.drawPendingPoint = null;
+  state.drawPreviewPoint = null;
+  renderMainFinancialChart();
+}
+
+function toggleFlagshipDrawer() {
+  state.flagshipDrawerOpen = !state.flagshipDrawerOpen;
+  const drawer = document.getElementById('flagshipDrawer');
+  const arrow = document.getElementById('flagshipDrawerArrow');
+  if (state.flagshipDrawerOpen) {
+    drawer.classList.remove('hidden');
+    if (arrow) arrow.textContent = '▲';
+    renderFlagshipDrawerUI();
+  } else {
+    drawer.classList.add('hidden');
+    if (arrow) arrow.textContent = '▼';
+  }
+  renderMainFinancialChart();
+  saveUiViewState();
+}
+
+function updateFlagshipCfg(key, val) {
+  state.flagshipCfg[key] = val;
+  localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+function resetFlagshipCfg() {
+  state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
+  localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+  renderFlagshipDrawerUI();
+  recalculateIndicators();
+  renderMainFinancialChart();
+}
+
+function renderFlagshipDrawerUI() {
+  const container = document.getElementById('flagshipDrawer');
+  if (!container) return;
+  const c = state.flagshipCfg;
+  const chk = (key, label) => `<label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 hover:text-white"><input type="checkbox" ${c[key] ? 'checked' : ''} onchange="updateFlagshipCfg('${key}', this.checked)" class="accent-amber-400"><span>${label}</span></label>`;
+  const num = (key, label, step = 1, w = 'w-14') => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><input type="number" step="${step}" value="${c[key]}" onchange="updateFlagshipCfg('${key}', Number(this.value))" class="${w} bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 font-mono text-[11px]"></label>`;
+  const col = (key, title) => `<label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-400" title="${title}"><span>${title}</span><input type="color" value="${c[key]}" onchange="updateFlagshipCfg('${key}', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>`;
+  const sel = (key, label, opts) => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><select onchange="updateFlagshipCfg('${key}', Number(this.value))" class="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 text-[11px]">${opts.map(([v, t]) => `<option value="${v}" ${Number(c[key]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+
+  container.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800">
+      <div class="flex flex-wrap items-center gap-3">
+        ${chk('enableSystem', '<strong class="text-amber-300">啟用主圖旗艦整合系統 (Plot1~Plot88)</strong>')}
+        ${chk('showPlotK', 'K棒置頂 (PlotK)')}
+        <span class="inline-flex items-center gap-1.5 pl-2 border-l border-slate-700/80 text-[11px]">
+          <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="checkbox" ${state.limitLampCfg?.enabled !== false ? 'checked' : ''} onchange="updateLimitLampCfg('enabled', this.checked)" class="accent-amber-400"><span>漲跌停亮燈</span></label>
+          <label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-300" title="漲停亮燈顏色"><span>漲停</span><input type="color" value="${state.limitLampCfg?.upColor || '#ff1744'}" oninput="updateLimitLampCfg('upColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>
+          <label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-300" title="跌停亮燈顏色"><span>跌停</span><input type="color" value="${state.limitLampCfg?.downColor || '#00c853'}" oninput="updateLimitLampCfg('downColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>
+        </span>
+      </div>
+      <button onclick="resetFlagshipCfg()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-[11px]">恢復旗艦腳本預設值</button>
+    </div>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5 text-[11px]">
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+          ${chk('enableST', '模組一 SuperTrend')}
+          ${chk('stShowSignals', '多空轉折訊號')}
+          ${chk('stChangeATR', '標準ATR')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${num('stPeriods', 'ATR週期', 1)} ${num('stMultiplier', '倍數', 0.1)}
+          ${col('colSTUp', '多軌')} ${col('colSTDn', '空軌')} ${col('colSTSigUp', '多點')} ${col('colSTSigDn', '空點')}
+        </div>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+          ${chk('enableKDJSwing', '模組二 KDJ波段轉折')}
+          ${chk('showTargetLine', '對標壓力線===')}
+          ${chk('showTargetBreak', '突破對標=買')}
+          ${chk('showSwingHigh', '波段K高點對應股價===')}
+          ${chk('showSwingLow', '波段K低點對應股價===')}
+          ${chk('showDoubleBreak', '▲雙重突破')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${num('kdjLength', '天數', 1)} ${num('kdjRSVt', 'RSVt', 1)} ${num('kdjKt', 'Kt', 1)} ${num('confirmBars', '確認K', 1)}
+          ${sel('kdjJType', 'J模式', [[0, '0:3K-2D'], [1, '1:3D-2K']])}
+          ${col('colTarget', '對標壓力')} ${col('colTargetBreak', '突破買點')} ${col('colSwingHigh', '波段K高')} ${col('colSwingLow', '波段K低')} ${col('colDoubleBreak', '雙重突破')}
+        </div>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+          ${chk('enableStepLines', '模組三 昨收步進線 (分線自動)')}
+          ${chk('showHistoryStep', '顯示歷史軌跡')}
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${num('d2', '+2%', 0.01, 'w-12')} ${num('d3', '+3%', 0.01, 'w-12')} ${num('d5', '+5%', 0.01, 'w-12')} ${num('d7', '+7%', 0.01, 'w-12')}
+          ${num('dm2', '-2%', 0.01, 'w-12')} ${num('dm3', '-3%', 0.01, 'w-12')} ${num('dm5', '-5%', 0.01, 'w-12')} ${num('dm7', '-7%', 0.01, 'w-12')}
+          ${col('colStepPreClose', '昨收')} ${col('colStepUp', '漲階')} ${col('colStepDn', '跌階')}
+        </div>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-3 font-semibold text-sky-300">
+          ${chk('enableUSMA', '模組四 US濾波均線')}
+          ${chk('enableATR_TS', '系統三 ATR動態軌道')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${num('usShortLen', 'US短', 1, 'w-12')} ${num('usMedLen', 'US中', 1, 'w-12')} ${num('usLongLen', 'US長', 1, 'w-12')}
+          ${col('colUSShort', 'US短')} ${col('colUSMed', 'US中')} ${col('colUSLong', 'US長')}
+          <span class="text-slate-600">|</span>
+          ${num('atrtsLength', 'ATR天數', 1, 'w-12')} ${num('atrtsMultiplier', 'ATR倍', 0.1, 'w-12')}
+          ${col('colATRUp', 'ATR多')} ${col('colATRDn', 'ATR空')}
+        </div>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 font-semibold text-sky-300">
+          ${chk('enableWMAReso', '模組五 WMA色塊 & EMA動態共振')}
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${num('wmaP1', 'P1', 1, 'w-11')} ${num('wmaP2', 'P2', 1, 'w-11')} ${num('wmaP3', 'P3', 1, 'w-11')} ${num('wmaP4', 'P4', 1, 'w-11')}
+          ${num('emaP1', 'E1', 1, 'w-11')} ${num('emaP2', 'E2', 1, 'w-11')} ${num('lookback', '基準', 1, 'w-12')}
+          ${col('colCondBull', '共振多')} ${col('colCondBear', '共振空')} ${col('colDistBull', '極強多')} ${col('colDistBear', '極強空')}
+        </div>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2 font-semibold text-amber-300">
+          ${chk('enableRiverModule', '系統二 雙均線河流圖')}
+          ${chk('showRiverLines', '河流軌道線')}
+          ${chk('showRiverFill', '河流填色')}
+          ${chk('showRiverSignals', '買賣共振箭頭')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${num('len1', '短天期', 1, 'w-12')} ${num('len2', '長天期', 1, 'w-12')} ${num('displayDays', '顯示期數(0=全長)', 10, 'w-14')} ${num('riverFillAlpha', '填色透度', 0.05, 'w-12')}
+          ${num('shortDiffTol', '短差容許', 0.1, 'w-12')} ${num('longDiffTol', '長差容許', 0.1, 'w-12')}
+          ${sel('riverMode', '填色', [[1, '1.內部差值'], [2, '2.跨期大河流'], [3, '3.全效複合']])}
+          ${sel('sigMode', '策略', [[1, '1.雙向'], [2, '2.僅多'], [3, '3.僅空']])}
+          ${sel('filterMode', '過濾', [[1, '1.全顯示'], [2, '2.一買一賣']])}
+          ${sel('plotPosMode', '標註位置', [[1, '1.貼K下緣'], [2, '2.底部軌道']])}
+          ${num('offsetPercent', '偏移%', 0.1, 'w-12')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${sel('riverResoMode', '共振模式', [[0, '0.關閉'], [1, '1.全週期階層'], [2, '2.僅日線'], [3, '3.僅周線'], [4, '4.僅月線'], [5, '5.僅日周'], [6, '6.僅日周月']])}
+          ${sel('resoBarHeightMode', '柱高', [[1, '1.全幅高價柱'], [2, '2.貼合軌道']])}
+          ${col('colRiverSUpper', '短上')} ${col('colRiverSLower', '短下')} ${col('colRiverLUpper', '長上')} ${col('colRiverLLower', '長下')}
+          ${col('colFillShortBull', '短多填')} ${col('colFillShortBear', '短空填')} ${col('colFillLongBull', '長多填')} ${col('colFillLongBear', '長空填')}
+          ${col('colRiverBuy', '買訊')} ${col('colRiverSell', '賣訊')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${col('colResoDay', '日共振')} ${col('colResoWeek', '周共振')} ${col('colResoMonth', '月共振')} ${col('colResoDW', '日周')} ${col('colResoDWM', '日周月')} ${col('colResoNone', '無共振')}
+        </div>
+      </div>
+
+      <div class="xl:col-span-2 bg-slate-900/60 border border-slate-800 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-3 font-semibold text-emerald-300">
+          ${chk('enableTrendBlock', '系統二延伸 雙河流 7 大行情趨勢區塊 (Plot81~88)')}
+          ${sel('trendBlockMode', '貼合軌道', [[1, '1.K棒下緣軌道'], [2, '2.買賣標註軌道'], [3, '3.雙河流上下緣'], [4, '4.ATR動態軌道'], [5, '5.全幅最高價柱']])}
+          ${num('trendOffsetPct', '偏移%', 0.1, 'w-12')}
+          ${num('entanglePct', '糾結寬度%', 0.1, 'w-12')}
+          ${col('colTrend1', '1.強多')} ${col('colTrend2', '2.多回檔')} ${col('colTrend3', '3.多反轉')}
+          ${col('colTrend4', '4.強空')} ${col('colTrend5', '5.空反彈')} ${col('colTrend6', '6.空轉多')} ${col('colTrend7', '7.糾結')}
+        </div>
+      </div>
+    </div>
+  `;
+}

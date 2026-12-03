@@ -1,0 +1,1649 @@
+/* Module: 09-layout-style.js — Free 2D card workspace, magnetic snap/detach, header free-pos, and right-click style menu */
+
+const DEFAULT_FREE_CARD_RECTS = {
+  leftChartSection: { x: 0, y: 0, w: 66.5, h: 100, z: 1 },
+  rightCard0: { x: 67.1, y: 0, w: 32.9, h: 33.6, z: 2 },
+  rightCard1: { x: 67.1, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+  rightCard2: { x: 67.1, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+};
+const FREE_CARD_NAMES = {
+  leftChartSection: '主圖卡片',
+  rightCard0: '報價/選股卡',
+  rightCard1: '信用/走勢卡',
+  rightCard2: '三率/明細卡',
+};
+
+let _resizeHudTimer = null;
+function showResizeHud(text) {
+  const hud = document.getElementById('layoutResizeHud');
+  if (!hud) return;
+  clearTimeout(_resizeHudTimer);
+  hud.textContent = text;
+  hud.classList.remove('hidden');
+}
+
+function hideResizeHud(delayMs = 600) {
+  const hud = document.getElementById('layoutResizeHud');
+  if (!hud) return;
+  clearTimeout(_resizeHudTimer);
+  _resizeHudTimer = setTimeout(() => hud.classList.add('hidden'), delayMs);
+}
+
+function normalizeFreeCardRects(raw) {
+  const out = {};
+  Object.keys(DEFAULT_FREE_CARD_RECTS).forEach(id => {
+    const d = DEFAULT_FREE_CARD_RECTS[id];
+    const s = (raw && typeof raw === 'object' && raw[id] && typeof raw[id] === 'object') ? raw[id] : {};
+    const w = Math.max(14, Math.min(100, Number.isFinite(Number(s.w)) ? Number(s.w) : d.w));
+    const h = Math.max(14, Math.min(100, Number.isFinite(Number(s.h)) ? Number(s.h) : d.h));
+    const x = Math.max(0, Math.min(100 - w, Number.isFinite(Number(s.x)) ? Number(s.x) : d.x));
+    const y = Math.max(0, Math.min(100 - h, Number.isFinite(Number(s.y)) ? Number(s.y) : d.y));
+    const z = Math.max(1, Math.min(50, Math.round(Number.isFinite(Number(s.z)) ? Number(s.z) : d.z)));
+    out[id] = {
+      x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
+      w: Number(w.toFixed(2)),
+      h: Number(h.toFixed(2)),
+      z,
+    };
+  });
+  return out;
+}
+
+function applyFreeCardRects() {
+  if (!state.layoutRatios || typeof state.layoutRatios !== 'object') {
+    state.layoutRatios = {
+      leftPct: 66.7,
+      rightHeights: [34, 33, 33],
+      chartHeights: [0.50, 0.16, 0.17, 0.17],
+      customCardSizes: {},
+      freeCardRects: normalizeFreeCardRects(null),
+    };
+  }
+  state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+  const rects = state.layoutRatios.freeCardRects;
+  const isDesktopFree = window.innerWidth >= 1024;
+  const customSizes = state.layoutRatios.customCardSizes || {};
+
+  Object.keys(rects).forEach(cardId => {
+    const card = document.getElementById(cardId);
+    if (!card) return;
+    const r = rects[cardId];
+    card.style.setProperty('--cx', String(r.x));
+    card.style.setProperty('--cy', String(r.y));
+    card.style.setProperty('--cw', String(r.w));
+    card.style.setProperty('--ch', String(r.h));
+    card.style.setProperty('--cz', String(r.z));
+    if (!isDesktopFree) {
+      const customH = Number(customSizes?.[cardId]?.heightPx);
+      card.style.height = (Number.isFinite(customH) && customH >= 150) ? `${Math.round(customH)}px` : '';
+    } else {
+      card.style.height = '';
+    }
+    document.querySelectorAll(`[data-card-size-badge="${cardId}"]`).forEach(el => {
+      el.textContent = `${Math.round(r.w)}%×${Math.round(r.h)}%`;
+    });
+  });
+
+  const hmCard = document.getElementById('headerMetricsCard');
+  if (hmCard) {
+    const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
+    if (Number.isFinite(hmWidth) && hmWidth >= 360) {
+      const wp = Math.max(360, Math.min(1600, Math.round(hmWidth)));
+      hmCard.style.minWidth = `${wp}px`;
+      hmCard.style.width = `${wp}px`;
+      hmCard.classList.add('sm:justify-between');
+    } else {
+      hmCard.style.minWidth = '';
+      hmCard.style.width = '';
+      hmCard.classList.remove('sm:justify-between');
+    }
+  }
+}
+
+function applyLayoutRatios() {
+  applyFreeCardRects();
+}
+
+function bringFreeCardToFront(cardId) {
+  const rects = state.layoutRatios?.freeCardRects;
+  if (!rects || !rects[cardId]) return;
+  const ids = Object.keys(rects).sort((a, b) => (rects[a].z || 1) - (rects[b].z || 1));
+  let z = 1;
+  ids.forEach(id => {
+    if (id !== cardId) rects[id].z = z++;
+  });
+  rects[cardId].z = z;
+  Object.keys(rects).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.setProperty('--cz', String(rects[id].z));
+  });
+}
+
+const FREE_GAP_X = 0.6;
+const FREE_GAP_Y = 0.8;
+const FREE_DOCK_TOL_X = 2.0;
+const FREE_DOCK_TOL_Y = 2.4;
+const FREE_SNAP_TOL_X = 2.6;
+const FREE_SNAP_TOL_Y = 3.2;
+
+function computeFreeSnap(val, targets, tol = FREE_SNAP_TOL_X) {
+  let best = val;
+  let bestDist = tol;
+  let snappedAt = null;
+  for (const t of targets) {
+    const d = Math.abs(val - t);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = t;
+      snappedAt = t;
+    }
+  }
+  return { val: Number(best.toFixed(2)), guide: snappedAt, dist: bestDist };
+}
+
+function showSnapGuides(gx, gy) {
+  const sv = document.getElementById('snapGuideV');
+  const sh = document.getElementById('snapGuideH');
+  if (sv) {
+    if (gx !== null && gx !== undefined) {
+      sv.style.left = `${gx}%`;
+      sv.classList.remove('hidden');
+    } else {
+      sv.classList.add('hidden');
+    }
+  }
+  if (sh) {
+    if (gy !== null && gy !== undefined) {
+      sh.style.top = `${gy}%`;
+      sh.classList.remove('hidden');
+    } else {
+      sh.classList.add('hidden');
+    }
+  }
+}
+
+function nudgeFreeCardSize(cardId, dw, dh) {
+  state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+  const r = state.layoutRatios.freeCardRects[cardId];
+  if (!r) return;
+  const nextW = Math.max(14, Math.min(100, Number((r.w + dw).toFixed(2))));
+  const nextH = Math.max(14, Math.min(100, Number((r.h + dh).toFixed(2))));
+  r.w = nextW;
+  r.h = nextH;
+  r.x = Number(Math.max(0, Math.min(100 - nextW, r.x)).toFixed(2));
+  r.y = Number(Math.max(0, Math.min(100 - nextH, r.y)).toFixed(2));
+  bringFreeCardToFront(cardId);
+  applyFreeCardRects();
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  requestAnimationFrame(() => renderAllCharts());
+  showResizeHud(`${FREE_CARD_NAMES[cardId] || cardId} · ${Math.round(r.w)}% × ${Math.round(r.h)}%`);
+  hideResizeHud(1000);
+}
+
+function applyFreeCardPreset(presetName) {
+  let rects;
+  if (presetName === 'grid2x2') {
+    rects = {
+      leftChartSection: { x: 0, y: 0, w: 49.7, h: 49.4, z: 1 },
+      rightCard0: { x: 50.3, y: 0, w: 49.7, h: 49.4, z: 2 },
+      rightCard1: { x: 0, y: 50.6, w: 49.7, h: 49.4, z: 3 },
+      rightCard2: { x: 50.3, y: 50.6, w: 49.7, h: 49.4, z: 4 },
+    };
+  } else if (presetName === 'swapLR') {
+    rects = {
+      leftChartSection: { x: 33.5, y: 0, w: 66.5, h: 100, z: 1 },
+      rightCard0: { x: 0, y: 0, w: 32.9, h: 33.6, z: 2 },
+      rightCard1: { x: 0, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+      rightCard2: { x: 0, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+    };
+  } else {
+    rects = normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS);
+  }
+  state.layoutRatios.freeCardRects = normalizeFreeCardRects(rects);
+  applyFreeCardRects();
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  requestAnimationFrame(() => renderAllCharts());
+  if (typeof showActionToast === 'function') {
+    const labels = { default: '經典雙欄版面', grid2x2: '2×2 四格均分版面', swapLR: '左右對調版面' };
+    showActionToast(`已套用「${labels[presetName] || '自訂排版'}」`);
+  }
+}
+
+function adjustHeaderMetricsWidth(deltaPx) {
+  const hmCard = document.getElementById('headerMetricsCard');
+  if (!hmCard) return;
+  state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+  if (deltaPx === 0) {
+    delete state.layoutRatios.customCardSizes.headerMetricsCard;
+  } else {
+    const curW = Number(state.layoutRatios.customCardSizes?.headerMetricsCard?.widthPx) || Math.round(hmCard.getBoundingClientRect().width);
+    const nextW = Math.max(360, Math.min(1600, Math.round(curW + deltaPx)));
+    state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
+    showResizeHud(`報價卡寬度：${nextW}px`);
+    hideResizeHud(1100);
+  }
+  applyFreeCardRects();
+  if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  requestAnimationFrame(() => renderAllCharts());
+}
+
+function resetCardFramesAndFonts() {
+  state.layoutRatios = {
+    leftPct: 66.7,
+    rightHeights: [34, 33, 33],
+    chartHeights: [0.50, 0.16, 0.17, 0.17],
+    customCardSizes: {},
+    freeCardRects: normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS),
+  };
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  state.cardFontScales = {};
+  localStorage.setItem('dashboard_card_font_scales_v1', '{}');
+  state.elementStyles = {};
+  localStorage.setItem('dashboard_element_styles_v1', '{}');
+  if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
+  applyAllCardFontScales();
+  applyFreeCardRects();
+  if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+  requestAnimationFrame(() => renderAllCharts());
+  if (typeof showActionToast === 'function') {
+    showActionToast('已還原所有卡片預設位置、圖框大小與字體大小');
+  }
+}
+
+let _freeCardWorkspaceInited = false;
+let _activeFreeOp = null;
+
+function cleanupActiveFreeCardOp() {
+  if (!_activeFreeOp) return;
+  if (_activeFreeOp.cardEl) _activeFreeOp.cardEl.classList.remove('free-card-active');
+  document.body.classList.remove('layout-is-dragging');
+  showSnapGuides(null, null);
+  hideResizeHud(500);
+  _activeFreeOp = null;
+}
+
+function initFreeCardWorkspace() {
+  if (_freeCardWorkspaceInited) return;
+  _freeCardWorkspaceInited = true;
+
+  // 自動為四張自由卡片注入 8 方向縮放邊角握把 (上/下/左/右/四角)
+  const dirs = [
+    ['n', 'edge', '拖曳上方邊框調整高度'],
+    ['s', 'edge', '拖曳下方邊框調整高度'],
+    ['w', 'edge', '拖曳左側邊框調整寬度'],
+    ['e', 'edge', '拖曳右側邊框調整寬度'],
+    ['nw', 'corner', '拖曳左上角調整寬與高'],
+    ['ne', 'corner', '拖曳右上角調整寬與高'],
+    ['sw', 'corner', '拖曳左下角調整寬與高'],
+    ['se', 'corner', '拖曳右下角調整寬與高'],
+  ];
+  document.querySelectorAll('[data-free-card]').forEach(cardEl => {
+    dirs.forEach(([dir, kind, title]) => {
+      if (cardEl.querySelector(`[data-free-resize="${dir}"]`)) return;
+      const h = document.createElement('div');
+      h.className = kind === 'edge' ? 'free-resize-edge' : 'free-resize-corner';
+      h.dataset.freeResize = dir;
+      h.setAttribute('data-layout-exempt', 'true');
+      h.title = title;
+      cardEl.appendChild(h);
+    });
+  });
+
+  // 阻擋畫布等內部互動誤觸（鎖定時僅攔截拖曳縮放握把；解鎖時允許抓卡片空白處移動）
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('[data-free-resize]') || e.target.closest('[data-card-resize]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (!state.layoutEditMode) return;
+    if (e.target.closest('[data-layout-exempt]')) return;
+    const cardEl = e.target.closest('[data-free-card]');
+    if (cardEl && !e.target.closest('[data-layout-item]')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  let chartRafPending = false;
+  const scheduleChartsRedraw = () => {
+    if (chartRafPending) return;
+    chartRafPending = true;
+    requestAnimationFrame(() => {
+      chartRafPending = false;
+      renderAllCharts();
+    });
+  };
+
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+
+    // 1) 四邊／四角 8 方向獨立縮放（鎖定與解鎖狀態皆可自由調整大小）
+    const resizeEl = e.target.closest('[data-free-resize]');
+    if (resizeEl) {
+      const cardEl = resizeEl.closest('[data-free-card]');
+      const stageEl = document.getElementById('freeCardStage');
+      if (!cardEl || !stageEl || window.innerWidth < 1024) return;
+      const cardId = cardEl.dataset.freeCard;
+      state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+      const allRects = state.layoutRatios.freeCardRects;
+      const origAll = {};
+      Object.keys(allRects).forEach(k => { origAll[k] = { ...allRects[k] }; });
+      const origRect = { ...origAll[cardId] };
+      const dir = resizeEl.dataset.freeResize;
+      const origRight = origRect.x + origRect.w;
+      const origBottom = origRect.y + origRect.h;
+      const coupledX = [];
+      const coupledY = [];
+      Object.keys(origAll).forEach(oid => {
+        if (oid === cardId) return;
+        const o = origAll[oid];
+        const oRight = o.x + o.w;
+        const oBottom = o.y + o.h;
+        const overlapY = Math.min(oBottom, origBottom) - Math.max(o.y, origRect.y);
+        const overlapX = Math.min(oRight, origRight) - Math.max(o.x, origRect.x);
+        if (overlapY >= 3) {
+          if (dir.includes('e') && (Math.abs(o.x - (origRight + FREE_GAP_X)) <= FREE_DOCK_TOL_X || Math.abs(o.x - origRight) <= FREE_DOCK_TOL_X)) {
+            coupledX.push({ id: oid, origRight: oRight, origLeft: o.x });
+          } else if (dir.includes('w') && (Math.abs(oRight - (origRect.x - FREE_GAP_X)) <= FREE_DOCK_TOL_X || Math.abs(oRight - origRect.x) <= FREE_DOCK_TOL_X)) {
+            coupledX.push({ id: oid, origRight: oRight, origLeft: o.x });
+          }
+        }
+        if (overlapX >= 3) {
+          if (dir.includes('s') && (Math.abs(o.y - (origBottom + FREE_GAP_Y)) <= FREE_DOCK_TOL_Y || Math.abs(o.y - origBottom) <= FREE_DOCK_TOL_Y)) {
+            coupledY.push({ id: oid, origBottom: oBottom, origTop: o.y });
+          } else if (dir.includes('n') && (Math.abs(oBottom - (origRect.y - FREE_GAP_Y)) <= FREE_DOCK_TOL_Y || Math.abs(oBottom - origRect.y) <= FREE_DOCK_TOL_Y)) {
+            coupledY.push({ id: oid, origBottom: oBottom, origTop: o.y });
+          }
+        }
+      });
+      const sr = stageEl.getBoundingClientRect();
+      if (sr.width < 100 || sr.height < 100) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      bringFreeCardToFront(cardId);
+      cardEl.classList.add('free-card-active');
+      document.body.classList.add('layout-is-dragging');
+      _activeFreeOp = {
+        mode: 'resize',
+        dir,
+        cardId,
+        cardEl,
+        startX: e.clientX,
+        startY: e.clientY,
+        stageW: sr.width,
+        stageH: sr.height,
+        stageRect: sr,
+        cardRect: cardEl.getBoundingClientRect(),
+        orig: origRect,
+        origAll,
+        coupledX,
+        coupledY,
+        started: true,
+      };
+      return;
+    }
+
+    // 2) 上方報價卡寬度握把（鎖定與解鎖狀態皆可自由調整寬度）
+    const hmHandle = e.target.closest('[data-card-resize="headerMetricsCard"]');
+    if (hmHandle) {
+      const hmCard = document.getElementById('headerMetricsCard');
+      if (!hmCard) return;
+      e.preventDefault();
+      e.stopPropagation();
+      document.body.classList.add('layout-is-dragging');
+      _activeFreeOp = {
+        mode: 'hmResize',
+        cardEl: hmCard,
+        startX: e.clientX,
+        startHmW: hmCard.getBoundingClientRect().width,
+        started: true,
+      };
+      return;
+    }
+
+    // 鎖定狀態下禁止拖曳移動卡片位置
+    if (!state.layoutEditMode) return;
+
+    // 3) 自由 2D 移動整張卡片（優先判斷 [data-free-move] 握把，其餘再套用 exempt 防誤觸過濾）
+    let moveCardId = null;
+    const moveEl = e.target.closest('[data-free-move]');
+    if (moveEl) {
+      moveCardId = moveEl.dataset.freeMove;
+    } else {
+      if (e.target.closest('[data-layout-exempt]')) return;
+      const freeCard = e.target.closest('[data-free-card]');
+      if (freeCard && !e.target.closest('[data-layout-item]')) {
+        moveCardId = freeCard.dataset.freeCard;
+      }
+    }
+    if (!moveCardId) return;
+
+    const cardEl = document.getElementById(moveCardId);
+    const stageEl = document.getElementById('freeCardStage');
+    if (!cardEl || !stageEl || window.innerWidth < 1024) return;
+    const sr = stageEl.getBoundingClientRect();
+    if (sr.width < 100 || sr.height < 100) return;
+
+    state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+    const origRect = { ...state.layoutRatios.freeCardRects[moveCardId] };
+    e.preventDefault();
+    e.stopPropagation();
+    _activeFreeOp = {
+      mode: 'move',
+      cardId: moveCardId,
+      cardEl,
+      startX: e.clientX,
+      startY: e.clientY,
+      stageW: sr.width,
+      stageH: sr.height,
+      stageRect: sr,
+      cardRect: cardEl.getBoundingClientRect(),
+      orig: origRect,
+      started: false,
+    };
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    const op = _activeFreeOp;
+    if (!op) return;
+    const dx = e.clientX - op.startX;
+    const dy = e.clientY - op.startY;
+
+    if (op.mode === 'hmResize') {
+      const nextW = Math.max(360, Math.min(1600, Math.round(op.startHmW + dx)));
+      state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+      state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: nextW };
+      applyFreeCardRects();
+      if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+      showResizeHud(`報價卡寬度：${nextW}px`);
+      return;
+    }
+
+    if (!op.started) {
+      if (Math.hypot(dx, dy) < 4) return;
+      op.started = true;
+      bringFreeCardToFront(op.cardId);
+      op.cardEl.classList.add('free-card-active');
+      document.body.classList.add('layout-is-dragging');
+    }
+
+    const rects = state.layoutRatios.freeCardRects;
+    const otherIds = Object.keys(rects).filter(id => id !== op.cardId);
+    const dxPct = (dx / op.stageW) * 100;
+    const dyPct = (dy / op.stageH) * 100;
+    const outOfStage = Boolean(op.stageRect && (
+      e.clientX < op.stageRect.left - 18 ||
+      e.clientX > op.stageRect.right + 18 ||
+      e.clientY < op.stageRect.top - 18 ||
+      e.clientY > op.stageRect.bottom + 18
+    ));
+    let gx = null, gy = null;
+
+    if (op.mode === 'move') {
+      let nx = Math.max(0, Math.min(100 - op.orig.w, op.orig.x + dxPct));
+      let ny = Math.max(0, Math.min(100 - op.orig.h, op.orig.y + dyPct));
+      const outOfRef = Boolean(e.altKey || outOfStage);
+      let snappedMove = false;
+      if (!outOfRef) {
+        const xLeftTargets = [0];
+        const xRightTargets = [100];
+        const yTopTargets = [0];
+        const yBottomTargets = [100];
+        otherIds.forEach(oid => {
+          const o = rects[oid];
+          const oRight = Number((o.x + o.w).toFixed(2));
+          const oBottom = Number((o.y + o.h).toFixed(2));
+          xLeftTargets.push(o.x);
+          xRightTargets.push(oRight);
+          yTopTargets.push(o.y);
+          yBottomTargets.push(oBottom);
+          const nearY = Math.min(ny + op.orig.h, oBottom) - Math.max(ny, o.y) >= -4;
+          if (nearY) {
+            xLeftTargets.push(Number((oRight + FREE_GAP_X).toFixed(2)));
+            xRightTargets.push(Number((o.x - FREE_GAP_X).toFixed(2)));
+          }
+          const nearX = Math.min(nx + op.orig.w, oRight) - Math.max(nx, o.x) >= -4;
+          if (nearX) {
+            yTopTargets.push(Number((oBottom + FREE_GAP_Y).toFixed(2)));
+            yBottomTargets.push(Number((o.y - FREE_GAP_Y).toFixed(2)));
+          }
+        });
+        const sxL = computeFreeSnap(nx, xLeftTargets, FREE_SNAP_TOL_X);
+        const sxR = computeFreeSnap(nx + op.orig.w, xRightTargets, FREE_SNAP_TOL_X);
+        if (sxL.guide !== null && (sxR.guide === null || sxL.dist <= sxR.dist)) {
+          nx = Math.max(0, Math.min(100 - op.orig.w, sxL.val));
+          gx = sxL.guide;
+          snappedMove = true;
+        } else if (sxR.guide !== null) {
+          nx = Math.max(0, Math.min(100 - op.orig.w, sxR.val - op.orig.w));
+          gx = sxR.guide;
+          snappedMove = true;
+        }
+        const syT = computeFreeSnap(ny, yTopTargets, FREE_SNAP_TOL_Y);
+        const syB = computeFreeSnap(ny + op.orig.h, yBottomTargets, FREE_SNAP_TOL_Y);
+        if (syT.guide !== null && (syB.guide === null || syT.dist <= syB.dist)) {
+          ny = Math.max(0, Math.min(100 - op.orig.h, syT.val));
+          gy = syT.guide;
+          snappedMove = true;
+        } else if (syB.guide !== null) {
+          ny = Math.max(0, Math.min(100 - op.orig.h, syB.val - op.orig.h));
+          gy = syB.guide;
+          snappedMove = true;
+        }
+      }
+      rects[op.cardId].x = Number(nx.toFixed(2));
+      rects[op.cardId].y = Number(ny.toFixed(2));
+      showSnapGuides(gx, gy);
+      applyFreeCardRects();
+      const moveTag = outOfRef ? ' · 已離基準出框（自由移動）' : (snappedMove ? ' · 🧲 已自動吸附' : '');
+      showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 位置 (${Math.round(rects[op.cardId].x)}%, ${Math.round(rects[op.cardId].y)}%)${moveTag}`);
+      return;
+    }
+
+    if (op.mode === 'resize') {
+      const minSize = 14;
+      const origRight = op.orig.x + op.orig.w;
+      const origBottom = op.orig.y + op.orig.h;
+      let nx = op.orig.x, ny = op.orig.y, nw = op.orig.w, nh = op.orig.h;
+
+      // 先還原原本貼靠連動的鄰居卡片位置，確保「離基準出框」時立刻乾淨脫離
+      (op.coupledX || []).forEach(c => {
+        if (rects[c.id] && op.origAll?.[c.id]) {
+          rects[c.id].x = op.origAll[c.id].x;
+          rects[c.id].w = op.origAll[c.id].w;
+        }
+      });
+      (op.coupledY || []).forEach(c => {
+        if (rects[c.id] && op.origAll?.[c.id]) {
+          rects[c.id].y = op.origAll[c.id].y;
+          rects[c.id].h = op.origAll[c.id].h;
+        }
+      });
+
+      const outOfRefX = Boolean(e.altKey || outOfStage || (
+        op.cardRect && (op.dir === 'e' || op.dir === 'w') &&
+        (e.clientY < op.cardRect.top - 24 || e.clientY > op.cardRect.bottom + 24)
+      ));
+      const outOfRefY = Boolean(e.altKey || outOfStage || (
+        op.cardRect && (op.dir === 'n' || op.dir === 's') &&
+        (e.clientX < op.cardRect.left - 24 || e.clientX > op.cardRect.right + 24)
+      ));
+      const coupledXIds = new Set((op.coupledX || []).map(c => c.id));
+      const coupledYIds = new Set((op.coupledY || []).map(c => c.id));
+      let snappedResize = false;
+
+      if (op.dir.includes('e')) {
+        if (!outOfRefX && op.coupledX && op.coupledX.length) {
+          const maxCoupledRight = Math.max(
+            nx + minSize,
+            Math.min(100, ...op.coupledX.map(c => c.origRight - minSize - FREE_GAP_X))
+          );
+          let right = Math.max(nx + minSize, Math.min(maxCoupledRight, origRight + dxPct));
+          const nonCoupledRightTargets = [100];
+          otherIds.forEach(oid => {
+            if (coupledXIds.has(oid)) return;
+            const o = op.origAll?.[oid] || rects[oid];
+            nonCoupledRightTargets.push(Number((o.x - FREE_GAP_X).toFixed(2)), Number((o.x + o.w).toFixed(2)), o.x);
+          });
+          const sR = computeFreeSnap(right, nonCoupledRightTargets, FREE_SNAP_TOL_X);
+          if (sR.guide !== null && sR.val - nx >= minSize && sR.val <= maxCoupledRight) {
+            right = sR.val;
+          }
+          op.coupledX.forEach(c => {
+            const targetX = Number((right + FREE_GAP_X).toFixed(2));
+            if (rects[c.id]) {
+              rects[c.id].x = targetX;
+              rects[c.id].w = Number(Math.max(minSize, c.origRight - targetX).toFixed(2));
+            }
+          });
+          nw = right - nx;
+          gx = Number(right.toFixed(2));
+          snappedResize = true;
+        } else {
+          let right = Math.max(nx + minSize, Math.min(100, origRight + dxPct));
+          if (!outOfRefX) {
+            const xTargetsR = [100];
+            otherIds.forEach(oid => {
+              const o = rects[oid];
+              xTargetsR.push(Number((o.x - FREE_GAP_X).toFixed(2)), Number((o.x + o.w).toFixed(2)), o.x);
+            });
+            const sR = computeFreeSnap(right, xTargetsR, FREE_SNAP_TOL_X);
+            if (sR.guide !== null && sR.val - nx >= minSize) {
+              right = sR.val;
+              gx = sR.guide;
+              snappedResize = true;
+            }
+          }
+          nw = right - nx;
+        }
+      }
+
+      if (op.dir.includes('w')) {
+        if (!outOfRefX && op.coupledX && op.coupledX.length) {
+          const minCoupledLeft = Math.min(
+            origRight - minSize,
+            Math.max(0, ...op.coupledX.map(c => c.origLeft + minSize + FREE_GAP_X))
+          );
+          let left = Math.max(minCoupledLeft, Math.min(origRight - minSize, op.orig.x + dxPct));
+          const nonCoupledLeftTargets = [0];
+          otherIds.forEach(oid => {
+            if (coupledXIds.has(oid)) return;
+            const o = op.origAll?.[oid] || rects[oid];
+            nonCoupledLeftTargets.push(Number((o.x + o.w + FREE_GAP_X).toFixed(2)), o.x, Number((o.x + o.w).toFixed(2)));
+          });
+          const sL = computeFreeSnap(left, nonCoupledLeftTargets, FREE_SNAP_TOL_X);
+          if (sL.guide !== null && origRight - sL.val >= minSize && sL.val >= minCoupledLeft) {
+            left = sL.val;
+          }
+          op.coupledX.forEach(c => {
+            if (rects[c.id]) {
+              rects[c.id].x = c.origLeft;
+              rects[c.id].w = Number(Math.max(minSize, left - FREE_GAP_X - c.origLeft).toFixed(2));
+            }
+          });
+          nx = left;
+          nw = origRight - left;
+          gx = Number(left.toFixed(2));
+          snappedResize = true;
+        } else {
+          let left = Math.max(0, Math.min(origRight - minSize, op.orig.x + dxPct));
+          if (!outOfRefX) {
+            const xTargetsL = [0];
+            otherIds.forEach(oid => {
+              const o = rects[oid];
+              xTargetsL.push(Number((o.x + o.w + FREE_GAP_X).toFixed(2)), o.x, Number((o.x + o.w).toFixed(2)));
+            });
+            const sL = computeFreeSnap(left, xTargetsL, FREE_SNAP_TOL_X);
+            if (sL.guide !== null && origRight - sL.val >= minSize) {
+              left = sL.val;
+              gx = sL.guide;
+              snappedResize = true;
+            }
+          }
+          nx = left;
+          nw = origRight - left;
+        }
+      }
+
+      if (op.dir.includes('s')) {
+        if (!outOfRefY && op.coupledY && op.coupledY.length) {
+          const maxCoupledBottom = Math.max(
+            ny + minSize,
+            Math.min(100, ...op.coupledY.map(c => c.origBottom - minSize - FREE_GAP_Y))
+          );
+          let bottom = Math.max(ny + minSize, Math.min(maxCoupledBottom, origBottom + dyPct));
+          const nonCoupledBottomTargets = [100];
+          otherIds.forEach(oid => {
+            if (coupledYIds.has(oid)) return;
+            const o = op.origAll?.[oid] || rects[oid];
+            nonCoupledBottomTargets.push(Number((o.y - FREE_GAP_Y).toFixed(2)), Number((o.y + o.h).toFixed(2)), o.y);
+          });
+          const sB = computeFreeSnap(bottom, nonCoupledBottomTargets, FREE_SNAP_TOL_Y);
+          if (sB.guide !== null && sB.val - ny >= minSize && sB.val <= maxCoupledBottom) {
+            bottom = sB.val;
+          }
+          op.coupledY.forEach(c => {
+            const targetY = Number((bottom + FREE_GAP_Y).toFixed(2));
+            if (rects[c.id]) {
+              rects[c.id].y = targetY;
+              rects[c.id].h = Number(Math.max(minSize, c.origBottom - targetY).toFixed(2));
+            }
+          });
+          nh = bottom - ny;
+          gy = Number(bottom.toFixed(2));
+          snappedResize = true;
+        } else {
+          let bottom = Math.max(ny + minSize, Math.min(100, origBottom + dyPct));
+          if (!outOfRefY) {
+            const yTargetsB = [100];
+            otherIds.forEach(oid => {
+              const o = rects[oid];
+              yTargetsB.push(Number((o.y - FREE_GAP_Y).toFixed(2)), Number((o.y + o.h).toFixed(2)), o.y);
+            });
+            const sB = computeFreeSnap(bottom, yTargetsB, FREE_SNAP_TOL_Y);
+            if (sB.guide !== null && sB.val - ny >= minSize) {
+              bottom = sB.val;
+              gy = sB.guide;
+              snappedResize = true;
+            }
+          }
+          nh = bottom - ny;
+        }
+      }
+
+      if (op.dir.includes('n')) {
+        if (!outOfRefY && op.coupledY && op.coupledY.length) {
+          const minCoupledTop = Math.min(
+            origBottom - minSize,
+            Math.max(0, ...op.coupledY.map(c => c.origTop + minSize + FREE_GAP_Y))
+          );
+          let top = Math.max(minCoupledTop, Math.min(origBottom - minSize, op.orig.y + dyPct));
+          const nonCoupledTopTargets = [0];
+          otherIds.forEach(oid => {
+            if (coupledYIds.has(oid)) return;
+            const o = op.origAll?.[oid] || rects[oid];
+            nonCoupledTopTargets.push(Number((o.y + o.h + FREE_GAP_Y).toFixed(2)), o.y, Number((o.y + o.h).toFixed(2)));
+          });
+          const sT = computeFreeSnap(top, nonCoupledTopTargets, FREE_SNAP_TOL_Y);
+          if (sT.guide !== null && origBottom - sT.val >= minSize && sT.val >= minCoupledTop) {
+            top = sT.val;
+          }
+          op.coupledY.forEach(c => {
+            if (rects[c.id]) {
+              rects[c.id].y = c.origTop;
+              rects[c.id].h = Number(Math.max(minSize, top - FREE_GAP_Y - c.origTop).toFixed(2));
+            }
+          });
+          ny = top;
+          nh = origBottom - top;
+          gy = Number(top.toFixed(2));
+          snappedResize = true;
+        } else {
+          let top = Math.max(0, Math.min(origBottom - minSize, op.orig.y + dyPct));
+          if (!outOfRefY) {
+            const yTargetsT = [0];
+            otherIds.forEach(oid => {
+              const o = rects[oid];
+              yTargetsT.push(Number((o.y + o.h + FREE_GAP_Y).toFixed(2)), o.y, Number((o.y + o.h).toFixed(2)));
+            });
+            const sT = computeFreeSnap(top, yTargetsT, FREE_SNAP_TOL_Y);
+            if (sT.guide !== null && origBottom - sT.val >= minSize) {
+              top = sT.val;
+              gy = sT.guide;
+              snappedResize = true;
+            }
+          }
+          ny = top;
+          nh = origBottom - top;
+        }
+      }
+
+      rects[op.cardId].x = Number(nx.toFixed(2));
+      rects[op.cardId].y = Number(ny.toFixed(2));
+      rects[op.cardId].w = Number(nw.toFixed(2));
+      rects[op.cardId].h = Number(nh.toFixed(2));
+      showSnapGuides(gx, gy);
+      applyFreeCardRects();
+      scheduleChartsRedraw();
+      const detachedAxis = (op.dir.includes('e') || op.dir.includes('w')) ? outOfRefX : outOfRefY;
+      const resTag = detachedAxis ? ' · 已離基準出框（自由調整）' : (snappedResize ? ' · 🧲 已自動吸附' : '');
+      showResizeHud(`${FREE_CARD_NAMES[op.cardId] || op.cardId} · 大小 ${Math.round(nw)}% × ${Math.round(nh)}%${resTag}`);
+    }
+  });
+
+  const finishFreeOp = () => {
+    const op = _activeFreeOp;
+    if (!op) return;
+    const hadChanges = op.started;
+    cleanupActiveFreeCardOp();
+    if (hadChanges) {
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      requestAnimationFrame(() => renderAllCharts());
+    }
+  };
+
+  window.addEventListener('pointerup', finishFreeOp);
+  window.addEventListener('pointercancel', cleanupActiveFreeCardOp);
+}
+
+// ==================== 元件自由左鍵拖曳換位與位置鎖定開關 ====================
+const DEFAULT_WIDGET_LAYOUT_ORDERS = {};
+let _activeWidgetDrag = null;
+let _widgetDragSystemInited = false;
+
+function captureHeaderFreeCoordsFromDOM() {
+  const zoneEl = document.getElementById('headerLayoutZone');
+  if (!zoneEl) return null;
+  const zr = zoneEl.getBoundingClientRect();
+  const map = {};
+  Array.from(zoneEl.children)
+    .filter(el => el.matches('[data-layout-item]'))
+    .forEach((el, idx) => {
+      const id = el.dataset.layoutItem;
+      if (!id) return;
+      const r = el.getBoundingClientRect();
+      map[id] = {
+        x: Math.max(0, Math.round(r.left - zr.left)),
+        y: Math.max(0, Math.round(r.top - zr.top)),
+        z: idx + 1,
+      };
+    });
+  state.headerFreeCoords = map;
+  return map;
+}
+
+function bringHeaderItemToFront(itemId) {
+  const coords = state.headerFreeCoords;
+  if (!coords || !coords[itemId]) return;
+  const ids = Object.keys(coords).sort((a, b) => (coords[a].z || 1) - (coords[b].z || 1));
+  let z = 1;
+  ids.forEach(id => {
+    if (id !== itemId) coords[id].z = z++;
+  });
+  coords[itemId].z = z;
+  const zoneEl = document.getElementById('headerLayoutZone');
+  if (!zoneEl) return;
+  Array.from(zoneEl.children)
+    .filter(el => el.matches('[data-layout-item]'))
+    .forEach(el => {
+      const id = el.dataset.layoutItem;
+      if (id && coords[id]) el.style.zIndex = String(coords[id].z || 1);
+    });
+}
+
+function applyHeaderFreeCoords() {
+  const zoneEl = document.getElementById('headerLayoutZone');
+  if (!zoneEl) return;
+  const items = Array.from(zoneEl.children).filter(el => el.matches('[data-layout-item]'));
+  const coords = state.headerFreeCoords;
+  if (window.innerWidth < 1024 || !coords || typeof coords !== 'object' || !Object.keys(coords).length) {
+    zoneEl.classList.remove('header-free-mode');
+    zoneEl.style.height = '';
+    items.forEach(el => {
+      el.style.left = '';
+      el.style.top = '';
+      el.style.zIndex = '';
+    });
+    return;
+  }
+
+  zoneEl.classList.add('header-free-mode');
+  const zoneW = zoneEl.clientWidth || zoneEl.getBoundingClientRect().width;
+  let maxBottom = 40;
+  let nextZ = Math.max(1, ...Object.values(coords).map(c => Number(c?.z || 1))) + 1;
+
+  items.forEach(el => {
+    const id = el.dataset.layoutItem;
+    if (!id) return;
+    let pos = coords[id];
+    if (!pos || typeof pos !== 'object' || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) {
+      pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
+      coords[id] = pos;
+    }
+    const maxX = Math.max(0, Math.round(zoneW - el.offsetWidth));
+    const x = Math.max(0, Math.min(maxX, Math.round(Number(pos.x))));
+    const y = Math.max(0, Math.min(320, Math.round(Number(pos.y))));
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.zIndex = String(Math.max(1, Math.round(Number(pos.z) || 1)));
+    maxBottom = Math.max(maxBottom, y + el.offsetHeight);
+  });
+  zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
+}
+
+function captureDefaultWidgetLayoutOrders() {
+  document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+    const zoneName = zoneEl.dataset.layoutZone;
+    if (!zoneName || DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName]) return;
+    const ids = Array.from(zoneEl.children)
+      .filter(el => el.matches('[data-layout-item]'))
+      .map(el => el.dataset.layoutItem)
+      .filter(Boolean);
+    if (ids.length) DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName] = ids;
+  });
+}
+
+function updateLayoutLockUI() {
+  const isEdit = Boolean(state.layoutEditMode);
+  document.body.classList.toggle('layout-edit-mode', isEdit);
+  const toggleBtn = document.getElementById('layoutEditToggleBtn');
+  const lockIcon = document.getElementById('layoutLockIcon');
+  const lockLabel = document.getElementById('layoutLockLabel');
+  const banner = document.getElementById('layoutEditBanner');
+
+  if (toggleBtn) {
+    toggleBtn.className = isEdit
+      ? 'min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/80 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-bold text-amber-200 transition-colors cursor-pointer whitespace-nowrap select-none shadow-sm'
+      : 'min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none';
+  }
+  if (lockIcon) {
+    lockIcon.className = isEdit ? 'w-3.5 h-3.5 text-amber-300 shrink-0' : 'w-3.5 h-3.5 text-slate-400 shrink-0';
+    lockIcon.innerHTML = isEdit
+      ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path>'
+      : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>';
+  }
+  if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '版面鎖定';
+  if (banner) banner.classList.toggle('hidden', !isEdit);
+}
+
+function cleanupActiveWidgetDrag() {
+  if (!_activeWidgetDrag) return;
+  if (_activeWidgetDrag.ghostEl && _activeWidgetDrag.ghostEl.parentNode) {
+    _activeWidgetDrag.ghostEl.parentNode.removeChild(_activeWidgetDrag.ghostEl);
+  }
+  if (_activeWidgetDrag.itemEl) {
+    _activeWidgetDrag.itemEl.classList.remove('layout-dragging', 'header-item-dragging');
+  }
+  if (_activeWidgetDrag.dropTargetEl) {
+    _activeWidgetDrag.dropTargetEl.classList.remove('layout-drop-before', 'layout-drop-after');
+  }
+  document.body.classList.remove('layout-is-dragging');
+  if (_activeWidgetDrag.isFreeHeader) hideResizeHud(500);
+  _activeWidgetDrag = null;
+}
+
+function toggleLayoutEditMode(forceState) {
+  const next = (typeof forceState === 'boolean') ? forceState : !state.layoutEditMode;
+  state.layoutEditMode = next;
+  if (next) {
+    const searchBox = document.getElementById('marketSearchResults');
+    if (searchBox) searchBox.classList.add('hidden');
+    if (typeof toggleWatchlistPanel === 'function') toggleWatchlistPanel(false);
+    if (typeof toggleResetPresetMenu === 'function') toggleResetPresetMenu(false);
+    if (typeof closeStockContextMenu === 'function') closeStockContextMenu();
+  } else {
+    cleanupActiveWidgetDrag();
+    cleanupActiveFreeCardOp();
+    try {
+      if (state.layoutRatios) {
+        state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
+        localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+      }
+      if (state.widgetLayoutOrders) {
+        localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+      }
+      if (state.headerFreeCoords) {
+        localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
+      }
+      scheduleSyncSettingsToBridge(true);
+    } catch (_e) {}
+  }
+  updateLayoutLockUI();
+  applyFreeCardRects();
+  applyHeaderFreeCoords();
+  requestAnimationFrame(() => renderAllCharts());
+  if (typeof showActionToast === 'function') {
+    showActionToast(next ? '已開啟自由調整：左鍵拖曳任一卡片移動位置、四邊角獨立縮放，或拖曳選單換順序' : '位置已鎖定（鎖定時仍可拖曳各卡片邊角自由調整大小）');
+  }
+}
+
+function applyZoneOrder(zoneEl, orderArr) {
+  if (!zoneEl || !Array.isArray(orderArr) || !orderArr.length) return;
+  const zoneName = zoneEl.dataset.layoutZone;
+  const allChildren = Array.from(zoneEl.children);
+  const itemChildren = allChildren.filter(el => el.matches('[data-layout-item]'));
+  const byId = new Map(itemChildren.map(el => [el.dataset.layoutItem, el]));
+
+  const finalIds = [];
+  const seen = new Set();
+  orderArr.forEach(id => {
+    if (id && byId.has(id) && !seen.has(id)) {
+      seen.add(id);
+      finalIds.push(id);
+    }
+  });
+  const fallback = DEFAULT_WIDGET_LAYOUT_ORDERS[zoneName] || itemChildren.map(el => el.dataset.layoutItem);
+  fallback.forEach(id => {
+    if (id && byId.has(id) && !seen.has(id)) {
+      seen.add(id);
+      finalIds.push(id);
+    }
+  });
+
+  const leadingNonItems = allChildren.filter(el => !el.matches('[data-layout-item]') && !el.hasAttribute('data-layout-exempt'));
+  const trailingExempt = allChildren.filter(el => !el.matches('[data-layout-item]') && el.hasAttribute('data-layout-exempt'));
+  const seq = [
+    ...leadingNonItems,
+    ...finalIds.map(id => byId.get(id)).filter(Boolean),
+    ...trailingExempt,
+  ];
+  seq.forEach(node => zoneEl.appendChild(node));
+}
+
+function applyAllWidgetLayoutOrders() {
+  captureDefaultWidgetLayoutOrders();
+  const hmOrd = state.widgetLayoutOrders?.headerMetrics;
+  if (Array.isArray(hmOrd) && (!hmOrd.includes('hm-close') || !hmOrd.includes('hm-chg'))) {
+    delete state.widgetLayoutOrders.headerMetrics;
+    localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+  }
+  document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+    const z = zoneEl.dataset.layoutZone;
+    const order = state.widgetLayoutOrders?.[z];
+    if (Array.isArray(order) && order.length) applyZoneOrder(zoneEl, order);
+  });
+}
+
+function resetWidgetLayoutOrders() {
+  captureDefaultWidgetLayoutOrders();
+  state.widgetLayoutOrders = {};
+  localStorage.setItem('dashboard_widget_layout_v1', '{}');
+  state.headerFreeCoords = null;
+  localStorage.removeItem('dashboard_header_free_pos_v1');
+  if (state.bridgeUrl) scheduleSyncSettingsToBridge(false);
+  applyHeaderFreeCoords();
+  document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
+    const z = zoneEl.dataset.layoutZone;
+    if (DEFAULT_WIDGET_LAYOUT_ORDERS[z]) applyZoneOrder(zoneEl, DEFAULT_WIDGET_LAYOUT_ORDERS[z]);
+  });
+  if (state.layoutRatios) {
+    state.layoutRatios.freeCardRects = normalizeFreeCardRects(DEFAULT_FREE_CARD_RECTS);
+    localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  }
+  applyFreeCardRects();
+  requestAnimationFrame(() => renderAllCharts());
+  if (typeof showActionToast === 'function') {
+    showActionToast('已還原所有元件與卡片預設位置');
+  }
+}
+
+function initWidgetLayoutDragSystem() {
+  if (_widgetDragSystemInited) return;
+  _widgetDragSystemInited = true;
+
+  // 編輯模式開啟時攔截非豁免元件的誤觸 click，鎖定後完全放行
+  document.addEventListener('click', (e) => {
+    if (!state.layoutEditMode) return;
+    if (e.target.closest('[data-layout-exempt]')) return;
+    if (e.target.closest('[data-layout-item]') || e.target.closest('[data-layout-grip]') || e.target.closest('[data-free-card]') || e.target.closest('[data-free-move]')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!state.layoutEditMode || e.button !== 0) return;
+    if (e.target.closest('[data-layout-exempt]')) return;
+
+    let itemEl = null;
+    const gripEl = e.target.closest('[data-layout-grip]');
+    if (gripEl) {
+      const targetId = gripEl.dataset.layoutGrip;
+      itemEl = targetId ? gripEl.closest(`[data-layout-item="${targetId}"]`) : gripEl.closest('[data-layout-item]');
+    } else {
+      const hitItem = e.target.closest('[data-layout-item]');
+      if (hitItem && (hitItem.dataset.layoutGripOnly !== 'true' || (hitItem.id === 'headerMetricsCard' && window.innerWidth >= 1024))) {
+        itemEl = hitItem;
+      }
+    }
+    if (!itemEl) return;
+
+    const zoneEl = itemEl.parentElement?.closest('[data-layout-zone]');
+    if (!zoneEl || !zoneEl.dataset.layoutZone) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = itemEl.getBoundingClientRect();
+    const isFreeHeader = zoneEl.dataset.layoutZone === 'headerMain' && window.innerWidth >= 1024;
+    _activeWidgetDrag = {
+      pointerId: e.pointerId,
+      zoneEl,
+      zoneName: zoneEl.dataset.layoutZone,
+      axis: zoneEl.dataset.layoutAxis === 'y' ? 'y' : 'x',
+      isFreeHeader,
+      itemEl,
+      itemId: itemEl.dataset.layoutItem,
+      startX: e.clientX,
+      startY: e.clientY,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      origX: 0,
+      origY: 0,
+      zoneW: zoneEl.clientWidth || zoneEl.getBoundingClientRect().width,
+      started: false,
+      ghostEl: null,
+      dropTargetEl: null,
+      dropPlace: null,
+    };
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    const drag = _activeWidgetDrag;
+    if (!drag) return;
+    const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+
+    if (drag.isFreeHeader) {
+      if (!drag.started) {
+        if (dist < 4) return;
+        drag.started = true;
+        if (!state.headerFreeCoords || !Object.keys(state.headerFreeCoords).length) {
+          captureHeaderFreeCoordsFromDOM();
+          applyHeaderFreeCoords();
+        }
+        const curPos = state.headerFreeCoords[drag.itemId] || { x: 0, y: 0, z: 1 };
+        drag.origX = Number(curPos.x) || 0;
+        drag.origY = Number(curPos.y) || 0;
+        drag.zoneW = drag.zoneEl.clientWidth || drag.zoneEl.getBoundingClientRect().width;
+        bringHeaderItemToFront(drag.itemId);
+        drag.itemEl.classList.add('header-item-dragging');
+        document.body.classList.add('layout-is-dragging');
+      }
+      const maxX = Math.max(0, Math.round(drag.zoneW - drag.itemEl.offsetWidth));
+      const nx = Math.max(0, Math.min(maxX, Math.round(drag.origX + (e.clientX - drag.startX))));
+      const ny = Math.max(0, Math.min(320, Math.round(drag.origY + (e.clientY - drag.startY))));
+      state.headerFreeCoords[drag.itemId].x = nx;
+      state.headerFreeCoords[drag.itemId].y = ny;
+      applyHeaderFreeCoords();
+      showResizeHud(`自由定位：(${nx}px, ${ny}px)`);
+      return;
+    }
+
+    if (!drag.started) {
+      if (dist < 4) return;
+      drag.started = true;
+      document.body.classList.add('layout-is-dragging');
+      drag.itemEl.classList.add('layout-dragging');
+
+      const ghost = drag.itemEl.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      ghost.classList.remove('layout-dragging');
+      ghost.classList.add('layout-drag-ghost');
+      ghost.style.width = `${Math.max(24, Math.round(drag.width))}px`;
+      ghost.style.height = `${Math.max(20, Math.round(drag.height))}px`;
+      ghost.style.maxHeight = '140px';
+      ghost.style.overflow = 'hidden';
+      ghost.style.transform = `translate3d(${Math.round(e.clientX - drag.offsetX)}px, ${Math.round(e.clientY - drag.offsetY)}px, 0) scale(1.02)`;
+      document.body.appendChild(ghost);
+      drag.ghostEl = ghost;
+    }
+
+    if (drag.ghostEl) {
+      drag.ghostEl.style.transform = `translate3d(${Math.round(e.clientX - drag.offsetX)}px, ${Math.round(e.clientY - drag.offsetY)}px, 0) scale(1.02)`;
+    }
+
+    if (drag.dropTargetEl) {
+      drag.dropTargetEl.classList.remove('layout-drop-before', 'layout-drop-after');
+      drag.dropTargetEl = null;
+      drag.dropPlace = null;
+    }
+
+    const siblings = Array.from(drag.zoneEl.children).filter(
+      el => el.matches('[data-layout-item]') && el !== drag.itemEl && el.offsetParent !== null
+    );
+    if (!siblings.length) return;
+
+    let bestSib = null;
+    let bestScore = Infinity;
+    for (const sib of siblings) {
+      const r = sib.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (inside) {
+        bestSib = sib;
+        bestScore = -1;
+        break;
+      }
+      const dx = e.clientX < r.left ? (r.left - e.clientX) : (e.clientX > r.right ? (e.clientX - r.right) : 0);
+      const dy = e.clientY < r.top ? (r.top - e.clientY) : (e.clientY > r.bottom ? (e.clientY - r.bottom) : 0);
+      const score = drag.axis === 'x' ? (dy * 4 + dx) : (dx * 4 + dy);
+      if (score < bestScore) {
+        bestScore = score;
+        bestSib = sib;
+      }
+    }
+
+    if (bestSib) {
+      const r = bestSib.getBoundingClientRect();
+      const place = drag.axis === 'y'
+        ? (e.clientY < r.top + r.height / 2 ? 'before' : 'after')
+        : (e.clientX < r.left + r.width / 2 ? 'before' : 'after');
+      drag.dropTargetEl = bestSib;
+      drag.dropPlace = place;
+      bestSib.classList.add(place === 'before' ? 'layout-drop-before' : 'layout-drop-after');
+    }
+  });
+
+  const finishWidgetDrag = () => {
+    const drag = _activeWidgetDrag;
+    if (!drag) return;
+    const { started, isFreeHeader, zoneEl, zoneName, itemId, dropTargetEl, dropPlace } = drag;
+    cleanupActiveWidgetDrag();
+    if (isFreeHeader) {
+      if (started && state.headerFreeCoords) {
+        localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
+        requestAnimationFrame(() => renderAllCharts());
+      }
+      return;
+    }
+    if (!started || !dropTargetEl || !dropPlace) return;
+
+    const targetId = dropTargetEl.dataset.layoutItem;
+    if (!targetId || targetId === itemId) return;
+
+    const currentIds = Array.from(zoneEl.children)
+      .filter(el => el.matches('[data-layout-item]'))
+      .map(el => el.dataset.layoutItem)
+      .filter(id => id && id !== itemId);
+    const targetIdx = currentIds.indexOf(targetId);
+    if (targetIdx < 0) return;
+
+    const insertIdx = dropPlace === 'before' ? targetIdx : targetIdx + 1;
+    currentIds.splice(insertIdx, 0, itemId);
+
+    applyZoneOrder(zoneEl, currentIds);
+    state.widgetLayoutOrders = state.widgetLayoutOrders || {};
+    state.widgetLayoutOrders[zoneName] = currentIds;
+    localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+
+    if (zoneName === 'rightCards' || zoneName === 'chartHeaderCols') {
+      requestAnimationFrame(() => renderAllCharts());
+    }
+  };
+
+  window.addEventListener('pointerup', finishWidgetDrag);
+  window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
+  window.addEventListener('resize', () => applyHeaderFreeCoords());
+}
+
+
+// ==================== 右鍵「字／框」樣式調整選單 (字大小 / 顏色 / 框寬高拖拉棒) ====================
+let _elStyleSaveTimer = null;
+let _elStyleSaveNeedsRatios = false;
+let _elStyleRedrawPending = false;
+let _elStyleCtx = null;
+
+function rgbToHex(rgb) {
+  const m = String(rgb || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (!m) return '#e2e8f0';
+  return '#' + [m[1], m[2], m[3]].map(v => Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, '0')).join('');
+}
+
+function buildStableSelector(el) {
+  if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return null;
+  const parts = [];
+  let cur = el;
+  while (cur && cur.nodeType === 1 && cur !== document.body) {
+    if (cur.id) { parts.unshift(`#${CSS.escape(cur.id)}`); break; }
+    const li = cur.getAttribute('data-layout-item');
+    if (li) { parts.unshift(`[data-layout-item="${CSS.escape(li)}"]`); break; }
+    const par = cur.parentElement;
+    if (!par) return null;
+    const idx = Array.prototype.indexOf.call(par.children, cur) + 1;
+    parts.unshift(`${cur.tagName.toLowerCase()}:nth-child(${idx})`);
+    cur = par;
+  }
+  if (!parts.length || !(parts[0].startsWith('#') || parts[0].startsWith('['))) return null;
+  const sel = parts.join(' > ');
+  try {
+    if (document.querySelector(sel) !== el) return null;
+  } catch (_e) { return null; }
+  return sel;
+}
+
+function renderElementStyleSheet() {
+  let tag = document.getElementById('userElementStyles');
+  if (!tag) {
+    tag = document.createElement('style');
+    tag.id = 'userElementStyles';
+    document.head.appendChild(tag);
+  }
+  const rules = [];
+  Object.entries(state.elementStyles || {}).forEach(([sel, s]) => {
+    if (!s || typeof s !== 'object') return;
+    const fs = Number(s.fs);
+    if (Number.isFinite(fs) && fs >= 6 && fs <= 96) {
+      rules.push(`${sel}, ${sel} * { font-size: ${fs}px !important; line-height: 1.25 !important; }`);
+    }
+    if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) {
+      rules.push(`${sel}, ${sel} * { color: ${s.color} !important; }`);
+    }
+    const box = [];
+    const w = Number(s.w), h = Number(s.h);
+    if (s.inline === true && (Number.isFinite(w) || Number.isFinite(h))) {
+      box.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
+    }
+    if (Number.isFinite(w) && w >= 10) {
+      box.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: none !important;`);
+      rules.push(`${sel} > input, ${sel} > select { width: 100% !important; max-width: none !important; }`);
+    }
+    if (Number.isFinite(h) && h >= 10) box.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+    if (typeof s.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.borderColor)) {
+      box.push(`border-color: ${s.borderColor} !important; border-style: solid !important; border-width: 1px !important;`);
+    }
+    if (box.length) rules.push(`${sel} { box-sizing: border-box !important; ${box.join(' ')} }`);
+  });
+  tag.textContent = rules.join('\n');
+}
+
+function flushElementStyleSave() {
+  clearTimeout(_elStyleSaveTimer);
+  _elStyleSaveTimer = null;
+  localStorage.setItem('dashboard_element_styles_v1', JSON.stringify(state.elementStyles || {}));
+  if (_elStyleSaveNeedsRatios) {
+    _elStyleSaveNeedsRatios = false;
+    if (state.layoutRatios) {
+      localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+    }
+  }
+}
+
+function scheduleElementStyleSave(needsRatios = false) {
+  if (needsRatios) _elStyleSaveNeedsRatios = true;
+  clearTimeout(_elStyleSaveTimer);
+  _elStyleSaveTimer = setTimeout(flushElementStyleSave, 220);
+}
+
+function scheduleElementStyleRedraw() {
+  if (_elStyleRedrawPending) return;
+  _elStyleRedrawPending = true;
+  requestAnimationFrame(() => {
+    _elStyleRedrawPending = false;
+    if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+    renderAllCharts();
+  });
+}
+
+function describeStyleTarget(el) {
+  if (!el) return '-';
+  const txt = String(el.innerText || el.value || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const snippet = txt.length > 14 ? `${txt.slice(0, 14)}…` : txt;
+  return snippet ? `「${snippet}」` : `<${el.tagName.toLowerCase()}>`;
+}
+
+function findStyleBoxElement(textEl) {
+  let cur = textEl;
+  while (cur && cur !== document.body) {
+    if (cur.matches('[data-free-card], [data-layout-item], #headerMetricsCard')) return cur;
+    const cs = getComputedStyle(cur);
+    const hasBorder = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
+    if (hasBorder && cur !== textEl) return cur;
+    if (hasBorder && cur === textEl && cur.children.length) return cur;
+    cur = cur.parentElement;
+  }
+  return textEl;
+}
+
+function getStyleEntry(sel) {
+  state.elementStyles = state.elementStyles || {};
+  if (!state.elementStyles[sel]) state.elementStyles[sel] = {};
+  return state.elementStyles[sel];
+}
+
+function pruneStyleEntry(sel) {
+  const s = state.elementStyles?.[sel];
+  if (s && !Object.keys(s).some(k => s[k] !== undefined && s[k] !== null)) delete state.elementStyles[sel];
+}
+
+function closeElementStyleMenu() {
+  if (_elStyleCtx || _elStyleSaveTimer) flushElementStyleSave();
+  const menu = document.getElementById('elementStyleMenu');
+  if (menu) menu.classList.add('hidden');
+  document.querySelectorAll('.el-style-highlight').forEach(n => {
+    n.classList.remove('el-style-highlight');
+    n.style.outline = '';
+    n.style.outlineOffset = '';
+  });
+  _elStyleCtx = null;
+}
+
+function openElementStyleMenuFromLast() {
+  if (!state._lastCtxTarget) return;
+  openElementStyleMenu(state._lastCtxTarget, state._lastCtxPos?.x || 200, state._lastCtxPos?.y || 200);
+}
+
+function openElementStyleMenu(rawTarget, clientX, clientY) {
+  let textEl = rawTarget && rawTarget.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
+  if (textEl && textEl.closest('svg')) textEl = textEl.closest('svg').parentElement;
+  if (!textEl) return;
+  const textSel = buildStableSelector(textEl);
+  const boxEl = findStyleBoxElement(textEl);
+  const boxSel = buildStableSelector(boxEl);
+  if (!textSel && !boxSel) {
+    if (typeof showActionToast === 'function') showActionToast('此元素為動態產生，無法記錄樣式');
+    return;
+  }
+  closeElementStyleMenu();
+
+  const isDesktop = window.innerWidth >= 1024;
+  const freeId = boxEl?.dataset?.freeCard || null;
+  const boxIsFree = Boolean(freeId && isDesktop && state.layoutRatios?.freeCardRects?.[freeId]);
+  const boxIsHm = boxEl?.id === 'headerMetricsCard';
+  const tcs = getComputedStyle(textEl);
+  const bcs = getComputedStyle(boxEl);
+  const curFs = Math.max(8, Math.min(64, Math.round(parseFloat(tcs.fontSize) || 12)));
+  const curColor = rgbToHex(tcs.color);
+  const savedBc = boxSel ? state.elementStyles?.[boxSel]?.borderColor : null;
+  const curBorderColor = (typeof savedBc === 'string' && /^#[0-9a-f]{6}$/i.test(savedBc))
+    ? savedBc
+    : (parseFloat(bcs.borderTopWidth) > 0 && bcs.borderTopStyle !== 'none' ? rgbToHex(bcs.borderTopColor) : '#38bdf8');
+  const br = boxEl.getBoundingClientRect();
+  _elStyleCtx = { textEl, textSel, boxEl, boxSel, boxIsFree, boxIsHm, freeId };
+
+  let wMin, wMax, wVal, wStep, wUnit, hMin, hMax, hVal, hStep, hUnit;
+  if (boxIsFree) {
+    const r = state.layoutRatios.freeCardRects[freeId];
+    wMin = 14; wMax = 100; wVal = r.w; wStep = 0.5; wUnit = '%';
+    hMin = 14; hMax = 100; hVal = r.h; hStep = 0.5; hUnit = '%';
+  } else {
+    wMin = boxIsHm ? 360 : 20; wMax = Math.max(boxIsHm ? 1600 : 1200, Math.ceil(br.width * 2)); wVal = Math.round(br.width); wStep = 1; wUnit = 'px';
+    hMin = 12; hMax = Math.max(500, Math.ceil(br.height * 2.5)); hVal = Math.round(br.height); hStep = 1; hUnit = 'px';
+  }
+
+  let menu = document.getElementById('elementStyleMenu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'elementStyleMenu';
+    menu.setAttribute('data-layout-exempt', 'true');
+    menu.className = 'hidden fixed z-[120] w-72 bg-[#0f131d]/97 backdrop-blur-md border border-sky-500/60 rounded-xl shadow-2xl p-2.5 text-[11px] text-slate-200 select-none';
+    menu.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+    document.body.appendChild(menu);
+  }
+  const rowCls = 'flex items-center gap-2';
+  const swatches = ['#ef4444', '#10b981', '#facc15', '#38bdf8', '#f8fafc', '#94a3b8'];
+  menu.innerHTML = `
+    <div class="flex items-center justify-between border-b border-terminal-border/70 pb-1.5 mb-2">
+      <span class="font-bold text-sky-300">🎨 字／框樣式調整</span>
+      <button type="button" data-es-act="close" class="px-1.5 text-slate-400 hover:text-white">✕</button>
+    </div>
+    <div class="space-y-1.5 ${textSel ? '' : 'opacity-40 pointer-events-none'}">
+      <div class="text-[10px] text-terminal-muted truncate">字：${describeStyleTarget(textEl)}</div>
+      <label class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">字大小</span>
+        <input type="range" data-es="fs" min="8" max="64" step="1" value="${curFs}" class="flex-1 cursor-pointer">
+        <span data-es-val="fs" class="w-11 text-right font-mono text-amber-300">${curFs}px</span>
+      </label>
+      <div class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">字顏色</span>
+        <input type="color" data-es="color" value="${curColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer">
+        <div class="flex items-center gap-1">
+          ${swatches.map(c => `<button type="button" data-es-swatch="${c}" class="w-4 h-4 rounded border border-slate-600" style="background:${c}" title="${c}"></button>`).join('')}
+        </div>
+        <button type="button" data-es-act="resetText" class="ml-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">還原字</button>
+      </div>
+    </div>
+    <div class="space-y-1.5 mt-2.5 pt-2 border-t border-terminal-border/70 ${boxSel || boxIsFree ? '' : 'opacity-40 pointer-events-none'}">
+      <div class="text-[10px] text-terminal-muted truncate">框：${boxIsFree ? (FREE_CARD_NAMES[freeId] || freeId) : describeStyleTarget(boxEl)}</div>
+      <label class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">框寬</span>
+        <input type="range" data-es="w" min="${wMin}" max="${wMax}" step="${wStep}" value="${wVal}" class="flex-1 cursor-pointer" ${(!boxIsFree && freeId && !isDesktop) ? 'disabled' : ''}>
+        <span data-es-val="w" class="w-14 text-right font-mono text-sky-300">${Math.round(wVal * 10) / 10}${wUnit}</span>
+      </label>
+      <label class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">框高</span>
+        <input type="range" data-es="h" min="${hMin}" max="${hMax}" step="${hStep}" value="${hVal}" class="flex-1 cursor-pointer">
+        <span data-es-val="h" class="w-14 text-right font-mono text-sky-300">${Math.round(hVal * 10) / 10}${hUnit}</span>
+      </label>
+      <div class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">框線色</span>
+        <input type="color" data-es="borderColor" value="${curBorderColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+        <div class="flex items-center gap-1 ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+          ${swatches.map(c => `<button type="button" data-es-border-swatch="${c}" class="w-4 h-4 rounded border border-slate-600" style="background:${c}" title="${c}"></button>`).join('')}
+        </div>
+        <button type="button" data-es-act="resetBox" class="ml-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600">還原框</button>
+      </div>
+    </div>
+    <div class="flex items-center justify-between gap-1.5 mt-2.5 pt-2 border-t border-terminal-border/70">
+      <button type="button" data-es-act="resetAll" class="px-1.5 py-0.5 rounded text-[10px] text-red-300 hover:bg-red-500/15 border border-red-500/40">全部字／框還原</button>
+      <button type="button" data-es-act="close" class="px-2.5 py-0.5 rounded bg-terminal-accent hover:opacity-90 text-white font-semibold">完成</button>
+    </div>
+    <div class="mt-1.5 text-[9px] text-terminal-muted">提示：股名／報價列右鍵為關注選單，可點其中「🎨」或按住 Shift＋右鍵直接開啟此選單</div>
+  `;
+
+  const highlight = (el, color) => {
+    if (!el) return;
+    el.classList.add('el-style-highlight');
+    el.style.outline = `1.5px dashed ${color}`;
+    el.style.outlineOffset = '2px';
+  };
+  highlight(boxEl, 'rgba(56,189,248,0.9)');
+  if (textEl !== boxEl) highlight(textEl, 'rgba(250,204,21,0.9)');
+
+  const applyText = (field, val) => {
+    if (!textSel) return;
+    const entry = getStyleEntry(textSel);
+    entry[field] = val;
+    renderElementStyleSheet();
+    scheduleElementStyleSave(false);
+    scheduleElementStyleRedraw();
+  };
+  const applyBox = (field, val) => {
+    let needsRatios = false;
+    if (field === 'borderColor') {
+      if (boxSel) {
+        const entry = getStyleEntry(boxSel);
+        entry.borderColor = val;
+        renderElementStyleSheet();
+      }
+    } else if (boxIsFree) {
+      const r = state.layoutRatios.freeCardRects[freeId];
+      if (field === 'w') {
+        r.w = Number(Math.max(14, Math.min(100, val)).toFixed(2));
+        r.x = Number(Math.max(0, Math.min(100 - r.w, r.x)).toFixed(2));
+      } else {
+        r.h = Number(Math.max(14, Math.min(100, val)).toFixed(2));
+        r.y = Number(Math.max(0, Math.min(100 - r.h, r.y)).toFixed(2));
+      }
+      applyFreeCardRects();
+      needsRatios = true;
+    } else if (boxIsHm && field === 'w') {
+      state.layoutRatios.customCardSizes = state.layoutRatios.customCardSizes || {};
+      state.layoutRatios.customCardSizes.headerMetricsCard = { widthPx: Math.round(val) };
+      applyFreeCardRects();
+      needsRatios = true;
+    } else if (boxSel) {
+      const entry = getStyleEntry(boxSel);
+      if (getComputedStyle(boxEl).display === 'inline') entry.inline = true;
+      entry[field] = Math.round(val);
+      renderElementStyleSheet();
+    }
+    scheduleElementStyleSave(needsRatios);
+    scheduleElementStyleRedraw();
+  };
+
+  menu.querySelectorAll('input[data-es]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const f = inp.dataset.es;
+      if (f === 'color') { applyText('color', inp.value); return; }
+      if (f === 'borderColor') { applyBox('borderColor', inp.value); return; }
+      const v = Number(inp.value);
+      const valEl = menu.querySelector(`[data-es-val="${f}"]`);
+      if (f === 'fs') {
+        if (valEl) valEl.textContent = `${v}px`;
+        applyText('fs', v);
+      } else {
+        const unit = boxIsFree ? '%' : 'px';
+        if (valEl) valEl.textContent = `${Math.round(v * 10) / 10}${unit}`;
+        applyBox(f, v);
+      }
+    });
+  });
+  menu.querySelectorAll('[data-es-swatch]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.esSwatch;
+      const colorInp = menu.querySelector('input[data-es="color"]');
+      if (colorInp) colorInp.value = c;
+      applyText('color', c);
+    });
+  });
+  menu.querySelectorAll('[data-es-border-swatch]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.esBorderSwatch;
+      const colorInp = menu.querySelector('input[data-es="borderColor"]');
+      if (colorInp) colorInp.value = c;
+      applyBox('borderColor', c);
+    });
+  });
+  menu.querySelectorAll('[data-es-act]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.esAct;
+      if (act === 'close') { closeElementStyleMenu(); return; }
+      if (act === 'resetText' && textSel && state.elementStyles?.[textSel]) {
+        delete state.elementStyles[textSel].fs;
+        delete state.elementStyles[textSel].color;
+        pruneStyleEntry(textSel);
+      } else if (act === 'resetBox') {
+        if (boxIsFree && DEFAULT_FREE_CARD_RECTS[freeId]) {
+          const def = DEFAULT_FREE_CARD_RECTS[freeId];
+          const r = state.layoutRatios.freeCardRects[freeId];
+          r.w = def.w;
+          r.h = def.h;
+          r.x = Number(Math.max(0, Math.min(100 - r.w, r.x)).toFixed(2));
+          r.y = Number(Math.max(0, Math.min(100 - r.h, r.y)).toFixed(2));
+          applyFreeCardRects();
+          _elStyleSaveNeedsRatios = true;
+        } else if (boxIsHm && state.layoutRatios?.customCardSizes) {
+          delete state.layoutRatios.customCardSizes.headerMetricsCard;
+          applyFreeCardRects();
+          _elStyleSaveNeedsRatios = true;
+        }
+        if (boxSel && state.elementStyles?.[boxSel]) {
+          delete state.elementStyles[boxSel].w;
+          delete state.elementStyles[boxSel].h;
+          delete state.elementStyles[boxSel].inline;
+          delete state.elementStyles[boxSel].borderColor;
+          pruneStyleEntry(boxSel);
+        }
+      } else if (act === 'resetAll') {
+        state.elementStyles = {};
+      }
+      renderElementStyleSheet();
+      flushElementStyleSave();
+      scheduleElementStyleRedraw();
+      const reopenX = parseFloat(menu.style.left) || clientX;
+      const reopenY = parseFloat(menu.style.top) || clientY;
+      requestAnimationFrame(() => openElementStyleMenu(textEl, reopenX, reopenY));
+      if (typeof showActionToast === 'function') {
+        showActionToast(act === 'resetAll' ? '已還原所有自訂字／框樣式' : (act === 'resetText' ? '已還原此處文字樣式' : '已還原此框大小'));
+      }
+    });
+  });
+
+  menu.classList.remove('hidden');
+  const mw = menu.offsetWidth || 288;
+  const mh = menu.offsetHeight || 320;
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, clientX))}px`;
+  menu.style.top = `${Math.max(8, Math.min(window.innerHeight - mh - 8, clientY))}px`;
+}
+
+function initElementStyleContextMenu() {
+  if (initElementStyleContextMenu._inited) return;
+  initElementStyleContextMenu._inited = true;
+  const inScope = (t) => Boolean(t && t.closest && t.closest('header, #dashboardMainGrid') && !t.closest('#elementStyleMenu, #stockContextMenu'));
+
+  // Shift + 右鍵：任何位置強制開啟樣式選單（含已有其他右鍵功能的股名/報價列）
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.shiftKey || !inScope(e.target) || e.target.tagName === 'CANVAS') return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeStockContextMenu();
+    openElementStyleMenu(e.target, e.clientX, e.clientY);
+  }, true);
+
+  // 一般右鍵：若該處沒有其他自訂右鍵功能，直接開啟字／框樣式選單
+  document.addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented || !inScope(e.target)) return;
+    const tag = e.target.tagName;
+    const activeNonEmptyInput = tag === 'INPUT' && /^(text|search|number)$/i.test(e.target.type || 'text') && document.activeElement === e.target && String(e.target.value || '').length > 0;
+    if (tag === 'CANVAS' || tag === 'TEXTAREA' || activeNonEmptyInput) return;
+    e.preventDefault();
+    openElementStyleMenu(e.target, e.clientX, e.clientY);
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    const menu = document.getElementById('elementStyleMenu');
+    if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) closeElementStyleMenu();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeElementStyleMenu();
+  });
+  window.addEventListener('resize', () => closeElementStyleMenu());
+}

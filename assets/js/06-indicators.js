@@ -1,0 +1,911 @@
+/* Module: 06-indicators.js — Adjusted daily series and technical indicator engines (Flagship, RS-MACD, BBP+RSI, Tower) */
+
+// 動態重算 K 線與即時走勢的所有自訂參數指標 (MA1~4, VMA1~2, MACD, RSI1~2)
+function recalculateIndicators() {
+  computeSeriesIndicators(state.klineData);
+  computeSeriesIndicators(state.intradayData);
+}
+
+function getAdjustedDailySeries() {
+  const raw = state.rawDailyKlineData || [];
+  if (!raw.length) return [];
+  const isAdj = state.priceAdjustMode === 'adj';
+  return raw.map(b => ({
+    date: b.date,
+    shortDate: b.shortDate || String(b.date || '').slice(5),
+    open: isAdj ? (b.adjOpen ?? b.open) : b.open,
+    high: isAdj ? (b.adjHigh ?? b.high) : b.high,
+    low: isAdj ? (b.adjLow ?? b.low) : b.low,
+    close: isAdj ? (b.adjClose ?? b.close) : b.close,
+    prevClose: isAdj ? (b.adjPrevClose ?? b.prevClose) : b.prevClose,
+    volume: b.volume || 0,
+    amount: b.amount || 0,
+    maValues: [null, null, null, null],
+  }));
+}
+
+function computeSingleSubSlot(targetArr, slot, sIdx) {
+  if (!targetArr || !targetArr.length) return;
+  if (slot.type === 'vol') {
+    for (let i = 0; i < targetArr.length; i++) {
+      targetArr[i].subData[sIdx] = {
+        vma1: slot.vma1Enabled ? calcSMA(targetArr, i, slot.vma1Period, 'volume') : null,
+        vma2: slot.vma2Enabled ? calcSMA(targetArr, i, slot.vma2Period, 'volume') : null,
+      };
+    }
+  } else if (slot.type === 'macd') {
+    const kFast = 2 / (slot.macdFast + 1);
+    const kSlow = 2 / (slot.macdSlow + 1);
+    const kSig = 2 / (slot.macdSignal + 1);
+    let emaFast = targetArr[0].close;
+    let emaSlow = targetArr[0].close;
+    let dea = 0;
+    for (let i = 0; i < targetArr.length; i++) {
+      const c = targetArr[i].close;
+      emaFast = c * kFast + emaFast * (1 - kFast);
+      emaSlow = c * kSlow + emaSlow * (1 - kSlow);
+      const dif = emaFast - emaSlow;
+      dea = dif * kSig + dea * (1 - kSig);
+      const osc = (dif - dea) * 2;
+      targetArr[i].subData[sIdx] = { dif, dea, osc };
+      targetArr[i].dif = dif;
+      targetArr[i].dea = dea;
+    }
+  } else if (slot.type === 'rsi') {
+    const tmp = targetArr.map(d => ({ close: d.close }));
+    calcRSI(tmp, slot.rsi1Period, 'r1');
+    calcRSI(tmp, slot.rsi2Period, 'r2');
+    for (let i = 0; i < targetArr.length; i++) {
+      targetArr[i].subData[sIdx] = { rsi1: tmp[i].r1, rsi2: tmp[i].r2 };
+      targetArr[i].rsi1 = tmp[i].r1;
+    }
+  } else if (slot.type === 'tower') {
+    computeTowerSeries(targetArr, slot, sIdx);
+  } else if (slot.type === 'bbp_rsi') {
+    computeBbpRsiSeries(targetArr, slot, sIdx);
+  } else if (slot.type === 'rs_macd') {
+    computeRsMacdSeries(targetArr, slot, sIdx);
+  }
+}
+
+function computeSeriesIndicators(arr, isMainSeries = (arr === state.klineData)) {
+  if (!arr || !arr.length) return;
+
+  for (let i = 0; i < arr.length; i++) {
+    arr[i].maValues = state.maConfigs.map(cfg =>
+      cfg.enabled ? calcSMA(arr, i, cfg.period, 'close') : null
+    );
+    arr[i].subData = [{}, {}, {}];
+  }
+
+  const getWeekMonKey = (dateStr) => {
+    const dStr = String(dateStr || '').slice(0, 10);
+    const dtObj = new Date(dStr.replace(/\//g, '-') + 'T00:00:00');
+    if (isNaN(dtObj.getTime())) return dStr;
+    const day = dtObj.getDay() || 7;
+    dtObj.setDate(dtObj.getDate() - day + 1);
+    return `${dtObj.getFullYear()}/${String(dtObj.getMonth() + 1).padStart(2, '0')}/${String(dtObj.getDate()).padStart(2, '0')}`;
+  };
+
+  state.subSlots.forEach((slot, sIdx) => {
+    if (slot.enabled === false) return;
+    const rawLvl = slot.tfLevel || 'auto';
+    const tfLvl = ['auto', '1D', '1W', '1M'].includes(rawLvl) ? rawLvl : 'auto';
+    if (slot.tfLevel !== tfLvl) slot.tfLevel = tfLvl;
+    const isMainKline = Boolean(isMainSeries);
+    if (!isMainKline || tfLvl === 'auto' || tfLvl === state.klineTimeframe || !state.rawDailyKlineData.length) {
+      computeSingleSubSlot(arr, slot, sIdx);
+      return;
+    }
+    // 跨週期副圖：以真實日線聚合出對應日/周/月級別指標，再對齊映射至主圖每根 K 棒
+    const dailySrc = getAdjustedDailySeries();
+    let srcBars = dailySrc;
+    if (tfLvl === '1W') srcBars = aggregateDailyToWeekly(dailySrc);
+    else if (tfLvl === '1M') srcBars = aggregateDailyToMonthly(dailySrc);
+    if (!srcBars.length) {
+      computeSingleSubSlot(arr, slot, sIdx);
+      return;
+    }
+    srcBars.forEach(b => { b.subData = [{}, {}, {}]; });
+    computeSingleSubSlot(srcBars, slot, sIdx);
+
+    const byKey = new Map();
+    srcBars.forEach(b => {
+      const k = tfLvl === '1W' ? getWeekMonKey(b.date) : (tfLvl === '1M' ? String(b.date).slice(0, 7) : String(b.date).slice(0, 10));
+      byKey.set(k, b.subData[sIdx]);
+    });
+    const fallbackSd = srcBars[srcBars.length - 1].subData[sIdx];
+    for (let i = 0; i < arr.length; i++) {
+      const dStr = String(arr[i].date || '');
+      const k = tfLvl === '1W' ? getWeekMonKey(dStr) : (tfLvl === '1M' ? dStr.slice(0, 7) : dStr.slice(0, 10));
+      arr[i].subData[sIdx] = byKey.get(k) || fallbackSd || {};
+    }
+  });
+
+  // 確保 Tooltip 即使在未選 MACD/RSI 副圖時仍有預設數值
+  if (arr[0].dif === undefined || arr[0].rsi1 === undefined) {
+    const tmpRsi = arr.map(d => ({ close: d.close }));
+    calcRSI(tmpRsi, 6, 'r1');
+    let ef = arr[0].close, es = arr[0].close, dea = 0;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].rsi1 === undefined) arr[i].rsi1 = tmpRsi[i].r1;
+      ef = arr[i].close * (2 / 13) + ef * (1 - 2 / 13);
+      es = arr[i].close * (2 / 27) + es * (1 - 2 / 27);
+      const dif = ef - es;
+      dea = dif * 0.2 + dea * 0.8;
+      if (arr[i].dif === undefined) { arr[i].dif = dif; arr[i].dea = dea; }
+    }
+  }
+
+  if (state.flagshipCfg?.enableSystem && arr === state.klineData) {
+    computeFlagshipIndicators(arr);
+  }
+}
+
+function calcPartialSMA(arr, idx, period) {
+  const p = Math.max(1, period);
+  const start = Math.max(0, idx - p + 1);
+  let sum = 0;
+  for (let j = start; j <= idx; j++) sum += arr[j].close;
+  return sum / (idx - start + 1);
+}
+
+function calcWMA(arr, idx, period) {
+  if (idx < period - 1 || period <= 0) return null;
+  let sum = 0, wSum = 0;
+  for (let j = 0; j < period; j++) {
+    const w = period - j;
+    sum += arr[idx - j].close * w;
+    wSum += w;
+  }
+  return sum / wSum;
+}
+
+function computeEhlersUS(arr, period) {
+  const p = Math.max(2, Number(period) || 5);
+  const a1 = Math.exp(-1.414 * Math.PI / p);
+  const b1 = 2 * a1 * Math.cos(1.414 * Math.PI / p);
+  const c2 = b1;
+  const c3 = -a1 * a1;
+  const c1 = (1 + c2 - c3) / 4;
+  const out = new Array(arr.length);
+  for (let i = 0; i < arr.length; i++) {
+    const c = arr[i].close;
+    if (i < 2) {
+      out[i] = c;
+    } else {
+      out[i] = (1 - c1) * c + (2 * c1 - c2) * arr[i - 1].close - (c1 + c3) * arr[i - 2].close + c2 * out[i - 1] + c3 * out[i - 2];
+    }
+  }
+  return out;
+}
+
+function computeRiverBullMap(bars, len1, len2, shortTol, longTol) {
+  const map = new Map();
+  if (!bars || !bars.length) return map;
+  const k1 = 2 / (len1 + 1), k2 = 2 / (len2 + 1);
+  let ema1 = bars[0].close, ema2 = bars[0].close;
+  for (let i = 0; i < bars.length; i++) {
+    const c = bars[i].close;
+    ema1 = c * k1 + ema1 * (1 - k1);
+    ema2 = c * k2 + ema2 * (1 - k2);
+    const sma1 = calcSMA(bars, i, len1, 'close') ?? ema1;
+    const sma2 = calcSMA(bars, i, len2, 'close') ?? ema2;
+    const mid1 = (sma1 + ema1) / 2;
+    const mid2 = (sma2 + ema2) / 2;
+    const isBull = ema1 >= sma1 * (1 - shortTol * 0.01) && ema2 >= sma2 * (1 - longTol * 0.01) && mid1 > mid2 && c > Math.min(sma1, ema1);
+    map.set(bars[i].date, isBull);
+  }
+  return map;
+}
+
+function computeFlagshipIndicators(fullArr) {
+  if (!fullArr || !fullArr.length) return;
+  const cfg = state.flagshipCfg;
+  const arr = fullArr;
+
+  const n = arr.length;
+  const stN = Math.max(1, Number(cfg.stPeriods) || 8);
+  const stMult = Number(cfg.stMultiplier) || 2.0;
+  const kLen = Math.max(1, Number(cfg.kdjLength) || 21);
+  const kRSVt = Math.max(1, Number(cfg.kdjRSVt) || 5);
+  const kKt = Math.max(1, Number(cfg.kdjKt) || 2);
+  const cBars = Math.max(1, Number(cfg.confirmBars) || 2);
+  const len1 = Math.max(1, Number(cfg.len1) || 10);
+  const len2 = Math.max(1, Number(cfg.len2) || 46);
+  const atrLen = Math.max(1, Number(cfg.atrtsLength) || 10);
+  const atrMult = Number(cfg.atrtsMultiplier) || 2.0;
+
+  // 預計算 TR / ATR
+  const tr = new Array(n);
+  const stAtr = new Array(n);
+  const tsAtr = new Array(n);
+  let stSum = 0, tsSum = 0;
+  for (let i = 0; i < n; i++) {
+    const cur = arr[i];
+    tr[i] = i === 0
+      ? (cur.high - cur.low)
+      : Math.max(cur.high - cur.low, Math.abs(cur.high - arr[i - 1].close), Math.abs(cur.low - arr[i - 1].close));
+    if (cfg.stChangeATR) {
+      if (i < stN) { stSum += tr[i]; stAtr[i] = stSum / (i + 1); }
+      else stAtr[i] = (stAtr[i - 1] * (stN - 1) + tr[i]) / stN;
+    } else {
+      let s = 0, cnt = Math.min(stN, i + 1);
+      for (let j = 0; j < cnt; j++) s += tr[i - j];
+      stAtr[i] = s / cnt;
+    }
+    if (i < atrLen) { tsSum += tr[i]; tsAtr[i] = tsSum / (i + 1); }
+    else tsAtr[i] = (tsAtr[i - 1] * (atrLen - 1) + tr[i]) / atrLen;
+  }
+
+  // Ehlers US 均線
+  const usShort = computeEhlersUS(arr, cfg.usShortLen);
+  const usMed = computeEhlersUS(arr, cfg.usMedLen);
+  const usLong = computeEhlersUS(arr, cfg.usLongLen);
+
+  // 跨頻率週/月河流多頭查表 (快取最近 1600 日聚合結果，避免每次跳動重算全歷史)
+  const dailyFull = state.rawDailyKlineData && state.rawDailyKlineData.length ? state.rawDailyKlineData : arr;
+  const wmKey = `${state.currentStockId}_${dailyFull.length}_${len1}_${len2}_${cfg.shortDiffTol}_${cfg.longDiffTol}`;
+  let weekBullMap, monthBullMap;
+  if (state._wmResoCache && state._wmResoCache.key === wmKey) {
+    weekBullMap = state._wmResoCache.weekBullMap;
+    monthBullMap = state._wmResoCache.monthBullMap;
+  } else {
+    const dailySrc = dailyFull;
+    const weeklyBars = aggregateDailyToWeekly(dailySrc);
+    const monthlyBars = aggregateDailyToMonthly(dailySrc);
+    weekBullMap = computeRiverBullMap(weeklyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+    monthBullMap = computeRiverBullMap(monthlyBars, len1, len2, cfg.shortDiffTol, cfg.longDiffTol);
+    state._wmResoCache = { key: wmKey, weekBullMap, monthBullMap };
+  }
+
+  const getWeekKey = (dateStr) => {
+    const d = new Date(dateStr.slice(0, 10).replace(/\//g, '-'));
+    if (isNaN(d.getTime())) return '';
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const mon = new Date(d.setDate(diff));
+    return `${mon.getFullYear()}/${String(mon.getMonth() + 1).padStart(2, '0')}/${String(mon.getDate()).padStart(2, '0')}`;
+  };
+
+  // 狀態變數
+  let stFinalUp = 0, stFinalDn = 0, stTrend = 1;
+  let kVal = 50, dVal = 50;
+  const kArr = new Array(n);
+  const diffArr = new Array(n);
+  const xqReadyBar = Math.max(Number(cfg.usLongLen) || 60, Number(cfg.lookback) || 60, kLen + cBars * 2 + 5) - 1;
+  const readyStart = Math.max(2, cBars * 2 + 1, n > xqReadyBar ? xqReadyBar : 0);
+  let targetPrice = 0;
+  let kHighPrice = 0, kLowPrice = 0, lastKHigh = 0, lastKLow = 0;
+  let isKHighActive = false, isKLowActive = false;
+  let stablePreClose = arr[0].prevClose || arr[0].open;
+  let ema1 = arr[0].close, ema2 = arr[0].close, prevEmaDiff = 0;
+  let rvEma1 = arr[0].close, rvEma2 = arr[0].close;
+  let inPosition = 0;
+  let atrTrail = arr[0].close;
+  const k1 = 2 / (Math.max(1, cfg.emaP1) + 1);
+  const k2 = 2 / (Math.max(1, cfg.emaP2) + 1);
+  const rk1 = 2 / (len1 + 1);
+  const rk2 = 2 / (len2 + 1);
+
+  for (let i = 0; i < n; i++) {
+    const cur = arr[i];
+    const prev = i > 0 ? arr[i - 1] : cur;
+
+    // 1. SuperTrend
+    const hl2 = (cur.high + cur.low) / 2;
+    const bUp = hl2 - stMult * stAtr[i];
+    const bDn = hl2 + stMult * stAtr[i];
+    stFinalUp = (i > 0 && prev.close > stFinalUp) ? Math.max(bUp, stFinalUp) : bUp;
+    stFinalDn = (i > 0 && prev.close < stFinalDn) ? Math.min(bDn, stFinalDn) : bDn;
+    const prevStTrend = stTrend;
+    if (stTrend === 1 && cur.close < stFinalUp) stTrend = -1;
+    else if (stTrend === -1 && cur.close > stFinalDn) stTrend = 1;
+    const stValue = stTrend === 1 ? stFinalUp : stFinalDn;
+    const stSigUp = i > 0 && stTrend === 1 && prevStTrend === -1;
+    const stSigDn = i > 0 && stTrend === -1 && prevStTrend === 1;
+
+    // 2. KDJ + 波段K高低點對應股價 + 對標壓力線 + 雙重突破 (完全對齊 XQ 腳本)
+    let hh = -Infinity, ll = Infinity;
+    for (let j = 0; j < Math.min(kLen, i + 1); j++) {
+      hh = Math.max(hh, arr[i - j].high);
+      ll = Math.min(ll, arr[i - j].low);
+    }
+    const rsv = (hh - ll) > 0 ? ((cur.close - ll) / (hh - ll)) * 100 : 50;
+    kVal = i === 0 ? rsv : (kVal * (kRSVt - 1) + rsv) / kRSVt;
+    dVal = i === 0 ? kVal : (dVal * (kKt - 1) + kVal) / kKt;
+    const jVal = Number(cfg.kdjJType) === 1 ? (3 * dVal - 2 * kVal) : (3 * kVal - 2 * dVal);
+    const valDiffKD = kVal - dVal;
+    kArr[i] = kVal;
+    diffArr[i] = valDiffKD;
+
+    let isSwingHigh = false, isSwingLow = false, isDoubleBreak = false;
+    let targetResistPrice = null, targetBreakPrice = null;
+    let barKHighPrice = null, barKLowPrice = null;
+    if (i >= readyStart) {
+      if (i >= 2 && diffArr[i - 1] > diffArr[i - 2] && diffArr[i - 1] > diffArr[i] && diffArr[i - 1] > 0) {
+        targetPrice = arr[i - 1].close;
+      }
+
+      let highestK = -Infinity, lowestK = Infinity;
+      for (let j = i - 2 * cBars; j <= i; j++) {
+        if (kArr[j] > highestK) highestK = kArr[j];
+        if (kArr[j] < lowestK) lowestK = kArr[j];
+      }
+      const kMid = kArr[i - cBars];
+      const kBeforeMid = kArr[i - cBars - 1];
+      isSwingHigh = (kMid === highestK) && (kMid > kBeforeMid) && (kVal < kMid);
+      isSwingLow = (kMid === lowestK) && (kMid < kBeforeMid) && (kVal > kMid);
+
+      if (isSwingHigh && (!isKHighActive || kMid !== lastKHigh)) {
+        kHighPrice = arr[i - cBars].close;
+        lastKHigh = kMid;
+        isKHighActive = true;
+      }
+
+      // 雙重突破需在 isKHighActive 清除之前判斷
+      isDoubleBreak = (targetPrice > 0 && cur.close > targetPrice) && (isKHighActive && cur.close > kHighPrice);
+
+      if (isKHighActive && (cur.close > kHighPrice || kVal > lastKHigh)) {
+        isKHighActive = false;
+      }
+
+      if (isSwingLow && (!isKLowActive || kMid !== lastKLow)) {
+        kLowPrice = arr[i - cBars].close;
+        lastKLow = kMid;
+        isKLowActive = true;
+      }
+
+      if (isKLowActive && (cur.close < kLowPrice || kVal < lastKLow)) {
+        isKLowActive = false;
+      }
+
+      if (targetPrice > 0) {
+        if (cur.close <= targetPrice) targetResistPrice = targetPrice;
+        else targetBreakPrice = cur.close;
+      }
+      barKHighPrice = isKHighActive ? kHighPrice : null;
+      barKLowPrice = isKLowActive ? kLowPrice : null;
+    }
+    const plotOffset = tr[i] !== 0 ? tr[i] * 0.4 : cur.close * 0.003;
+
+    // 3. Session Step Lines
+    const curDay = String(cur.date).slice(0, 10);
+    const prevDay = String(prev.date).slice(0, 10);
+    if (i > 0 && curDay !== prevDay) {
+      stablePreClose = prev.close;
+    }
+
+    // 4. US MAs
+    const isUSBull = usShort[i] > usMed[i] && usMed[i] > usLong[i];
+    const isUSBear = usShort[i] < usMed[i] && usMed[i] < usLong[i];
+
+    // 5. WMA & EMA Resonance
+    const wma3 = calcWMA(arr, i, Math.max(1, cfg.wmaP1)) ?? cur.close;
+    const wma9 = calcWMA(arr, i, Math.max(1, cfg.wmaP4)) ?? cur.close;
+    const wma26 = calcWMA(arr, i, Math.max(1, cfg.wmaP3)) ?? cur.close;
+    const wma50 = calcWMA(arr, i, Math.max(1, cfg.wmaP2)) ?? cur.close;
+    ema1 = cur.close * k1 + ema1 * (1 - k1);
+    ema2 = cur.close * k2 + ema2 * (1 - k2);
+    const emaDiff = ema1 - ema2;
+    const condBull = wma3 > wma9 && wma9 > wma26 && wma26 > wma50 && emaDiff > 0 && emaDiff > prevEmaDiff && isUSBull;
+    const condBear = wma3 < wma9 && wma9 < wma26 && wma26 < wma50 && emaDiff < 0 && emaDiff < prevEmaDiff && isUSBear;
+    const distBull = condBull && stTrend === 1 && cur.close > wma9;
+    const distBear = condBear && stTrend === -1 && cur.close < wma9;
+    prevEmaDiff = emaDiff;
+
+    // 6. Double SMA/EMA River (資料不足期數時以可用根數平滑均值計算，避免第 Len2 根突跳斷層)
+    const rvSma1 = calcPartialSMA(arr, i, len1);
+    const rvSma2 = calcPartialSMA(arr, i, len2);
+    rvEma1 = cur.close * rk1 + rvEma1 * (1 - rk1);
+    rvEma2 = cur.close * rk2 + rvEma2 * (1 - rk2);
+    const mid1 = (rvSma1 + rvEma1) / 2;
+    const mid2 = (rvSma2 + rvEma2) / 2;
+    const sUpper = Math.max(rvSma1, rvEma1);
+    const sLower = Math.min(rvSma1, rvEma1);
+    const lUpper = Math.max(rvSma2, rvEma2);
+    const lLower = Math.min(rvSma2, rvEma2);
+
+    const isBullReso = rvEma1 >= rvSma1 * (1 - cfg.shortDiffTol * 0.01) && rvEma2 >= rvSma2 * (1 - cfg.longDiffTol * 0.01) && mid1 > mid2 && cur.close > sLower;
+    const isBearReso = rvEma1 <= rvSma1 * (1 + cfg.shortDiffTol * 0.01) && rvEma2 <= rvSma2 * (1 + cfg.longDiffTol * 0.01) && mid1 < mid2 && cur.close < sUpper;
+
+    const rawEntry = (cfg.sigMode === 1 || cfg.sigMode === 2) && isBullReso;
+    const rawExit = (cfg.sigMode === 1 || cfg.sigMode === 3) && isBearReso;
+    let finalEntry = false, finalExit = false;
+    if (cfg.filterMode === 2) {
+      if (rawEntry && inPosition <= 0) { finalEntry = true; inPosition = 1; }
+      else if (rawExit && inPosition >= 0) { finalExit = true; inPosition = -1; }
+    } else {
+      finalEntry = rawEntry;
+      finalExit = rawExit;
+    }
+
+    // 多週期共振判定
+    const wKey = getWeekKey(curDay);
+    const mKey = curDay.slice(0, 7);
+    const dayBull = isBullReso;
+    const weekBull = !!weekBullMap.get(wKey);
+    const monthBull = !!monthBullMap.get(mKey);
+    let resoType = 'none';
+    if (dayBull && weekBull && monthBull) resoType = 'dwm';
+    else if (dayBull && weekBull) resoType = 'dw';
+    else if (dayBull) resoType = 'd';
+    else if (weekBull) resoType = 'w';
+    else if (monthBull) resoType = 'm';
+
+    // 7. 雙河流 7 大行情趨勢區塊
+    const entangleWidth = (Math.abs(mid1 - mid2) / Math.max(0.01, cur.close)) * 100;
+    let trendCode = 0;
+    if (entangleWidth <= cfg.entanglePct) trendCode = 7;
+    else if (mid1 > mid2 && sLower > lUpper && cur.close > sUpper) trendCode = 1;
+    else if (mid1 > mid2 && cur.close <= sUpper && cur.close >= lLower) trendCode = 2;
+    else if (mid1 > mid2 && cur.close < lLower) trendCode = 3;
+    else if (mid1 < mid2 && sUpper < lLower && cur.close < sLower) trendCode = 4;
+    else if (mid1 < mid2 && cur.close >= sLower && cur.close <= lUpper) trendCode = 5;
+    else if (mid1 < mid2 && cur.close > lUpper) trendCode = 6;
+    else trendCode = 7;
+
+    // 8. ATR Trailing Stop
+    const nLoss = atrMult * tsAtr[i];
+    if (i === 0) atrTrail = cur.close - nLoss;
+    else if (cur.close > atrTrail && prev.close > atrTrail) atrTrail = Math.max(atrTrail, cur.close - nLoss);
+    else if (cur.close < atrTrail && prev.close < atrTrail) atrTrail = Math.min(atrTrail, cur.close + nLoss);
+    else atrTrail = cur.close > atrTrail ? cur.close - nLoss : cur.close + nLoss;
+    const atrTrend = cur.close >= atrTrail ? 1 : -1;
+
+    cur.flagship = {
+      stValue, stTrend, stSigUp, stSigDn,
+      targetPrice: targetPrice > 0 ? targetPrice : null,
+      targetResistPrice,
+      targetBreakPrice,
+      kHighPrice: barKHighPrice,
+      kLowPrice: barKLowPrice,
+      isSwingHigh, isSwingLow, isDoubleBreak, plotOffset,
+      stablePreClose, curDay,
+      usShort: usShort[i], usMed: usMed[i], usLong: usLong[i],
+      condBull, condBear, distBull, distBear,
+      sUpper, sLower, lUpper, lLower, mid1, mid2,
+      isBullReso, isBearReso, finalEntry, finalExit, resoType,
+      trendCode, atrTrail, atrTrend
+    };
+  }
+}
+
+function computeRsMacdSeries(arr, slot, sIdx) {
+  if (!arr || !arr.length) return;
+  const fastLen = Math.max(1, Number(slot.rsFastLen) || 6);
+  const slowLen = Math.max(2, Number(slot.rsSlowLen) || 38);
+  const macdLen = Math.max(1, Number(slot.rsMacdLen) || 64);
+  const rsiShortLen = Math.max(2, Number(slot.rsRsiShortLen) || 5);
+  const rsiLongLen = Math.max(2, Number(slot.rsRsiLongLen) || 60);
+  const peakLen = Math.max(0, Number(slot.rsShortPeakLen ?? 5));
+
+  const kFast = 2 / (fastLen + 1);
+  const kSlow = 2 / (slowLen + 1);
+  const kSig = 2 / (macdLen + 1);
+
+  const n = arr.length;
+  const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
+  calcRSI(tmpRsi, rsiShortLen, 'rs');
+  calcRSI(tmpRsi, rsiLongLen, 'rl');
+
+  let emaFast = 0, emaSlow = 0, macdVal = 0;
+  const difArr = new Array(n);
+  const macdArr = new Array(n);
+  const oscArr = new Array(n);
+  const eqNum = (a, b) => Math.abs(a - b) <= 1e-6;
+
+  for (let i = 0; i < n; i++) {
+    const cur = arr[i];
+    const c = cur.close ?? cur.price;
+    const h = cur.high ?? c;
+    const l = cur.low ?? c;
+    const wc = (h + l + 2 * c) / 4;
+    if (i === 0) {
+      emaFast = wc;
+      emaSlow = wc;
+    } else {
+      emaFast = wc * kFast + emaFast * (1 - kFast);
+      emaSlow = wc * kSlow + emaSlow * (1 - kSlow);
+    }
+    const difVal = emaFast - emaSlow;
+    macdVal = i === 0 ? difVal : (difVal * kSig + macdVal * (1 - kSig));
+    const oscVal = difVal - macdVal;
+    difArr[i] = difVal;
+    macdArr[i] = macdVal;
+    oscArr[i] = oscVal;
+  }
+
+  for (let i = 0; i < n; i++) {
+    const rsiShort = tmpRsi[i].rs;
+    const rsiLong = tmpRsi[i].rl;
+    const oscValue = oscArr[i];
+    const prevShort = i >= 1 ? tmpRsi[i - 1].rs : rsiShort;
+    const prev2Short = i >= 2 ? tmpRsi[i - 2].rs : prevShort;
+    const prevLong = i >= 1 ? tmpRsi[i - 1].rl : rsiLong;
+    const prev2Long = i >= 2 ? tmpRsi[i - 2].rl : prevLong;
+    const prevOsc = i >= 1 ? oscArr[i - 1] : oscValue;
+    const prev2Osc = i >= 2 ? oscArr[i - 2] : prevOsc;
+
+    let shortPrevHigh = prevShort;
+    if (peakLen > 0) {
+      shortPrevHigh = -Infinity;
+      for (let j = 0; j < peakLen; j++) {
+        const pIdx = Math.max(0, i - 1 - j);
+        if (tmpRsi[pIdx].rs > shortPrevHigh) shortPrevHigh = tmpRsi[pIdx].rs;
+      }
+    }
+
+    const isShortGtPeak = rsiShort > shortPrevHigh;
+    const isShortGtLong = rsiShort > rsiLong;
+    const isShortLtLong = rsiShort < rsiLong;
+    const isShortUp = rsiShort > prevShort;
+    const isShortDn = rsiShort < prevShort;
+    const isShortEq = eqNum(rsiShort, prevShort);
+    const isLongUp = rsiLong > prevLong;
+    const isLongDn = rsiLong < prevLong;
+    const isLongEq = eqNum(rsiLong, prevLong);
+    const isShortGt50 = rsiShort > 50;
+    const isShortLt50 = rsiShort < 50;
+    const isLongGt50 = rsiLong > 50;
+    const isLongLt50 = rsiLong < 50;
+    const isOscPos = oscValue > 0;
+    const isOscNeg = oscValue < 0;
+    const isOscUp = oscValue > prevOsc;
+
+    let oscType = 0;
+    if (isOscPos && isOscUp) oscType = 3;
+    else if (isOscPos && !isOscUp) oscType = 4;
+    else if (isOscNeg && isOscUp) oscType = 5;
+    else if (isOscNeg && !isOscUp) oscType = 6;
+
+    const cFlags = new Array(75).fill(false);
+    cFlags[1] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[2] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+    cFlags[3] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+    cFlags[4] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[5] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[6] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[7] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[8] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+    cFlags[9] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+    cFlags[10] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+
+    cFlags[11] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[12] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && !isOscUp);
+    cFlags[13] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[14] = isShortLtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[15] = isShortLtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+    cFlags[16] = isShortGtLong && (isShortUp && prevShort < 50 && isShortGt50 && isShortGtPeak) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[17] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && !isOscUp);
+    cFlags[18] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[19] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+    cFlags[20] = isShortLtLong && (isShortUp && isShortLt50) && (isLongUp && isLongGt50) && (isOscNeg && isOscUp);
+
+    cFlags[21] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+    cFlags[22] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[23] = isShortLtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+    cFlags[24] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && !isOscUp);
+    cFlags[25] = isShortLtLong && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[26] = (prevShort < rsiLong && isShortGtLong) && (isShortUp && isShortGt50) && (isLongUp && isLongGt50) && (isOscNeg && !isOscUp);
+    cFlags[27] = isShortGtLong && (isShortDn && prevShort > 50 && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[28] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[29] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[30] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscNeg && isOscUp);
+
+    cFlags[31] = isShortLtLong && (isShortEq && isShortLt50) && ((isLongDn || isLongEq) && isLongGt50) && (isOscNeg && !isOscUp);
+    cFlags[32] = isShortGtLong && (isShortUp && isShortGt50 && isShortGtPeak) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[33] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[34] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[35] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[36] = isShortGtLong && (isShortUp && isShortGt50) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[37] = isShortGtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[38] = (prevShort > rsiLong && isShortLtLong) && (isShortDn && isShortLt50) && (isLongDn && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[39] = isShortLtLong && ((isShortUp || isShortEq) && isShortGt50) && ((isLongUp || isLongEq) && isLongGt50) && (isOscPos && isOscUp);
+    cFlags[40] = isShortGtLong && (isShortEq && prevShort > prev2Short && isShortGt50) && (isLongEq && isLongGt50) && (isOscPos && isOscUp);
+
+    cFlags[41] = isShortLtLong && (isShortUp && prevShort < prev2Short && isShortLt50) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[42] = isShortGtLong && (isShortDn && prevShort > prev2Short && isShortLt50) && (isLongDn && prevLong > prev2Long && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[43] = isShortLtLong && (isShortUp && prevShort < prev2Short && isShortLt50) && (isLongUp && prevLong < prev2Long && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[44] = isShortGtLong && (isShortUp && isShortLt50) && (isLongUp && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[45] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[46] = isShortLtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && isOscUp);
+    cFlags[47] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[48] = isShortGtLong && (isShortUp && prev2Short > prevShort && isShortLt50) && (isLongUp && prev2Long > prevLong && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[49] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[50] = isShortLtLong && (isShortEq && isShortLt50) && (isLongEq && isLongLt50) && (isOscPos && !isOscUp);
+
+    cFlags[51] = isShortGtLong && (isShortUp && prevShort < rsiLong && isShortGtLong) && (isLongUp && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[52] = isShortLtLong && (rsiShort > prev2Short && isShortLt50) && (rsiLong > prev2Long && isLongLt50) && (isOscPos && !isOscUp);
+    cFlags[53] = isShortGtLong && (isShortDn && isShortLt50) && (isLongDn && isLongLt50) && (isOscNeg && isOscUp);
+    cFlags[54] = (isShortDn || isShortEq) && (prevShort < prev2Short && isShortGt50) && (isLongLt50 && isLongDn) && (isOscPos && isOscUp);
+    cFlags[55] = (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscPos && isOscUp);
+    cFlags[56] = (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscNeg && isOscUp);
+    cFlags[57] = isShortLtLong && (isShortEq && isShortLt50) && (isLongLt50 && isLongEq) && (isOscNeg && !isOscUp);
+    cFlags[58] = (isShortEq && isShortGt50) && (isLongLt50 && isLongEq) && (isOscPos && isOscUp);
+    cFlags[59] = isShortGtLong && (isShortDn && isShortGt50) && (isLongDn && isLongGt50) && (isOscNeg && !isOscUp);
+
+    cFlags[61] = isShortGt50 && isLongGt50 && isShortGtLong && isShortEq && isLongEq && isOscPos && !isOscUp;
+    cFlags[62] = isShortGt50 && isLongGt50 && isShortGtLong && isShortEq && isLongEq && isOscNeg && isOscUp;
+    cFlags[63] = isShortLt50 && isLongGt50 && isShortLtLong && isShortEq && isLongEq && isOscNeg && isOscUp;
+    cFlags[65] = (prevShort < 50) && (prevShort < rsiLong) && isShortGt50 && isShortGtLong && isLongGt50 && isLongUp && isShortUp && isOscPos && !isOscUp;
+    cFlags[66] = isShortGt50 && isLongGt50 && isShortLtLong && isShortEq && isLongEq && isOscPos && !isOscUp;
+    cFlags[67] = isShortLtLong && isShortLt50 && isLongGt50 && isShortEq && isLongEq && isOscPos && !isOscUp;
+    cFlags[68] = isShortGtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscPos && isOscUp;
+    cFlags[69] = isShortGtLong && isShortGt50 && isLongLt50 && isShortEq && isLongEq && isOscNeg && isOscUp;
+    cFlags[70] = isShortLtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscNeg && isOscUp;
+    cFlags[71] = isShortGtLong && isShortGt50 && isLongGt50 && isShortEq && isLongEq && isOscNeg && !isOscUp;
+    cFlags[72] = isShortGtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscNeg && !isOscUp;
+    cFlags[73] = isShortLtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscPos && (prevOsc < 0) && isOscUp && (prevOsc < prev2Osc);
+    cFlags[74] = isShortLtLong && isShortLt50 && isLongLt50 && isShortUp && isLongUp && isOscPos && isOscUp && (prevOsc < prev2Osc);
+
+    let hasAnyPrevCond = false;
+    for (let k = 1; k <= 74; k++) {
+      if (k !== 60 && k !== 64 && cFlags[k]) {
+        hasAnyPrevCond = true;
+        break;
+      }
+    }
+    cFlags[60] = isShortGtLong && isShortGt50 && isLongLt50 && isShortUp && isLongUp && isOscNeg && isOscUp && !hasAnyPrevCond;
+    cFlags[64] = isShortGtLong && isShortGt50 && isLongGt50 && isShortUp && isLongUp && isOscPos && !isOscUp && !hasAnyPrevCond && !cFlags[60];
+
+    const conds = [];
+    for (let k = 1; k <= 74; k++) {
+      if (cFlags[k]) conds.push(k);
+    }
+    arr[i].subData[sIdx] = {
+      dif: difArr[i],
+      macd: macdArr[i],
+      osc: oscValue,
+      oscType,
+      rsiShort,
+      rsiLong,
+      conds,
+    };
+  }
+}
+
+function computeBbpRsiSeries(arr, slot, sIdx) {
+  if (!arr || !arr.length) return;
+  const len1 = Math.max(1, Number(slot.bbpLen1) || 5);
+  const len2 = Math.max(1, Number(slot.bbpLen2) || 20);
+  const rsiLen1 = Math.max(1, Number(slot.bbpRsiLen) || 5);
+  const rsiLen2 = Math.max(1, Number(slot.bbpRsiLen2) || 20);
+  const rsiNeutral = Number(slot.bbpRsiNeutral) || 50;
+  const lookback = Math.max(1, Number(slot.bbpLookback) || 20);
+
+  const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
+  calcRSI(tmpRsi, rsiLen1, 'r1');
+  calcRSI(tmpRsi, rsiLen2, 'r2');
+
+  const kEma = 2 / (len2 + 1);
+  const kBbpS = 2 / (len1 + 1);
+  const kBbpL = 2 / (len2 + 1);
+  let emaVal = arr[0].close ?? arr[0].price;
+  let bbpSAvg = 0, bbpLAvg = 0;
+  const bbpPctArr = new Array(arr.length);
+  const bullArr = new Array(arr.length);
+  const bearArr = new Array(arr.length);
+
+  for (let i = 0; i < arr.length; i++) {
+    const cur = arr[i];
+    const c = cur.close ?? cur.price;
+    const h = cur.high ?? c;
+    const l = cur.low ?? c;
+    emaVal = i === 0 ? c : (c * kEma + emaVal * (1 - kEma));
+    const bullP = h - emaVal;
+    const bearP = l - emaVal;
+    const bbpDiff = bullP + bearP;
+    bbpSAvg = i === 0 ? bbpDiff : (bbpDiff * kBbpS + bbpSAvg * (1 - kBbpS));
+    bbpLAvg = i === 0 ? bbpDiff : (bbpDiff * kBbpL + bbpLAvg * (1 - kBbpL));
+    const bbpPct = emaVal !== 0 ? (bbpDiff / emaVal) * 100 : 0;
+    bbpPctArr[i] = bbpPct;
+    bullArr[i] = bullP;
+    bearArr[i] = bearP;
+
+    let maxBBP = 0;
+    for (let j = Math.max(0, i - lookback + 1); j <= i; j++) {
+      maxBBP = Math.max(maxBBP, Math.abs(bbpPctArr[j]));
+    }
+    const autoSens = maxBBP !== 0 ? 40 / maxBBP : 1;
+    const bbpAsRsi = 50 + (bbpPct * autoSens);
+    const r1 = tmpRsi[i].r1;
+    const r2 = tmpRsi[i].r2;
+
+    const prevSd = i > 0 ? arr[i - 1].subData[sIdx] : null;
+    const prevBull = i > 0 ? bullArr[i - 1] : bullP;
+    const prevBbpAsRsi = prevSd ? prevSd.bbpAsRsi : bbpAsRsi;
+    const prevR1 = prevSd ? prevSd.rsi1 : r1;
+
+    const plot11 = r1 > 50 && bbpAsRsi > 50;
+    const plot12 = i > 0 && bullP > prevBull && r1 > 50 && bbpAsRsi > prevBbpAsRsi;
+    const plot14 = r1 > r2 && bbpAsRsi > 50;
+    const plot20 = i > 0 && c > emaVal && bbpAsRsi > 50 && bbpAsRsi > prevBbpAsRsi && r1 > rsiNeutral;
+    const plot21 = i > 0 && c < emaVal && bbpAsRsi < 50 && bbpAsRsi < prevBbpAsRsi && r1 < rsiNeutral;
+
+    const cond1 = i > 0 && (
+      ((r1 > prevR1) && (bbpAsRsi > prevBbpAsRsi)) ||
+      (((r1 > 50) || (bbpAsRsi > 50)) && (r1 > prevR1))
+    );
+    const cond2 = !cond1 && i > 0 && (
+      ((r1 > prevR1) && (bbpAsRsi > prevBbpAsRsi)) ||
+      (((r1 < 50) || (bbpAsRsi < 50)) && (r1 < prevR1))
+    );
+
+    arr[i].subData[sIdx] = {
+      rsi1: r1,
+      rsi2: r2,
+      bbpAsRsi,
+      bullPower: bullP,
+      bearPower: bearP,
+      bbpSAvg,
+      bbpLAvg,
+      plot11, plot12, plot14, plot20, plot21,
+      cond1, cond2,
+    };
+  }
+}
+
+function computeTowerSeries(arr, slot, sIdx) {
+  const len = Math.max(1, slot.towerLen || 3);
+  const mode = Number(slot.towerMode) || 1;
+  const maLen = Math.max(1, slot.towerMALen || 5);
+  const trendMALen = Math.max(1, slot.towerTrendMALen || 20);
+
+  for (let i = 0; i < arr.length; i++) {
+    const cur = arr[i];
+    const c = cur.close ?? cur.price;
+    const o = cur.open ?? c;
+    const h = cur.high ?? c;
+    const l = cur.low ?? c;
+
+    let trend = 1;
+    let barTop = Math.max(o, c);
+    let barBot = Math.min(o, c);
+
+    if (i === 0) {
+      trend = c >= o ? 1 : -1;
+      barTop = Math.max(o, c);
+      barBot = Math.min(o, c);
+    } else {
+      const prev = arr[i - 1].subData[sIdx];
+      const prevClose = arr[i - 1].close ?? arr[i - 1].price;
+      const lookback = Math.min(len, i);
+      let refHigh = -Infinity;
+      let refLow = Infinity;
+
+      for (let j = 1; j <= lookback; j++) {
+        const pBar = arr[i - j];
+        const pSub = pBar.subData[sIdx];
+        const pClose = pBar.close ?? pBar.price;
+        if (mode === 1) {
+          refHigh = Math.max(refHigh, pClose);
+          refLow = Math.min(refLow, pClose);
+        } else if (mode === 2) {
+          refHigh = Math.max(refHigh, pBar.high ?? pClose);
+          refLow = Math.min(refLow, pBar.low ?? pClose);
+        } else {
+          refHigh = Math.max(refHigh, pSub.barTop);
+          refLow = Math.min(refLow, pSub.barBot);
+        }
+      }
+
+      if (prev.trend === 1) {
+        trend = c < refLow ? -1 : 1;
+      } else {
+        trend = c > refHigh ? 1 : -1;
+      }
+
+      if (c !== prevClose) {
+        barTop = Math.max(c, prevClose);
+        barBot = Math.min(c, prevClose);
+      } else {
+        barTop = prev.barTop;
+        barBot = prev.barBot;
+      }
+    }
+
+    const tOpen = trend === 1 ? barBot : barTop;
+    const tClose = trend === 1 ? barTop : barBot;
+    const tHigh = barTop;
+    const tLow = barBot;
+    const tMA = calcSMA(arr, i, maLen, 'close');
+    const tTrendMA = calcSMA(arr, i, trendMALen, 'close');
+
+    let stateCode = 0;
+    let isPullback = false;
+    let isRebound = false;
+    let isBuySignal = false;
+    let isSellSignal = false;
+    let isBestBuy = false;
+    let isBestTakeProfit = false;
+    let isBestClearSell = false;
+    let isBestTakeProfitFirst = false;
+    let isBestClearSellFirst = false;
+    let flipRed = false;
+    let flipGreen = false;
+
+    if (i > 0) {
+      const prev = arr[i - 1].subData[sIdx];
+      flipRed = trend === 1 && prev.trend === -1;
+      flipGreen = trend === -1 && prev.trend === 1;
+
+      const maNow = tMA ?? c;
+      const maPrev = prev.tMA ?? (arr[i - 1].close ?? arr[i - 1].price);
+      const trNow = tTrendMA ?? c;
+      const trPrev = prev.tTrendMA ?? (arr[i - 1].close ?? arr[i - 1].price);
+
+      const condPullback1 = (c < maNow) && (maNow > trNow) && (maNow < maPrev);
+      const condPullback2 = (trend === -1) && (c <= maNow) && (trNow > trPrev);
+      isPullback = condPullback1 || condPullback2;
+
+      const condRebound1 = (trend === 1) && (c >= maNow) && (trNow < trPrev);
+      const condRebound2 = (c >= maNow) && (maNow < trNow) && (maNow > maPrev) && (trNow > trPrev);
+      const condRebound3 = (c >= maNow) && (c >= trNow) && (maNow < trNow) && (maNow > maPrev) && (trNow < trPrev);
+      isRebound = !isPullback && (condRebound1 || condRebound2 || condRebound3);
+
+      const condBuy1 = (c > maNow) && (c > trNow) && (maNow > maPrev) && (trNow > trPrev);
+      const condBuy2 = (c >= maNow) && (maNow > trNow) && (trNow > trPrev);
+      isBuySignal = !isPullback && !isRebound && (condBuy1 || condBuy2);
+
+      isSellSignal = !isPullback && !isRebound && (c < maNow) && (c < trNow) && (maNow < maPrev);
+
+      if (isPullback) stateCode = 3;
+      else if (isRebound) stateCode = 4;
+      else if (isBuySignal) stateCode = 1;
+      else if (isSellSignal) stateCode = 2;
+      else if (maNow > trNow) {
+        stateCode = c >= maNow ? 5 : (c >= trNow ? 6 : 7);
+      } else {
+        stateCode = c >= maNow ? 8 : 9;
+      }
+
+      isBestBuy = (trend === 1) && (tHigh > prev.tHigh) && (tHigh > maNow) && (tHigh > trNow);
+      isBestTakeProfit = (trend === -1) && (c < maNow) && (maNow < maPrev);
+      isBestTakeProfitFirst = isBestTakeProfit && !prev.isBestTakeProfit;
+      isBestClearSell = (stateCode === 2) && (trend === -1) && (trNow < trPrev);
+      isBestClearSellFirst = isBestClearSell && !prev.isBestClearSell;
+    }
+
+    arr[i].subData[sIdx] = {
+      trend, barTop, barBot, tOpen, tHigh, tLow, tClose,
+      tMA, tTrendMA, stateCode,
+      flipRed, flipGreen,
+      isBestBuy, isBestTakeProfit, isBestTakeProfitFirst,
+      isBestClearSell, isBestClearSellFirst,
+    };
+  }
+}
+
+function calcSMA(arr, idx, period, key) {
+  if (idx < period - 1) return null;
+  let sum = 0;
+  for (let j = 0; j < period; j++) sum += arr[idx - j][key];
+  return sum / period;
+}
+
+function calcRSI(arr, period, targetKey) {
+  let avgGain = 0;
+  let avgLoss = 0;
+  arr[0][targetKey] = 50;
+  for (let i = 1; i < arr.length; i++) {
+    const diff = arr[i].close - arr[i - 1].close;
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? -diff : 0;
+    if (i <= period) {
+      avgGain += gain / period;
+      avgLoss += loss / period;
+      if (i === period) {
+        const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+        arr[i][targetKey] = 100 - 100 / (1 + rs);
+      } else {
+        arr[i][targetKey] = 50;
+      }
+    } else {
+      avgGain = (avgGain * (period - 1) + gain) / period;
+      avgLoss = (avgLoss * (period - 1) + loss) / period;
+      const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      arr[i][targetKey] = 100 - 100 / (1 + rs);
+    }
+  }
+}

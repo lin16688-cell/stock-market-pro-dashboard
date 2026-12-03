@@ -1,0 +1,2692 @@
+/* Module: 07-chart-engine.js — Header/side panels, main Canvas chart engine, side cards, right intraday & tick tape */
+
+/**
+ * ============================================================================
+ * 4. 更新頂部個股摘要列與右側籌碼/三率 DOM 卡片
+ * ============================================================================
+ */
+function updateHeaderAndSidePanels() {
+  const cfg = state.stockMeta || { code: state.currentStockId, name: state.currentStockId, sector: '-', enName: '-', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+  const lastBar = state.klineData[state.klineData.length - 1];
+  const q = state.liveQuote;
+
+  const curPrice = q ? q.price : (lastBar ? lastBar.close : null);
+  const curPrevClose = q ? q.prevClose : (lastBar ? lastBar.prevClose : null);
+  const curOpen = q ? q.open : (lastBar ? lastBar.open : null);
+  const curHigh = q ? q.high : (lastBar ? lastBar.high : null);
+  const curLow = q ? q.low : (lastBar ? lastBar.low : null);
+  const curVol = q ? q.volume : (lastBar ? lastBar.volume : null);
+
+  document.getElementById('stockSectorBadge').textContent = cfg.sector || '-';
+  const enEl = document.getElementById('stockEnName');
+  if (enEl) {
+    const rawEn = String(cfg.enName || '').trim();
+    const codeStr = String(cfg.code || state.currentStockId || '').trim();
+    const nameStr = String(cfg.name || '').trim();
+    const cleanedEn = rawEn
+      .replace(new RegExp(`^${codeStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*·\\s*`, 'i'), '')
+      .replace(/\s*\(FinMind.*\)$/i, '')
+      .trim();
+    const isRedundantEn = !cleanedEn || cleanedEn === '-' || cleanedEn === codeStr || cleanedEn === nameStr || cleanedEn === `${codeStr} · ${nameStr}`;
+    if (isRedundantEn) {
+      enEl.textContent = '';
+      enEl.classList.add('hidden');
+    } else {
+      enEl.textContent = cleanedEn;
+      enEl.classList.remove('hidden');
+    }
+  }
+  updateDataSourceBadge();
+
+  const hdrPrice = document.getElementById('hdrPrice');
+  const hdrLimitBadge = document.getElementById('hdrLimitBadge');
+  const hdrChange = document.getElementById('hdrChange');
+  const hdrChangePct = document.getElementById('hdrChangePct');
+  const codeU = String(state.currentStockId || '').toUpperCase();
+  const isIdx = (cfg.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
+  const isGlobal = !isIdx && ((cfg.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[state.currentStockId] || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
+  const isFut = !isIdx && !isGlobal && ((cfg.sector || '').includes('期貨') || state.currentStockId.includes('*') || codeU.startsWith('FITX'));
+  const dec = isGlobal ? getPriceDecimals(state.currentStockId, curPrice ?? curPrevClose) : 1;
+  const curMarketHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
+  const curLimitSt = getTwLimitState(curPrice, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
+
+  if (curPrice !== null && curPrevClose) {
+    const change = curPrice - curPrevClose;
+    const changePct = (change / curPrevClose) * 100;
+    const isUp = change > 0;
+    const isDown = change < 0;
+    const colorClass = isUp ? 'text-terminal-up' : (isDown ? 'text-terminal-down' : 'text-slate-200');
+    const arrow = isUp ? '▲' : (isDown ? '▼' : '▬');
+
+    hdrPrice.textContent = fmtNum(curPrice, dec);
+    const priceLampCls = curLimitSt === 'up' ? 'limit-lamp-up' : (curLimitSt === 'down' ? 'limit-lamp-down' : colorClass);
+    hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight transition-colors ${priceLampCls}`;
+    if (hdrLimitBadge) {
+      if (curLimitSt === 'up') {
+        hdrLimitBadge.innerHTML = '<span>●</span><span>漲停</span>';
+        hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-up';
+      } else if (curLimitSt === 'down') {
+        hdrLimitBadge.innerHTML = '<span>●</span><span>跌停</span>';
+        hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-down';
+      } else {
+        hdrLimitBadge.innerHTML = '';
+        hdrLimitBadge.className = 'hidden';
+      }
+    }
+    hdrChange.textContent = `${arrow} ${change > 0 ? '+' : ''}${fmtNum(change, dec)}`;
+    hdrChange.className = `flex items-center gap-0.5 ${colorClass}`;
+    hdrChangePct.textContent = `(${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%)`;
+    hdrChangePct.className = colorClass;
+  } else {
+    hdrPrice.textContent = '-';
+    hdrPrice.className = 'font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-slate-200';
+    if (hdrLimitBadge) { hdrLimitBadge.innerHTML = ''; hdrLimitBadge.className = 'hidden'; }
+    hdrChange.textContent = '-';
+    hdrChangePct.textContent = '(-)';
+  }
+
+  const getPriceColor = (val) => {
+    const lim = getTwLimitState(val, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
+    if (lim === 'up') return 'limit-lamp-pill-up';
+    if (lim === 'down') return 'limit-lamp-pill-down';
+    return (val !== null && curPrevClose)
+      ? (val > curPrevClose ? 'text-terminal-up' : (val < curPrevClose ? 'text-terminal-down' : 'text-slate-200'))
+      : 'text-slate-200';
+  };
+  const elOpen = document.getElementById('hdrOpen');
+  elOpen.textContent = fmtNum(curOpen, dec);
+  elOpen.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curOpen)}`;
+
+  const elHigh = document.getElementById('hdrHigh');
+  elHigh.textContent = fmtNum(curHigh, dec);
+  elHigh.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curHigh)}`;
+
+  const elLow = document.getElementById('hdrLow');
+  elLow.textContent = fmtNum(curLow, dec);
+  elLow.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curLow)}`;
+
+  const elClose = document.getElementById('hdrClose');
+  if (elClose) {
+    elClose.textContent = curPrice !== null ? fmtNum(curPrice, dec) : '-';
+    elClose.className = `hm-val font-mono font-semibold mt-0.5 ${getPriceColor(curPrice)}`;
+  }
+
+  const elMetricChg = document.getElementById('hdrMetricChange');
+  if (elMetricChg) {
+    if (curPrice !== null && curPrevClose) {
+      const chg = curPrice - curPrevClose;
+      const chgPct = (chg / curPrevClose) * 100;
+      const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '');
+      const chgCls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200');
+      elMetricChg.textContent = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
+      elMetricChg.className = `hm-val font-mono font-semibold mt-0.5 ${chgCls}`;
+      elMetricChg.title = `${chg > 0 ? '+' : ''}${fmtNum(chg, dec)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)`;
+    } else {
+      elMetricChg.textContent = '-';
+      elMetricChg.className = 'hm-val font-mono font-semibold mt-0.5 text-slate-200';
+      elMetricChg.title = '';
+    }
+  }
+
+  document.getElementById('hdrPrevClose').textContent = fmtNum(curPrevClose, dec);
+  const volLabelEl = document.getElementById('hdrVolumeLabel');
+  const volWrap = document.getElementById('hdrMetricVolWrap');
+  const amtWrap = document.getElementById('hdrMetricAmtWrap');
+  const peWrap = document.getElementById('hdrMetricPEWrap');
+  const yieldWrap = document.getElementById('hdrMetricYieldWrap');
+  const peText = cfg.pe && cfg.pe !== '-' ? cfg.pe : '-';
+  const yieldText = cfg.yieldRate && cfg.yieldRate !== '-' ? cfg.yieldRate : '-';
+
+  if (volWrap) volWrap.classList.remove('hidden');
+  if (amtWrap) amtWrap.classList.remove('hidden');
+  if (peWrap) peWrap.classList.remove('hidden');
+  if (yieldWrap) yieldWrap.classList.remove('hidden');
+
+  if (isIdx) {
+    // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
+    const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
+    if (volLabelEl) {
+      volLabelEl.textContent = '成交量';
+      volLabelEl.title = '成交量';
+    }
+    document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
+    document.getElementById('hdrAmount').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
+  } else if (isGlobal || isFut) {
+    if (volLabelEl) {
+      volLabelEl.textContent = '成交量';
+      volLabelEl.title = isFut ? '成交量 (口)' : '成交量';
+    }
+    document.getElementById('hdrVolume').textContent = curVol ? fmtNum(curVol) : '-';
+    document.getElementById('hdrAmount').textContent = '-';
+  } else {
+    if (volLabelEl) {
+      volLabelEl.textContent = '成交量';
+      volLabelEl.title = '成交量 (張)';
+    }
+    document.getElementById('hdrVolume').textContent = fmtNum(curVol);
+    const estAmt = (q || !lastBar?.amount)
+      ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
+      : lastBar.amount / 100000000;
+    document.getElementById('hdrAmount').textContent = estAmt !== null ? `${fmtNum(estAmt, 1)}億` : '-';
+  }
+  document.getElementById('hdrPE').textContent = peText;
+  document.getElementById('hdrYield').textContent = yieldText;
+  if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
+  if (state.instCardMode !== 'institutional') {
+    renderRightIntradayChart();
+    renderRightTickTape();
+  }
+
+  // --- 渲染三大法人並列摘要卡片 ---
+  const recent20Inst = state.inst40Data.slice(-20);
+  const cumBadge = document.getElementById('instCumTotalBadge');
+  const hideCumBadge = state.instCardMode !== 'institutional';
+  if (recent20Inst.length) {
+    const latestInst = recent20Inst[recent20Inst.length - 1];
+    const cum20Total = recent20Inst.reduce((acc, d) => acc + d.total, 0);
+
+    cumBadge.textContent = `20日合計: ${fmtSigned(cum20Total)}`;
+    cumBadge.className = `${hideCumBadge ? 'hidden ' : ''}text-[11px] font-mono px-2 py-0.5 rounded font-semibold shrink-0 ${cum20Total >= 0 ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}`;
+
+    const calcStreak = (key) => {
+      let count = 0;
+      const sign = latestInst[key] >= 0 ? 1 : -1;
+      for (let i = recent20Inst.length - 1; i >= 0; i--) {
+        if ((recent20Inst[i][key] >= 0 ? 1 : -1) === sign) count++;
+        else break;
+      }
+      return sign > 0 ? `連${count}買` : `連${count}賣`;
+    };
+
+    const instMeta = [
+      { key: 'foreign', label: '外資買賣', val: latestInst.foreign, streak: calcStreak('foreign'), dot: '#ef4444' },
+      { key: 'trust',   label: '投信買賣', val: latestInst.trust,   streak: calcStreak('trust'),   dot: '#f59e0b' },
+      { key: 'dealer',  label: '自營商買賣', val: latestInst.dealer, streak: calcStreak('dealer'), dot: '#38bdf8' },
+    ];
+
+    document.getElementById('institutionalCards').innerHTML = instMeta.map(item => {
+      const up = item.val >= 0;
+      return `
+        <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2">
+          <div class="text-[11px] text-terminal-muted flex items-center justify-between">
+            <span class="flex items-center gap-1"><i class="w-1.5 h-1.5 rounded-full" style="background:${item.dot}"></i>${item.label}</span>
+          </div>
+          <div class="font-mono font-bold text-sm mt-1 ${up ? 'text-terminal-up' : 'text-terminal-down'}">
+            ${fmtSigned(item.val)}
+          </div>
+          <div class="mt-1 inline-block text-[10px] px-1.5 py-0.2 rounded ${up ? 'bg-terminal-upBg text-terminal-up' : 'bg-terminal-downBg text-terminal-down'}">
+            ${item.streak}
+          </div>
+        </div>
+      `;
+    }).join('');
+  } else {
+    cumBadge.textContent = '無資料';
+    cumBadge.className = `${hideCumBadge ? 'hidden ' : ''}text-[11px] font-mono px-2 py-0.5 rounded font-semibold shrink-0 bg-slate-800 text-slate-400`;
+    document.getElementById('institutionalCards').innerHTML = '<div class="col-span-3 text-xs text-terminal-muted py-2">尚無三大法人資料</div>';
+  }
+
+  // --- 渲染信用交易 (融資 / 融券) 卡片 ---
+  const marginUsage = cfg.marginLimit > 0 ? ((cfg.marginBalance / cfg.marginLimit) * 100).toFixed(2) : '0.0';
+  const shortRatio = cfg.marginBalance > 0 ? ((cfg.shortBalance / cfg.marginBalance) * 100).toFixed(2) : '0.00';
+  document.getElementById('marginRatioBadge').textContent = `券資比 ${shortRatio}%`;
+
+  document.getElementById('marginCards').innerHTML = `
+    <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+      <div class="flex items-center justify-between text-[11px] text-terminal-muted">
+        <span>融資 (張)</span>
+        <span class="font-mono font-semibold ${cfg.marginChange >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(cfg.marginChange)}</span>
+      </div>
+      <div class="font-mono font-bold text-base text-white mt-0.5">${fmtNum(cfg.marginBalance)}</div>
+      <div class="mt-1.5">
+        <div class="flex justify-between text-[10px] text-terminal-muted mb-0.5">
+          <span>使用率</span>
+          <span class="font-mono text-amber-400">${marginUsage}%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full bg-amber-400 rounded-full" style="width: ${Math.min(100, marginUsage)}%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2.5">
+      <div class="flex items-center justify-between text-[11px] text-terminal-muted">
+        <span>融券 (張)</span>
+        <span class="font-mono font-semibold ${cfg.shortChange >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(cfg.shortChange)}</span>
+      </div>
+      <div class="font-mono font-bold text-base text-white mt-0.5">${fmtNum(cfg.shortBalance)}</div>
+      <div class="mt-1.5">
+        <div class="flex justify-between text-[10px] text-terminal-muted mb-0.5">
+          <span>券資比佔比</span>
+          <span class="font-mono text-sky-400">${shortRatio}%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full bg-sky-400 rounded-full" style="width: ${Math.min(100, shortRatio * 4)}%"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // --- 渲染獲利能力三率卡片 ---
+  const qLen = cfg.quarters ? cfg.quarters.length : 0;
+  document.getElementById('profitLatestQuarter').textContent = qLen ? `最新: ${cfg.quarters[qLen - 1]}` : '最新: -';
+  if (qLen >= 1) {
+    const idxLast = qLen - 1;
+    const diffOf = (arr) => (qLen >= 2 ? arr[idxLast] - arr[idxLast - 1] : 0);
+    const rateItems = [
+      { name: '毛利率', val: cfg.grossMargin[idxLast], diff: diffOf(cfg.grossMargin), color: 'text-rose-400', border: 'border-rose-500/30' },
+      { name: '營業利益率', val: cfg.opMargin[idxLast], diff: diffOf(cfg.opMargin), color: 'text-amber-400', border: 'border-amber-500/30' },
+      { name: '稅後淨利率', val: cfg.netMargin[idxLast], diff: diffOf(cfg.netMargin), color: 'text-emerald-400', border: 'border-emerald-500/30' }
+    ];
+
+    document.getElementById('marginRateCards').innerHTML = rateItems.map(r => {
+      const qoqUp = r.diff >= 0;
+      return `
+        <div class="bg-terminal-bg/85 border ${r.border} rounded-lg p-2">
+          <div class="text-[11px] text-terminal-muted">${r.name}</div>
+          <div class="font-mono font-bold text-sm sm:text-base ${r.color} mt-0.5">${r.val.toFixed(1)}%</div>
+          <div class="text-[10px] font-mono mt-0.5 ${qoqUp ? 'text-terminal-up' : 'text-terminal-down'}">
+            季增 ${qoqUp ? '+' : ''}${r.diff.toFixed(2)}%
+          </div>
+        </div>
+      `;
+    }).join('');
+  } else {
+    document.getElementById('marginRateCards').innerHTML = '<div class="col-span-3 text-xs text-terminal-muted py-2">尚無季報三率資料</div>';
+  }
+}
+
+/**
+ * ============================================================================
+ * 5. 左側主圖 + 成交量 + MACD + RSI 同步 Canvas 繪製引擎
+ * ============================================================================
+ */
+function initCanvas(canvas, boxEl = canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = boxEl.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return { ctx, W: rect.width, H: rect.height };
+}
+
+function renderMainFinancialChart() {
+  state.flagshipLevelTagRects = [];
+  const canvas = document.getElementById('financialCanvas');
+  const container = document.getElementById('chartContainer');
+  const surface = initCanvas(canvas, container);
+  if (!surface) return;
+  const { ctx, W, H } = surface;
+
+  ctx.fillStyle = '#131722';
+  ctx.fillRect(0, 0, W, H);
+
+  let data = [];
+  if (state.chartMode === 'kline') {
+    const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+    data = state.klineData.slice(startIdx, state.viewEndIndex);
+  } else {
+    data = state.intradayData;
+  }
+  if (!data.length) {
+    const boxEl = document.getElementById('xqDateWeekdayBox');
+    const readEl = document.getElementById('xqBarReadout');
+    const legEl = document.getElementById('mainLegend');
+    if (boxEl) boxEl.textContent = '--/--/--(-)';
+    if (readEl) readEl.innerHTML = '<span class="text-terminal-muted">尚無圖表數值</span>';
+    if (legEl) { legEl.classList.add('hidden'); legEl.innerHTML = ''; }
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '13px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    const msg = state.chartMode === 'intraday'
+      ? '尚未收到盤中即時分時明細（請執行本機 bridge/start_xq_bridge.bat 並開啟 XQ 全球贏家，或於盤中連線）'
+      : '尚無日K線資料（請先執行 python scripts/fetch_twse_data.py 或透過 HTTP 伺服器開啟）';
+    ctx.fillText(msg, W / 2, H / 2);
+    return;
+  }
+
+  // 若十字游標已固定，依定錨的日期/時間重新對應當前縮放與時間軸範圍的相對索引
+  if (state.crosshairEnabled && state.crosshairLocked && state.crosshairAnchor) {
+    const anc = state.crosshairAnchor;
+    if (state.chartMode === 'kline' && anc.mode === 'kline') {
+      const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
+      let fullIdx = anc.date ? state.klineData.findIndex(d => d.date === anc.date) : -1;
+      if (fullIdx < 0 && anc.fullIdx !== undefined) fullIdx = anc.fullIdx;
+      const relIdx = fullIdx - startIdx;
+      if (relIdx >= 0 && relIdx < data.length) {
+        state.hoverIndex = relIdx;
+      } else {
+        state.hoverIndex = null;
+        const tt = document.getElementById('crosshairTooltip');
+        if (tt) tt.classList.add('hidden');
+      }
+    } else if (state.chartMode === 'intraday' && anc.mode === 'intraday') {
+      let idx = anc.time ? data.findIndex(d => d.time === anc.time) : -1;
+      if (idx < 0 && anc.idx !== undefined) idx = anc.idx;
+      if (idx >= 0 && idx < data.length) {
+        state.hoverIndex = idx;
+      } else {
+        state.hoverIndex = null;
+        const tt = document.getElementById('crosshairTooltip');
+        if (tt) tt.classList.add('hidden');
+      }
+    }
+  }
+
+  // X 軸嚴格對齊配置
+  const padLeft = 12;
+  const padRight = Math.round((W < 640 ? 54 : 68) * Math.max(1, getCardFontScale('leftChartSection')));
+  const plotW = W - padLeft - padRight;
+  const bottomAxisH = 22;
+  const usableH = H - bottomAxisH;
+
+  const gap = 4;
+  const mainTop = 8;
+  const rawRatios = state.layoutRatios.chartHeights || [0.50, 0.16, 0.17, 0.17];
+  const enabledIndices = state.subSlots.map((s, i) => (s.enabled !== false ? i : -1)).filter(i => i >= 0);
+  const activeWeights = [rawRatios[0], ...enabledIndices.map(i => rawRatios[i + 1] || 0.16)];
+  const rSum = activeWeights.reduce((a, b) => a + b, 0) || 1;
+  const totalPlotH = Math.max(80, usableH - mainTop - gap * enabledIndices.length - 2);
+  const mainH = enabledIndices.length
+    ? Math.max(24, Math.floor(totalPlotH * (activeWeights[0] / rSum)))
+    : Math.max(40, usableH - mainTop - 2);
+
+  const subSlots = [null, null, null];
+  const splitYs = [];
+  const splitList = [];
+  const sectionRatioIndices = [0, ...enabledIndices.map(i => i + 1)];
+  let curTop = mainTop + mainH + gap;
+  let cumW = 0;
+  enabledIndices.forEach((slotIdx, pos) => {
+    const sy = curTop - gap / 2;
+    splitYs.push(sy);
+    splitList.push({
+      y: sy,
+      topRatioIdx: sectionRatioIndices[pos],
+      botRatioIdx: sectionRatioIndices[pos + 1],
+      cumWeightBefore: cumW,
+    });
+    cumW += activeWeights[pos];
+    const isLast = pos === enabledIndices.length - 1;
+    const h = isLast
+      ? Math.max(16, usableH - curTop - 2)
+      : Math.max(16, Math.floor(totalPlotH * (activeWeights[pos + 1] / rSum)));
+    subSlots[slotIdx] = { top: curTop, h };
+    curTop += h + gap;
+  });
+  state.chartSplitYs = splitYs;
+  state.chartSplitMeta = { top: mainTop, totalH: totalPlotH, rSum, splits: splitList };
+
+  const stepX = plotW / data.length;
+  const getX = (i) => padLeft + (i + 0.5) * stepX;
+
+  // 繪製主圖與已啟用副圖外框
+  ctx.strokeStyle = '#232936';
+  ctx.lineWidth = 1;
+  [
+    { top: mainTop, h: mainH },
+    ...subSlots.filter(Boolean)
+  ].forEach(sec => ctx.strokeRect(padLeft, sec.top, plotW, sec.h));
+
+  // 拖曳或懸停圖框交界處時繪製高亮輔助線
+  const activeLine = state.activeChartSplitter ?? state.hoverChartSplitter;
+  if (activeLine !== null && state.chartSplitYs[activeLine] !== undefined) {
+    const sy = state.chartSplitYs[activeLine];
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, sy);
+    ctx.lineTo(padLeft + plotW, sy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 垂直時間網格與 X 軸日期標籤
+  const tickCount = W < 640 ? 4 : 7;
+  ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
+  ctx.fillStyle = '#787b86';
+  ctx.textAlign = 'center';
+
+  for (let t = 0; t < tickCount; t++) {
+    const idx = Math.min(data.length - 1, Math.floor((t / (tickCount - 1)) * (data.length - 1)));
+    const x = getX(idx);
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(35, 41, 54, 0.65)';
+    ctx.moveTo(x, mainTop);
+    ctx.lineTo(x, usableH);
+    ctx.stroke();
+
+    const labelText = state.chartMode === 'kline' ? data[idx].shortDate : data[idx].time;
+    ctx.fillText(labelText, x, H - 7);
+  }
+
+  // -------------------- 區塊 1: 主圖 --------------------
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, mainTop, W, mainH);
+  ctx.clip();
+  let getMainY;
+  if (state.chartMode === 'kline') {
+    const fCfg = state.flagshipCfg;
+    const fActive = Boolean(fCfg?.enableSystem);
+    let minP = Infinity, maxP = -Infinity;
+    data.forEach(d => {
+      minP = Math.min(minP, d.low);
+      maxP = Math.max(maxP, d.high);
+      d.maValues.forEach(mv => {
+        if (mv !== null) {
+          minP = Math.min(minP, mv);
+          maxP = Math.max(maxP, mv);
+        }
+      });
+      if (fActive && d.flagship) {
+        const fl = d.flagship;
+        if (fCfg.enableST && fl.stValue) { minP = Math.min(minP, fl.stValue); maxP = Math.max(maxP, fl.stValue); }
+        if (fCfg.enableATR_TS && fl.atrTrail) { minP = Math.min(minP, fl.atrTrail); maxP = Math.max(maxP, fl.atrTrail); }
+        if (fCfg.enableRiverModule && (fCfg.showRiverLines || fCfg.showRiverFill)) {
+          minP = Math.min(minP, fl.sLower, fl.lLower);
+          maxP = Math.max(maxP, fl.sUpper, fl.lUpper);
+        }
+        if (fCfg.enableUSMA) {
+          minP = Math.min(minP, fl.usShort, fl.usMed, fl.usLong);
+          maxP = Math.max(maxP, fl.usShort, fl.usMed, fl.usLong);
+        }
+        if (fCfg.enableKDJSwing) {
+          const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+          const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+          if (fCfg.showTargetLine && fl.targetResistPrice > 0) {
+            minP = Math.min(minP, fl.targetResistPrice);
+            maxP = Math.max(maxP, fl.targetResistPrice);
+          }
+          if (showHighLine && fl.kHighPrice > 0) {
+            minP = Math.min(minP, fl.kHighPrice);
+            maxP = Math.max(maxP, fl.kHighPrice);
+          }
+          if (showLowLine && fl.kLowPrice > 0) {
+            minP = Math.min(minP, fl.kLowPrice);
+            maxP = Math.max(maxP, fl.kLowPrice);
+          }
+        }
+      }
+    });
+    const padP = (maxP - minP) * 0.06 || 1;
+    minP -= padP;
+    maxP += padP;
+    getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
+
+    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+
+    // 繪製主圖旗艦整合系統 (Layers 1 ~ 4，確保 Layer 5 K棒永遠置頂不被遮擋)
+    if (fActive) {
+      const hexToRgba = (hex, a) => {
+        const h = String(hex || '#38bdf8').replace('#', '');
+        const r = parseInt(h.slice(0, 2), 16) || 0;
+        const g = parseInt(h.slice(2, 4), 16) || 0;
+        const b = parseInt(h.slice(4, 6), 16) || 0;
+        return `rgba(${r},${g},${b},${a})`;
+      };
+      const barW = Math.max(1.5, Math.min(12, stepX * 0.68));
+      const displayLimit = Math.max(0, Number(fCfg.displayDays) || 0);
+      const riverStartIdx = displayLimit > 0 ? Math.max(0, data.length - displayLimit) : 0;
+
+      // --- Layer 1: 共振背景柱 (Plot71~76) + 雙河流 7 大趨勢區塊 (Plot81~88) ---
+      if (fCfg.enableRiverModule && Number(fCfg.riverResoMode) > 0) {
+        const rm = Number(fCfg.riverResoMode);
+        const resoColors = {
+          d: fCfg.colResoDay, w: fCfg.colResoWeek, m: fCfg.colResoMonth,
+          dw: fCfg.colResoDW, dwm: fCfg.colResoDWM, none: fCfg.colResoNone
+        };
+        const showReso = (t) => {
+          if (rm === 1) return true;
+          if (rm === 2) return t === 'd' || t === 'dw' || t === 'dwm';
+          if (rm === 3) return t === 'w' || t === 'dw' || t === 'dwm';
+          if (rm === 4) return t === 'm' || t === 'dwm';
+          if (rm === 5) return t === 'dw' || t === 'dwm';
+          if (rm === 6) return t === 'dwm';
+          return false;
+        };
+        data.forEach((d, i) => {
+          if (i < riverStartIdx || !d.flagship) return;
+          const t = d.flagship.resoType;
+          if (!showReso(t)) return;
+          ctx.fillStyle = hexToRgba(resoColors[t] || fCfg.colResoNone, 0.16);
+          const x = getX(i) - Math.max(1, stepX * 0.45);
+          const w = Math.max(2, stepX * 0.9);
+          if (Number(fCfg.resoBarHeightMode) === 1) {
+            const yTop = getMainY(d.high);
+            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+          } else {
+            const yOrb = mainTop + mainH - 18;
+            ctx.fillRect(x, yOrb, w, 16);
+          }
+        });
+      }
+
+      if (fCfg.enableTrendBlock) {
+        const tCols = [null, fCfg.colTrend1, fCfg.colTrend2, fCfg.colTrend3, fCfg.colTrend4, fCfg.colTrend5, fCfg.colTrend6, fCfg.colTrend7];
+        const tbMode = Number(fCfg.trendBlockMode) || 1;
+        const offPct = (Number(fCfg.trendOffsetPct) || 2.2) / 100;
+        data.forEach((d, i) => {
+          const fl = d.flagship;
+          if (!fl || !fl.trendCode) return;
+          ctx.fillStyle = hexToRgba(tCols[fl.trendCode] || '#94a3b8', tbMode === 5 ? 0.22 : 0.78);
+          const x = getX(i) - Math.max(1, stepX * 0.36);
+          const w = Math.max(2, stepX * 0.72);
+          if (tbMode === 5) {
+            const yTop = getMainY(d.high);
+            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+          } else {
+            let anchorVal = d.low * (1 - offPct);
+            if (tbMode === 2) anchorVal = minP + (maxP - minP) * 0.05;
+            else if (tbMode === 3) anchorVal = fl.mid1 >= fl.mid2 ? fl.lLower * (1 - offPct * 0.4) : fl.lUpper * (1 + offPct * 0.4);
+            else if (tbMode === 4) anchorVal = fl.atrTrail;
+            const y = Math.min(mainTop + mainH - 7, Math.max(mainTop + 3, getMainY(anchorVal)));
+            ctx.fillRect(x, y, w, 5);
+          }
+        });
+      }
+
+      // --- Layer 2: 雙均線河流圖 Fill 色帶 (壓在 K 棒底層，支援自訂透度) ---
+      if (fCfg.enableRiverModule && fCfg.showRiverFill && data.length > riverStartIdx + 1) {
+        const rMode = Number(fCfg.riverMode) || 1;
+        const riverAlpha = Math.max(0.05, Math.min(0.95, Number(fCfg.riverFillAlpha ?? 0.24)));
+        const drawBandSeg = (i0, i1, getTop, getBot, fillCol) => {
+          ctx.fillStyle = hexToRgba(fillCol, riverAlpha);
+          ctx.beginPath();
+          ctx.moveTo(getX(i0), getMainY(getTop(data[i0].flagship)));
+          ctx.lineTo(getX(i1), getMainY(getTop(data[i1].flagship)));
+          ctx.lineTo(getX(i1), getMainY(getBot(data[i1].flagship)));
+          ctx.lineTo(getX(i0), getMainY(getBot(data[i0].flagship)));
+          ctx.closePath();
+          ctx.fill();
+        };
+        for (let i = riverStartIdx + 1; i < data.length; i++) {
+          const f0 = data[i - 1].flagship, f1 = data[i].flagship;
+          if (!f0 || !f1) continue;
+          if (rMode === 1 || rMode === 3) {
+            drawBandSeg(i - 1, i, f => f.sUpper, f => f.sLower, f1.isBullReso ? fCfg.colFillShortBull : fCfg.colFillShortBear);
+            drawBandSeg(i - 1, i, f => f.lUpper, f => f.lLower, f1.mid1 >= f1.mid2 ? fCfg.colFillLongBull : fCfg.colFillLongBear);
+          }
+          if (rMode === 2 || rMode === 3) {
+            drawBandSeg(i - 1, i, f => Math.max(f.mid1, f.mid2), f => Math.min(f.mid1, f.mid2), f1.mid1 >= f1.mid2 ? fCfg.colFillLongBull : fCfg.colFillLongBear);
+          }
+        }
+      }
+
+      // --- Layer 3: 指標軌道線、昨收步進線、US均線、ATR軌道、訊號標記 ---
+      const drawFlagshipSegLine = (getter, colorFn, width = 1.4, dash = []) => {
+        ctx.save();
+        ctx.setLineDash(dash);
+        ctx.lineWidth = width;
+        for (let i = 1; i < data.length; i++) {
+          const v0 = getter(data[i - 1], i - 1), v1 = getter(data[i], i);
+          if (v0 === null || v0 === undefined || v1 === null || v1 === undefined) continue;
+          ctx.strokeStyle = typeof colorFn === 'function' ? colorFn(data[i], i) : colorFn;
+          ctx.beginPath();
+          ctx.moveTo(getX(i - 1), getMainY(v0));
+          ctx.lineTo(getX(i), getMainY(v1));
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
+      if (fCfg.enableST) {
+        drawFlagshipSegLine(d => d.flagship?.stValue, d => (d.flagship?.stTrend === 1 ? fCfg.colSTUp : fCfg.colSTDn), 1.7);
+        if (fCfg.stShowSignals) {
+          data.forEach((d, i) => {
+            const fl = d.flagship;
+            if (!fl) return;
+            if (fl.stSigUp) {
+              ctx.fillStyle = fCfg.colSTSigUp;
+              ctx.beginPath();
+              ctx.arc(getX(i), getMainY(fl.stValue), 3.8, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (fl.stSigDn) {
+              ctx.fillStyle = fCfg.colSTSigDn;
+              ctx.beginPath();
+              ctx.arc(getX(i), getMainY(fl.stValue), 3.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          });
+        }
+      }
+
+      if (fCfg.enableStepLines && String(state.klineTimeframe || '').endsWith('m')) {
+        const lastDay = data[data.length - 1]?.flagship?.curDay;
+        const stepFilter = (d) => d.flagship && (fCfg.showHistoryStep || d.flagship.curDay === lastDay);
+        drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose : null, fCfg.colStepPreClose, 1.1, [4, 4]);
+        [fCfg.d2, fCfg.d3, fCfg.d5, fCfg.d7].forEach(r => {
+          drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose * r : null, hexToRgba(fCfg.colStepUp, 0.65), 1, [2, 3]);
+        });
+        [fCfg.dm2, fCfg.dm3, fCfg.dm5, fCfg.dm7].forEach(r => {
+          drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose * r : null, hexToRgba(fCfg.colStepDn, 0.65), 1, [2, 3]);
+        });
+      }
+
+      if (fCfg.enableUSMA) {
+        drawFlagshipSegLine(d => d.flagship?.usShort, fCfg.colUSShort, 1.25);
+        drawFlagshipSegLine(d => d.flagship?.usMed, fCfg.colUSMed, 1.35);
+        drawFlagshipSegLine(d => d.flagship?.usLong, fCfg.colUSLong, 1.45);
+      }
+
+      if (fCfg.enableRiverModule && fCfg.showRiverLines) {
+        drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sUpper : null, fCfg.colRiverSUpper, 1.15);
+        drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sLower : null, fCfg.colRiverSLower, 1.15);
+        drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lUpper : null, fCfg.colRiverLUpper, 1.25);
+        drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lLower : null, fCfg.colRiverLLower, 1.25);
+      }
+
+      if (fCfg.enableATR_TS) {
+        drawFlagshipSegLine(d => d.flagship?.atrTrail, d => (d.flagship?.atrTrend === 1 ? fCfg.colATRUp : fCfg.colATRDn), 1.5, [5, 2]);
+      }
+
+      if (fCfg.enableWMAReso) {
+        data.forEach((d, i) => {
+          const fl = d.flagship;
+          if (!fl) return;
+          if (fl.distBull || fl.condBull) {
+            ctx.fillStyle = fl.distBull ? fCfg.colDistBull : fCfg.colCondBull;
+            ctx.fillRect(getX(i) - 2, getMainY(d.low) + 4, 4, fl.distBull ? 5 : 3);
+          } else if (fl.distBear || fl.condBear) {
+            ctx.fillStyle = fl.distBear ? fCfg.colDistBear : fCfg.colCondBear;
+            ctx.fillRect(getX(i) - 2, getMainY(d.high) - 9, 4, fl.distBear ? 5 : 3);
+          }
+        });
+      }
+
+      // --- Layer 4: 雙河流買賣共振箭頭 (Plot68 / Plot69) ---
+      if (fCfg.enableRiverModule && fCfg.showRiverSignals) {
+        const offPct = (Number(fCfg.offsetPercent) || 1.5) / 100;
+        const posMode = Number(fCfg.plotPosMode) || 1;
+        data.forEach((d, i) => {
+          if (i < riverStartIdx || !d.flagship) return;
+          const fl = d.flagship;
+          const x = getX(i);
+          if (fl.finalEntry) {
+            const y = posMode === 1 ? getMainY(d.low * (1 - offPct)) : (mainTop + mainH - 12);
+            ctx.fillStyle = fCfg.colRiverBuy;
+            ctx.beginPath();
+            ctx.moveTo(x, y - 6); ctx.lineTo(x + 4.5, y + 2); ctx.lineTo(x - 4.5, y + 2);
+            ctx.closePath(); ctx.fill();
+          } else if (fl.finalExit) {
+            const y = posMode === 1 ? getMainY(d.high * (1 + offPct)) : (mainTop + mainH - 12);
+            ctx.fillStyle = fCfg.colRiverSell;
+            ctx.beginPath();
+            ctx.moveTo(x, y + 6); ctx.lineTo(x + 4.5, y - 2); ctx.lineTo(x - 4.5, y - 2);
+            ctx.closePath(); ctx.fill();
+          }
+        });
+      }
+    }
+
+    // --- Layer 5: 繪製 K 棒 (PlotK 置頂，含日K漲停亮紅燈／跌停亮綠燈) ---
+    if (!fActive || fCfg.showPlotK !== false) {
+      const candleW = Math.max(1.5, Math.min(12, stepX * 0.68));
+      const isDailyLimitCheck = (state.klineTimeframe || '1D') === '1D' && Boolean(state.limitLampCfg?.enabled);
+      const lampUpCol = state.limitLampCfg?.upColor || '#ff1744';
+      const lampDnCol = state.limitLampCfg?.downColor || '#00c853';
+      const curSec = String(state.stockMeta?.sector || '');
+      data.forEach((d, i) => {
+        const x = getX(i);
+        const isUp = d.close >= d.prevClose;
+        const limSt = isDailyLimitCheck ? getTwLimitState(d.close, d.prevClose, state.currentStockId, '', curSec) : null;
+        const color = limSt === 'up' ? lampUpCol : (limSt === 'down' ? lampDnCol : (isUp ? '#ef4444' : '#10b981'));
+
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = limSt ? 1.4 : 1;
+
+        const yHigh = getMainY(d.high);
+        const yLow = getMainY(d.low);
+        ctx.beginPath();
+        ctx.moveTo(x, yHigh);
+        ctx.lineTo(x, yLow);
+        ctx.stroke();
+
+        const yOpen = getMainY(d.open);
+        const yClose = getMainY(d.close);
+        const bodyH = Math.max(limSt ? 2.2 : 1.2, Math.abs(yClose - yOpen));
+        const bodyTop = Math.min(yOpen, yClose);
+        if (limSt) {
+          ctx.save();
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 7;
+          ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+          ctx.strokeStyle = getLampContrastColor(color);
+          ctx.lineWidth = 0.7;
+          ctx.strokeRect(x - candleW / 2, bodyTop, candleW, bodyH);
+          // 亮燈圓點標示（漲停置頂、跌停置底）
+          const dotY = limSt === 'up' ? Math.max(mainTop + 5, yHigh - 6) : Math.min(mainTop + mainH - 5, yLow + 6);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x, dotY, Math.max(2.2, Math.min(3.5, candleW * 0.42)), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+        }
+      });
+    }
+
+    // 繪製 4 條可自訂 MA 均線
+    state.maConfigs.forEach((maCfg, mIdx) => {
+      if (!maCfg.enabled) return;
+      drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
+    });
+
+    // --- Layer 5.5: 模組二 對標壓力線=== / 波段K高(低)點對應股價=== / 突破對標=買 / 雙重突破 (壓在 K 棒與河流圖上方確保清晰可見) ---
+    if (fActive && fCfg.enableKDJSwing) {
+      const drawFlagshipStepLevel = (getter, color, width = 2.0, dash = [6, 3]) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.setLineDash(dash);
+        const halfW = Math.max(2, stepX * 0.46);
+        let segStart = -1;
+        let segVal = null;
+        let lastHit = null;
+        const flushSeg = (endIdx) => {
+          if (segStart < 0 || segVal === null) return;
+          const y = getMainY(segVal);
+          const x1 = Math.max(padLeft, getX(segStart) - halfW);
+          const x2 = Math.min(padLeft + plotW, getX(endIdx) + halfW);
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(Math.max(x1 + 3, x2), y);
+          ctx.stroke();
+        };
+        for (let i = 0; i < data.length; i++) {
+          const v = getter(data[i], i);
+          const valid = v !== null && v !== undefined && Number.isFinite(v) && v > 0;
+          if (valid) {
+            lastHit = { idx: i, val: v };
+            if (segStart < 0) {
+              segStart = i;
+              segVal = v;
+            } else if (Math.abs(v - segVal) > 1e-6) {
+              flushSeg(i - 1);
+              segStart = i;
+              segVal = v;
+            }
+          } else if (segStart >= 0) {
+            flushSeg(i - 1);
+            segStart = -1;
+            segVal = null;
+          }
+        }
+        if (segStart >= 0) flushSeg(data.length - 1);
+        ctx.restore();
+        return lastHit;
+      };
+
+      const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+      const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+
+      const lastResist = fCfg.showTargetLine
+        ? drawFlagshipStepLevel(d => d.flagship?.targetResistPrice, fCfg.colTarget || '#f59e0b', 2.0, [7, 3])
+        : null;
+      const lastKHigh = showHighLine
+        ? drawFlagshipStepLevel(d => d.flagship?.kHighPrice, fCfg.colSwingHigh || '#f87171', 1.9, [5, 2.5])
+        : null;
+      const lastKLow = showLowLine
+        ? drawFlagshipStepLevel(d => d.flagship?.kLowPrice, fCfg.colSwingLow || '#34d399', 1.9, [5, 2.5])
+        : null;
+
+      if (fCfg.showTargetBreak !== false) {
+        const breakCol = fCfg.colTargetBreak || '#38bdf8';
+        const rDot = Math.max(2.3, Math.min(3.6, stepX * 0.26));
+        data.forEach((d, i) => {
+          const tp = d.flagship?.targetBreakPrice;
+          if (!(tp > 0)) return;
+          const x = getX(i), y = getMainY(tp);
+          ctx.save();
+          ctx.fillStyle = breakCol;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(x, y, rDot, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      if (fCfg.showDoubleBreak) {
+        const dbCol = fCfg.colDoubleBreak || '#fde047';
+        data.forEach((d, i) => {
+          const fl = d.flagship;
+          if (!fl?.isDoubleBreak) return;
+          const x = getX(i);
+          const rawY = getMainY(d.low - (fl.plotOffset || d.close * 0.003) * 2.4);
+          const y = Math.min(mainTop + mainH - 6, Math.max(mainTop + 10, rawY));
+          ctx.save();
+          ctx.fillStyle = dbCol;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x, y - 5);
+          ctx.lineTo(x + 4, y + 3);
+          ctx.lineTo(x - 4, y + 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      // 右側精簡價格標籤（支援滑鼠左鍵長壓自由拖曳移動 + 雙擊還原預設位置）
+      const levelTags = [];
+      if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
+      if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
+      if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
+      if (levelTags.length) {
+        const customPosMap = (fCfg.levelTagPos && typeof fCfg.levelTagPos === 'object' && !Array.isArray(fCfg.levelTagPos)) ? fCfg.levelTagPos : {};
+        const hasCustomPos = (k) => {
+          const p = customPosMap[k];
+          return Boolean(p && Number.isFinite(Number(p.rx)) && Number.isFinite(Number(p.ry)));
+        };
+        const defaultTags = levelTags.filter(t => !hasCustomPos(t.key));
+        const customTags = levelTags.filter(t => hasCustomPos(t.key));
+        if (defaultTags.length) {
+          defaultTags.sort((a, b) => a.y - b.y);
+          for (let k = 1; k < defaultTags.length; k++) {
+            if (defaultTags[k].y - defaultTags[k - 1].y < 16) {
+              defaultTags[k].y = defaultTags[k - 1].y + 16;
+            }
+          }
+          for (let k = defaultTags.length - 1; k >= 0; k--) {
+            const maxClampY = mainTop + mainH - 10;
+            if (defaultTags[k].y > maxClampY) defaultTags[k].y = maxClampY;
+            if (k > 0 && defaultTags[k - 1].y > defaultTags[k].y - 16) {
+              defaultTags[k - 1].y = defaultTags[k].y - 16;
+            }
+          }
+        }
+        const drawOrder = [...defaultTags, ...customTags];
+        drawOrder.sort((a, b) => (a.key === state.activeFlagshipTagKey ? 1 : (b.key === state.activeFlagshipTagKey ? -1 : 0)));
+        ctx.save();
+        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        drawOrder.forEach(t => {
+          const isCustom = hasCustomPos(t.key);
+          if (!isCustom && (t.y < mainTop + 8 || t.y > mainTop + mainH - 6)) return;
+          const tw = ctx.measureText(t.label).width;
+          const pillW = tw + 8;
+          const pillH = 14;
+          const minX = padLeft + 2;
+          const maxX = Math.max(minX, padLeft + plotW - pillW - 2);
+          const minY = mainTop + 2;
+          const maxY = Math.max(minY, mainTop + mainH - pillH - 2);
+          let pillX, pillY;
+          if (isCustom) {
+            const p = customPosMap[t.key];
+            const rx = Math.max(0, Math.min(1, Number(p.rx)));
+            const ry = Math.max(0, Math.min(1, Number(p.ry)));
+            pillX = minX + rx * (maxX - minX);
+            pillY = minY + ry * (maxY - minY);
+          } else {
+            pillX = Math.max(minX, padLeft + plotW - pillW - 4);
+            pillY = Math.max(minY, Math.min(maxY, t.y - pillH / 2));
+          }
+          const isActive = state.activeFlagshipTagKey === t.key;
+          const isHover = state.hoveredFlagshipTagKey === t.key;
+          if (isActive && Number.isFinite(t.lineY)) {
+            const guideY = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, t.lineY));
+            ctx.save();
+            ctx.globalAlpha = 0.5;
+            ctx.strokeStyle = t.color;
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(pillX + pillW / 2, pillY + pillH / 2);
+            ctx.lineTo(pillX + pillW / 2, guideY);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.fillStyle = (isActive || isHover) ? 'rgba(15, 23, 42, 0.96)' : 'rgba(11, 14, 20, 0.86)';
+          ctx.strokeStyle = t.color;
+          ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
+          ctx.fillRect(pillX, pillY, pillW, pillH);
+          ctx.strokeRect(pillX, pillY, pillW, pillH);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.label, pillX + 4, pillY + pillH / 2 + 0.5);
+          state.flagshipLevelTagRects.push({ key: t.key, x: pillX, y: pillY, w: pillW, h: pillH, lineY: t.lineY });
+        });
+        ctx.restore();
+      }
+    }
+
+    // 紀錄主圖座標換算資訊供畫線工具使用
+    const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
+    state.lastMainScale = { minP, maxP, mainTop, mainH, padLeft, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
+
+    // --- Layer 6: 使用者自訂畫線與圖形標記 ---
+    const fullArr = state.klineData || [];
+    const dateToFullIdx = new Map();
+    for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+    const resolveDrawX = (dateStr, fallbackIdx) => {
+      const fullIdx = dateStr && dateToFullIdx.has(dateStr) ? dateToFullIdx.get(dateStr) : (fallbackIdx ?? 0);
+      const relIdx = fullIdx - startIdxMain;
+      return getX(relIdx);
+    };
+    const renderDrawingItem = (item, isPreview = false) => {
+      ctx.save();
+      const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
+      const isSelected = !isPreview && state.drawTool !== 'eraser' && item.id === state.selectedDrawingId;
+      const isHover = !isPreview && state.drawTool !== 'eraser' && !isSelected && item.id === state.hoveredDrawingId;
+      ctx.strokeStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+      ctx.fillStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+      ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : (isHover ? 1 : 0));
+      const dashPat = getDrawingDashPattern(item.dashStyle, ctx.lineWidth);
+      if (isEraserHover) {
+        ctx.setLineDash([5, 3]);
+      } else if (isPreview) {
+        ctx.globalAlpha = 0.65;
+        ctx.setLineDash(dashPat.length ? dashPat : [4, 4]);
+      } else {
+        ctx.setLineDash(dashPat);
+      }
+      const sz = Math.max(8, Number(item.size) || 18);
+      const x1 = resolveDrawX(item.date1, item.idx1);
+      const y1 = getMainY(item.price1);
+      const hasDualSquare = item.type === 'square' && (item.date2 !== undefined || item.idx2 !== undefined) && item.price2 !== undefined;
+      let sqMinX = x1 - sz / 2, sqMaxX = x1 + sz / 2, sqMinY = y1 - sz / 2, sqMaxY = y1 + sz / 2;
+      if (hasDualSquare) {
+        const x2 = resolveDrawX(item.date2, item.idx2);
+        const y2 = getMainY(item.price2);
+        sqMinX = Math.min(x1, x2); sqMaxX = Math.max(x1, x2);
+        sqMinY = Math.min(y1, y2); sqMaxY = Math.max(y1, y2);
+      }
+      if (item.type === 'vline') {
+        ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, usableH); ctx.stroke();
+      } else if (item.type === 'hline') {
+        ctx.beginPath(); ctx.moveTo(padLeft, y1); ctx.lineTo(padLeft + plotW, y1); ctx.stroke();
+        ctx.fillRect(padLeft + plotW + 2, y1 - 7, padRight - 4, 14);
+        ctx.fillStyle = '#0b0e14';
+        ctx.font = 'bold 9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(fmtNum(item.price1, 1), padLeft + plotW + 5, y1 + 3);
+      } else if (item.type === 'trendline') {
+        const x2 = resolveDrawX(item.date2, item.idx2);
+        const y2 = getMainY(item.price2);
+        if (item.extendBoth) {
+          const ext = getExtendedTrendCoords(x1, y1, x2, y2, padLeft, padLeft + plotW, mainTop, mainTop + mainH);
+          ctx.beginPath(); ctx.moveTo(ext.ex1, ext.ey1); ctx.lineTo(ext.ex2, ext.ey2); ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+      } else if (item.type === 'circle') {
+        ctx.beginPath(); ctx.arc(x1, y1, sz / 2, 0, Math.PI * 2); ctx.stroke();
+      } else if (item.type === 'square') {
+        ctx.strokeRect(sqMinX, sqMinY, Math.max(4, sqMaxX - sqMinX), Math.max(4, sqMaxY - sqMinY));
+      } else if (item.type === 'arrow_up') {
+        const h = sz, w = sz * 0.68, stemW = Math.max(2, Math.min(w * 0.34, ctx.lineWidth + 1.5));
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 - h * 0.55);
+        ctx.lineTo(x1 + w * 0.5, y1);
+        ctx.lineTo(x1 + stemW * 0.5, y1);
+        ctx.lineTo(x1 + stemW * 0.5, y1 + h * 0.45);
+        ctx.lineTo(x1 - stemW * 0.5, y1 + h * 0.45);
+        ctx.lineTo(x1 - stemW * 0.5, y1);
+        ctx.lineTo(x1 - w * 0.5, y1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (item.type === 'arrow_down') {
+        const h = sz, w = sz * 0.68, stemW = Math.max(2, Math.min(w * 0.34, ctx.lineWidth + 1.5));
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 + h * 0.55);
+        ctx.lineTo(x1 + w * 0.5, y1);
+        ctx.lineTo(x1 + stemW * 0.5, y1);
+        ctx.lineTo(x1 + stemW * 0.5, y1 - h * 0.45);
+        ctx.lineTo(x1 - stemW * 0.5, y1 - h * 0.45);
+        ctx.lineTo(x1 - stemW * 0.5, y1);
+        ctx.lineTo(x1 - w * 0.5, y1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (isSelected) {
+        const drawHandle = (hx, hy, fill = '#38bdf8') => {
+          ctx.setLineDash([]);
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(hx - 4, hy - 4, 8, 8);
+          ctx.strokeRect(hx - 4, hy - 4, 8, 8);
+        };
+        if (item.type === 'trendline') {
+          const x2 = resolveDrawX(item.date2, item.idx2);
+          const y2 = getMainY(item.price2);
+          drawHandle(x1, y1);
+          drawHandle(x2, y2);
+        } else if (item.type === 'vline') {
+          drawHandle(x1, mainTop + mainH * 0.5);
+        } else if (item.type === 'hline') {
+          drawHandle(padLeft + plotW * 0.5, y1);
+        } else if (item.type === 'square') {
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(sqMinX - 2, sqMinY - 2, Math.max(4, sqMaxX - sqMinX) + 4, Math.max(4, sqMaxY - sqMinY) + 4);
+          drawHandle(sqMinX, sqMinY, '#facc15');
+          drawHandle(sqMaxX, sqMinY, '#facc15');
+          drawHandle(sqMinX, sqMaxY, '#facc15');
+          drawHandle(sqMaxX, sqMaxY, '#facc15');
+        } else {
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x1 - sz / 2 - 2, y1 - sz / 2 - 2, sz + 4, sz + 4);
+          drawHandle(x1, y1, '#38bdf8');
+          drawHandle(x1 + sz / 2 + 2, y1 + sz / 2 + 2, '#facc15');
+        }
+      }
+      ctx.restore();
+    };
+    const savedList = state.chartDrawings[getDrawingKey()] || [];
+    savedList.forEach(item => renderDrawingItem(item, false));
+    if (state.drawDragState && state.drawDragState.draftItem) {
+      renderDrawingItem(state.drawDragState.draftItem, true);
+    } else if (state.drawTool === 'trendline' && state.drawPendingPoint && state.drawPreviewPoint) {
+      renderDrawingItem({
+        type: 'trendline',
+        date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
+        date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
+        color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
+      }, true);
+    } else if (state.drawTool !== 'pointer' && state.drawTool !== 'eraser' && !state.hoveredDrawingId && state.drawPreviewPoint) {
+      renderDrawingItem({
+        type: state.drawTool,
+        date1: state.drawPreviewPoint.date, idx1: state.drawPreviewPoint.idx, price1: state.drawPreviewPoint.price,
+        color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
+      }, true);
+    }
+
+  } else {
+    // 即時走勢圖模式
+    const prevClose = data[0].prevClose;
+    let maxDiff = 0;
+    data.forEach(d => {
+      maxDiff = Math.max(maxDiff, Math.abs(d.price - prevClose), Math.abs(d.avgPrice - prevClose));
+    });
+    maxDiff = Math.max(maxDiff * 1.15, prevClose * 0.012);
+    const minP = prevClose - maxDiff;
+    const maxP = prevClose + maxDiff;
+    getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
+
+    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+
+    // 昨收虛線
+    const yRef = getMainY(prevClose);
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, yRef);
+    ctx.lineTo(padLeft + plotW, yRef);
+    ctx.stroke();
+    ctx.restore();
+
+    // 面積漸層
+    const grad = ctx.createLinearGradient(0, mainTop, 0, mainTop + mainH);
+    grad.addColorStop(0, 'rgba(41, 98, 255, 0.28)');
+    grad.addColorStop(1, 'rgba(41, 98, 255, 0.01)');
+
+    ctx.beginPath();
+    data.forEach((d, i) => {
+      const x = getX(i);
+      const y = getMainY(d.price);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.lineTo(getX(data.length - 1), mainTop + mainH);
+    ctx.lineTo(getX(0), mainTop + mainH);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    drawSmoothLineFn(ctx, data, getX, getMainY, d => d.price, '#60a5fa', 1.8);
+    drawSmoothLineFn(ctx, data, getX, getMainY, d => d.avgPrice, '#f59e0b', 1.3);
+  }
+  ctx.restore();
+
+  const barW = Math.max(1.2, Math.min(10, stepX * 0.65));
+  const activeIdx = state.hoverIndex !== null && state.hoverIndex < data.length
+    ? state.hoverIndex
+    : data.length - 1;
+  const activeItem = data[activeIdx];
+  const prevItem = activeIdx > 0 ? data[activeIdx - 1] : null;
+  const diffArrow = (cur, prev) => {
+    if (cur === null || cur === undefined || prev === null || prev === undefined || isNaN(cur) || isNaN(prev)) return null;
+    if (cur > prev) return 'up';
+    if (cur < prev) return 'down';
+    return null;
+  };
+
+  const drawVolSubchart = (volTop, volH, slot, sIdx) => {
+    let maxVol = 0;
+    data.forEach(d => {
+      const sd = d.subData?.[sIdx] || {};
+      maxVol = Math.max(maxVol, d.volume, sd.vma1 || 0, sd.vma2 || 0);
+    });
+    maxVol = maxVol * 1.15 || 1;
+    const headerPad = 14;
+    const innerH = Math.max(12, volH - headerPad);
+    const getVolY = (v) => volTop + volH - (v / maxVol) * innerH;
+
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const isUpAct = activeItem ? (state.chartMode === 'kline' ? activeItem.close >= activeItem.prevClose : activeItem.price >= activeItem.prevClose) : true;
+    const volSegs = [
+      { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399', arrow: diffArrow(activeItem?.volume, prevItem?.volume) },
+    ];
+    if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
+    if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
+    const tfTagVol = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, `${tfTagVol}成交量(VOL)`, volSegs, padLeft + plotW - 4);
+    drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
+    drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
+
+    data.forEach((d, i) => {
+      const x = getX(i);
+      const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
+      ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
+      const y = getVolY(d.volume);
+      ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
+    });
+
+    if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, slot.vma1Color, 1.15);
+    if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, slot.vma2Color, 1.15);
+  };
+
+  const drawMacdSubchart = (macdTop, macdH, slot, sIdx) => {
+    let maxMacd = 0.01;
+    data.forEach(d => {
+      const sd = d.subData?.[sIdx] || {};
+      maxMacd = Math.max(maxMacd, Math.abs(sd.dif || 0), Math.abs(sd.dea || 0), Math.abs(sd.osc || 0));
+    });
+    maxMacd *= 1.18;
+    const macdMidY = macdTop + 7 + (macdH - 7) / 2;
+    const getMacdY = (v) => macdMidY - (v / maxMacd) * ((macdH - 12) / 2);
+
+    ctx.strokeStyle = '#2a3246';
+    ctx.beginPath();
+    ctx.moveTo(padLeft, macdMidY);
+    ctx.lineTo(padLeft + plotW, macdMidY);
+    ctx.stroke();
+
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const oscVal = actSd.osc ?? 0;
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `${tfTag}MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
+      { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor, arrow: diffArrow(actSd.dif, prevSd.dif) },
+      { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor, arrow: diffArrow(actSd.dea, prevSd.dea) },
+      { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399', arrow: diffArrow(actSd.osc, prevSd.osc) },
+    ], padLeft + plotW - 4);
+    drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
+    drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
+
+    data.forEach((d, i) => {
+      const osc = d.subData?.[sIdx]?.osc || 0;
+      const x = getX(i);
+      const y = getMacdY(osc);
+      ctx.fillStyle = osc >= 0 ? 'rgba(239, 68, 68, 0.78)' : 'rgba(16, 185, 129, 0.78)';
+      const h = Math.abs(y - macdMidY);
+      ctx.fillRect(x - barW / 2, Math.min(y, macdMidY), barW, Math.max(1, h));
+    });
+
+    drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dif ?? null, slot.difColor, 1.25);
+    drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dea ?? null, slot.deaColor, 1.25);
+  };
+
+  const drawRsiSubchart = (rsiTop, rsiH, slot, sIdx) => {
+    const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
+    const y70 = getRsiY(70);
+    const y30 = getRsiY(30);
+
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
+    ctx.fillRect(padLeft, rsiTop, plotW, y70 - rsiTop);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+    ctx.fillRect(padLeft, y30, plotW, rsiTop + rsiH - y30);
+
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.beginPath(); ctx.moveTo(padLeft, y70); ctx.lineTo(padLeft + plotW, y70); ctx.stroke();
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+    ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
+    ctx.restore();
+
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const rsiParts = [];
+    const rsiSegs = [];
+    if (slot.rsi1Enabled) {
+      rsiParts.push(`RSI${slot.rsi1Period}`);
+      rsiSegs.push({ text: `RSI${slot.rsi1Period}:${actSd.rsi1 != null ? actSd.rsi1.toFixed(1) : '-'}`, color: slot.rsi1Color, arrow: diffArrow(actSd.rsi1, prevSd.rsi1) });
+    }
+    if (slot.rsi2Enabled) {
+      rsiParts.push(`RSI${slot.rsi2Period}`);
+      rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color, arrow: diffArrow(actSd.rsi2, prevSd.rsi2) });
+    }
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `${tfTag}RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
+    drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
+    drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
+
+    if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, slot.rsi1Color, 1.3);
+    if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, slot.rsi2Color, 1.2);
+  };
+
+  const drawTowerSubchart = (tTop, tH, slot, sIdx) => {
+    const headerH = 14;
+    const footerH = 10;
+    const innerTop = tTop + headerH;
+    const innerH = Math.max(14, tH - headerH - footerH);
+
+    let minVal = Infinity, maxVal = -Infinity;
+    data.forEach(d => {
+      const sd = d.subData?.[sIdx];
+      if (!sd) return;
+      minVal = Math.min(minVal, sd.barBot);
+      maxVal = Math.max(maxVal, sd.barTop);
+      if (slot.towerShowMA && sd.tMA !== null) {
+        minVal = Math.min(minVal, sd.tMA);
+        maxVal = Math.max(maxVal, sd.tMA);
+      }
+      if (slot.towerShowTrendMA && sd.tTrendMA !== null) {
+        minVal = Math.min(minVal, sd.tTrendMA);
+        maxVal = Math.max(maxVal, sd.tTrendMA);
+      }
+    });
+    if (!isFinite(minVal) || !isFinite(maxVal)) return;
+    const padV = (maxVal - minVal) * 0.08 || 0.5;
+    minVal -= padV;
+    maxVal += padV;
+    const getTY = (v) => innerTop + innerH - ((v - minVal) / (maxVal - minVal)) * innerH;
+
+    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 6, fmtNum(maxVal, 1));
+    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + innerH, fmtNum(minVal, 1));
+
+    // 繪製寶塔磚塊（紅/綠無影線，可自訂顏色）
+    data.forEach((d, i) => {
+      const sd = d.subData?.[sIdx];
+      if (!sd) return;
+      const x = getX(i);
+      const yTop = getTY(sd.barTop);
+      const yBot = getTY(sd.barBot);
+      const bh = Math.max(1.5, yBot - yTop);
+      ctx.fillStyle = sd.trend === 1 ? (slot.towerUpColor || '#ef4444') : (slot.towerDownColor || '#10b981');
+      ctx.fillRect(x - barW / 2, yTop, barW, bh);
+    });
+
+    // 寶塔線均線 & 趨勢均線
+    if (slot.towerShowMA) {
+      drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tMA ?? null, slot.towerMAColor || '#f59e0b', 1.2);
+    }
+    if (slot.towerShowTrendMA) {
+      drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tTrendMA ?? null, slot.towerTrendMAColor || '#e879f9', 1.2);
+    }
+
+    // 狀態標記與轉折／最佳買賣點
+    const floorY = tTop + tH - 5;
+    const stateColorMap = {
+      1: '#ef4444', // 買盤
+      2: '#10b981', // 賣盤
+      5: '#fb923c', // 高檔鈍化
+      6: '#38bdf8', // 止穩抗跌
+      7: '#facc15', // 多空轉折
+      8: '#2dd4bf', // 築底復甦
+      9: '#64748b', // 空方盤跌
+    };
+
+    data.forEach((d, i) => {
+      const sd = d.subData?.[sIdx];
+      if (!sd) return;
+      const x = getX(i);
+      const yTop = getTY(sd.barTop);
+      const yBot = getTY(sd.barBot);
+
+      // 底層狀態點 (Plot4,5 & Plot10~14)
+      if ((slot.towerShowSignal && (sd.stateCode === 1 || sd.stateCode === 2)) ||
+          (slot.towerShowOtherStates && sd.stateCode >= 5 && sd.stateCode <= 9)) {
+        ctx.fillStyle = stateColorMap[sd.stateCode] || '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(x, floorY, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 翻紅 / 翻綠轉折 (Plot6, Plot7)
+      if (sd.flipRed) {
+        ctx.fillStyle = '#ff4d6d';
+        ctx.beginPath();
+        ctx.moveTo(x, yBot + 2);
+        ctx.lineTo(x - 3, yBot + 7);
+        ctx.lineTo(x + 3, yBot + 7);
+        ctx.closePath();
+        ctx.fill();
+      } else if (sd.flipGreen) {
+        ctx.fillStyle = '#00e676';
+        ctx.beginPath();
+        ctx.moveTo(x, yTop - 2);
+        ctx.lineTo(x - 3, yTop - 7);
+        ctx.lineTo(x + 3, yTop - 7);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 回檔 / 反彈 (Plot8, Plot9)
+      if (slot.towerShowPullback && sd.stateCode === 3) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x, Math.max(innerTop + 2, yTop - 3), 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (slot.towerShowRebound && sd.stateCode === 4) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(x, Math.min(floorY - 4, yBot + 3), 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 最佳買點 / 停利 / 清倉 (Plot15 ~ Plot17)
+      if (slot.towerShowBestMarks) {
+        if (sd.isBestBuy) {
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          const by = Math.min(floorY - 4, yBot + 5);
+          ctx.moveTo(x, by - 2.5);
+          ctx.lineTo(x + 2.5, by);
+          ctx.lineTo(x, by + 2.5);
+          ctx.lineTo(x - 2.5, by);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    });
+
+    // 副圖標題後直接顯示數值與狀態（含紅▲/綠▼增減箭頭）
+    const actSd = activeItem?.subData?.[sIdx];
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const stateNames = {
+      1: ['買盤', '#f87171'], 2: ['賣盤', '#34d399'],
+      3: ['回檔', '#fbbf24'], 4: ['反彈', '#38bdf8'],
+      5: ['高檔鈍化', '#fb923c'], 6: ['止穩抗跌', '#38bdf8'],
+      7: ['多空轉折', '#facc15'], 8: ['築底復甦', '#2dd4bf'],
+      9: ['空方盤跌', '#94a3b8'],
+    };
+    const towerSegs = [];
+    if (actSd) {
+      towerSegs.push({ text: actSd.trend === 1 ? '多頭紅' : '空頭綠', color: actSd.trend === 1 ? (slot.towerUpColor || '#f87171') : (slot.towerDownColor || '#34d399') });
+      towerSegs.push({ text: `頂:${fmtNum(actSd.barTop, 1)}`, color: '#cbd5e1', arrow: diffArrow(actSd.barTop, prevSd.barTop) });
+      towerSegs.push({ text: `底:${fmtNum(actSd.barBot, 1)}`, color: '#cbd5e1', arrow: diffArrow(actSd.barBot, prevSd.barBot) });
+      if (slot.towerShowMA) towerSegs.push({ text: `MA${slot.towerMALen}:${actSd.tMA != null ? actSd.tMA.toFixed(1) : '-'}`, color: slot.towerMAColor || '#f59e0b', arrow: diffArrow(actSd.tMA, prevSd.tMA) });
+      if (slot.towerShowTrendMA) towerSegs.push({ text: `MA${slot.towerTrendMALen}:${actSd.tTrendMA != null ? actSd.tTrendMA.toFixed(1) : '-'}`, color: slot.towerTrendMAColor || '#e879f9', arrow: diffArrow(actSd.tTrendMA, prevSd.tTrendMA) });
+      const stInfo = stateNames[actSd.stateCode];
+      if (stInfo) towerSegs.push({ text: `狀態:${stInfo[0]}`, color: stInfo[1] });
+      if (actSd.flipRed) towerSegs.push({ text: '▲翻紅', color: '#ff4d6d' });
+      if (actSd.flipGreen) towerSegs.push({ text: '▼翻綠', color: '#00e676' });
+      if (slot.towerShowBestMarks && actSd.isBestBuy) towerSegs.push({ text: '★最佳買點', color: '#facc15' });
+      if (slot.towerShowBestMarks && actSd.isBestTakeProfitFirst) towerSegs.push({ text: '★最佳停利', color: '#c084fc' });
+      if (slot.towerShowBestMarks && actSd.isBestClearSellFirst) towerSegs.push({ text: '★最佳清倉', color: '#22c55e' });
+    }
+    const tfTagTower = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `${tfTagTower}寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
+  };
+
+  const drawBbpRsiSubchart = (subTop, subH, slot, sIdx) => {
+    const headerPad = 16;
+    const innerTop = subTop + headerPad;
+    const innerH = Math.max(18, subH - headerPad - 4);
+    const minY = 0, maxY = 100;
+    const getBY = (v) => innerTop + innerH - ((v - minY) / (maxY - minY)) * innerH;
+    const midVal = Number(slot.bbpRsiNeutral) || 50;
+    const yMid = getBY(midVal);
+
+    // 1. 底部狀態柱狀區 (Plot14 暗紅長柱 > Plot12 紫紅柱 > Plot11 青柱)
+    if (slot.bbpShowMarks !== false) {
+      const bw = Math.max(1.5, Math.min(9, stepX * 0.62));
+      const yBot = getBY(0);
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i) - bw / 2;
+        const drawVBar = (val, col, alpha = 0.85) => {
+          const yTop = getBY(val);
+          ctx.save();
+          ctx.fillStyle = col;
+          ctx.globalAlpha = alpha;
+          ctx.fillRect(x, yTop, bw, Math.max(1, yBot - yTop));
+          ctx.restore();
+        };
+        if (sd.plot14) drawVBar(30, slot.bbpTrendColor || '#991b1b', 0.82);
+        else if (sd.plot12) drawVBar(20, slot.bbpCommonBuyColor || '#c026d3', 0.85);
+        else if (sd.plot11) drawVBar(10, slot.bbpSyncColor || '#06b6d4', 0.72);
+      });
+    }
+
+    // 2. 50 中軸線 (Plot3)
+    ctx.save();
+    ctx.strokeStyle = slot.bbpMidColor || '#64748b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, yMid); ctx.lineTo(padLeft + plotW, yMid);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(midVal), padLeft + plotW + 6, yMid + 3);
+
+    // 3. Plot31~34: 多空牛熊市力量柱 (以 50 中軸線為基準上下延伸，完全比照 XQ 圖示)
+    if (slot.bbpShowPower !== false) {
+      let maxPow = 0;
+      data.forEach(d => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        maxPow = Math.max(maxPow, Math.abs(sd.bullPower || 0), Math.abs(sd.bearPower || 0));
+      });
+      maxPow = maxPow || 1;
+      const pScale = 30 / maxPow;
+      const pw = Math.max(1.4, Math.min(8, stepX * 0.58));
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i) - pw / 2;
+        const drawMidBar = (val, col) => {
+          const yVal = getBY(midVal + val * pScale);
+          ctx.fillStyle = col;
+          ctx.fillRect(x, Math.min(yMid, yVal), pw, Math.max(1.2, Math.abs(yVal - yMid)));
+        };
+        // 先畫較長的外層柱，再疊畫較短的內層柱，呈現雙色疊加效果
+        if (sd.bullPower > 0) drawMidBar(sd.bullPower, slot.bbpBullPosColor || '#dc2626');
+        if (sd.bearPower > 0) drawMidBar(sd.bearPower, slot.bbpBearPosColor || '#16a34a');
+        if (sd.bearPower < 0) drawMidBar(sd.bearPower, slot.bbpBearNegColor || '#365314');
+        if (sd.bullPower < 0) drawMidBar(sd.bullPower, slot.bbpBullNegColor || '#865a7e');
+      });
+    }
+
+    // 4. Plot1 (RSI-1 黃實線), Plot2 (自動縮放BBP 青虛線), Plot4 (RSI-長 選用)
+    if (slot.bbpShowRsi2) {
+      drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.rsi2, slot.bbpRsi2Color || '#f59e0b', 1.1);
+    }
+    ctx.save();
+    ctx.setLineDash([4, 2]);
+    drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.bbpAsRsi, slot.bbpAsRsiColor || '#22d3ee', 1.5);
+    ctx.restore();
+    drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.rsi1, slot.bbpRsi1Color || '#facc15', 1.5);
+
+    // 5. 頂部互斥方塊標註 (Plot41/42) 與底部進出場小方塊 (Plot20/21)
+    if (slot.bbpShowMarks !== false) {
+      const sq = Math.max(5, Math.min(9, stepX * 0.65));
+      const topY = subTop + 2;
+      const botY = subTop + subH - sq - 2;
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i) - sq / 2;
+        if (sd.cond1) {
+          ctx.fillStyle = slot.bbpCond1Color || '#ef4444';
+          ctx.fillRect(x, topY, sq, sq);
+        } else if (sd.cond2) {
+          ctx.fillStyle = slot.bbpCond2Color || '#22c55e';
+          ctx.fillRect(x, topY, sq, sq);
+        }
+        if (sd.plot20) {
+          ctx.fillStyle = slot.bbpEntryColor || '#ef4444';
+          ctx.fillRect(x, botY, sq, sq);
+        } else if (sd.plot21) {
+          ctx.fillStyle = slot.bbpExitColor || '#22c55e';
+          ctx.fillRect(x, botY, sq, sq);
+        }
+      });
+    }
+
+    // 副圖標題與即時數值列
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const segs = [
+      { text: `RSI-1:${actSd.rsi1 != null ? actSd.rsi1.toFixed(2) : '-'}`, color: slot.bbpRsi1Color, arrow: diffArrow(actSd.rsi1, prevSd.rsi1) },
+      { text: `縮放BBP:${actSd.bbpAsRsi != null ? actSd.bbpAsRsi.toFixed(2) : '-'}`, color: slot.bbpAsRsiColor, arrow: diffArrow(actSd.bbpAsRsi, prevSd.bbpAsRsi) },
+      { text: `多牛:${actSd.bullPower != null ? actSd.bullPower.toFixed(2) : '-'}`, color: slot.bbpBullPosColor },
+    ];
+    if (actSd.plot12) segs.push({ text: '共同買點:20', color: slot.bbpCommonBuyColor });
+    if (actSd.plot14) segs.push({ text: '多頭趨勢:30', color: slot.bbpTrendColor });
+    if (actSd.plot20) segs.push({ text: '多進', color: slot.bbpEntryColor });
+    if (actSd.plot21) segs.push({ text: '空進', color: slot.bbpExitColor });
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
+  };
+
+  const drawRsMacdSubchart = (subTop, subH, slot, sIdx) => {
+    const headerPad = 16;
+    const innerTop = subTop + headerPad;
+    const innerH = Math.max(18, subH - headerPad - 4);
+    const getRY = (v) => innerTop + innerH - (v / 100) * innerH;
+    const yZero = getRY(50);
+
+    let maxAbsMacd = 1e-6;
+    data.forEach(d => {
+      const sd = d.subData?.[sIdx];
+      if (!sd) return;
+      if (slot.rsShowDif !== false && sd.dif != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.dif));
+      if (slot.rsShowMacd !== false && sd.macd != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.macd));
+      if (slot.rsShowOsc !== false && sd.osc != null) maxAbsMacd = Math.max(maxAbsMacd, Math.abs(sd.osc));
+    });
+    maxAbsMacd *= 1.12;
+    const getMY = (v) => innerTop + innerH / 2 - (v / maxAbsMacd) * (innerH / 2);
+
+    // 第 2 軸：RSI 50 中軸 (Plot9)
+    if (slot.rsShowRsiMid !== false) {
+      ctx.save();
+      ctx.strokeStyle = slot.rsRsiMidColor || '#64748b';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, yZero);
+      ctx.lineTo(padLeft + plotW, yZero);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('50', padLeft + plotW + 6, yZero + 3);
+    }
+
+    // 第 1 軸：OSC 四色柱狀圖 (Plot3~6)
+    if (slot.rsShowOsc !== false) {
+      const bw = Math.max(1.5, Math.min(9, stepX * 0.62));
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd || sd.osc == null) return;
+        const col = sd.oscType === 3 ? (slot.rsOscPosUpColor || '#ef4444')
+          : (sd.oscType === 4 ? (slot.rsOscPosDnColor || '#fca5a5')
+          : (sd.oscType === 5 ? (slot.rsOscNegUpColor || '#86efac')
+          : (slot.rsOscNegDnColor || '#10b981')));
+        const yVal = getMY(sd.osc);
+        ctx.fillStyle = col;
+        ctx.fillRect(getX(i) - bw / 2, Math.min(yZero, yVal), bw, Math.max(1, Math.abs(yVal - yZero)));
+      });
+    }
+
+    // 第 1 軸：DIF (Plot1) & MACD (Plot2)
+    if (slot.rsShowMacd !== false) {
+      drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.macd, slot.rsMacdColor || '#e879f9', 1.35);
+    }
+    if (slot.rsShowDif !== false) {
+      drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.dif, slot.rsDifColor || '#38bdf8', 1.45);
+    }
+
+    // 第 2 軸：RSI 短 / 長 (Plot7, Plot8)
+    if (slot.rsShowRsiLong !== false) {
+      drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiLong, slot.rsRsiLongColor || '#fb923c', 1.35);
+    }
+    if (slot.rsShowRsiShort !== false) {
+      drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', 1.45);
+    }
+
+    // 多空 1 ~ 74 標註圖示 (Plot10 ~ Plot83，繪於零軸處，各號獨立啟閉與自訂顏色)
+    if (slot.rsShowSignals !== false) {
+      const enMap = slot.rsCondEnabled || {};
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd || !Array.isArray(sd.conds) || !sd.conds.length) return;
+        const activeConds = sd.conds.filter(num => enMap[num] !== false);
+        if (!activeConds.length) return;
+        const x = getX(i);
+        const r = Math.max(2.2, Math.min(4.2, stepX * 0.34));
+        activeConds.forEach((num, kIdx) => {
+          const offsetY = activeConds.length > 1 ? ((kIdx - (activeConds.length - 1) / 2) * (r * 2.2)) : 0;
+          const py = Math.max(innerTop + r, Math.min(innerTop + innerH - r, yZero + offsetY));
+          const col = getRsCondColor(slot, num);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(x, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          if (stepX >= 7) {
+            ctx.fillStyle = col;
+            ctx.font = 'bold 8px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(String(num), x, py - r - 2);
+          }
+        });
+      });
+    }
+
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const segs = [];
+    if (slot.rsShowDif !== false) segs.push({ text: `DIF(${slot.rsFastLen},${slot.rsSlowLen}):${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.rsDifColor || '#38bdf8', arrow: diffArrow(actSd.dif, prevSd.dif) });
+    if (slot.rsShowMacd !== false) segs.push({ text: `MACD(${slot.rsMacdLen}):${actSd.macd != null ? actSd.macd.toFixed(2) : '-'}`, color: slot.rsMacdColor || '#e879f9', arrow: diffArrow(actSd.macd, prevSd.macd) });
+    if (slot.rsShowOsc !== false) segs.push({ text: `OSC:${actSd.osc != null ? actSd.osc.toFixed(2) : '-'}`, color: actSd.osc >= 0 ? (slot.rsOscPosUpColor || '#ef4444') : (slot.rsOscNegDnColor || '#10b981'), arrow: diffArrow(actSd.osc, prevSd.osc) });
+    if (slot.rsShowRsiShort !== false) segs.push({ text: `RSI(${slot.rsRsiShortLen}):${actSd.rsiShort != null ? actSd.rsiShort.toFixed(2) : '-'}`, color: slot.rsRsiShortColor || '#facc15', arrow: diffArrow(actSd.rsiShort, prevSd.rsiShort) });
+    if (slot.rsShowRsiLong !== false) segs.push({ text: `RSI(${slot.rsRsiLongLen}):${actSd.rsiLong != null ? actSd.rsiLong.toFixed(2) : '-'}`, color: slot.rsRsiLongColor || '#fb923c', arrow: diffArrow(actSd.rsiLong, prevSd.rsiLong) });
+    if (slot.rsShowSignals !== false && Array.isArray(actSd.conds)) {
+      const enMap = slot.rsCondEnabled || {};
+      actSd.conds.filter(num => enMap[num] !== false).forEach(num => {
+        segs.push({ text: `多空${num}`, color: getRsCondColor(slot, num) });
+      });
+    }
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}RS-MACD`, segs, padLeft + plotW);
+  };
+
+  const subchartRenderers = {
+    vol: drawVolSubchart,
+    macd: drawMacdSubchart,
+    rsi: drawRsiSubchart,
+    tower: drawTowerSubchart,
+    bbp_rsi: drawBbpRsiSubchart,
+    rs_macd: drawRsMacdSubchart
+  };
+  state.subSlots.forEach((slotCfg, idx) => {
+    const rectSlot = subSlots[idx];
+    const fn = subchartRenderers[slotCfg.type];
+    if (rectSlot && fn && rectSlot.h >= 12) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, rectSlot.top, W, rectSlot.h);
+      ctx.clip();
+      fn(rectSlot.top, rectSlot.h, slotCfg, idx);
+      ctx.restore();
+    }
+  });
+
+  // 確保所有直線 (vline) 貫穿主圖與所有副圖指標最上層
+  if (state.chartMode === 'kline') {
+    const startIdxMain = state.lastMainScale?.startIdx ?? Math.max(0, state.viewEndIndex - state.visibleCount);
+    const fullArr = state.klineData || [];
+    const dateToFullIdx = new Map();
+    for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+    const getContrastText = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+      if (!m) return '#0b0e14';
+      const n = parseInt(m[1], 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return (r * 299 + g * 587 + b * 114) / 1000 > 145 ? '#0b0e14' : '#ffffff';
+    };
+    const drawFullVLine = (item, isPreview = false) => {
+      const fi = item.date1 && dateToFullIdx.has(item.date1) ? dateToFullIdx.get(item.date1) : (item.idx1 ?? 0);
+      const vx = getX(fi - startIdxMain);
+      if (vx < padLeft || vx > padLeft + plotW) return;
+      ctx.save();
+      const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
+      const lineCol = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = Math.max(1, Number(item.lineWidth) || 2) + (isEraserHover ? 2 : 0);
+      const vDashPat = getDrawingDashPattern(item.dashStyle, ctx.lineWidth);
+      if (isEraserHover) {
+        ctx.setLineDash([5, 3]);
+      } else if (isPreview) {
+        ctx.globalAlpha = 0.65;
+        ctx.setLineDash(vDashPat.length ? vDashPat : [4, 4]);
+      } else {
+        ctx.setLineDash(vDashPat);
+      }
+      ctx.beginPath();
+      ctx.moveTo(vx, mainTop);
+      ctx.lineTo(vx, usableH);
+      ctx.stroke();
+
+      // 底部時間軸加上日期/時間標記
+      const lbl = fullArr[fi]?.date || item.date1 || '';
+      if (lbl) {
+        ctx.setLineDash([]);
+        ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+        const boxW = Math.max(54, Math.ceil(ctx.measureText(lbl).width + 10));
+        const boxX = Math.max(padLeft, Math.min(padLeft + plotW - boxW, vx - boxW / 2));
+        ctx.fillStyle = lineCol;
+        ctx.fillRect(boxX, usableH + 2, boxW, 16);
+        ctx.fillStyle = getContrastText(lineCol);
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, boxX + boxW / 2, usableH + 13);
+      }
+      ctx.restore();
+    };
+    (state.chartDrawings[getDrawingKey()] || []).forEach(it => {
+      if (it.type === 'vline') drawFullVLine(it, false);
+    });
+    if (state.drawTool === 'vline' && !state.hoveredDrawingId && !state.drawDragState && state.drawPreviewPoint) {
+      drawFullVLine({
+        type: 'vline',
+        date1: state.drawPreviewPoint.date,
+        idx1: state.drawPreviewPoint.idx,
+        color: state.drawColor,
+        lineWidth: state.drawLineWidth,
+        dashStyle: state.drawDashStyle,
+      }, true);
+    }
+  }
+
+  // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
+  updateMainLegend(activeItem);
+
+  if (state.hoverIndex !== null && state.hoverIndex < data.length) {
+    const cx = getX(state.hoverIndex);
+    const cy = state.chartMode === 'kline' ? getMainY(activeItem.close) : getMainY(activeItem.price);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = state.crosshairLocked ? 'rgba(56, 189, 248, 0.85)' : 'rgba(209, 212, 220, 0.65)';
+    ctx.lineWidth = state.crosshairLocked ? 1.3 : 1;
+    // 垂直十字線貫穿四圖
+    ctx.beginPath();
+    ctx.moveTo(cx, mainTop);
+    ctx.lineTo(cx, usableH);
+    ctx.stroke();
+    // 主圖水平十字線
+    ctx.beginPath();
+    ctx.moveTo(padLeft, cy);
+    ctx.lineTo(padLeft + plotW, cy);
+    ctx.stroke();
+    ctx.restore();
+
+    // 右側價格高亮框
+    const priceVal = state.chartMode === 'kline' ? activeItem.close : activeItem.price;
+    ctx.fillStyle = '#2962ff';
+    ctx.fillRect(padLeft + plotW + 2, cy - 8, padRight - 4, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(fmtNum(priceVal, 1), padLeft + plotW + 6, cy + 3);
+
+    // 底部時間高亮框
+    const lbl = state.chartMode === 'kline' ? activeItem.date : activeItem.time;
+    ctx.font = '10px "JetBrains Mono", monospace';
+    const lblW = Math.max(68, Math.ceil(ctx.measureText(lbl).width + 12));
+    const lblX = Math.max(padLeft, Math.min(padLeft + plotW - lblW, cx - lblW / 2));
+    ctx.fillStyle = '#2962ff';
+    ctx.fillRect(lblX, usableH + 2, lblW, 17);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.fillText(lbl, lblX + lblW / 2, usableH + 14);
+
+    if (state.crosshairLocked) {
+      const tt = document.getElementById('crosshairTooltip');
+      if (tt) {
+        tt.classList.remove('hidden');
+        if (cx - padLeft < plotW * 0.45) {
+          tt.style.left = 'auto';
+          tt.style.right = `${padRight + 12}px`;
+        } else {
+          tt.style.right = 'auto';
+          tt.style.left = '16px';
+        }
+      }
+    }
+  }
+}
+
+function drawSmoothLineFn(ctx, data, getX, getY, valueGetter, color, width) {
+  ctx.beginPath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  let started = false;
+  for (let i = 0; i < data.length; i++) {
+    const val = valueGetter(data[i]);
+    if (val === null || val === undefined || isNaN(val)) continue;
+    const x = getX(i);
+    const y = getY(val);
+    if (!started) {
+      ctx.moveTo(x, y);
+      started = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+}
+
+function drawHorizontalGrid(ctx, padLeft, plotW, top, h, minVal, maxVal, steps, formatter) {
+  ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'left';
+  for (let s = 0; s <= steps; s++) {
+    const ratio = s / steps;
+    const y = top + h - ratio * h;
+    const val = minVal + ratio * (maxVal - minVal);
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(35, 41, 54, 0.65)';
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(padLeft + plotW, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#8b92a5';
+    ctx.fillText(formatter(val), padLeft + plotW + 6, y + 3);
+  }
+}
+
+function drawSubLabel(ctx, x, y, text, color) {
+  ctx.font = `600 ${cPx('leftChartSection', 10)}px "Noto Sans TC", sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.fillText(text, x, y);
+}
+
+function drawSubHeaderValues(ctx, x, y, title, segments, maxX) {
+  ctx.textAlign = 'left';
+  ctx.font = `600 ${cPx('leftChartSection', 10)}px "Noto Sans TC", sans-serif`;
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(title, x, y);
+  let curX = x + ctx.measureText(title).width + 8;
+
+  ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", "Noto Sans TC", monospace`;
+  for (const seg of segments) {
+    if (!seg || !seg.text) continue;
+    const arrowChar = seg.arrow === 'up' ? '▲' : (seg.arrow === 'down' ? '▼' : '');
+    const arrowW = arrowChar ? ctx.measureText(arrowChar).width + 1 : 0;
+    const w = ctx.measureText(seg.text).width;
+    if (curX + w + arrowW > maxX) break;
+    ctx.fillStyle = seg.color || '#cbd5e1';
+    ctx.fillText(seg.text, curX, y);
+    if (arrowChar) {
+      ctx.fillStyle = seg.arrow === 'up' ? '#ef4444' : '#10b981';
+      ctx.fillText(arrowChar, curX + w + 1, y);
+    }
+    curX += w + arrowW + 8;
+  }
+}
+
+function drawRightAxisText(ctx, x, y, text) {
+  ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", monospace`;
+  ctx.fillStyle = '#787b86';
+  ctx.textAlign = 'left';
+  ctx.fillText(text, x, y);
+}
+
+function formatDateWithWeekday(dateStr) {
+  const raw = String(dateStr || '').trim();
+  const fullM = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(.*))?$/);
+  if (fullM) {
+    const y = Number(fullM[1]), m = Number(fullM[2]), d = Number(fullM[3]);
+    const dt = new Date(y, m - 1, d);
+    const w = ['日', '一', '二', '三', '四', '五', '六'][dt.getDay()] || '';
+    const dateOnly = `${fullM[1]}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
+    const timeOnly = (fullM[4] || '').trim();
+    return { dateOnly, timeOnly, boxText: w ? `${dateOnly}(${w})` : dateOnly };
+  }
+  return { dateOnly: raw || '-', timeOnly: '', boxText: raw || '--/--/--(-)' };
+}
+
+function updateMainLegend(item) {
+  const legendEl = document.getElementById('mainLegend');
+  const boxEl = document.getElementById('xqDateWeekdayBox');
+  const readoutEl = document.getElementById('xqBarReadout');
+  if (!item) return;
+
+  const meta = state.stockMeta || { code: state.currentStockId, name: state.currentStockId, sector: '' };
+  const code = String(state.currentStockId || meta.code || '');
+  const codeUpper = code.toUpperCase();
+  const isIdx = (meta.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeUpper);
+  const isGlobal = !isIdx && ((meta.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[code] || codeUpper.startsWith('^') || codeUpper.includes('=') || codeUpper.includes('-USD'));
+  const isFut = !isIdx && !isGlobal && ((meta.sector || '').includes('期貨') || codeUpper.includes('*') || codeUpper.startsWith('FITX'));
+
+  if (state.chartMode === 'kline') {
+    const tf = state.klineTimeframe || '1D';
+    const tfLabel = tf === '1D' ? '日線圖' : (tf === '1W' ? '週線圖' : (tf === '1M' ? '月線圖' : (state.tfConfigs[tf]?.label || tf)));
+    const dw = formatDateWithWeekday(item.date);
+    if (boxEl) boxEl.textContent = dw.boxText;
+
+    const prevC = item.prevClose || item.open || item.close;
+    const mHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
+    const pCol = (v) => {
+      const lim = tf === '1D' ? getTwLimitState(v, prevC, code, mHint, meta.sector || '') : null;
+      if (lim === 'up') return 'limit-lamp-pill-up';
+      if (lim === 'down') return 'limit-lamp-pill-down';
+      return (v !== null && prevC)
+        ? (v > prevC ? 'text-terminal-up' : (v < prevC ? 'text-terminal-down' : 'text-slate-100'))
+        : 'text-slate-100';
+    };
+    const closeLim = tf === '1D' ? getTwLimitState(item.close, prevC, code, mHint, meta.sector || '') : null;
+    const limitTagHtml = closeLim === 'up'
+      ? '<span class="limit-lamp-pill-up text-[10px]">漲停</span>'
+      : (closeLim === 'down' ? '<span class="limit-lamp-pill-down text-[10px]">跌停</span>' : '');
+    const dec = isGlobal
+      ? getPriceDecimals(code, item.close)
+      : (isIdx ? 2 : (Math.abs((item.close || 0) - Math.round((item.close || 0) * 10) / 10) > 1e-4 ? 2 : 1));
+    const arrow = item.close > prevC ? '↑' : (item.close < prevC ? '↓' : '');
+    const chg = item.close - prevC;
+    const chgPct = prevC ? (chg / prevC) * 100 : 0;
+    const chgCls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200');
+    const chgStr = `${chg > 0 ? '+' : ''}${fmtNum(chg, dec)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)`;
+
+    let volStr = '-';
+    if (isIdx) {
+      const lastBar = state.klineData[state.klineData.length - 1];
+      const isLiveLast = item === lastBar && tf === '1D' && state.liveQuote?.volume;
+      const amtYi = isLiveLast ? (state.liveQuote.volume / 10000) : (item.amount > 0 ? item.amount / 100000000 : null);
+      if (amtYi !== null && amtYi > 0) volStr = `${fmtNum(amtYi, 2)} 億`;
+      else if (item.volume > 0) volStr = fmtNum(item.volume);
+    } else if (isGlobal) {
+      volStr = item.volume > 0 ? fmtNum(item.volume) : '-';
+    } else if (isFut) {
+      volStr = `${fmtNum(item.volume)} 口`;
+    } else {
+      volStr = `${fmtNum(item.volume)} 張`;
+    }
+
+    if (readoutEl) {
+      readoutEl.innerHTML = `
+        <span class="text-sky-300 font-semibold">${tfLabel}</span>
+        ${dw.timeOnly ? `<span class="text-slate-200">${dw.timeOnly}</span>` : ''}
+        <span class="text-slate-400">開 <b class="${pCol(item.open)}">${fmtNum(item.open, dec)}</b></span>
+        <span class="text-slate-400">高 <b class="${pCol(item.high)}">${fmtNum(item.high, dec)}</b></span>
+        <span class="text-slate-400">低 <b class="${pCol(item.low)}">${fmtNum(item.low, dec)}</b></span>
+        <span class="text-slate-400">收 <b class="${pCol(item.close)}">${fmtNum(item.close, dec)}${arrow}</b>${isIdx ? '<span class="text-slate-200 ml-0.5">點</span>' : ''}</span>
+        ${limitTagHtml}
+        <span class="text-slate-400">量 <b class="text-slate-100">${volStr}</b></span>
+        <b class="${chgCls}">${chgStr}</b>
+      `;
+    }
+
+    if (legendEl) {
+      const maSpans = state.maConfigs.map((cfg, idx) => {
+        if (!cfg.enabled) return '';
+        const v = item.maValues[idx];
+        return `<span style="color:${cfg.color}">MA${cfg.period}:${v !== null ? fmtNum(v, dec) : '-'}</span>`;
+      }).filter(Boolean).join('');
+      if (maSpans) {
+        legendEl.classList.remove('hidden');
+        legendEl.innerHTML = maSpans;
+      } else {
+        legendEl.classList.add('hidden');
+        legendEl.innerHTML = '';
+      }
+    }
+  } else {
+    const refDate = state.liveQuote?.date || state.rawDailyKlineData?.[state.rawDailyKlineData.length - 1]?.date || '';
+    const dw = formatDateWithWeekday(refDate);
+    if (boxEl) boxEl.textContent = dw.boxText;
+    const prevC = item.prevClose || item.price;
+    const isUp = item.price >= prevC;
+    const cCls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+    const chg = item.price - prevC;
+    const chgPct = prevC ? (chg / prevC) * 100 : 0;
+    const dec = isGlobal ? getPriceDecimals(code, item.price) : (isIdx ? 2 : 1);
+    const unitLabel = isGlobal ? '' : (isFut ? ' 口' : ' 張');
+    if (readoutEl) {
+      readoutEl.innerHTML = `
+        <span class="text-emerald-300 font-semibold">即時走勢</span>
+        <span class="text-slate-200">${item.time}</span>
+        <span class="text-slate-400">成交 <b class="${cCls}">${fmtNum(item.price, dec)}</b></span>
+        <span class="text-amber-400">均價 <b>${fmtNum(item.avgPrice, dec)}</b></span>
+        <span class="text-slate-400">單量 <b class="text-slate-100">${fmtNum(item.volume)}${unitLabel}</b></span>
+        <b class="${cCls}">${chg > 0 ? '+' : ''}${fmtNum(chg, dec)} (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)</b>
+      `;
+    }
+    if (legendEl) {
+      legendEl.classList.remove('hidden');
+      legendEl.innerHTML = `
+        <span class="text-sky-400">DIF:${item.dif.toFixed(2)}</span>
+        <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1.toFixed(1)}</span>
+      `;
+    }
+  }
+}
+
+/**
+ * ============================================================================
+ * 6. 右側三大法人買賣超同框圖 + 買賣超移動均線 (Canvas 繪製)
+ * ============================================================================
+ */
+function toggleInstSeries(seriesKey) {
+  state.instVisible[seriesKey] = !state.instVisible[seriesKey];
+  const btn = document.getElementById(`leg-inst-${seriesKey}`);
+  if (state.instVisible[seriesKey]) {
+    btn.classList.remove('opacity-40');
+  } else {
+    btn.classList.add('opacity-40');
+  }
+  renderInstitutionalChart();
+}
+
+function renderInstitutionalChart() {
+  const surface = initCanvas(document.getElementById('institutionalCanvas'));
+  if (!surface) return;
+  const { ctx, W, H } = surface;
+
+  const maEnabled = document.getElementById('instMaEnabled').checked;
+  const maPeriod = parseInt(document.getElementById('instMaPeriod').value, 10) || 5;
+
+  if (!state.inst40Data || !state.inst40Data.length) {
+    document.getElementById('instHoverBar').innerHTML = '<span class="text-terminal-muted">尚無三大法人買賣超資料</span>';
+    return;
+  }
+
+  // 計算 40 日資料中的「已啟用法人合計」與其移動均線，再切片近 20 日顯示
+  const fullData = state.inst40Data.map(d => {
+    const activeSum =
+      (state.instVisible.foreign ? d.foreign : 0) +
+      (state.instVisible.trust ? d.trust : 0) +
+      (state.instVisible.dealer ? d.dealer : 0);
+    return { ...d, activeSum };
+  });
+
+  for (let i = 0; i < fullData.length; i++) {
+    if (i >= maPeriod - 1) {
+      let s = 0;
+      for (let j = 0; j < maPeriod; j++) s += fullData[i - j].activeSum;
+      fullData[i].maVal = s / maPeriod;
+    } else {
+      fullData[i].maVal = null;
+    }
+  }
+
+  const data = fullData.slice(-20);
+
+  // 計算垂直刻度最大值 (涵蓋個別法人柱高與合計均線高度)
+  let maxAbs = 200;
+  data.forEach(d => {
+    if (state.instVisible.foreign) maxAbs = Math.max(maxAbs, Math.abs(d.foreign));
+    if (state.instVisible.trust) maxAbs = Math.max(maxAbs, Math.abs(d.trust));
+    if (state.instVisible.dealer) maxAbs = Math.max(maxAbs, Math.abs(d.dealer));
+    if (maEnabled && d.maVal !== null) maxAbs = Math.max(maxAbs, Math.abs(d.maVal));
+  });
+  maxAbs *= 1.15;
+
+  const padL = 6, padR = 46, padT = 8, padB = 16;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  if (plotW < 20 || plotH < 10) return;
+  const midY = padT + plotH * 0.5;
+  const getY = (val) => midY - (val / maxAbs) * (plotH * 0.5);
+
+  // 零軸線與上下網格
+  ctx.strokeStyle = '#2a3246';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, midY);
+  ctx.lineTo(padL + plotW, midY);
+  ctx.stroke();
+
+  ctx.fillStyle = '#787b86';
+  ctx.font = `${cPx('rightCard0', 9)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'left';
+  ctx.fillText(fmtSigned(maxAbs), padL + plotW + 4, padT + 6);
+  ctx.fillText('0', padL + plotW + 4, midY + 3);
+  ctx.fillText(fmtSigned(-maxAbs), padL + plotW + 4, padT + plotH);
+
+  const step = plotW / data.length;
+  const activeKeys = ['foreign', 'trust', 'dealer'].filter(k => state.instVisible[k]);
+  const seriesColors = { foreign: '#ef4444', trust: '#f59e0b', dealer: '#38bdf8' };
+
+  // 繪製分組柱狀圖 (三者同時並列顯示)
+  const groupW = step * 0.78;
+  const subBarW = activeKeys.length > 0 ? Math.max(2, groupW / activeKeys.length) : 0;
+
+  data.forEach((d, i) => {
+    const groupStartX = padL + i * step + (step - groupW) / 2;
+
+    // 懸停背景高亮條
+    if (state.instHoverIdx === i) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.fillRect(padL + i * step, padT, step, plotH);
+    }
+
+    activeKeys.forEach((key, kIdx) => {
+      const val = d[key];
+      const x = groupStartX + kIdx * subBarW;
+      const y = getY(val);
+      ctx.fillStyle = seriesColors[key];
+      if (val >= 0) {
+        ctx.fillRect(x, y, subBarW - 0.6, Math.max(1.2, midY - y));
+      } else {
+        ctx.fillRect(x, midY, subBarW - 0.6, Math.max(1.2, y - midY));
+      }
+    });
+
+    // 底部日期每隔 4 天標註
+    if (i % 4 === 0 || i === data.length - 1) {
+      ctx.fillStyle = '#787b86';
+      ctx.font = `${cPx('rightCard0', 9)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(d.date, padL + (i + 0.5) * step, H - 3);
+    }
+  });
+
+  // 疊加繪製「三大法人買賣超移動均線」
+  if (maEnabled) {
+    ctx.beginPath();
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 2;
+    let started = false;
+    data.forEach((d, i) => {
+      if (d.maVal === null) return;
+      const x = padL + (i + 0.5) * step;
+      const y = getY(d.maVal);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    });
+    ctx.stroke();
+
+    // 均線節點圓點
+    data.forEach((d, i) => {
+      if (d.maVal === null) return;
+      const x = padL + (i + 0.5) * step;
+      const y = getY(d.maVal);
+      ctx.beginPath();
+      ctx.fillStyle = '#e879f9';
+      ctx.arc(x, y, state.instHoverIdx === i ? 3.5 : 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // 更新頂部懸停明細列
+  const hoverBar = document.getElementById('instHoverBar');
+  const targetIdx = state.instHoverIdx !== null ? state.instHoverIdx : data.length - 1;
+  const item = data[targetIdx];
+  if (item) {
+    hoverBar.innerHTML = `
+      <span class="text-slate-300 font-semibold">${item.date}</span>
+      <span>外:<b class="${item.foreign >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.foreign)}</b></span>
+      <span>投:<b class="${item.trust >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.trust)}</b></span>
+      <span>自:<b class="${item.dealer >= 0 ? 'text-terminal-up' : 'text-terminal-down'}">${fmtSigned(item.dealer)}</b></span>
+      <span class="text-fuchsia-400">MA${maPeriod}:<b>${item.maVal !== null ? fmtSigned(item.maVal) : '-'}</b></span>
+    `;
+  }
+}
+
+/**
+ * ============================================================================
+ * 7. 信用交易 (融資/融券) 與 獲利三率 圖表繪製
+ * ============================================================================
+ */
+function renderMarginChart() {
+  const surface = initCanvas(document.getElementById('marginCanvas'));
+  if (!surface) return;
+  const { ctx, W, H } = surface;
+
+  const data = state.margin20Data;
+  if (!data || !data.length) return;
+  const padL = 6, padR = 46, padT = 10, padB = 14;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const mVals = data.map(d => d.marginBal);
+  const sVals = data.map(d => d.shortBal);
+  const minM = Math.min(...mVals) * 0.96;
+  const maxM = Math.max(...mVals) * 1.03;
+  const minS = Math.min(...sVals) * 0.90;
+  const maxS = Math.max(...sVals) * 1.08;
+
+  const step = plotW / data.length;
+  if (plotW < 20 || plotH < 10) return;
+  const barW = Math.max(2, step * 0.55);
+
+  // 融券餘額柱狀圖
+  data.forEach((d, i) => {
+    const x = padL + (i + 0.5) * step;
+    if (state.marginHoverIdx === i) {
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(padL + i * step, padT, step, plotH);
+    }
+    const ratio = (d.shortBal - minS) / (maxS - minS || 1);
+    const h = Math.max(4, ratio * plotH);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.fillRect(x - barW / 2, padT + plotH - h, barW, h);
+  });
+
+  // 融資餘額折線
+  ctx.beginPath();
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  data.forEach((d, i) => {
+    const x = padL + (i + 0.5) * step;
+    const ratio = (d.marginBal - minM) / (maxM - minM || 1);
+    const y = padT + plotH - ratio * plotH;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#787b86';
+  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'left';
+  ctx.fillText(fmtNum(maxM), padL + plotW + 4, padT + 4);
+  ctx.fillText(fmtNum(minM), padL + plotW + 4, padT + plotH);
+
+  if (state.marginHoverIdx !== null && data[state.marginHoverIdx]) {
+    const item = data[state.marginHoverIdx];
+    document.getElementById('marginHoverInfo').innerHTML =
+      `<span class="text-white">${item.date}</span> 資:<b class="text-amber-400">${fmtNum(item.marginBal)}</b> 券:<b class="text-sky-400">${fmtNum(item.shortBal)}</b>`;
+  }
+}
+
+function renderProfitabilityChart() {
+  const surface = initCanvas(document.getElementById('profitCanvas'));
+  if (!surface) return;
+  const { ctx, W, H } = surface;
+
+  const cfg = state.stockMeta;
+  if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
+  const allRates = [...cfg.grossMargin, ...cfg.opMargin, ...cfg.netMargin];
+  const minR = Math.max(0, Math.floor(Math.min(...allRates) * 0.85));
+  const maxR = Math.ceil(Math.max(...allRates) * 1.08);
+
+  const padL = 10, padR = 38, padT = 12, padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  ctx.strokeStyle = 'rgba(35, 41, 54, 0.75)';
+  ctx.lineWidth = 1;
+  ctx.font = `${cPx('rightCard2', 9)}px "JetBrains Mono", monospace`;
+  ctx.fillStyle = '#787b86';
+  ctx.textAlign = 'left';
+
+  for (let g = 0; g <= 2; g++) {
+    const ratio = g / 2;
+    const y = padT + plotH - ratio * plotH;
+    const val = minR + ratio * (maxR - minR);
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + plotW, y);
+    ctx.stroke();
+    ctx.fillText(`${val.toFixed(0)}%`, padL + plotW + 4, y + 3);
+  }
+
+  if (plotW < 20 || plotH < 10) return;
+  const step = plotW / (cfg.quarters.length - 1);
+  const getX = (i) => padL + i * step;
+  const getY = (v) => padT + plotH - ((v - minR) / (maxR - minR || 1)) * plotH;
+
+  ctx.textAlign = 'center';
+  cfg.quarters.forEach((q, i) => {
+    ctx.fillStyle = state.profitHoverIdx === i ? '#ffffff' : '#787b86';
+    ctx.fillText(q, getX(i), H - 4);
+  });
+
+  const lines = [
+    { data: cfg.grossMargin, color: '#fb7185' },
+    { data: cfg.opMargin,    color: '#fbbf24' },
+    { data: cfg.netMargin,   color: '#34d399' }
+  ];
+
+  lines.forEach(line => {
+    ctx.beginPath();
+    ctx.strokeStyle = line.color;
+    ctx.lineWidth = 2;
+    line.data.forEach((v, i) => {
+      const x = getX(i);
+      const y = getY(v);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    line.data.forEach((v, i) => {
+      const x = getX(i);
+      const y = getY(v);
+      ctx.beginPath();
+      ctx.fillStyle = '#131722';
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = 2;
+      ctx.arc(x, y, state.profitHoverIdx === i ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+  });
+
+  if (state.profitHoverIdx !== null) {
+    const hx = getX(state.profitHoverIdx);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath();
+    ctx.moveTo(hx, padT);
+    ctx.lineTo(hx, padT + plotH);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+
+function renderRightIntradayChart() {
+  if (state.instCardMode === 'institutional') return;
+  const canvas = document.getElementById('rightIntradayCanvas');
+  if (!canvas) return;
+  const parent = canvas.parentElement;
+  const rect = parent ? parent.getBoundingClientRect() : null;
+  if (!rect || rect.width < 40 || rect.height < 40) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.floor(rect.width), H = Math.floor(rect.height);
+  if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const meta = state.stockMeta || { code: state.currentStockId, name: '', sector: '' };
+  const titleEl = document.getElementById('rightIntradayTitle');
+  if (titleEl) titleEl.textContent = `${meta.code} ${meta.name || ''} 即時走勢`;
+
+  const arr = state.intradayData || [];
+  const q = state.liveQuote;
+  const lastBar = state.klineData[state.klineData.length - 1];
+  const prevClose = q?.prevClose || arr[0]?.prevClose || lastBar?.prevClose || lastBar?.close || 0;
+  const mCodeU = String(meta.code || '').toUpperCase();
+  const isGlobalChart = !['TAIEX', 'TPEX', '^TWII'].includes(mCodeU) && ((meta.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[meta.code] || mCodeU.startsWith('^') || mCodeU.includes('=') || mCodeU.includes('-USD'));
+  const gDec = isGlobalChart ? getPriceDecimals(meta.code, prevClose) : (prevClose >= 1000 ? 0 : 2);
+  const lastPt = arr[arr.length - 1];
+  const badgeEl = document.getElementById('rightIntradayBadge');
+  const hoverIdx = (state.rightIntradayHoverIdx !== null && arr[state.rightIntradayHoverIdx]) ? state.rightIntradayHoverIdx : -1;
+  const hoverPt = hoverIdx >= 0 ? arr[hoverIdx] : null;
+  if (badgeEl) {
+    if (hoverPt) {
+      badgeEl.textContent = `${hoverPt.time} 價:${fmtNum(hoverPt.price, gDec)} 均:${fmtNum(hoverPt.avgPrice, gDec)} 量:${fmtNum(hoverPt.volume)}`;
+    } else {
+      const avgP = lastPt?.avgPrice;
+      badgeEl.textContent = avgP ? `均價 ${fmtNum(avgP, gDec)}` : '等待即時走勢';
+    }
+  }
+
+  // 內外盤統計 (優先使用即時逐筆累計，若尚未累積則由分時 K 棒漲跌量統計)
+  let innerV = state.innerOuter.inner || 0;
+  let outerV = state.innerOuter.outer || 0;
+  if (innerV + outerV === 0 && arr.length) {
+    for (let i = 0; i < arr.length; i++) {
+      const curP = arr[i].price;
+      const prevP = i > 0 ? arr[i - 1].price : prevClose;
+      if (curP >= prevP) outerV += (arr[i].volume || 0);
+      else innerV += (arr[i].volume || 0);
+    }
+  }
+  const totIO = innerV + outerV;
+  const innerPct = totIO > 0 ? (innerV / totIO) * 100 : 50;
+  const outerPct = totIO > 0 ? (100 - innerPct) : 50;
+  const inTxt = document.getElementById('innerPctText');
+  const outTxt = document.getElementById('outerPctText');
+  const inBar = document.getElementById('innerBarFill');
+  const outBar = document.getElementById('outerBarFill');
+  if (inTxt) inTxt.textContent = `內 ${innerPct.toFixed(1)}%`;
+  if (outTxt) outTxt.textContent = `外 ${outerPct.toFixed(1)}%`;
+  if (inBar) inBar.style.width = `${innerPct.toFixed(1)}%`;
+  if (outBar) outBar.style.width = `${outerPct.toFixed(1)}%`;
+
+  if (!arr.length || !prevClose) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '11px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('尚無盤中即時分時資料', W / 2, H / 2);
+    return;
+  }
+
+  const padL = (prevClose >= 10000 || gDec >= 3) ? 52 : 44, padR = 10, padT = 8, padB = 16;
+  const plotW = Math.max(30, W - padL - padR);
+  const totalH = Math.max(60, H - padT - padB);
+  const priceH = Math.floor(totalH * 0.56);
+  const volTop = padT + priceH + 2;
+  const volH = Math.floor(totalH * 0.22);
+  const ioTop = volTop + volH + 2;
+  const ioH = Math.max(18, totalH - priceH - volH - 4);
+
+  // X 軸：台股現貨/期貨採固定交易時段；國際商品依即時走勢序列等距鋪滿
+  const isNightSession = !isGlobalChart && arr.some(d => {
+    const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
+    return hh >= 15 || hh < 6;
+  });
+  const axisSpan = isNightSession ? 840 : 270;
+  const getTimeMin = (tStr) => {
+    const parts = String(tStr || '09:00').split(':');
+    const totalM = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+    if (isNightSession) {
+      const offset = totalM >= 900 ? (totalM - 900) : (totalM + 540);
+      return Math.max(0, Math.min(840, offset));
+    }
+    return Math.max(0, Math.min(270, totalM - 540));
+  };
+  const getXByTime = (tStr) => padL + (getTimeMin(tStr) / axisSpan) * plotW;
+  const getX = (i) => isGlobalChart
+    ? (padL + ((arr.length > 1 ? i / (arr.length - 1) : 0.5) * plotW))
+    : getXByTime(arr[i]?.time);
+
+  let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
+  let cumOut = 0, cumIn = 0;
+  const ioSeries = arr.map((d, idx) => {
+    const p = Number(d.price) || prevClose;
+    const ap = (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? Number(d.avgPrice) : p;
+    maxDiff = Math.max(maxDiff, Math.abs(p - prevClose), Math.abs(ap - prevClose));
+    if (p > hiVal) { hiVal = p; hiIdx = idx; }
+    if (p < loVal) { loVal = p; loIdx = idx; }
+    maxVol = Math.max(maxVol, d.volume || 0);
+    const prevP = idx > 0 ? arr[idx - 1].price : prevClose;
+    if (p >= prevP) cumOut += (d.volume || 0);
+    else cumIn += (d.volume || 0);
+    return { time: d.time, outV: cumOut, inV: cumIn };
+  });
+  maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.012);
+  const minP = prevClose - maxDiff, maxP = prevClose + maxDiff;
+  const getY = (v) => padT + priceH - ((v - minP) / (maxP - minP)) * priceH;
+
+  // 外框與分隔線
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, padT, plotW, priceH);
+  ctx.strokeRect(padL, volTop, plotW, volH);
+  ctx.strokeRect(padL, ioTop, plotW, ioH);
+
+  // 垂直時間網格 (日盤 9~13:30 / 夜盤 15~05:00 / 國際商品依樣本時間分佈)
+  const timeMarks = isGlobalChart
+    ? [0, 0.25, 0.5, 0.75, 1].map(r => {
+        const idx = Math.min(arr.length - 1, Math.max(0, Math.round(r * (arr.length - 1))));
+        return { ratio: r, label: arr[idx]?.time || '' };
+      })
+    : (isNightSession ? [
+        { min: 0, label: '15' },
+        { min: 180, label: '18' },
+        { min: 300, label: '20' },
+        { min: 420, label: '22' },
+        { min: 540, label: '00' },
+        { min: 660, label: '02' },
+        { min: 840, label: '05:00' },
+      ] : [
+        { min: 0, label: '9' },
+        { min: 60, label: '10' },
+        { min: 120, label: '11' },
+        { min: 180, label: '12' },
+        { min: 270, label: '13:30' },
+      ]);
+  ctx.font = `bold ${cPx('rightCard1', 10)}px "JetBrains Mono", monospace`;
+  timeMarks.forEach((tm, idx) => {
+    const tx = padL + (tm.ratio !== undefined ? tm.ratio : (tm.min / axisSpan)) * plotW;
+    if (idx > 0 && idx < timeMarks.length - 1) {
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(tx, padT);
+      ctx.lineTo(tx, ioTop + ioH);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#facc15';
+    ctx.textAlign = idx === 0 ? 'left' : (idx === timeMarks.length - 1 ? 'right' : 'center');
+    ctx.fillText(tm.label, tx, H - 3);
+  });
+
+  // 上區：價格水平網格 + 左軸價位 (紅/白/綠)
+  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'right';
+  const pSteps = 4;
+  for (let s = 0; s <= pSteps; s++) {
+    const ratio = s / pSteps;
+    const y = padT + priceH - ratio * priceH;
+    const val = minP + ratio * (maxP - minP);
+    if (s > 0 && s < pSteps) {
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+    }
+    ctx.fillStyle = val > prevClose + 1e-6 ? '#ef4444' : (val < prevClose - 1e-6 ? '#22c55e' : '#cbd5e1');
+    ctx.fillText(fmtNum(val, gDec), padL - 4, y + 3);
+  }
+
+  // 昨收基準線 (白線)
+  const yPrev = getY(prevClose);
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padL, yPrev); ctx.lineTo(padL + plotW, yPrev); ctx.stroke();
+
+  // 成交價線 (黃線) 與均價線 (綠線)
+  drawSmoothLineFn(ctx, arr, getX, getY, d => (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? d.avgPrice : d.price, '#22c55e', 1.15);
+  drawSmoothLineFn(ctx, arr, getX, getY, d => d.price, '#facc15', 1.65);
+  if (arr.length === 1) {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(getX(0), getY(arr[0].price), 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 最高 / 最低箭頭標註 (紅最高 / 青藍最低)
+  ctx.font = `bold ${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  const hx = getX(hiIdx), hy = Math.max(padT + 9, getY(hiVal) - 2);
+  ctx.fillStyle = '#ef4444';
+  ctx.textAlign = hx > padL + plotW * 0.55 ? 'right' : 'left';
+  ctx.fillText(`${fmtNum(hiVal, hiVal >= 1000 ? 2 : 2)}→`, hx, hy);
+
+  const lx = getX(loIdx), ly = Math.min(padT + priceH - 2, getY(loVal) + 9);
+  ctx.fillStyle = '#38bdf8';
+  ctx.textAlign = lx > padL + plotW * 0.65 ? 'right' : 'left';
+  ctx.fillText(`←${fmtNum(loVal, loVal >= 1000 ? 2 : 2)}`, lx, ly);
+
+  // 中區：分時量柱 (亮紫紅色) + 左軸量刻度
+  const bw = Math.max(1.2, Math.min(3.5, plotW / 270 * 1.4));
+  ctx.fillStyle = '#e800e8';
+  arr.forEach((d, i) => {
+    const vh = ((d.volume || 0) / maxVol) * (volH - 4);
+    ctx.fillRect(getX(i) - bw / 2, volTop + volH - vh, bw, Math.max(1, vh));
+  });
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'right';
+  ctx.fillText(fmtNum(maxVol), padL - 4, volTop + 9);
+  ctx.fillText('0', padL - 4, volTop + volH - 1);
+
+  // 下區：內外盤累計量線 (紅外盤 / 綠內盤)
+  let maxIO = 1;
+  ioSeries.forEach(pt => { maxIO = Math.max(maxIO, pt.outV, pt.inV); });
+  const getIOY = (v) => ioTop + ioH - 2 - (v / maxIO) * (ioH - 12);
+  drawSmoothLineFn(ctx, ioSeries, i => getX(i), getIOY, d => d.outV, '#ef4444', 1.25);
+  drawSmoothLineFn(ctx, ioSeries, i => getX(i), getIOY, d => d.inV, '#22c55e', 1.25);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = `${cPx('rightCard1', 9)}px "Noto Sans TC", sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.fillText('內外盤量線', padL + 4, ioTop + 10);
+  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'right';
+  ctx.fillText(fmtNum(maxIO), padL - 4, ioTop + 9);
+  ctx.fillText('0', padL - 4, ioTop + ioH - 1);
+
+  // 十字查價線 (貫穿走勢、分時量、內外盤三區)
+  if (hoverPt) {
+    const cx = isGlobalChart ? getX(hoverIdx) : getXByTime(hoverPt.time);
+    const cy = getY(hoverPt.price);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, padT);
+    ctx.lineTo(cx, ioTop + ioH);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(padL, cy);
+    ctx.lineTo(padL + plotW, cy);
+    ctx.stroke();
+    ctx.restore();
+
+    // 左軸價位標籤
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(1, cy - 7, padL - 3, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(fmtNum(hoverPt.price, gDec), padL - 4, cy + 3);
+
+    // 底軸時間標籤
+    const tx = Math.max(padL + 18, Math.min(padL + plotW - 18, cx));
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(tx - 18, ioTop + ioH + 1, 36, 13);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.fillText(hoverPt.time, tx, ioTop + ioH + 10);
+  }
+}
+
+function renderRightTickTape() {
+  if (state.instCardMode === 'institutional') return;
+  const summaryEl = document.getElementById('rightQuoteSummaryGrid');
+  const listEl = document.getElementById('rightTickTapeList');
+  const timeEl = document.getElementById('rightTapeTime');
+  if (!summaryEl || !listEl) return;
+
+  const q = state.liveQuote;
+  const lastBar = state.klineData[state.klineData.length - 1];
+  const p = q ? q.price : lastBar?.close;
+  const pc = q ? q.prevClose : lastBar?.prevClose;
+  const o = q ? q.open : lastBar?.open;
+  const h = q ? q.high : lastBar?.high;
+  const l = q ? q.low : lastBar?.low;
+  const v = q ? q.volume : lastBar?.volume;
+  const chg = (p != null && pc) ? (p - pc) : null;
+  const pct = (chg != null && pc) ? (chg / pc) * 100 : null;
+  const cls = (val) => (val != null && pc) ? (val > pc ? 'text-terminal-up' : (val < pc ? 'text-terminal-down' : 'text-slate-200')) : 'text-slate-200';
+  const chgCls = chg != null ? (chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200')) : 'text-slate-200';
+  const avgP = state.intradayData[state.intradayData.length - 1]?.avgPrice;
+
+  if (timeEl) timeEl.textContent = q?.time || lastBar?.date || '--:--:--';
+  const dec = getPriceDecimals(state.currentStockId, p ?? pc);
+  const row = (label, valHtml) => `<div class="flex items-center justify-between"><span class="text-terminal-muted">${label}</span>${valHtml}</div>`;
+  summaryEl.innerHTML = [
+    row('成交', `<span class="${cls(p)} font-bold">${fmtNum(p, dec)}</span>`),
+    row('漲跌', `<span class="${chgCls}">${chg != null ? (chg > 0 ? '▲' : (chg < 0 ? '▼' : '')) + fmtNum(chg, dec) : '-'}</span>`),
+    row('漲幅', `<span class="${chgCls}">${pct != null ? (pct > 0 ? '+' : '') + pct.toFixed(2) + '%' : '-'}</span>`),
+    row('均價', `<span class="text-amber-300">${avgP ? fmtNum(avgP, dec) : '-'}</span>`),
+    row('最高', `<span class="${cls(h)}">${fmtNum(h, dec)}</span>`),
+    row('最低', `<span class="${cls(l)}">${fmtNum(l, dec)}</span>`),
+    row('開盤', `<span class="${cls(o)}">${fmtNum(o, dec)}</span>`),
+    row('昨收', `<span class="text-slate-300">${fmtNum(pc, dec)}</span>`),
+    row('買價', `<span class="text-terminal-down">${q?.bid != null ? fmtNum(q.bid, dec) : '-'}</span>`),
+    row('賣價', `<span class="text-terminal-up">${q?.ask != null ? fmtNum(q.ask, dec) : '-'}</span>`),
+  ].join('');
+
+  let rows = state.tickTape;
+  if (!rows.length && state.intradayData.length) {
+    rows = state.intradayData.slice(-30).reverse().map((b, idx, src) => {
+      const prevP = idx < src.length - 1 ? src[idx + 1].price : (pc || b.price);
+      const side = b.price > prevP ? 'outer' : (b.price < prevP ? 'inner' : 'mid');
+      return { time: b.time, price: b.price, prevClose: pc, deltaVol: b.volume, totalVol: v || b.volume, side };
+    });
+  }
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="text-center text-terminal-muted py-4 text-[11px]">等待即時成交明細...</div>';
+    return;
+  }
+  listEl.innerHTML = rows.map(r => {
+    const pCls = cls(r.price);
+    const vCls = r.side === 'outer' ? 'text-terminal-up' : (r.side === 'inner' ? 'text-terminal-down' : 'text-slate-300');
+    return `
+      <div class="grid grid-cols-4 py-0.5 items-center">
+        <span class="text-slate-400">${r.time}</span>
+        <span class="text-right font-semibold ${pCls}">${fmtNum(r.price, dec)}</span>
+        <span class="text-right ${vCls}">${fmtNum(r.deltaVol)}</span>
+        <span class="text-right text-slate-300">${fmtNum(r.totalVol)}</span>
+      </div>`;
+  }).join('');
+}
+
+function renderAllCharts() {
+  renderMainFinancialChart();
+  renderInstitutionalChart();
+  renderMarginChart();
+  renderProfitabilityChart();
+  renderRightIntradayChart();
+  renderRightTickTape();
+}

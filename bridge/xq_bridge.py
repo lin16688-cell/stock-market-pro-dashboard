@@ -35,6 +35,17 @@ CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
 ON_DEMAND_CACHE_DIR = ROOT_DIR / "bridge" / "on_demand_cache"
 SSL_CTX = ssl._create_unverified_context()
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from market_data_service import (  # noqa: E402
+    fetch_full_market_snapshot,
+    fetch_mis_batch_quotes,
+    get_snapshot_stats,
+    get_unified_quotes_for_symbols,
+    load_market_directory,
+    resolve_symbol_market,
+)
+
 # ---------------------------------------------------------------------------
 # Windows Native DDEML Client (works on 32-bit and 64-bit Windows Python)
 # ---------------------------------------------------------------------------
@@ -347,29 +358,26 @@ class LiveQuoteStore:
             pass
 
     def ensure_subscribed(self, code: str, market: str = "tse", name: str = "") -> dict[str, Any]:
-        cu = code.upper()
-        if market == "idx" or cu in {"TAIEX", "TPEX", "^TWII"}:
-            market = "idx"
-        elif market == "global" or cu.startswith("^") or "=" in cu or "-USD" in cu:
-            market = "global"
-        elif market == "fut" or "*" in code or cu.startswith("FITX"):
-            market = "fut"
-        elif market != "otc":
-            market = "tse"
+        market = resolve_symbol_market(code, market)
+        dir_info = load_market_directory().get(code, {})
+        resolved_name = name or dir_info.get("name") or code
         with self.lock:
             changed = self.focus_code != code
             self.focus_code = code
             for item in self.stocks:
                 if item["code"] == code:
+                    if item.get("market") != market:
+                        item["market"] = market
+                    if resolved_name and item.get("name") == code and resolved_name != code:
+                        item["name"] = resolved_name
                     if changed:
                         self.focus_event.set()
                     return item
-            entry = {"code": code, "name": name or code, "market": market}
+            entry = {"code": code, "name": resolved_name, "market": market}
             self.stocks.insert(0, entry)
             self.intraday.setdefault(code, [])
             if len(self.stocks) > 20:
-                removed = self.stocks.pop()
-                self.intraday.pop(removed["code"], None)
+                self.stocks.pop()
             self.focus_event.set()
             return entry
 
@@ -895,9 +903,15 @@ def _poll_dde_once(
     cash_trade_date = _last_trading_date_str(is_fut=False)
     fut_trade_date = _last_trading_date_str(is_fut=True)
     all_stocks = store.get_stocks()
-    target_stocks = [s for s in all_stocks if s["code"] == store.focus_code][:1] if focus_only else all_stocks
+    dde_eligible = [s for s in all_stocks if s.get("market") != "global"]
+    if focus_only:
+        target_stocks = [s for s in dde_eligible if s["code"] == store.focus_code][:1]
+        if not target_stocks:
+            target_stocks = dde_eligible[:1]
+    else:
+        target_stocks = dde_eligible
     if not target_stocks:
-        target_stocks = all_stocks[:3]
+        target_stocks = dde_eligible[:3]
     for stock in target_stocks:
         code = stock["code"]
         mkt = stock.get("market")
@@ -919,9 +933,13 @@ def _poll_dde_once(
                 prefix = code
                 p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         else:
-            suffix = "TWO" if mkt == "otc" else "TW"
-            prefix = f"{code}.{suffix}"
+            # XQ uses `.TW` for ALL Taiwan equities including OTC (verified in SymbolList.xml).
+            # Request `.TW` first and only fall back to `.TWO` if `.TW` returns nothing.
+            prefix = f"{code}.TW"
             p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
+            if p_val is None and mkt == "otc":
+                prefix = f"{code}.TWO"
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         if p_val is None:
             continue
         fetched_any = True
@@ -1007,62 +1025,16 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
         ordered_stocks = [s for s in all_stocks if s["code"] == focus] + [
             s for s in all_stocks if s["code"] != focus
         ]
-        ch_list = []
-        for s in ordered_stocks:
-            if len(ch_list) >= 10:
-                break
-            c = s["code"]
-            m = s.get("market")
-            if m == "global":
-                continue
-            if m == "idx" or c.upper() in {"TAIEX", "TPEX"}:
-                ch_list.append("otc_o00.tw" if c.upper() == "TPEX" else "tse_t00.tw")
-            elif m != "fut" and "*" not in c:
-                ch_list.append(f"{'otc' if m == 'otc' else 'tse'}_{c}.tw")
-        if not ch_list:
+        symbols = [
+            (s["code"], s.get("market", "tse"))
+            for s in ordered_stocks
+            if s.get("market") not in {"global", "fut"} and "*" not in s["code"]
+        ]
+        if not symbols:
             return
-        ex_list = "|".join(ch_list)
-        url = (
-            "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
-            f"?ex_ch={urllib.parse.quote(ex_list, safe='|_')}&json=1&delay=0"
-        )
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=6.0).read().decode("utf-8")
-        payload = json.loads(raw)
-        if payload.get("rtcode") != "0000":
-            return
-
+        fetched = fetch_mis_batch_quotes(symbols)
         updated = False
-        for item in payload.get("msgArray", []):
-            raw_code = str(item.get("c", "")).strip()
-            code = "TAIEX" if raw_code == "t00" else ("TPEx" if raw_code == "o00" else raw_code)
-            price = parse_float(item.get("z")) or parse_float(item.get("pz"))
-            y_val = parse_float(item.get("y"))
-            if not code or price is None or y_val is None:
-                continue
-            bids = str(item.get("b", "")).split("_")
-            asks = str(item.get("a", "")).split("_")
-            d_raw = str(item.get("d", ""))
-            d_fmt = (
-                f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
-                if len(d_raw) == 8
-                else _last_trading_date_str()
-            )
-            q = {
-                "code": code,
-                "name": item.get("n", code),
-                "price": price,
-                "open": parse_float(item.get("o")) or price,
-                "high": parse_float(item.get("h")) or price,
-                "low": parse_float(item.get("l")) or price,
-                "prevClose": y_val,
-                "volume": int(round(parse_float(item.get("v")) or 0)),
-                "bid": parse_float(bids[0]) if bids else None,
-                "ask": parse_float(asks[0]) if asks else None,
-                "time": item.get("t", ""),
-                "date": d_fmt,
-                "source": "twse_mis",
-            }
+        for code, q in fetched.items():
             with store.lock:
                 store.quotes[code] = q
                 store.record_tick(code, q)
@@ -1075,7 +1047,7 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
                         "activeSource": "twse_mis",
                         "lastError": (
                             "尚未偵測到 XQ DDE (XQLite|Quote)，"
-                            "目前使用 TWSE MIS 官方即時備援"
+                            "目前使用 TWSE/TPEx MIS 官方即時備援"
                         ),
                         "updatedAt": now_iso,
                     }
@@ -1089,57 +1061,12 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
 
 
 def _fetch_single_mis_quote(code: str, market: str = "tse") -> dict[str, Any] | None:
-    """Fetch a single TWSE/TPEx stock or index real-time quote from official MIS API."""
-    cu = str(code or "").strip().upper()
-    if not cu:
+    """Fetch a single TWSE/TPEx stock or index real-time quote from unified MIS service."""
+    c = str(code or "").strip()
+    if not c:
         return None
-    if cu in {"TAIEX", "^TWII"}:
-        ex_ch = "tse_t00.tw"
-    elif cu in {"TPEX", "^TWOII"}:
-        ex_ch = "otc_o00.tw"
-    else:
-        ex_ch = f"{'otc' if market == 'otc' else 'tse'}_{code}.tw"
-    url = (
-        "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
-        f"?ex_ch={urllib.parse.quote(ex_ch, safe='|_')}&json=1&delay=0"
-    )
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        raw = urllib.request.urlopen(req, context=SSL_CTX, timeout=2.5).read().decode("utf-8")
-        payload = json.loads(raw)
-        if payload.get("rtcode") != "0000":
-            return None
-        for item in payload.get("msgArray", []):
-            price = parse_float(item.get("z")) or parse_float(item.get("pz"))
-            y_val = parse_float(item.get("y"))
-            if price is None or y_val is None or price <= 0 or y_val <= 0:
-                continue
-            bids = str(item.get("b", "")).split("_")
-            asks = str(item.get("a", "")).split("_")
-            d_raw = str(item.get("d", ""))
-            d_fmt = (
-                f"{d_raw[:4]}/{d_raw[4:6]}/{d_raw[6:8]}"
-                if len(d_raw) == 8
-                else _last_trading_date_str()
-            )
-            return {
-                "code": code,
-                "name": item.get("n", code),
-                "price": price,
-                "open": parse_float(item.get("o")) or price,
-                "high": parse_float(item.get("h")) or price,
-                "low": parse_float(item.get("l")) or price,
-                "prevClose": y_val,
-                "volume": int(round(parse_float(item.get("v")) or 0)),
-                "bid": parse_float(bids[0]) if bids else None,
-                "ask": parse_float(asks[0]) if asks else None,
-                "time": item.get("t", ""),
-                "date": d_fmt,
-                "source": "twse_mis",
-            }
-    except Exception:  # noqa: BLE001
-        return None
-    return None
+    res = fetch_mis_batch_quotes([(c, resolve_symbol_market(c, market))])
+    return res.get(c) or res.get(c.upper())
 
 
 def _merge_today_live_bar(
@@ -1403,15 +1330,29 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 cur_focus = store.focus_code
                 cur_stocks = list(store.stocks)
 
-            if cur_focus != last_focus or any(s["code"] not in known_codes for s in cur_stocks):
+            new_items = [s for s in cur_stocks if s["code"] not in known_codes]
+            if cur_focus != last_focus or new_items:
                 last_focus = cur_focus
-                for s in cur_stocks:
+                for s in new_items:
                     known_codes.add(s["code"])
                 with worker_lock:
                     if worker and worker.poll() is None and worker.stdin:
                         try:
-                            f_info = next((s for s in cur_stocks if s["code"] == cur_focus), {"code": cur_focus, "market": "tse", "name": cur_focus})
-                            worker.stdin.write(json.dumps({"cmd": "subscribe", "code": f_info["code"], "market": f_info.get("market", "tse"), "name": f_info.get("name", "")}, ensure_ascii=False) + "\n")
+                            for s in new_items:
+                                if s["code"] != cur_focus:
+                                    worker.stdin.write(
+                                        json.dumps(
+                                            {"cmd": "subscribe", "code": s["code"], "market": s.get("market", "tse"), "name": s.get("name", "")},
+                                            ensure_ascii=False,
+                                        ) + "\n"
+                                    )
+                            f_info = next((s for s in cur_stocks if s["code"] == cur_focus), {"code": cur_focus, "market": resolve_symbol_market(cur_focus), "name": cur_focus})
+                            worker.stdin.write(
+                                json.dumps(
+                                    {"cmd": "subscribe", "code": f_info["code"], "market": f_info.get("market", "tse"), "name": f_info.get("name", "")},
+                                    ensure_ascii=False,
+                                ) + "\n"
+                            )
                             worker.stdin.flush()
                         except Exception:
                             pass
@@ -1523,9 +1464,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from smart_screener import run_smart_screener
 
                 live_snap = self.store.snapshot().get("quotes", {})
+                snap_map, _snap_stats = fetch_full_market_snapshot()
+                merged_quotes: dict[str, Any] = {}
+                if snap_map:
+                    merged_quotes.update(snap_map)
+                if live_snap:
+                    merged_quotes.update(live_snap)
                 result = run_smart_screener(
                     req_body=req_body,
-                    live_quotes=live_snap,
+                    live_quotes=merged_quotes,
                     cache_dir=ON_DEMAND_CACHE_DIR,
                     data_dir=ROOT_DIR / "data",
                 )
@@ -1610,8 +1557,43 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Not found"}, status=404)
             return
 
+        if parsed.path.startswith("/assets/"):
+            rel_asset = urllib.parse.unquote(parsed.path[len("/assets/"):]).lstrip("/")
+            assets_root = (ROOT_DIR / "assets").resolve()
+            try:
+                asset_file = (assets_root / rel_asset).resolve()
+                asset_file.relative_to(assets_root)
+            except Exception:
+                self._send_json({"error": "Forbidden"}, status=403)
+                return
+            if asset_file.is_file():
+                ext = asset_file.suffix.lower()
+                mime_map = {
+                    ".css": "text/css; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
+                    ".mjs": "application/javascript; charset=utf-8",
+                    ".json": "application/json; charset=utf-8",
+                    ".svg": "image/svg+xml",
+                    ".png": "image/png",
+                    ".ico": "image/x-icon",
+                }
+                ctype = mime_map.get(ext, "application/octet-stream")
+                body = asset_file.read_bytes()
+                self.send_response(200)
+                self._send_cors_headers()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._send_json({"error": "Not found"}, status=404)
+            return
+
         if parsed.path in {"/api/status", "/api/quotes"}:
-            self._send_json(self.store.snapshot())
+            snap = self.store.snapshot()
+            snap["status"]["marketSnapshot"] = get_snapshot_stats()
+            self._send_json(snap)
             return
 
         if parsed.path == "/api/user_settings":
@@ -1764,42 +1746,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 raw = raw.replace("encoding='big5'", "encoding='utf-8'").replace('encoding="big5"', 'encoding="utf-8"')
                 root = ET.fromstring(raw)
 
-                # Load market directory for Chinese names
-                dir_map: dict[str, dict[str, str]] = {}
-                dir_file = ROOT_DIR / "data" / "market_directory.json"
-                if dir_file.exists():
-                    for s in json.loads(dir_file.read_text(encoding="utf-8")).get("stocks", []):
-                        dir_map[s["code"]] = s
-
-                # Merge live quotes + special quotes cache for prices
+                # Load unified market directory (TWSE + TPEx)
+                dir_map = load_market_directory()
                 live_snap = self.store.snapshot().get("quotes", {})
-                mkt_prices: dict[str, dict[str, Any]] = {}
-                try:
-                    sys.path.insert(0, str(ROOT_DIR / "scripts"))
-                    from fetch_twse_data import http_get_json, parse_num
-
-                    sq_cache = getattr(BridgeHandler, "_xq_day_all_cache", None)
-                    now_ts = time.monotonic()
-                    if not sq_cache or (now_ts - sq_cache[0]) > 180:
-                        rows_all = http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=6)
-                        tmp_map: dict[str, dict[str, Any]] = {}
-                        for r in rows_all:
-                            c = str(r.get("Code", "")).strip()
-                            cp = parse_num(r.get("ClosingPrice"))
-                            chg = parse_num(r.get("Change")) or 0.0
-                            vol_s = parse_num(r.get("TradeVolume")) or 0.0
-                            if c and cp:
-                                tmp_map[c] = {"price": round(cp, 2), "prevClose": round(cp - chg, 2), "volume": int(round(vol_s / 1000.0))}
-                        BridgeHandler._xq_day_all_cache = (now_ts, tmp_map)
-                        mkt_prices = tmp_map
-                    else:
-                        mkt_prices = sq_cache[1]
-                except Exception:  # noqa: BLE001
-                    pass
                 sym_list_el = root.find(".//SymbolList")
                 default_idx = sym_list_el.attrib.get("DefaultIdx", "4") if sym_list_el is not None else "4"
 
-                groups = []
+                # Pass 1: parse all XQ groups and collect unique (code, market) pairs
+                parsed_groups: list[dict[str, Any]] = []
+                all_symbols: list[tuple[str, str]] = []
+                seen_syms: set[str] = set()
                 for lst in root.findall(".//List"):
                     g_name = lst.attrib.get("Name", "").strip()
                     g_sort = lst.attrib.get("SortIdx", "")
@@ -1825,20 +1781,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             code = sym_code
                             d_info = dir_map.get(code, {})
                             name = d_info.get("name", code)
-                            mkt = d_info.get("market", "otc" if suffix.upper() == "TWO" else "tse")
-                        q = live_snap.get(code) or mkt_prices.get(code)
+                            mkt = resolve_symbol_market(code, d_info.get("market", "otc" if suffix.upper() == "TWO" else "tse"))
+                        if code not in seen_syms:
+                            seen_syms.add(code)
+                            all_symbols.append((code, mkt))
                         rows.append({
                             "kind": "item",
                             "code": code,
                             "xqCode": tok,
                             "name": name,
                             "market": mkt,
-                            "price": q.get("price") if q else None,
-                            "prevClose": q.get("prevClose") if q else None,
-                            "volume": q.get("volume") if q else None,
                         })
                     if any(r["kind"] == "item" for r in rows):
-                        groups.append({
+                        parsed_groups.append({
                             "id": lst.attrib.get("ID", g_name),
                             "name": g_name,
                             "sortIdx": g_sort,
@@ -1846,7 +1801,51 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             "items": rows,
                         })
 
-                self._send_json({"ok": True, "source": str(xml_path), "groups": groups})
+                # Pass 2: resolve synchronized quotes via Single Source of Truth
+                # Prioritize MIS real-time batch for the active/default group + indices,
+                # while all 2,370+ TWSE/TPEx stocks across every group come from full-market snapshot.
+                qs_xq = urllib.parse.parse_qs(parsed.query)
+                req_gidx_raw = qs_xq.get("group_idx", [""])[0].strip()
+                priority_codes: set[str] = {"TAIEX", "TPEx"}
+                if parsed_groups:
+                    if req_gidx_raw.isdigit() and int(req_gidx_raw) < len(parsed_groups):
+                        prio_grp = parsed_groups[int(req_gidx_raw)]
+                    else:
+                        prio_grp = next((g for g in parsed_groups if g.get("isDefault")), parsed_groups[0])
+                    for r in prio_grp.get("items", []):
+                        if r.get("kind") == "item" and r.get("code"):
+                            priority_codes.add(r["code"])
+
+                unified_quotes = get_unified_quotes_for_symbols(
+                    all_symbols,
+                    live_dde_quotes=live_snap,
+                    include_mis_batch=True,
+                    mis_priority_codes=priority_codes,
+                )
+
+                groups = []
+                for g in parsed_groups:
+                    enriched_rows = []
+                    for r in g["items"]:
+                        if r["kind"] != "item":
+                            enriched_rows.append(r)
+                            continue
+                        q = unified_quotes.get(r["code"])
+                        enriched_rows.append({
+                            **r,
+                            "price": q.get("price") if q else None,
+                            "prevClose": q.get("prevClose") if q else None,
+                            "volume": q.get("volume") if q else None,
+                            "quoteSource": q.get("source") if q else None,
+                        })
+                    groups.append({**g, "items": enriched_rows})
+
+                self._send_json({
+                    "ok": True,
+                    "source": str(xml_path),
+                    "snapshotStats": get_snapshot_stats(),
+                    "groups": groups,
+                })
             except Exception as err:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(err), "groups": []})
             return
@@ -1908,7 +1907,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/historical":
             qs = urllib.parse.parse_qs(parsed.query)
             code = qs.get("code", [""])[0].strip()
-            market = qs.get("market", ["tse"])[0].strip()
+            market = resolve_symbol_market(code, qs.get("market", [""])[0].strip())
             name = qs.get("name", [""])[0].strip()
             if not code or not all(ch.isalnum() or ch in "*&._-^=" for ch in code):
                 self._send_json({"error": "Invalid stock code"}, status=400)
@@ -2053,6 +2052,10 @@ def main() -> None:
         stop_event.wait(1.0)
         if stop_event.is_set():
             return
+        try:
+            fetch_full_market_snapshot()
+        except Exception:
+            pass
         try:
             fetch_taifex_historical_1m()
         except Exception:

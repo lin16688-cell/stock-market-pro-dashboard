@@ -1,0 +1,1303 @@
+/* Module: 04-quotes-screener.js — Toast, watchlist, global quotes, smart screener UI, XQ groups, and special quotes */
+
+/**
+ * ============================================================================
+ * 3. 載入真實 TWSE/MOPS 歷史資料 + 本機 XQ Bridge 即時串流
+ * ============================================================================
+ */
+function showActionToast(msg) {
+  let el = document.getElementById('actionToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'actionToast';
+    el.className = 'fixed top-14 right-4 z-[90] px-3 py-2 rounded-lg bg-[#0f172a] border border-amber-400/50 text-amber-200 text-xs font-medium shadow-2xl transition-opacity duration-200 pointer-events-none';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.remove('hidden', 'opacity-0');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => {
+    el.classList.add('opacity-0');
+    setTimeout(() => el.classList.add('hidden'), 200);
+  }, 2200);
+}
+
+function pushQueryHistory(code, market = '', name = '') {
+  if (!code) return;
+  const info = state.marketByCode[code] || {};
+  const item = {
+    code,
+    market: market || info.market || 'tse',
+    name: name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code,
+  };
+  state.queryHistory = [item, ...state.queryHistory.filter(x => x.code !== code)].slice(0, state.queryHistoryLimit);
+  localStorage.setItem('stock_query_history_v1', JSON.stringify(state.queryHistory));
+  renderQueryHistorySelector();
+}
+
+function renderQueryHistorySelector() {
+  const sel = document.getElementById('stockSelector');
+  if (!sel) return;
+  if (state.queryHistory.length) {
+    sel.innerHTML = state.queryHistory.map(s => `<option value="${s.code}">${s.code} ${s.name || s.code}</option>`).join('');
+    if (state.queryHistory.some(s => s.code === state.currentStockId)) {
+      sel.value = state.currentStockId;
+    }
+  }
+  sel.title = `查詢暫存 ${state.queryHistory.length}/${state.queryHistoryLimit} · 右鍵點擊將目前個股加入「我的關注」`;
+}
+
+function toggleWatchlistPanel(forceState = null) {
+  const panel = document.getElementById('watchlistPanel');
+  if (!panel) return;
+  if (forceState === true) panel.classList.remove('hidden');
+  else if (forceState === false) panel.classList.add('hidden');
+  else panel.classList.toggle('hidden');
+  const wrap = document.getElementById('watchlistCardWrap');
+  if (wrap) wrap.classList.toggle('header-item-elevated', !panel.classList.contains('hidden'));
+}
+
+function addToWatchlist(code, market = '', name = '') {
+  if (!code) return;
+  const info = state.marketByCode[code] || {};
+  const resolvedName = name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code;
+  const resolvedMarket = market || info.market || 'tse';
+  const exists = state.watchlist.some(x => x.code === code);
+  if (exists) {
+    showActionToast(`★ 已在「我的關注」：${code} ${resolvedName}`);
+    return;
+  }
+  state.watchlist.unshift({ code, market: resolvedMarket, name: resolvedName });
+  localStorage.setItem('stock_watchlist_v1', JSON.stringify(state.watchlist));
+  renderWatchlistCard();
+  showActionToast(`★ 已加入「我的關注」：${code} ${resolvedName}`);
+}
+
+function removeFromWatchlist(code, evt = null) {
+  if (evt) evt.stopPropagation();
+  const target = state.watchlist.find(x => x.code === code);
+  state.watchlist = state.watchlist.filter(x => x.code !== code);
+  localStorage.setItem('stock_watchlist_v1', JSON.stringify(state.watchlist));
+  renderWatchlistCard();
+  if (target) {
+    showActionToast(`已取消「我的關注」：${code} ${target.name || ''}`);
+  } else {
+    showActionToast(`此個股尚未加入「我的關注」：${code}`);
+  }
+}
+
+function openStockContextMenu(e, code, market = '', name = '') {
+  e.preventDefault();
+  e.stopPropagation();
+  const info = state.marketByCode[code] || {};
+  const resolvedName = name || info.name || (state.stockMeta && state.stockMeta.code === code ? state.stockMeta.name : '') || code;
+  const resolvedMarket = market || info.market || 'tse';
+  const inWatchlist = state.watchlist.some(x => x.code === code);
+
+  let menu = document.getElementById('stockContextMenu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'stockContextMenu';
+    menu.className = 'hidden fixed z-[95] w-44 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl py-1 text-xs select-none';
+    document.body.appendChild(menu);
+  }
+
+  const safeName = resolvedName.replace(/'/g, "\\'");
+  menu.innerHTML = `
+    <div class="px-3 py-1 text-[10px] font-mono text-terminal-muted border-b border-terminal-border/70 truncate">${code} ${resolvedName}</div>
+    <button type="button" onclick="addToWatchlist('${code}', '${resolvedMarket}', '${safeName}'); closeStockContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between transition-colors ${inWatchlist ? 'text-slate-400' : 'text-amber-300 font-medium'}">
+      <span>★ 加入我的關注</span>
+      ${inWatchlist ? '<span class="text-[10px] text-amber-400">已關注</span>' : ''}
+    </button>
+    <button type="button" onclick="removeFromWatchlist('${code}'); closeStockContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between transition-colors ${inWatchlist ? 'text-red-300 font-medium' : 'text-slate-500'}">
+      <span>✕ 取消我的關注</span>
+    </button>
+    <div class="border-t border-terminal-border/70 my-0.5"></div>
+    <button type="button" onclick="closeStockContextMenu(); openElementStyleMenuFromLast();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 text-sky-300 transition-colors">
+      <span>🎨 調整此處字／框樣式</span>
+    </button>
+  `;
+  state._lastCtxTarget = e.target;
+  state._lastCtxPos = { x: e.clientX, y: e.clientY };
+
+  menu.classList.remove('hidden');
+  const maxX = window.innerWidth - 184;
+  const maxY = window.innerHeight - 130;
+  menu.style.left = `${Math.max(8, Math.min(maxX, e.clientX))}px`;
+  menu.style.top = `${Math.max(8, Math.min(maxY, e.clientY))}px`;
+}
+
+function closeStockContextMenu() {
+  const menu = document.getElementById('stockContextMenu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function renderWatchlistCard() {
+  const countBadge = document.getElementById('watchlistCountBadge');
+  const panelCount = document.getElementById('watchlistPanelCount');
+  const container = document.getElementById('watchlistItemsContainer');
+  if (countBadge) countBadge.textContent = state.watchlist.length;
+  if (panelCount) panelCount.textContent = `(${state.watchlist.length} 檔)`;
+  if (!container) return;
+
+  if (!state.watchlist.length) {
+    container.innerHTML = '<div class="text-[11px] text-terminal-muted py-4 text-center">尚無關注個股<br/>於股號或名稱上按滑鼠右鍵即可加入</div>';
+    return;
+  }
+  container.innerHTML = state.watchlist.map(s => `
+    <div onclick="selectMarketStock('${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}'); toggleWatchlistPanel(false);" class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-terminal-panel/80 hover:bg-slate-800 border border-terminal-border/70 cursor-pointer transition-colors group">
+      <div class="flex items-center gap-1.5 text-xs truncate">
+        <span class="text-amber-400 text-[11px]">★</span>
+        <span class="font-mono font-bold text-white">${s.code}</span>
+        <span class="text-slate-300 truncate">${s.name || s.code}</span>
+        <span class="text-[9px] px-1 py-0.2 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '櫃' : '市'}</span>
+      </div>
+      <button type="button" onclick="removeFromWatchlist('${s.code}', event)" title="從我的關注移除" class="text-slate-500 hover:text-red-400 px-1 text-xs font-bold">×</button>
+    </div>
+  `).join('');
+  renderInstCardWatchlist();
+}
+
+function renderInstCardWatchlist() {
+  const cnt = document.getElementById('instWatchlistCount');
+  const box = document.getElementById('instWatchlistContainer');
+  if (cnt) cnt.textContent = `${state.watchlist.length} 檔`;
+  if (!box) return;
+  if (!state.watchlist.length) {
+    box.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無關注個股<br/>於股號或名稱上按滑鼠右鍵即可加入</div>';
+    return;
+  }
+  box.innerHTML = state.watchlist.map(s => `
+    <div onclick="selectMarketStock('${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}')" oncontextmenu="openStockContextMenu(event, '${s.code}', '${s.market}', '${(s.name || s.code).replace(/'/g, "\\'")}');" class="flex items-center justify-between px-2 py-1.5 rounded bg-terminal-panel/80 hover:bg-slate-800 border border-terminal-border/60 cursor-pointer transition-colors">
+      <div class="flex items-center gap-1.5 text-xs truncate">
+        <span class="text-amber-400 text-[11px]">★</span>
+        <span class="font-mono font-bold text-white">${s.code}</span>
+        <span class="text-slate-300 truncate">${s.name || s.code}</span>
+        <span class="text-[9px] px-1 rounded ${s.market === 'otc' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}">${s.market === 'otc' ? '櫃' : '市'}</span>
+      </div>
+      <button type="button" onclick="removeFromWatchlist('${s.code}', event)" title="移除" class="text-slate-500 hover:text-red-400 px-1 text-xs font-bold">×</button>
+    </div>
+  `).join('');
+}
+
+async function switchInstCardMode(mode) {
+  state.instCardMode = mode;
+  localStorage.setItem('inst_card_mode_v1', mode);
+  const instBody = document.getElementById('instModeBody');
+  const sqBody = document.getElementById('specialQuoteBody');
+  const wlBody = document.getElementById('watchlistCardBody');
+  const xqBody = document.getElementById('xqGroupsBody');
+  const gBody = document.getElementById('globalQuotesBody');
+  const scBody = document.getElementById('smartScreenerBody');
+  const badge = document.getElementById('instCumTotalBadge');
+  const modeSel = document.getElementById('instCardModeSelect');
+  const gSel = document.getElementById('globalMarketSelect');
+  const scBtn = document.getElementById('smartScreenerBtn');
+
+  instBody.classList.toggle('hidden', mode !== 'institutional');
+  sqBody.classList.toggle('hidden', mode !== 'special');
+  wlBody.classList.toggle('hidden', mode !== 'watchlist');
+  if (xqBody) xqBody.classList.toggle('hidden', mode !== 'xq_groups');
+  if (gBody) gBody.classList.toggle('hidden', mode !== 'global');
+  if (scBody) scBody.classList.toggle('hidden', mode !== 'screener');
+  if (modeSel && modeSel.value !== mode) modeSel.value = mode;
+  if (gSel) {
+    if (mode === 'global') {
+      gSel.value = state.globalQuoteCategory || 'global_stocks';
+      gSel.className = 'bg-terminal-bg border border-sky-400 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[138px]';
+    } else {
+      gSel.value = '';
+      gSel.className = 'bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-bold text-xs text-sky-300 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[138px]';
+    }
+  }
+  if (scBtn) {
+    scBtn.className = mode === 'screener'
+      ? 'inline-flex items-center gap-1 bg-amber-500/20 border border-amber-400 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]'
+      : 'inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-amber-400/70 hover:text-amber-300 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]';
+  }
+
+  const showLivePanels = mode !== 'institutional';
+  const marginDef = document.getElementById('marginDefaultBody');
+  const rightIntra = document.getElementById('rightIntradayBody');
+  const profitDef = document.getElementById('profitDefaultBody');
+  const rightTape = document.getElementById('rightTapeBody');
+  if (marginDef && rightIntra) {
+    marginDef.classList.toggle('hidden', showLivePanels);
+    rightIntra.classList.toggle('hidden', !showLivePanels);
+  }
+  if (profitDef && rightTape) {
+    profitDef.classList.toggle('hidden', showLivePanels);
+    rightTape.classList.toggle('hidden', !showLivePanels);
+  }
+
+  if (mode === 'institutional') {
+    badge.classList.remove('hidden');
+    renderInstitutionalChart();
+    renderMarginChart();
+    renderProfitabilityChart();
+  } else {
+    if (mode === 'special') {
+      badge.classList.add('hidden');
+      await loadSpecialQuotes();
+    } else if (mode === 'xq_groups') {
+      badge.classList.add('hidden');
+      await loadXqGroups();
+    } else if (mode === 'global') {
+      badge.classList.add('hidden');
+      await loadGlobalQuotes(state.globalQuoteCategory);
+    } else if (mode === 'screener') {
+      badge.classList.add('hidden');
+      syncScreenerControlsUI();
+      if (state.screenerLastResult) renderSmartScreenerList();
+      else await runSmartScreener(false);
+    } else {
+      badge.classList.add('hidden');
+      renderInstCardWatchlist();
+    }
+    renderRightIntradayChart();
+    renderRightTickTape();
+  }
+}
+
+const GLOBAL_QUOTES_META = {
+  '^DJI': { name: '道瓊指數', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^IXIC': { name: 'NASDAQ', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^GSPC': { name: 'S&P500', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^SOX': { name: '費城半導體', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^N225': { name: '日股 (日經225)', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^KS11': { name: '韓股 (KOSPI)', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^HSI': { name: '港股 (恆生指數)', category: 'global_stocks', unit: '點', decimals: 2 },
+  'BZ=F': { name: '倫敦原油期 (Brent)', category: 'global_energy', unit: 'USD', decimals: 2 },
+  'CL=F': { name: '道瓊原油期 (WTI)', category: 'global_energy', unit: 'USD', decimals: 2 },
+  'GC=F': { name: '現貨黃金/期 (GC=F)', category: 'global_energy', unit: 'USD', decimals: 2 },
+  'SI=F': { name: '現貨白銀/期 (SI=F)', category: 'global_energy', unit: 'USD', decimals: 3 },
+  'ZS=F': { name: '道瓊黃豆', category: 'global_agri', unit: 'USX', decimals: 2 },
+  'ZW=F': { name: '道瓊小麥', category: 'global_agri', unit: 'USX', decimals: 2 },
+  'ZC=F': { name: '道瓊玉米', category: 'global_agri', unit: 'USX', decimals: 2 },
+  'CT=F': { name: '近月紐約棉花', category: 'global_agri', unit: 'USX', decimals: 2 },
+  'BTC-USD': { name: '比特幣 BTC', category: 'global_crypto', unit: 'USD', decimals: 2 },
+  'ETH-USD': { name: '以太幣 ETH', category: 'global_crypto', unit: 'USD', decimals: 2 },
+  'BNB-USD': { name: '幣安幣 BNB', category: 'global_crypto', unit: 'USD', decimals: 2 },
+  'XRP-USD': { name: '瑞波幣 XRP', category: 'global_crypto', unit: 'USD', decimals: 4 },
+  '^VIX': { name: 'VIX恐慌指數', category: 'global_rates', unit: '點', decimals: 2 },
+  '^TNX': { name: '美國10年公債殖利率', category: 'global_rates', unit: '%', decimals: 3 },
+  '^TYX': { name: '美國30年公債殖利率', category: 'global_rates', unit: '%', decimals: 3 },
+};
+
+const GLOBAL_CATEGORIES_DEF = {
+  global_stocks: ['^DJI', '^IXIC', '^GSPC', '^SOX', '^N225', '^KS11', '^HSI'],
+  global_energy: ['BZ=F', 'CL=F', 'GC=F', 'SI=F'],
+  global_agri: ['ZS=F', 'ZW=F', 'ZC=F', 'CT=F'],
+  global_crypto: ['BTC-USD', 'ETH-USD', 'BNB-USD', 'XRP-USD'],
+  global_rates: ['^VIX', '^TNX', '^TYX'],
+};
+
+function getPriceDecimals(code, fallbackVal = null) {
+  const m = GLOBAL_QUOTES_META[code];
+  if (m && m.decimals != null) return m.decimals;
+  const u = String(code || '').toUpperCase();
+  if (u === 'TAIEX' || u === 'TPEX' || u === '^TWII') return 2;
+  if (fallbackVal != null && Math.abs(fallbackVal) > 0 && Math.abs(fallbackVal) < 10) return 4;
+  if (fallbackVal != null && Math.abs(fallbackVal - Math.round(fallbackVal * 10) / 10) > 1e-4) return 2;
+  return 1;
+}
+
+function applySavedOrder(items, savedKeys) {
+  if (!Array.isArray(savedKeys) || !savedKeys.length) return items;
+  const rank = new Map();
+  savedKeys.forEach((k, idx) => rank.set(k, idx));
+  return [...items].sort((a, b) => {
+    const ra = rank.has(a.code) ? rank.get(a.code) : 9999;
+    const rb = rank.has(b.code) ? rank.get(b.code) : 9999;
+    return ra - rb;
+  });
+}
+
+function attachLongPressDragReorder(containerEl, onOrderChanged) {
+  if (!containerEl || containerEl.dataset.dragBound === '1') return;
+  containerEl.dataset.dragBound = '1';
+  let holdTimer = null;
+  let draggingRow = null;
+  let overRow = null;
+  let insertAfter = false;
+  let startX = 0;
+  let startY = 0;
+  let pointerId = null;
+
+  const clearIndicators = () => {
+    containerEl.querySelectorAll('.quote-drag-item').forEach(el => {
+      el.classList.remove('is-dragging', 'drag-over-top', 'drag-over-bottom');
+    });
+  };
+
+  const finishDrag = (commit) => {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (!draggingRow) return;
+    const srcKey = draggingRow.dataset.sortKey;
+    const dstKey = overRow && overRow !== draggingRow ? overRow.dataset.sortKey : null;
+    const afterFlag = insertAfter;
+    const rows = Array.from(containerEl.querySelectorAll('.quote-drag-item'));
+    const curKeys = rows.map(el => el.dataset.sortKey).filter(Boolean);
+    clearIndicators();
+    containerEl.style.touchAction = '';
+    draggingRow = null;
+    overRow = null;
+    pointerId = null;
+    state._suppressRowClickUntil = Date.now() + 120;
+    if (commit && srcKey && dstKey && srcKey !== dstKey) {
+      const filtered = curKeys.filter(k => k !== srcKey);
+      const targetIdx = filtered.indexOf(dstKey);
+      if (targetIdx >= 0) {
+        filtered.splice(afterFlag ? targetIdx + 1 : targetIdx, 0, srcKey);
+        onOrderChanged(filtered);
+      }
+    }
+  };
+
+  containerEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const row = e.target.closest('.quote-drag-item');
+    if (!row || !containerEl.contains(row)) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    pointerId = e.pointerId;
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      draggingRow = row;
+      row.classList.add('is-dragging');
+      containerEl.style.touchAction = 'none';
+      try { row.setPointerCapture(pointerId); } catch (_e) {}
+    }, 210);
+  });
+
+  containerEl.addEventListener('pointermove', (e) => {
+    if (holdTimer && !draggingRow) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      return;
+    }
+    if (!draggingRow) return;
+    e.preventDefault();
+    const rows = Array.from(containerEl.querySelectorAll('.quote-drag-item')).filter(el => el !== draggingRow);
+    let bestRow = null;
+    let bestAfter = false;
+    for (const r of rows) {
+      const rect = r.getBoundingClientRect();
+      if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        bestRow = r;
+        bestAfter = e.clientY > (rect.top + rect.height / 2);
+        break;
+      }
+    }
+    if (!bestRow && rows.length) {
+      const firstRect = rows[0].getBoundingClientRect();
+      const lastRect = rows[rows.length - 1].getBoundingClientRect();
+      if (e.clientY < firstRect.top) { bestRow = rows[0]; bestAfter = false; }
+      else if (e.clientY > lastRect.bottom) { bestRow = rows[rows.length - 1]; bestAfter = true; }
+    }
+    rows.forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+    overRow = bestRow;
+    insertAfter = bestAfter;
+    if (bestRow) {
+      bestRow.classList.add(bestAfter ? 'drag-over-bottom' : 'drag-over-top');
+    }
+  });
+
+  containerEl.addEventListener('pointerup', () => finishDrag(true));
+  containerEl.addEventListener('pointercancel', () => finishDrag(false));
+}
+
+let _globalRefreshTimer = null;
+async function selectGlobalMarketCategory(cat) {
+  if (!cat) return;
+  state.globalQuoteCategory = cat;
+  localStorage.setItem('global_quote_cat_v1', cat);
+  await switchInstCardMode('global');
+}
+
+async function loadGlobalQuotes(cat = state.globalQuoteCategory || 'global_stocks', forceRefresh = false) {
+  const catKey = GLOBAL_CATEGORIES_DEF[cat] ? cat : 'global_stocks';
+  state.globalQuoteCategory = catKey;
+  const listEl = document.getElementById('globalQuoteList');
+  const srcEl = document.getElementById('globalQuoteSourceBar');
+  if (!listEl) return;
+
+  const cachedCat = state.globalQuotesData?.[catKey];
+  if (cachedCat && !forceRefresh) {
+    renderGlobalQuoteList();
+  } else if (!cachedCat) {
+    renderGlobalQuoteList();
+    if (srcEl) srcEl.textContent = '載入即時國際報價中...';
+  }
+
+  try {
+    const u = `${state.bridgeUrl}/api/global_quotes?cat=${encodeURIComponent(catKey)}${forceRefresh ? '&force=1' : ''}`;
+    const resp = await fetch(u, { cache: 'no-store' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.ok && data.categories?.[catKey]) {
+        state.globalQuotesData = state.globalQuotesData || {};
+        state.globalQuotesData[catKey] = data.categories[catKey];
+        (data.categories[catKey].items || []).forEach(it => {
+          state.globalQuotesMap[it.code] = it;
+          if (it.code === state.currentStockId && it.price != null) {
+            state.liveQuote = {
+              code: it.code,
+              name: it.name,
+              price: it.price,
+              open: it.open ?? it.price,
+              high: it.high ?? it.price,
+              low: it.low ?? it.price,
+              prevClose: it.prevClose ?? it.price,
+              volume: it.volume || 0,
+              time: it.time || '',
+              source: 'yahoo_global',
+            };
+          }
+        });
+        if (srcEl) {
+          const tStr = data.categories[catKey].items.find(x => x.time)?.time || '';
+          srcEl.textContent = `長按拖拉調整順序 · 點擊商品切換主圖${tStr ? ' · 更新 ' + tStr : ''}`;
+        }
+        renderGlobalQuoteList();
+        if (GLOBAL_QUOTES_META[state.currentStockId]) updateHeaderAndSidePanels();
+      }
+    }
+  } catch (_e) {
+    if (srcEl) srcEl.textContent = '未連本機 Bridge（請確認 Bridge 已啟動）· 長按拖拉仍可使用';
+  }
+
+  if (!_globalRefreshTimer) {
+    _globalRefreshTimer = setInterval(() => {
+      const viewingGlobal = Boolean(GLOBAL_QUOTES_META[state.currentStockId]);
+      if ((state.instCardMode === 'global' || viewingGlobal) && document.visibilityState === 'visible') {
+        loadGlobalQuotes(state.globalQuoteCategory, false);
+      }
+    }, 15000);
+  }
+}
+
+function resetCurrentGlobalOrder() {
+  const catKey = state.globalQuoteCategory || 'global_stocks';
+  if (state.globalQuoteOrders && state.globalQuoteOrders[catKey]) {
+    delete state.globalQuoteOrders[catKey];
+    localStorage.setItem('global_quote_orders_v1', JSON.stringify(state.globalQuoteOrders));
+    renderGlobalQuoteList();
+    showActionToast('已還原此國際分類預設排序');
+  }
+}
+
+function onQuoteRowSelect(code, market, safeName, isGlobal = false) {
+  if (Date.now() < (state._suppressRowClickUntil || 0)) return;
+  selectMarketStock(code, market, safeName);
+  if (state.instCardMode === 'screener') renderSmartScreenerList();
+  else if (isGlobal) renderGlobalQuoteList();
+  else renderXqGroupList();
+}
+
+const SCREENER_CONDITION_GROUPS = [
+  {
+    id: 'st', title: '旗艦模組一 · SuperTrend 超級趨勢', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableST,
+    paramText: (f) => `ATR(${f.stPeriods}) × ${f.stMultiplier}`,
+    items: [
+      { key: 'st_bull', label: '多頭軌道中', tone: 'bull' },
+      { key: 'st_flip_buy', label: '近2日剛翻多', tone: 'bull' },
+      { key: 'st_bear', label: '空頭軌道中', tone: 'bear' },
+      { key: 'st_flip_sell', label: '近2日剛翻空', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'kdj', title: '旗艦模組二 · KDJ 波段轉折', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableKDJSwing,
+    paramText: (f) => `(${f.kdjLength},${f.kdjRSVt},${f.kdjKt}) 確認${f.confirmBars}K`,
+    items: [
+      { key: 'kdj_double_break', label: '近2日雙重突破(對標+波段高)', tone: 'bull' },
+      { key: 'kdj_above_target', label: '突破對標壓力線(=買)', tone: 'bull' },
+      { key: 'kdj_below_target', label: '處於對標壓力線下', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'step', title: '旗艦模組三 · 昨收步進預顯線', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableStepLines,
+    paramText: (f) => `+${((f.d2 - 1) * 100).toFixed(0)}% / ${((f.dm2 - 1) * 100).toFixed(0)}%`,
+    items: [
+      { key: 'step_up2', label: '漲幅達步進上階 (+d2)', tone: 'bull' },
+      { key: 'step_dn2', label: '跌幅達步進下階 (-dm2)', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'us', title: '旗艦模組四 · US 濾波均線', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableUSMA,
+    paramText: (f) => `${f.usShortLen} / ${f.usMedLen} / ${f.usLongLen}`,
+    items: [
+      { key: 'us_bull', label: 'US均線多頭排列', tone: 'bull' },
+      { key: 'us_bear', label: 'US均線空頭排列', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'wma', title: '旗艦模組五 · WMA/EMA 動態共振', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableWMAReso,
+    paramText: (f) => `WMA(${f.wmaP1},${f.wmaP4},${f.wmaP3},${f.wmaP2})`,
+    items: [
+      { key: 'wma_cond_bull', label: 'WMA/EMA 多方共振', tone: 'bull' },
+      { key: 'wma_dist_bull', label: '極強多頭共振', tone: 'bull' },
+      { key: 'wma_cond_bear', label: 'WMA/EMA 空方共振', tone: 'bear' },
+      { key: 'wma_dist_bear', label: '極強空頭共振', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'river', title: '旗艦系統二 · 雙河流與多週期共振', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableRiverModule,
+    paramText: (f) => `短${f.len1} / 長${f.len2}`,
+    items: [
+      { key: 'river_bull', label: '雙河流多頭格局', tone: 'bull' },
+      { key: 'river_buy_sig', label: '近2日買訊箭頭', tone: 'bull' },
+      { key: 'river_dw_reso', label: '日週以上多方共振', tone: 'bull' },
+      { key: 'river_dwm_reso', label: '日週月大共振', tone: 'bull' },
+      { key: 'river_bear', label: '雙河流空頭格局', tone: 'bear' },
+      { key: 'river_sell_sig', label: '近2日賣訊箭頭', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'trend', title: '旗艦延伸 · 雙河流 7 大趨勢區塊', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableTrendBlock,
+    paramText: (f) => `糾結寬度 ${f.entanglePct}%`,
+    items: [
+      { key: 'trend_1_strong_bull', label: '1.強多區', tone: 'bull' },
+      { key: 'trend_2_pullback', label: '2.多回檔', tone: 'bull' },
+      { key: 'trend_6_bear_to_bull', label: '6.空轉多', tone: 'bull' },
+      { key: 'trend_4_strong_bear', label: '4.強空區', tone: 'bear' },
+      { key: 'trend_3_bull_rev', label: '3.多反轉', tone: 'bear' },
+      { key: 'trend_7_entangle', label: '7.糾結整理', tone: 'neutral' },
+    ],
+  },
+  {
+    id: 'atr', title: '旗艦系統三 · ATR 動態追蹤軌道', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableATR_TS,
+    paramText: (f) => `ATR(${f.atrtsLength}) × ${f.atrtsMultiplier}`,
+    items: [
+      { key: 'atr_bull', label: 'ATR軌道偏多', tone: 'bull' },
+      { key: 'atr_bear', label: 'ATR軌道偏空', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'ma', title: '主圖均線 · MA1 ~ MA4 均線排列', category: 'sub',
+    isActive: (_f, ma) => ma.filter(m => m.enabled).length >= 2,
+    paramText: (_f, ma) => {
+      const on = ma.filter(m => m.enabled).map(m => `MA${m.period}`);
+      return on.length ? on.join('/') : '預設 5/10/20';
+    },
+    items: [
+      { key: 'ma_bull_align', label: '均線多排且站上短均', tone: 'bull' },
+      { key: 'ma_golden_cross', label: '短均線上穿黃金交叉', tone: 'bull' },
+      { key: 'ma_bear_align', label: '均線空排且破短均', tone: 'bear' },
+      { key: 'ma_death_cross', label: '短均線下穿死亡交叉', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'vol', title: '副圖 · 成交量 (VOL)', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'vol'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'vol');
+      return sl ? `VMA(${sl.vma1Period},${sl.vma2Period})` : 'VMA(5,10)';
+    },
+    items: [
+      { key: 'vol_expand', label: '放量突破 (>1.3倍 VMA)', tone: 'bull' },
+      { key: 'vol_shrink', label: '量縮整理 (<0.7倍 VMA)', tone: 'neutral' },
+    ],
+  },
+  {
+    id: 'macd', title: '副圖 · MACD 指數平滑異同移動平均', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'macd'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'macd');
+      return sl ? `(${sl.macdFast},${sl.macdSlow},${sl.macdSignal})` : '(12,26,9)';
+    },
+    items: [
+      { key: 'macd_bull', label: 'DIF>DEA 且 OSC紅柱', tone: 'bull' },
+      { key: 'macd_golden', label: '近2日黃金交叉', tone: 'bull' },
+      { key: 'macd_bear', label: 'DIF<DEA 且 OSC綠柱', tone: 'bear' },
+      { key: 'macd_death', label: '近2日死亡交叉', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'rsi', title: '副圖 · 相對強弱指標 (RSI)', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'rsi'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'rsi');
+      return sl ? `RSI(${sl.rsi1Period},${sl.rsi2Period})` : 'RSI(6,12)';
+    },
+    items: [
+      { key: 'rsi_bull', label: 'R1>50 且 R1>R2', tone: 'bull' },
+      { key: 'rsi_oversold', label: '超賣區 (R1 < 30)', tone: 'bull' },
+      { key: 'rsi_overbought', label: '超買警戒 (R1 > 75)', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'tower', title: '副圖 · 寶塔線 (TOWER)', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'tower'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'tower');
+      return sl ? `反轉${sl.towerLen} · 均${sl.towerMALen}/趨${sl.towerTrendMALen}` : '反轉3 · 均5/趨20';
+    },
+    items: [
+      { key: 'tower_red', label: '多頭紅磚中', tone: 'bull' },
+      { key: 'tower_flip_red', label: '近2日由綠翻紅', tone: 'bull' },
+      { key: 'tower_best_buy', label: '★最佳買點共振', tone: 'bull' },
+      { key: 'tower_green', label: '空頭綠磚中', tone: 'bear' },
+      { key: 'tower_flip_green', label: '近2日由紅翻綠', tone: 'bear' },
+      { key: 'tower_take_profit', label: '最佳停利 / 清倉', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'bbp_rsi', title: '副圖 · 牛熊力道 (BBP+RSI 共振)', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'bbp_rsi'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'bbp_rsi');
+      return sl ? `E(${sl.bbpLen1},${sl.bbpLen2}) R${sl.bbpRsiLen}` : 'E(5,20) R5';
+    },
+    items: [
+      { key: 'bbp_sync_bull', label: '多頭共振 (R1>50 & BBP>50)', tone: 'bull' },
+      { key: 'bbp_entry_buy', label: '多頭進場訊號', tone: 'bull' },
+      { key: 'bbp_common_buy', label: '共同買點強度上升', tone: 'bull' },
+      { key: 'bbp_exit_sell', label: '空頭進場訊號', tone: 'bear' },
+    ],
+  },
+  {
+    id: 'rs_macd', title: '副圖 · RS-MACD 多空動能系統', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'rs_macd'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'rs_macd');
+      return sl ? `(${sl.rsFastLen},${sl.rsSlowLen},${sl.rsMacdLen}) R(${sl.rsRsiShortLen},${sl.rsRsiLongLen})` : '(6,38,64) R(5,60)';
+    },
+    items: [
+      { key: 'rsmacd_bull', label: '觸發多頭動能組合', tone: 'bull' },
+      { key: 'rsmacd_super_buy', label: '強力突破 (16/32/65/73/74)', tone: 'bull' },
+      { key: 'rsmacd_bear', label: '觸發空頭動能組合', tone: 'bear' },
+    ],
+  },
+];
+
+const SCREENER_COND_LABEL_MAP = (() => {
+  const m = {};
+  SCREENER_CONDITION_GROUPS.forEach(g => g.items.forEach(it => { m[it.key] = it.label; }));
+  return m;
+})();
+
+function saveSmartScreenerConfig() {
+  try {
+    localStorage.setItem('smart_screener_cfg_v1', JSON.stringify(state.smartScreener));
+  } catch (_e) {}
+}
+
+function openSmartScreenerMode() {
+  switchInstCardMode('screener');
+}
+
+function setSmartScreenerMode(m) {
+  state.smartScreener.mode = m;
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  runSmartScreener(true);
+}
+
+function setSmartScreenerPool(pool) {
+  state.smartScreener.pool = pool;
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  runSmartScreener(true);
+}
+
+function syncScreenerControlsUI() {
+  const sc = state.smartScreener;
+  const btns = [
+    ['scModeAiBuy', 'ai_buy', 'bg-red-500/25 text-red-300', 'text-slate-400 hover:text-white'],
+    ['scModeAiSell', 'ai_sell', 'bg-emerald-500/25 text-emerald-300', 'text-slate-400 hover:text-white'],
+    ['scModeCustom', 'custom', 'bg-sky-500/25 text-sky-300', 'text-slate-400 hover:text-white'],
+  ];
+  btns.forEach(([id, val, onCls, offCls]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const sep = id === 'scModeAiSell' ? ' border-x border-terminal-border' : '';
+    el.className = `px-1.5 py-0.5 font-semibold transition-colors cursor-pointer${sep} ${sc.mode === val ? onCls : offCls}`;
+  });
+  const poolSel = document.getElementById('screenerPoolSelect');
+  if (poolSel) poolSel.value = sc.pool || 'xq_current';
+  const condBtn = document.getElementById('openScreenerCondBtn');
+  if (condBtn) {
+    const cnt = (sc.conditions || []).length;
+    condBtn.textContent = `條件(${cnt})`;
+    condBtn.className = cnt > 0
+      ? 'px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 text-amber-300 font-semibold cursor-pointer'
+      : 'px-1.5 py-0.5 rounded bg-terminal-bg border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold cursor-pointer';
+  }
+}
+
+function openScreenerCondModal() {
+  renderScreenerCondModalGrid();
+  document.getElementById('screenerCondModal')?.classList.remove('hidden');
+}
+
+function closeScreenerCondModal() {
+  document.getElementById('screenerCondModal')?.classList.add('hidden');
+}
+
+function setScreenerModalOption(field, value) {
+  state.smartScreener[field] = value;
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+}
+
+function toggleScreenerCond(condKey, checked) {
+  const list = new Set(state.smartScreener.conditions || []);
+  if (checked) list.add(condKey);
+  else list.delete(condKey);
+  state.smartScreener.conditions = Array.from(list);
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  const cntEl = document.getElementById('screenerModalCountText');
+  if (cntEl) cntEl.textContent = `已勾選 ${state.smartScreener.conditions.length} 項條件`;
+}
+
+function applyScreenerPreset(kind) {
+  if (kind === 'bull') {
+    state.smartScreener.conditions = ['st_bull', 'river_bull', 'tower_red', 'bbp_sync_bull'];
+    state.smartScreener.matchLogic = 'AND';
+    state.smartScreener.mode = 'custom';
+  } else if (kind === 'bear') {
+    state.smartScreener.conditions = ['st_bear', 'river_bear', 'tower_green'];
+    state.smartScreener.matchLogic = 'AND';
+    state.smartScreener.mode = 'custom';
+  } else {
+    state.smartScreener.conditions = [];
+  }
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  renderScreenerCondModalGrid();
+}
+
+function applyScreenerCondAndRun() {
+  if (state.smartScreener.conditions.length && state.smartScreener.mode !== 'custom' && !state.smartScreener.applyCustomWithAi) {
+    state.smartScreener.mode = 'custom';
+    saveSmartScreenerConfig();
+  }
+  closeScreenerCondModal();
+  syncScreenerControlsUI();
+  if (state.instCardMode !== 'screener') {
+    switchInstCardMode('screener');
+  } else {
+    runSmartScreener(true);
+  }
+}
+
+function removeScreenerConditionChip(condKey) {
+  state.smartScreener.conditions = (state.smartScreener.conditions || []).filter(k => k !== condKey);
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  runSmartScreener(true);
+}
+
+function renderScreenerCondModalGrid() {
+  const sc = state.smartScreener;
+  const andEl = document.getElementById('scLogicAnd');
+  const orEl = document.getElementById('scLogicOr');
+  if (andEl) andEl.checked = sc.matchLogic !== 'OR';
+  if (orEl) orEl.checked = sc.matchLogic === 'OR';
+  const activeChk = document.getElementById('scAiOnlyActiveChk');
+  if (activeChk) activeChk.checked = sc.aiOnlyActiveModules !== false;
+  const applyChk = document.getElementById('scApplyCustomWithAiChk');
+  if (applyChk) applyChk.checked = Boolean(sc.applyCustomWithAi);
+  const sensSel = document.getElementById('scAiSensSelect');
+  if (sensSel) sensSel.value = sc.aiSensitivity || 'normal';
+  const cntEl = document.getElementById('screenerModalCountText');
+  if (cntEl) cntEl.textContent = `已勾選 ${(sc.conditions || []).length} 項條件`;
+
+  const grid = document.getElementById('screenerCondGrid');
+  if (!grid) return;
+  const selectedSet = new Set(sc.conditions || []);
+
+  const renderCard = (grp) => {
+    const active = grp.isActive(state.flagshipCfg, state.maConfigs, state.subSlots);
+    const paramStr = grp.paramText(state.flagshipCfg, state.maConfigs, state.subSlots);
+    const itemsHtml = grp.items.map(it => {
+      const chk = selectedSet.has(it.key);
+      const toneCls = it.tone === 'bull' ? 'text-rose-300' : (it.tone === 'bear' ? 'text-emerald-300' : 'text-slate-300');
+      return `
+        <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded border cursor-pointer transition-colors ${chk ? 'bg-sky-500/15 border-sky-400/60 text-white' : 'bg-terminal-panel/80 border-terminal-border/70 text-slate-300 hover:border-slate-600'}">
+          <input type="checkbox" ${chk ? 'checked' : ''} onchange="toggleScreenerCond('${it.key}', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+          <span class="${toneCls}">${it.label}</span>
+        </label>`;
+    }).join('');
+    return `
+      <div class="bg-slate-900/65 border ${grp.category === 'flagship' ? 'border-amber-500/25' : 'border-sky-500/25'} rounded-lg p-2.5 flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800 pb-1">
+          <span class="font-bold ${grp.category === 'flagship' ? 'text-amber-300' : 'text-sky-300'}">${grp.title}</span>
+          <div class="flex items-center gap-1.5 font-mono text-[10px]">
+            <span class="text-slate-400">${paramStr}</span>
+            <span class="px-1.5 py-0.2 rounded ${active ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-500'}">${active ? '● 主/副圖已啟用' : '未啟用'}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">${itemsHtml}</div>
+      </div>`;
+  };
+
+  const flagshipHtml = SCREENER_CONDITION_GROUPS.filter(g => g.category === 'flagship').map(renderCard).join('');
+  const subHtml = SCREENER_CONDITION_GROUPS.filter(g => g.category === 'sub').map(renderCard).join('');
+  grid.innerHTML = `
+    <div class="lg:col-span-2 text-xs font-bold text-amber-300 flex items-center gap-1.5 pt-0.5">
+      <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+      <span>主圖「旗艦指標」模組條件（同步目前參數）</span>
+    </div>
+    ${flagshipHtml}
+    <div class="lg:col-span-2 text-xs font-bold text-sky-300 flex items-center gap-1.5 pt-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+      <span>「均線 / 副圖」模組條件（同步目前均線與 3 副圖參數）</span>
+    </div>
+    ${subHtml}
+  `;
+}
+
+async function runSmartScreener(forceRun = true) {
+  const listEl = document.getElementById('smartScreenerList');
+  const statusEl = document.getElementById('screenerStatusBar');
+  const btnEl = document.getElementById('runScreenerBtn');
+  if (!listEl) return;
+  const sc = state.smartScreener;
+  syncScreenerControlsUI();
+
+  if (sc.pool === 'xq_current' && (!state.xqGroups || !state.xqGroups.length)) {
+    await loadXqGroups(false).catch(() => {});
+  }
+
+  let symbols = [];
+  if (sc.pool === 'xq_current') {
+    const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
+    symbols = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
+    if (!symbols.length && state.stocksIndexList?.length) {
+      symbols = state.stocksIndexList.map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+    }
+  } else if (sc.pool === 'watchlist') {
+    symbols = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+  }
+
+  if ((sc.pool === 'watchlist' || sc.pool === 'xq_current') && !symbols.length) {
+    state.screenerLastResult = { ok: true, scannedCount: 0, matchedCount: 0, elapsedMs: 0, activeModulesSummary: [], items: [] };
+    if (statusEl) statusEl.innerHTML = `<span class="text-amber-300">${sc.pool === 'watchlist' ? '我的關注清單尚無個股' : '目前尚無 XQ 報價組合清單'}</span>`;
+    listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">請先選擇「台股熱門60」、「本機已快取」或「國際22檔」，或先加入標的後再掃描</div>';
+    return;
+  }
+
+  if (sc.mode === 'custom' && !(sc.conditions || []).length) {
+    if (statusEl) statusEl.innerHTML = '<span class="text-sky-300">尚未勾選自訂條件，請按上方「條件(0)」勾選或切換「AI 買進 / AI 賣出」</span>';
+  }
+
+  state.screenerScanning = true;
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '掃描中'; }
+  if (!state.screenerLastResult || forceRun) {
+    listEl.innerHTML = '<div class="text-center text-sky-300 py-6 text-[11px]">正在以真實K線與主圖旗艦/副圖公式分析中...</div>';
+  }
+
+  try {
+    const payload = {
+      mode: sc.mode || 'ai_buy',
+      pool: sc.pool || 'xq_current',
+      conditions: sc.conditions || [],
+      matchLogic: sc.matchLogic || 'AND',
+      aiOnlyActiveModules: sc.aiOnlyActiveModules !== false,
+      applyCustomWithAi: Boolean(sc.applyCustomWithAi),
+      aiSensitivity: sc.aiSensitivity || 'normal',
+      flagshipCfg: state.flagshipCfg,
+      maConfigs: state.maConfigs,
+      subSlots: state.subSlots,
+      symbols,
+    };
+    const resp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (resp.ok && data && data.ok) {
+      state.screenerLastResult = data;
+      renderSmartScreenerList();
+    } else {
+      listEl.innerHTML = `<div class="text-center text-rose-400 py-5 text-[11px]">篩選失敗：${data?.error || resp.status}</div>`;
+    }
+  } catch (_err) {
+    listEl.innerHTML = '<div class="text-center text-rose-400 py-5 text-[11px]">無法連線至本機 Bridge (/api/smart_screener)，請確認本機橋接已啟動</div>';
+  } finally {
+    state.screenerScanning = false;
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = '掃描'; }
+  }
+}
+
+function renderSmartScreenerList() {
+  const listEl = document.getElementById('smartScreenerList');
+  const statusEl = document.getElementById('screenerStatusBar');
+  if (!listEl) return;
+  const sc = state.smartScreener;
+  const res = state.screenerLastResult;
+  if (!res) {
+    listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">點擊「掃描」開始分析</div>';
+    return;
+  }
+
+  const chips = (sc.conditions || []).map(k => `
+    <span class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+      <span>${SCREENER_COND_LABEL_MAP[k] || k}</span>
+      <button type="button" onclick="removeScreenerConditionChip('${k}')" class="hover:text-white ml-0.5">×</button>
+    </span>
+  `).join('');
+
+  if (statusEl) {
+    const modStr = (res.activeModulesSummary || []).slice(0, 5).join('·');
+    const modeTxt = sc.mode === 'ai_buy' ? 'AI買進' : (sc.mode === 'ai_sell' ? 'AI賣出' : `${sc.matchLogic || 'AND'}條件`);
+    statusEl.innerHTML = `
+      <span class="text-slate-300 font-mono">掃描 <b class="text-white">${res.scannedCount}</b> 檔 · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms)</span>
+      <span class="text-terminal-muted truncate max-w-[260px]" title="目前採計模組：${(res.activeModulesSummary || []).join('、')}">${modeTxt}${modStr ? ' · ' + modStr : ''}</span>
+      ${chips}
+    `;
+  }
+
+  const items = res.items || [];
+  if (!items.length) {
+    listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">目前沒有完全符合條件的標的，可嘗試放寬條件或切換標的範圍</div>';
+    return;
+  }
+
+  const prevScrollTop = listEl.scrollTop;
+  listEl.innerHTML = items.map(r => {
+    const isCurrent = state.currentStockId === r.code;
+    const safeName = (r.name || r.code).replace(/'/g, "\\'");
+    const isGlobal = r.market === 'global';
+    const liveQ = isGlobal ? state.globalQuotesMap[r.code] : state.liveQuotesMap[r.code];
+    const dispPrice = (liveQ && liveQ.price != null) ? liveQ.price : r.price;
+    const dispPrev = (liveQ && liveQ.prevClose > 0)
+      ? liveQ.prevClose
+      : ((r.prevClose > 0)
+        ? r.prevClose
+        : ((r.price > 0 && Math.abs(1 + Number(r.changePct || 0) / 100) > 0.01) ? (r.price / (1 + Number(r.changePct || 0) / 100)) : 0));
+    const dec = getPriceDecimals(r.code, dispPrice);
+    const pct = (dispPrice != null && dispPrev > 0)
+      ? ((dispPrice - dispPrev) / dispPrev) * 100
+      : Number(r.changePct || 0);
+    const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
+    const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
+    const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const aiCls = r.aiScore > 0
+      ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-300 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/30')
+      : (r.aiScore < 0
+        ? (r.aiAction === 'strong_sell' ? 'bg-emerald-500/25 text-emerald-300 border-emerald-500/50' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+        : 'bg-slate-800 text-slate-300 border-slate-700');
+    const scoreStr = r.aiScore > 0 ? `+${r.aiScore}` : `${r.aiScore}`;
+    const tagList = (r.matchedConditions && r.matchedConditions.length ? r.matchedConditions : (r.aiScore >= 0 ? r.bullTags : r.bearTags) || []).slice(0, 4);
+    const tagsHtml = tagList.map(t => `<span class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[96px]">${t}</span>`).join('');
+    return `
+      <div onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'})" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div class="flex items-center justify-between gap-1.5 tabular-nums">
+          <div class="flex items-center gap-1.5 truncate min-w-0">
+            <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
+            ${limDot}
+            <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
+            <span class="text-slate-200 truncate">${r.name}</span>
+            <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
+          </div>
+          <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+            <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
+            <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+          </div>
+        </div>
+        ${tagsHtml ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${tagsHtml}</div>` : ''}
+      </div>`;
+  }).join('');
+  listEl.scrollTop = prevScrollTop;
+}
+
+function renderGlobalQuoteList() {
+  const listEl = document.getElementById('globalQuoteList');
+  if (!listEl) return;
+  const prevScrollTop = listEl.scrollTop;
+  const catKey = state.globalQuoteCategory || 'global_stocks';
+  const defaultCodes = GLOBAL_CATEGORIES_DEF[catKey] || [];
+  const catObj = state.globalQuotesData?.[catKey];
+  const byCode = new Map((catObj?.items || []).map(x => [x.code, x]));
+  const rawItems = defaultCodes.map(c => {
+    const meta = GLOBAL_QUOTES_META[c] || { name: c, decimals: 2, unit: '' };
+    return byCode.get(c) || state.globalQuotesMap[c] || { code: c, name: meta.name, market: 'global', decimals: meta.decimals, unit: meta.unit, price: null, prevClose: null, change: null, changePct: null };
+  });
+  const ordered = applySavedOrder(rawItems, state.globalQuoteOrders?.[catKey]);
+
+  listEl.innerHTML = ordered.map(r => {
+    const dec = r.decimals ?? getPriceDecimals(r.code, r.price);
+    const price = r.price;
+    const chg = (r.change != null) ? r.change : ((price != null && r.prevClose > 0) ? (price - r.prevClose) : null);
+    const pct = (r.changePct != null) ? r.changePct : ((chg != null && r.prevClose > 0) ? ((chg / r.prevClose) * 100) : null);
+    let chgStr = '-';
+    let pctStr = '-';
+    let cls = 'text-slate-300';
+    if (chg != null) {
+      cls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-300');
+      const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '=');
+      chgStr = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
+    }
+    if (pct != null) {
+      pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    }
+    const isCurrent = state.currentStockId === r.code;
+    const safeName = (r.name || r.code).replace(/'/g, "\\'");
+    const unitSuffix = r.unit === '%' ? '%' : '';
+    return `
+      <div data-sort-key="${r.code}" onclick="onQuoteRowSelect('${r.code}', 'global', '${safeName}', true)" oncontextmenu="openStockContextMenu(event, '${r.code}', 'global', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1.5 px-1.5 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div class="flex items-center gap-1.5 truncate min-w-0">
+          <span class="text-slate-500 hover:text-sky-300 cursor-grab font-mono text-[11px] shrink-0" title="長按左鍵上下拖拉排序">⋮⋮</span>
+          <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
+          <span class="text-slate-100 font-semibold truncate">${r.name}</span>
+          <span class="font-mono text-[10px] text-slate-400 shrink-0">${r.code}</span>
+        </div>
+        <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+          <span class="${cls} font-semibold w-16 text-right">${price != null ? fmtNum(price, dec) + unitSuffix : '-'}</span>
+          <span class="${cls} w-14 text-right">${chgStr}</span>
+          <span class="${cls} w-12 text-right">${pctStr}</span>
+        </div>
+      </div>`;
+  }).join('');
+  listEl.scrollTop = prevScrollTop;
+
+  attachLongPressDragReorder(listEl, (newKeys) => {
+    state.globalQuoteOrders = state.globalQuoteOrders || {};
+    state.globalQuoteOrders[catKey] = newKeys;
+    localStorage.setItem('global_quote_orders_v1', JSON.stringify(state.globalQuoteOrders));
+    renderGlobalQuoteList();
+  });
+}
+
+let _xqGroupRefreshTimer = null;
+let _xqGroupFetchInFlight = false;
+
+async function loadXqGroups(forceRefresh = false, silent = false) {
+  const listEl = document.getElementById('xqGroupList');
+  const selEl = document.getElementById('xqGroupSelect');
+  if (!listEl || !selEl) return;
+  if (!_xqGroupRefreshTimer) {
+    _xqGroupRefreshTimer = setInterval(() => {
+      if (state.instCardMode === 'xq_groups' && document.visibilityState === 'visible') {
+        loadXqGroups(true, true);
+      }
+    }, 15000);
+  }
+  if (state.xqGroups.length && !forceRefresh) {
+    renderXqGroupList();
+    return;
+  }
+  if (_xqGroupFetchInFlight) return;
+  _xqGroupFetchInFlight = true;
+  if (!silent && !state.xqGroups.length) {
+    listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">讀取 XQ 全球贏家報價組合中...</div>';
+  }
+  try {
+    const qIdx = localStorage.getItem('last_xq_group_idx_v1');
+    const gParam = (qIdx !== null && /^\d+$/.test(qIdx)) ? `?group_idx=${qIdx}` : '';
+    const resp = await fetch(`${state.bridgeUrl}/api/xq_groups${gParam}`, { cache: 'no-store' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.ok && Array.isArray(data.groups) && data.groups.length) {
+        state.xqGroups = data.groups;
+        try { localStorage.setItem('xq_groups_cache_v1', JSON.stringify(data.groups)); } catch (_e) {}
+        const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
+        const defIdx = data.groups.findIndex(g => g.isDefault);
+        state.selectedXqGroupIdx = savedXqIdx !== null ? Math.min(data.groups.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : (defIdx >= 0 ? defIdx : 0);
+        selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
+        selEl.value = String(state.selectedXqGroupIdx);
+        renderXqGroupList();
+        return;
+      }
+    }
+  } catch (_e) {
+  } finally {
+    _xqGroupFetchInFlight = false;
+  }
+  if (silent && state.xqGroups.length) return;
+  // XQ 主機未開機時：改用上次快取的報價組合或內建精選個股，仍可點選查看歷史 K 線
+  try {
+    const cached = JSON.parse(localStorage.getItem('xq_groups_cache_v1') || 'null');
+    if (Array.isArray(cached) && cached.length) {
+      state.xqGroups = cached;
+      const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
+      state.selectedXqGroupIdx = savedXqIdx !== null ? Math.min(cached.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : 0;
+      selEl.innerHTML = cached.map((g, i) => `<option value="${i}">${g.name} (離線快取)</option>`).join('');
+      selEl.value = String(state.selectedXqGroupIdx);
+      renderXqGroupList();
+      return;
+    }
+  } catch (_e) {}
+  const fallbackItems = [
+    { kind: 'header', label: '離線精選 (XQ主機未開機)' },
+    ...(state.stocksIndexList || [
+      { code: 'TAIEX', name: '加權指數', market: 'idx' },
+      { code: 'TPEx', name: '櫃買指數', market: 'idx' },
+      { code: '2330', name: '台積電', market: 'tse' },
+      { code: '2317', name: '鴻海', market: 'tse' },
+      { code: '2454', name: '聯發科', market: 'tse' },
+      { code: '2303', name: '聯電', market: 'tse' },
+      { code: '0050', name: '元大台灣50', market: 'tse' },
+    ]).map(s => ({ kind: 'item', code: s.code, name: s.name, market: s.market || 'tse', price: s.close ?? null, prevClose: s.prevClose ?? null, volume: s.volume ?? null }))
+  ];
+  state.xqGroups = [{ name: '離線精選個股', isDefault: true, items: fallbackItems }];
+  state.selectedXqGroupIdx = 0;
+  selEl.innerHTML = `<option value="0">離線精選個股 (${fallbackItems.length - 1})</option>`;
+  renderXqGroupList();
+}
+
+function selectXqGroup(idxStr) {
+  state.selectedXqGroupIdx = Math.max(0, parseInt(idxStr, 10) || 0);
+  localStorage.setItem('last_xq_group_idx_v1', String(state.selectedXqGroupIdx));
+  renderXqGroupList();
+}
+
+function renderXqGroupList() {
+  const listEl = document.getElementById('xqGroupList');
+  const grp = state.xqGroups[state.selectedXqGroupIdx];
+  if (!listEl || !grp) return;
+  const prevScrollTop = listEl.scrollTop;
+  const grpKey = String(grp.id || grp.name || state.selectedXqGroupIdx);
+  const onlyItems = grp.items.filter(r => r.kind !== 'header');
+  const sortedItems = applySavedOrder(onlyItems, state.xqGroupOrders?.[grpKey]);
+  let itemPtr = 0;
+  const displayRows = grp.items.map(r => (r.kind === 'header' ? r : sortedItems[itemPtr++]));
+
+  listEl.innerHTML = displayRows.map(r => {
+    if (r.kind === 'header') {
+      return `<div class="px-1.5 py-0.5 text-[10px] font-bold text-amber-400 bg-slate-800/60 rounded mt-0.5">${r.label}</div>`;
+    }
+    const liveQ = state.liveQuotesMap[r.code];
+    const price = liveQ?.price ?? r.price;
+    const prev = liveQ?.prevClose ?? r.prevClose;
+    const vol = liveQ?.volume ?? r.volume;
+    let chgStr = '-';
+    let pctStr = '-';
+    let cls = 'text-slate-300';
+    const limSt = getTwLimitState(price, prev, r.code, r.market || '');
+    if (price != null && prev > 0) {
+      const chg = price - prev;
+      const pct = (chg / prev) * 100;
+      cls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-300');
+      const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '=');
+      const dec = Math.abs(chg) >= 100 ? 0 : 2;
+      chgStr = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
+      pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    }
+    const priceCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+    const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const isCurrent = state.currentStockId === r.code;
+    const safeName = (r.name || r.code).replace(/'/g, "\\'");
+    return `
+      <div data-sort-key="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div class="flex items-center gap-1 truncate min-w-0">
+          <span class="text-slate-500 hover:text-sky-300 cursor-grab font-mono text-[10px] shrink-0" title="長按左鍵上下拖拉排序">⋮⋮</span>
+          <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'}">${isCurrent ? '>>' : ''}</span>
+          ${limDot}
+          <span class="font-mono font-bold text-white">${r.code}</span>
+          <span class="text-slate-300 truncate">${r.name}</span>
+        </div>
+        <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+          <span class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
+          <span class="${cls} w-14 text-right">${chgStr}</span>
+          <span class="${limSt ? priceCls : cls} min-w-[3.2rem] text-right">${pctStr}</span>
+          <span class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
+        </div>
+      </div>`;
+  }).join('');
+  listEl.scrollTop = prevScrollTop;
+
+  attachLongPressDragReorder(listEl, (newKeys) => {
+    state.xqGroupOrders = state.xqGroupOrders || {};
+    state.xqGroupOrders[grpKey] = newKeys;
+    localStorage.setItem('xq_group_orders_v1', JSON.stringify(state.xqGroupOrders));
+    renderXqGroupList();
+  });
+}
+
+async function loadSpecialQuotes(forceRefresh = false) {
+  const listEl = document.getElementById('specialQuoteList');
+  if (!listEl) return;
+  if (state.specialQuotesData && !forceRefresh) {
+    renderSpecialQuotesBody();
+    return;
+  }
+  listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">載入台股真實特別報價中...</div>';
+  try {
+    const resp = await fetch(`${state.bridgeUrl}/api/special_quotes`, { cache: 'no-store' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.ok) {
+        state.specialQuotesData = data;
+        renderSpecialQuotesBody();
+        return;
+      }
+    }
+  } catch (_e) {}
+  // XQ 主機未開機時：以靜態預載清單建置離線特別報價排行
+  const baseList = (state.stocksIndexList || []).filter(s => s.close != null && s.prevClose > 0).map(s => {
+    const chg = s.close - s.prevClose;
+    const pct = (chg / s.prevClose) * 100;
+    return { code: s.code, name: s.name, market: s.market || 'tse', price: s.close, change: chg, changePct: pct, volume: s.volume || 0 };
+  });
+  if (baseList.length) {
+    state.specialQuotesData = {
+      ok: true,
+      source: '離線精選預載排行 (XQ主機未開機)',
+      byVol: [...baseList].sort((a, b) => b.volume - a.volume),
+      byGain: [...baseList].sort((a, b) => b.changePct - a.changePct),
+      byLoss: [...baseList].sort((a, b) => a.changePct - b.changePct),
+    };
+    renderSpecialQuotesBody();
+    return;
+  }
+  listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">目前為離線模式，請點選查詢列或搜尋個股查看日K線</div>';
+}
+
+function setSpecialQuoteTab(tab) {
+  state.specialQuoteTab = tab;
+  const sel = document.getElementById('specialQuoteSelect');
+  if (sel && sel.value !== tab) sel.value = tab;
+  renderSpecialQuotesBody();
+}
+
+function renderSpecialQuotesBody() {
+  const listEl = document.getElementById('specialQuoteList');
+  const srcEl = document.getElementById('specialQuoteSourceBar');
+  const data = state.specialQuotesData;
+  if (!listEl || !data) return;
+  if (srcEl) srcEl.textContent = data.source || '';
+  const rows = data[state.specialQuoteTab] || [];
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無符合此條件之排行資料</div>';
+    return;
+  }
+  listEl.innerHTML = rows.map(r => {
+    const isUp = r.change >= 0;
+    const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+    const prevC = (r.price != null && r.change != null) ? (r.price - r.change) : 0;
+    const limSt = getTwLimitState(r.price, prevC, r.code, r.market || 'tse');
+    const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+    const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const safeName = (r.name || r.code).replace(/'/g, "\\'");
+    const metricText = r.metricLabel || `${fmtNum(r.volume)}張`;
+    return `
+      <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 hover:bg-slate-800/70 rounded cursor-pointer tabular-nums">
+        <div class="flex items-center gap-1.5 truncate">
+          ${limDot}
+          <span class="font-mono font-bold text-white">${r.code}</span>
+          <span class="text-slate-300 truncate">${r.name}</span>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
+          <span class="text-sky-300">${metricText}</span>
+          <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${fmtNum(r.price, 2)}</span>
+          <span class="${limSt ? pCls : cls} min-w-[3.5rem] text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
+        </div>
+      </div>`;
+  }).join('');
+}

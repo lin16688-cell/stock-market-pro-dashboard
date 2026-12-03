@@ -1,0 +1,572 @@
+/* Module: 01-state.js — Core defaults, normalizers, Taiwan limit-up/down tick engine, and global state */
+
+/**
+ * ============================================================================
+ * 台股專業金融看盤儀表板 (Taiwan Stock Market Pro Dashboard)
+ * 核心數據引擎、自訂技術指標重算模組與原生 HTML5 Canvas 高幀率繪圖引擎
+ * ============================================================================
+ */
+
+// 1. 股票中繼與即時連線設定 (嚴禁模擬假資料；歷史來自 TWSE/MOPS JSON，盤中來自本機 XQ Bridge / TWSE MIS)
+const DEFAULT_BRIDGE_URL = (() => {
+  try {
+    const qUrl = new URLSearchParams(window.location.search).get('bridge');
+    if (qUrl) {
+      localStorage.setItem('xq_bridge_url', qUrl);
+      return qUrl.replace(/\/+$/, '');
+    }
+  } catch (_e) {}
+  if (
+    (window.location.protocol === 'http:' && window.location.port === '8765') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))
+  ) {
+    return window.location.origin;
+  }
+  return 'http://127.0.0.1:8765';
+})();
+let bridgeEventSource = null;
+
+// 預設技術指標參數常數 (供一鍵重置使用)
+const DEFAULT_SUB_SLOT = () => ({
+  enabled: true,
+  type: 'vol',
+  tfLevel: 'auto',
+  vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b',
+  vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8',
+  macdFast: 12, macdSlow: 26, macdSignal: 9,
+  difColor: '#38bdf8', deaColor: '#f59e0b',
+  rsi1Enabled: true, rsi1Period: 6, rsi1Color: '#e879f9',
+  rsi2Enabled: true, rsi2Period: 12, rsi2Color: '#38bdf8',
+  towerLen: 3,
+  towerMode: 1,
+  towerShowMA: true, towerMALen: 5, towerMAColor: '#f59e0b',
+  towerShowTrendMA: true, towerTrendMALen: 20, towerTrendMAColor: '#e879f9',
+  towerUpColor: '#ef4444', towerDownColor: '#10b981',
+  towerShowSignal: true,
+  towerShowPullback: true,
+  towerShowRebound: true,
+  towerShowOtherStates: true,
+  towerShowBestMarks: true,
+  towerFloorLen: 30,
+  bbpLen1: 5,
+  bbpLen2: 20,
+  bbpRsiLen: 5,
+  bbpRsiLen2: 20,
+  bbpRsiNeutral: 50,
+  bbpLookback: 20,
+  bbpShowPower: true,
+  bbpShowMarks: true,
+  bbpShowRsi2: false,
+  bbpRsi1Color: '#facc15',
+  bbpAsRsiColor: '#22d3ee',
+  bbpMidColor: '#64748b',
+  bbpRsi2Color: '#f59e0b',
+  bbpSyncColor: '#06b6d4',
+  bbpCommonBuyColor: '#c026d3',
+  bbpTrendColor: '#991b1b',
+  bbpEntryColor: '#ef4444',
+  bbpExitColor: '#22c55e',
+  bbpBullPosColor: '#dc2626',
+  bbpBearPosColor: '#16a34a',
+  bbpBearNegColor: '#365314',
+  bbpBullNegColor: '#865a7e',
+  bbpCond1Color: '#ef4444',
+  bbpCond2Color: '#22c55e',
+  rsFastLen: 6,
+  rsSlowLen: 38,
+  rsMacdLen: 64,
+  rsRsiShortLen: 5,
+  rsRsiLongLen: 60,
+  rsShortPeakLen: 5,
+  rsShowDif: true,
+  rsShowMacd: true,
+  rsShowOsc: true,
+  rsShowRsiShort: true,
+  rsShowRsiLong: true,
+  rsShowRsiMid: true,
+  rsShowSignals: true,
+  rsDifColor: '#38bdf8',
+  rsMacdColor: '#e879f9',
+  rsOscPosUpColor: '#ef4444',
+  rsOscPosDnColor: '#fca5a5',
+  rsOscNegUpColor: '#86efac',
+  rsOscNegDnColor: '#10b981',
+  rsRsiShortColor: '#facc15',
+  rsRsiLongColor: '#fb923c',
+  rsRsiMidColor: '#64748b',
+  rsCondEnabled: {},
+  rsCondColors: {},
+});
+
+// 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
+const DEFAULT_FLAGSHIP_CFG = () => ({
+  enableSystem: true,
+  // 模組一：SuperTrend
+  enableST: true, stPeriods: 8, stMultiplier: 2.0, stChangeATR: true, stShowSignals: true,
+  colSTUp: '#22c55e', colSTDn: '#ef4444', colSTSigUp: '#22c55e', colSTSigDn: '#ef4444',
+  // 模組二：KDJ 波段轉折 & 雙重突破 (Plot5 / Plot6 / Plot44 / Plot45 / Plot53)
+  enableKDJSwing: true, kdjLength: 21, kdjRSVt: 5, kdjKt: 2, kdjJType: 0, confirmBars: 2,
+  showTargetLine: true, showTargetBreak: true, showSwingHL: true, showSwingHigh: true, showSwingLow: true, showDoubleBreak: true,
+  colTarget: '#f59e0b', colTargetBreak: '#38bdf8', colSwingHigh: '#f87171', colSwingLow: '#34d399', colDoubleBreak: '#fde047',
+  // 模組三：昨收強度步進雙重預顯線 (僅分線自動顯示)
+  enableStepLines: true, showHistoryStep: false,
+  d2: 1.02, d3: 1.03, d5: 1.05, d7: 1.07, dm2: 0.98, dm3: 0.97, dm5: 0.95, dm7: 0.93,
+  colStepPreClose: '#94a3b8', colStepUp: '#f87171', colStepDn: '#34d399',
+  // 模組四：US 濾波均線 (Ehlers Ultimate Smoother)
+  enableUSMA: true, usShortLen: 5, usMedLen: 20, usLongLen: 60,
+  colUSShort: '#38bdf8', colUSMed: '#facc15', colUSLong: '#c084fc',
+  // 模組五：WMA 色塊 & EMA 動態共振
+  enableWMAReso: true, wmaP1: 3, wmaP2: 50, wmaP3: 26, wmaP4: 9, emaP1: 10, emaP2: 20, lookback: 60,
+  colCondBull: '#fb7185', colCondBear: '#4ade80', colDistBull: '#f43f5e', colDistBear: '#10b981',
+  // 系統二：雙均線 SMA/EMA 河流圖 ＋ 多頻共振
+  enableRiverModule: true, showRiverLines: true, showRiverFill: true, showRiverSignals: true,
+  len1: 10, len2: 46, displayDays: 0, showPlotK: true, riverFillAlpha: 0.24,
+  shortDiffTol: 0.5, longDiffTol: 0.5,
+  riverMode: 1, sigMode: 1, filterMode: 1, plotPosMode: 1, offsetPercent: 1.5,
+  riverResoMode: 1, resoBarHeightMode: 1,
+  colRiverSUpper: '#38bdf8', colRiverSLower: '#0284c7',
+  colRiverLUpper: '#f59e0b', colRiverLLower: '#b45309',
+  colFillShortBull: '#ef4444', colFillShortBear: '#10b981',
+  colFillLongBull: '#f59e0b', colFillLongBear: '#06b6d4',
+  colRiverBuy: '#ef4444', colRiverSell: '#22c55e',
+  colResoDay: '#f43f5e', colResoWeek: '#f59e0b', colResoMonth: '#a855f7',
+  colResoDW: '#ec4899', colResoDWM: '#eab308', colResoNone: '#64748b',
+  // 系統二延伸：雙河流 7 大行情趨勢區塊
+  enableTrendBlock: false, trendBlockMode: 1, trendOffsetPct: 2.2, entanglePct: 1.5,
+  colTrend1: '#ef4444', colTrend2: '#f97316', colTrend3: '#facc15',
+  colTrend4: '#10b981', colTrend5: '#06b6d4', colTrend6: '#3b82f6', colTrend7: '#94a3b8',
+  // 系統三：ATR 動態軌道追蹤
+  enableATR_TS: true, atrtsLength: 10, atrtsMultiplier: 2.0,
+  colATRUp: '#f472b6', colATRDn: '#2dd4bf',
+  // 模組二價格標註框自訂拖曳位置 ({ resist, kHigh, kLow } -> { rx, ry })
+  levelTagPos: {},
+});
+
+function normalizeFlagshipCfg(raw) {
+  const hasRaw = Boolean(raw && typeof raw === 'object');
+  const cfg = { ...DEFAULT_FLAGSHIP_CFG(), ...(hasRaw ? raw : {}) };
+  if (!cfg._riverFullLengthV1 && Number(cfg.displayDays) === 250) {
+    cfg.displayDays = 0;
+  }
+  cfg._riverFullLengthV1 = true;
+  if (hasRaw) {
+    if (raw.showSwingHigh === undefined && raw.showSwingHL !== undefined) cfg.showSwingHigh = Boolean(raw.showSwingHL);
+    if (raw.showSwingLow === undefined && raw.showSwingHL !== undefined) cfg.showSwingLow = Boolean(raw.showSwingHL);
+  }
+  if (!cfg._kdjXqParityV1) {
+    cfg.enableKDJSwing = true;
+    cfg.showTargetLine = true;
+    cfg.showTargetBreak = true;
+    cfg.showSwingHigh = true;
+    cfg.showSwingLow = true;
+    cfg.showSwingHL = true;
+    cfg.showDoubleBreak = true;
+  }
+  cfg._kdjXqParityV1 = true;
+  cfg.levelTagPos = (hasRaw && raw.levelTagPos && typeof raw.levelTagPos === 'object' && !Array.isArray(raw.levelTagPos))
+    ? { ...raw.levelTagPos }
+    : {};
+  return cfg;
+}
+
+const DEFAULT_LIMIT_LAMP_CFG = () => ({
+  enabled: true,
+  upColor: '#ff1744',
+  downColor: '#00c853',
+});
+
+function normalizeLimitLampCfg(raw) {
+  const def = DEFAULT_LIMIT_LAMP_CFG();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const validHex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  return {
+    enabled: s.enabled !== false,
+    upColor: validHex(s.upColor, def.upColor),
+    downColor: validHex(s.downColor, def.downColor),
+  };
+}
+
+function getLampContrastColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (r * 299 + g * 587 + b * 114) / 1000 > 152 ? '#0b0e14' : '#ffffff';
+}
+
+function applyLimitLampTheme() {
+  const cfg = normalizeLimitLampCfg(state.limitLampCfg);
+  state.limitLampCfg = cfg;
+  const root = document.documentElement;
+  root.style.setProperty('--limit-up-color', cfg.upColor);
+  root.style.setProperty('--limit-up-text', getLampContrastColor(cfg.upColor));
+  root.style.setProperty('--limit-down-color', cfg.downColor);
+  root.style.setProperty('--limit-down-text', getLampContrastColor(cfg.downColor));
+}
+
+function getTwTickSize(price, isEtf = false) {
+  const p = Number(price);
+  if (!(p > 0)) return 0.01;
+  if (isEtf) return p < 50 ? 0.01 : 0.05;
+  if (p < 10) return 0.01;
+  if (p < 50) return 0.05;
+  if (p < 100) return 0.1;
+  if (p < 500) return 0.5;
+  if (p < 1000) return 1;
+  return 5;
+}
+
+function getTwLimitState(price, prevClose, code = '', market = '', sector = '') {
+  if (!state.limitLampCfg?.enabled) return null;
+  const p = Number(price);
+  const pc = Number(prevClose);
+  if (!(p > 0) || !(pc > 0)) return null;
+  const cU = String(code || '').toUpperCase();
+  const mL = String(market || '').toLowerCase();
+  const sec = String(sector || '');
+  if (mL === 'idx' || mL === 'fut' || mL === 'global') return null;
+  if (['TAIEX', 'TPEX', '^TWII'].includes(cU) || sec.includes('指數')) return null;
+  if (cU.includes('*') || cU.startsWith('FITX') || sec.includes('期貨')) return null;
+  if (Boolean(GLOBAL_QUOTES_META[code]) || sec.includes('國際') || cU.startsWith('^') || cU.includes('=') || cU.includes('-USD')) return null;
+
+  const isEtf = /^00\d/.test(cU);
+  const pct = (p - pc) / pc;
+  if (pct >= 0.09) {
+    const rawUp = pc * 1.10;
+    const tickUp = getTwTickSize(rawUp, isEtf);
+    const limitUp = Math.floor(rawUp / tickUp + 1e-7) * tickUp;
+    if (Math.abs(p - limitUp) <= Math.max(1e-4, tickUp * 0.25) || (!isEtf && pct >= 0.0985 && p >= limitUp - tickUp * 0.5)) {
+      return 'up';
+    }
+  } else if (pct <= -0.09) {
+    const rawDn = pc * 0.90;
+    const tickDn = getTwTickSize(rawDn, isEtf);
+    const limitDn = Math.ceil(rawDn / tickDn - 1e-7) * tickDn;
+    if (Math.abs(p - limitDn) <= Math.max(1e-4, tickDn * 0.25) || (!isEtf && pct <= -0.0985 && p <= limitDn + tickDn * 0.5)) {
+      return 'down';
+    }
+  }
+  return null;
+}
+
+function updateLimitLampCfg(key, val) {
+  state.limitLampCfg = normalizeLimitLampCfg({ ...(state.limitLampCfg || {}), [key]: val });
+  localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
+  applyLimitLampTheme();
+  renderTimeframeConfigUI();
+  if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
+  updateHeaderAndSidePanels();
+  renderMainFinancialChart();
+  if (state.instCardMode === 'xq_groups') renderXqGroupList();
+  else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+  else if (state.instCardMode === 'screener') renderSmartScreenerList();
+}
+
+function resetLimitLampCfg() {
+  state.limitLampCfg = DEFAULT_LIMIT_LAMP_CFG();
+  localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
+  applyLimitLampTheme();
+  renderTimeframeConfigUI();
+  if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
+  updateHeaderAndSidePanels();
+  renderMainFinancialChart();
+  if (state.instCardMode === 'xq_groups') renderXqGroupList();
+  else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+  else if (state.instCardMode === 'screener') renderSmartScreenerList();
+  if (typeof showActionToast === 'function') showActionToast('已還原漲跌停亮燈預設顏色');
+}
+
+const DEFAULT_TF_CONFIGS = {
+  '1M':  { label: '月線',   minutes: 0,  defaultBars: 120 },
+  '1W':  { label: '周線',   minutes: 0,  defaultBars: 120 },
+  '1D':  { label: '日線',   minutes: 0,  defaultBars: 120 },
+  '60m': { label: '60分線', minutes: 60, defaultBars: 240 },
+  '30m': { label: '30分線', minutes: 30, defaultBars: 240 },
+  '15m': { label: '15分線', minutes: 15, defaultBars: 240 },
+  '10m': { label: '10分線', minutes: 10, defaultBars: 240 },
+  '5m':  { label: '5分線',  minutes: 5,  defaultBars: 240 },
+  '3m':  { label: '3分線',  minutes: 3,  defaultBars: 240 },
+  '1m':  { label: '1分線',  minutes: 1,  defaultBars: 270 },
+};
+
+function migrateMinuteDefaultBarsOnce(tfCfgObj) {
+  if (localStorage.getItem('kline_tf_min_expanded_v1') === '1') return false;
+  let changed = false;
+  ['1m', '3m', '5m', '10m', '15m', '30m', '60m'].forEach(k => {
+    if (tfCfgObj[k] && Number(tfCfgObj[k].defaultBars) === 60) {
+      tfCfgObj[k].defaultBars = DEFAULT_TF_CONFIGS[k].defaultBars;
+      changed = true;
+    }
+  });
+  try {
+    const vb = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || 'null');
+    if (vb && typeof vb === 'object') {
+      let vbChanged = false;
+      ['1m', '3m', '5m', '10m', '15m', '30m', '60m'].forEach(k => {
+        if (Number(vb[k]) === 60) {
+          vb[k] = DEFAULT_TF_CONFIGS[k].defaultBars;
+          vbChanged = true;
+        }
+      });
+      if (vbChanged) localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(vb));
+    }
+  } catch (_e) {}
+  localStorage.setItem('kline_tf_min_expanded_v1', '1');
+  return changed;
+}
+
+const DEFAULT_PARAMS = {
+  maConfigs: [
+    { id: 'ma1', period: 5,  enabled: false, color: '#f59e0b' }, // 琥珀黃
+    { id: 'ma2', period: 10, enabled: false, color: '#38bdf8' }, // 天空藍
+    { id: 'ma3', period: 20, enabled: false, color: '#ec4899' }, // 桃紅
+    { id: 'ma4', period: 60, enabled: false, color: '#a855f7' }, // 紫羅蘭
+  ],
+  subSlots: [
+    { ...DEFAULT_SUB_SLOT(), enabled: false, type: 'vol' },
+    { ...DEFAULT_SUB_SLOT(), enabled: true,  type: 'tower' },
+    { ...DEFAULT_SUB_SLOT(), enabled: true,  type: 'bbp_rsi' },
+  ],
+};
+
+// 全局應用程式狀態
+const state = {
+  currentStockId: localStorage.getItem('last_view_stock_v1') || '2330',
+  stockMeta: null,
+  isLoadingStock: false,
+  loadSeq: 0,
+  marketDirectory: [],
+  marketByCode: {},
+  liveQuote: null,
+  bridgeStatus: null,
+  bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
+  chartMode: localStorage.getItem('last_chart_mode_v1') || 'kline',       // 'kline' | 'intraday'
+  klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
+  priceAdjustMode: localStorage.getItem('kline_price_adjust_v1') || 'raw',
+  tfConfigs: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kline_tf_configs_v3') || 'null');
+      if (saved && typeof saved === 'object') {
+        const merged = {};
+        Object.keys(DEFAULT_TF_CONFIGS).forEach(k => {
+          merged[k] = { ...DEFAULT_TF_CONFIGS[k], ...(saved[k] || {}) };
+        });
+        migrateMinuteDefaultBarsOnce(merged);
+        return merged;
+      }
+    } catch (_e) {}
+    return JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+  })(),
+  rawDailyKlineData: [],
+  intradayKlineCache: {},
+  stockPayloadCache: {},
+  _wmResoCache: null,
+  stocksIndexSet: new Set(),
+  paramDrawerOpen: false,
+  crosshairEnabled: localStorage.getItem('last_crosshair_enabled_v1') !== 'false',
+  queryHistoryLimit: 150,
+  queryHistory: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('stock_query_history_v1') || 'null');
+      if (Array.isArray(saved)) return saved.slice(0, 150);
+    } catch (_e) {}
+    return [];
+  })(),
+  watchlist: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('stock_watchlist_v1') || 'null');
+      if (Array.isArray(saved)) return saved;
+    } catch (_e) {}
+    return [];
+  })(),
+  subSlots: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
+      if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
+        return saved.map((s, i) => {
+          const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
+          if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';
+          return merged;
+        });
+      }
+    } catch (_e) {}
+    return JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+  })(),
+  // 深拷貝可自訂 MA 參數與顏色
+  maConfigs: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ma_configs_v2') || 'null');
+      if (Array.isArray(saved) && saved.length === 4) {
+        return saved.map((m, i) => ({ ...DEFAULT_PARAMS.maConfigs[i], ...m }));
+      }
+    } catch (_e) {}
+    return JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+  })(),
+
+  // 各卡片字型縮放比例 (0.8 ~ 1.5, 預設 1.0)
+  cardFontScales: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('dashboard_card_font_scales_v1') || 'null');
+      if (saved && typeof saved === 'object') return saved;
+    } catch (_e) {}
+    return {};
+  })(),
+  // 圖框大小比例與自由 2D 卡片位置/寬高設定
+  layoutRatios: (() => {
+    const defRects = {
+      leftChartSection: { x: 0, y: 0, w: 66.5, h: 100, z: 1 },
+      rightCard0: { x: 67.1, y: 0, w: 32.9, h: 33.6, z: 2 },
+      rightCard1: { x: 67.1, y: 34.4, w: 32.9, h: 32.4, z: 3 },
+      rightCard2: { x: 67.1, y: 67.6, w: 32.9, h: 32.4, z: 4 },
+    };
+    const def = {
+      leftPct: 66.7,
+      rightHeights: [34, 33, 33],
+      chartHeights: [0.50, 0.16, 0.17, 0.17],
+      customCardSizes: {},
+      freeCardRects: JSON.parse(JSON.stringify(defRects)),
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('dashboard_layout_ratios_v1') || 'null');
+      if (saved && typeof saved === 'object') {
+        return {
+          ...def,
+          ...saved,
+          chartHeights: Array.isArray(saved.chartHeights) ? saved.chartHeights : def.chartHeights,
+          customCardSizes: (saved.customCardSizes && typeof saved.customCardSizes === 'object') ? saved.customCardSizes : {},
+          freeCardRects: (saved.freeCardRects && typeof saved.freeCardRects === 'object')
+            ? { ...defRects, ...saved.freeCardRects }
+            : JSON.parse(JSON.stringify(defRects)),
+        };
+      }
+    } catch (_e) {}
+    return def;
+  })(),
+  chartSplitYs: [],
+  hoverChartSplitter: null,
+  activeChartSplitter: null,
+  flagshipLevelTagRects: [],
+  hoveredFlagshipTagKey: null,
+  activeFlagshipTagKey: null,
+  flagshipDrawerOpen: false,
+  flagshipCfg: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
+      if (saved && typeof saved === 'object') return normalizeFlagshipCfg(saved);
+    } catch (_e) {}
+    return normalizeFlagshipCfg(null);
+  })(),
+  limitLampCfg: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('limit_lamp_cfg_v1') || 'null');
+      if (saved && typeof saved === 'object') return normalizeLimitLampCfg(saved);
+    } catch (_e) {}
+    return DEFAULT_LIMIT_LAMP_CFG();
+  })(),
+
+  // 三大法人 / XQ報價組合 / 特別報價 / 我的關注 / 國際報價切換與懸停索引
+  instCardMode: localStorage.getItem('inst_card_mode_v1') || 'xq_groups',
+  globalQuoteCategory: localStorage.getItem('global_quote_cat_v1') || 'global_stocks',
+  globalQuotesData: {},
+  globalQuotesMap: {},
+  globalQuoteOrders: (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('global_quote_orders_v1') || '{}');
+      return (s && typeof s === 'object') ? s : {};
+    } catch (_e) { return {}; }
+  })(),
+  xqGroupOrders: (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('xq_group_orders_v1') || '{}');
+      return (s && typeof s === 'object') ? s : {};
+    } catch (_e) { return {}; }
+  })(),
+  _suppressRowClickUntil: 0,
+  smartScreener: (() => {
+    const def = {
+      mode: 'ai_buy',
+      pool: 'xq_current',
+      conditions: [],
+      matchLogic: 'AND',
+      aiOnlyActiveModules: true,
+      applyCustomWithAi: false,
+      aiSensitivity: 'normal',
+    };
+    try {
+      const s = JSON.parse(localStorage.getItem('smart_screener_cfg_v1') || 'null');
+      if (s && typeof s === 'object') {
+        return {
+          ...def,
+          ...s,
+          conditions: Array.isArray(s.conditions) ? s.conditions : [],
+        };
+      }
+    } catch (_e) {}
+    return def;
+  })(),
+  screenerLastResult: null,
+  screenerScanning: false,
+  specialQuoteTab: 'byVol',
+  specialQuotesData: null,
+  xqGroups: [],
+  selectedXqGroupIdx: 0,
+  liveQuotesMap: {},
+  tickTape: [],
+  innerOuter: { inner: 0, outer: 0, lastVol: null, lastPrice: null },
+  rightIntradayHoverIdx: null,
+  drawDrawerOpen: false,
+  drawTool: 'pointer',
+  drawColor: '#facc15',
+  drawLineWidth: 2,
+  drawDashStyle: 'solid',
+  drawShapeSize: 18,
+  drawPendingPoint: null,
+  drawPreviewPoint: null,
+  selectedDrawingId: null,
+  hoveredDrawingId: null,
+  drawDragState: null,
+  crosshairLocked: false,
+  crosshairAnchor: null,
+  lastMainScale: null,
+  chartDrawings: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('chart_drawings_v1') || '{}');
+      return (saved && typeof saved === 'object') ? saved : {};
+    } catch (_e) { return {}; }
+  })(),
+  instVisible: { foreign: true, trust: true, dealer: true },
+  instHoverIdx: null,
+  marginHoverIdx: null,
+  profitHoverIdx: null,
+
+  // 數據陣列
+  klineData: [],            // 360 筆日K資料（前120日暖身計算均線與指標，後240日為1年全覽）
+  intradayData: [],         // 271 筆分時資料
+  inst40Data: [],           // 40 日三大法人買賣超（用於精準計算 5/10/20 日買賣超均線並展示近 20 日）
+  margin20Data: [],         // 近 20 日融資融券餘額
+
+  visibleCount: 240,
+  viewEndIndex: 360,
+  hoverIndex: null,
+
+  // 版面元件自由拖曳與鎖定狀態 (每次重整預設鎖定)
+  layoutEditMode: false,
+  widgetLayoutOrders: (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('dashboard_widget_layout_v1') || '{}');
+      return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
+    } catch (_e) { return {}; }
+  })(),
+  headerFreeCoords: (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('dashboard_header_free_pos_v1') || 'null');
+      return (s && typeof s === 'object' && !Array.isArray(s)) ? s : null;
+    } catch (_e) { return null; }
+  })(),
+  elementStyles: (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('dashboard_element_styles_v1') || '{}');
+      return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
+    } catch (_e) { return {}; }
+  })(),
+};

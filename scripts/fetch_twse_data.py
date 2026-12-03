@@ -648,16 +648,27 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     """Fetch full multi-year real daily OHLCV in 1 request via Yahoo Finance."""
     is_glob = is_global_symbol(code, market)
     if is_glob:
-        y_sym = code
+        candidates = [code]
     elif code.upper() in {"TAIEX", "^TWII"}:
-        y_sym = "^TWII"
+        candidates = ["^TWII"]
+    elif code.upper() in {"TPEX", "^TWOII"}:
+        candidates = ["^TWOII"]
+    elif market == "otc":
+        candidates = [f"{code}.TWO", f"{code}.TW"]
     else:
-        suffix = "TWO" if market == "otc" else "TW"
-        y_sym = f"{code}.{suffix}"
+        candidates = [f"{code}.TW", f"{code}.TWO"]
     now_ts = int(time.time()) + 86400
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?period1=631152000&period2={now_ts}&interval=1d"
-    payload = http_get_json(url, timeout=12)
-    result = (payload.get("chart", {}).get("result") or [None])[0]
+    result = None
+    for y_sym in candidates:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?period1=631152000&period2={now_ts}&interval=1d"
+        try:
+            payload = http_get_json(url, timeout=12)
+            cand_res = (payload.get("chart", {}).get("result") or [None])[0]
+            if cand_res and (cand_res.get("timestamp") or []):
+                result = cand_res
+                break
+        except Exception:  # noqa: BLE001
+            continue
     if not result:
         return []
     timestamps = result.get("timestamp") or []
@@ -1555,12 +1566,22 @@ def fetch_global_quotes(category: str | None = None) -> dict[str, Any]:
 
 
 def fetch_special_market_quotes() -> dict[str, Any]:
-    """Fetch real full-market TWSE rankings across price/technical/fundamental/chip dimensions."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    """Fetch real full-market TWSE + TPEx rankings across price/technical/fundamental/chip dimensions."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         f_day = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 10)
+        f_tpex = pool.submit(http_get_json, "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", 10)
         f_bw = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL", 10)
+        f_tpex_bw = pool.submit(http_get_json, "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis", 10)
         day_rows = f_day.result()
+        try:
+            tpex_rows = f_tpex.result() or []
+        except Exception:  # noqa: BLE001
+            tpex_rows = []
         bw_rows = f_bw.result()
+        try:
+            tpex_bw_rows = f_tpex_bw.result() or []
+        except Exception:  # noqa: BLE001
+            tpex_bw_rows = []
 
     bw_map: dict[str, dict[str, float | None]] = {}
     for row in bw_rows:
@@ -1571,6 +1592,15 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "pe": parse_num(row.get("PEratio")),
             "yield": parse_num(row.get("DividendYield")),
             "pb": parse_num(row.get("PBratio")),
+        }
+    for row in tpex_bw_rows:
+        c = str(row.get("SecuritiesCompanyCode", "")).strip()
+        if not c or c in bw_map:
+            continue
+        bw_map[c] = {
+            "pe": parse_num(row.get("PriceEarningRatio")),
+            "yield": parse_num(row.get("YieldRatio")),
+            "pb": parse_num(row.get("PriceBookRatio")),
         }
 
     # Find latest available T86 & MI_MARGN trading day
@@ -1647,6 +1677,48 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "shortRatio": round(short_ratio, 2) if short_ratio is not None else None,
         })
 
+    for r in tpex_rows:
+        code = str(r.get("SecuritiesCompanyCode", "")).strip()
+        name = str(r.get("CompanyName", "")).strip()
+        open_p = parse_num(r.get("Open"))
+        high_p = parse_num(r.get("High"))
+        low_p = parse_num(r.get("Low"))
+        close_p = parse_num(r.get("Close"))
+        chg = parse_num(r.get("Change"))
+        vol_shares = parse_num(r.get("TradingShares")) or 0.0
+        if not code or not name or close_p is None or close_p <= 0:
+            continue
+        vol_lots = int(round(vol_shares / 1000.0))
+        prev_p = close_p - (chg or 0.0)
+        chg_pct = ((chg or 0.0) / prev_p * 100.0) if prev_p > 0 else 0.0
+        op = open_p if (open_p and open_p > 0) else prev_p
+        hi = high_p if (high_p and high_p > 0) else close_p
+        lo = low_p if (low_p and low_p > 0) else close_p
+        amp_pct = ((hi - lo) / prev_p * 100.0) if prev_p > 0 else 0.0
+        bull_body_pct = ((close_p - op) / op * 100.0) if op > 0 else 0.0
+        lower_shadow_pct = ((min(op, close_p) - lo) / close_p * 100.0) if close_p > 0 else 0.0
+        bw = bw_map.get(code, {})
+        items.append({
+            "code": code,
+            "name": name,
+            "market": "otc",
+            "price": round(close_p, 2),
+            "change": round(chg or 0.0, 2),
+            "changePct": round(chg_pct, 2),
+            "volume": vol_lots,
+            "ampPct": round(amp_pct, 2),
+            "bullBodyPct": round(bull_body_pct, 2),
+            "lowerShadowPct": round(lower_shadow_pct, 2),
+            "pe": bw.get("pe"),
+            "yield": bw.get("yield"),
+            "pb": bw.get("pb"),
+            "foreign": 0,
+            "trust": 0,
+            "instTotal": 0,
+            "marginChange": 0,
+            "shortRatio": None,
+        })
+
     def top_list(filtered: list[dict[str, Any]], key_fn: Any, reverse: bool, label_fn: Any) -> list[dict[str, Any]]:
         ranked = sorted(filtered, key=key_fn, reverse=reverse)[:20]
         return [{
@@ -1663,7 +1735,7 @@ def fetch_special_market_quotes() -> dict[str, Any]:
     active = [x for x in items if x["volume"] >= 100]
     return {
         "ok": True,
-        "source": f"TWSE 全市場公開資料 (籌碼日:{chip_date or '-'})",
+        "source": f"TWSE+TPEx 上市櫃全市場公開資料 (籌碼日:{chip_date or '-'})",
         "byVol": top_list(items, lambda x: x["volume"], True, lambda x: f"{x['volume']:,}張"),
         "byGain": top_list(active, lambda x: x["changePct"], True, lambda x: f"{x['volume']:,}張"),
         "byLoss": top_list(active, lambda x: x["changePct"], False, lambda x: f"{x['volume']:,}張"),
