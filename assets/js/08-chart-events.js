@@ -87,7 +87,455 @@ function toggleCrosshair(clientX = null) {
   }
 }
 
-function updateCrosshairTooltipUI(item, relX, plotW, padRight) {
+function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
+  const prevBase = item.prevClose || item.open || item.close || 1;
+  const chg = item.close - prevBase;
+  const codeU = String(state.currentStockId || '').toUpperCase();
+  const secStr = String(state.stockMeta?.sector || '');
+  const isIdx = secStr.includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
+  const mHint = isIdx ? 'idx' : (ttIsGlobal ? 'global' : (ttIsFut ? 'fut' : ''));
+  const tf = state.klineTimeframe || '1D';
+  const limSt = tf === '1D' ? getTwLimitState(item.close, prevBase, state.currentStockId, mHint, secStr) : null;
+
+  // 1. 當根 K 棒型態判讀
+  const body = item.close - item.open;
+  const absBody = Math.abs(body);
+  const range = Math.max(0, item.high - item.low);
+  const upperShadow = Math.max(0, item.high - Math.max(item.open, item.close));
+  const lowerShadow = Math.max(0, Math.min(item.open, item.close) - item.low);
+  let candleText = '平盤整理';
+  let candleCls = 'text-slate-200';
+  if (limSt === 'up') {
+    candleText = '漲停亮燈';
+    candleCls = 'text-terminal-up font-bold';
+  } else if (limSt === 'down') {
+    candleText = '跌停亮燈';
+    candleCls = 'text-terminal-down font-bold';
+  } else if (range > 0 && absBody / range <= 0.12) {
+    candleText = '十字變盤K';
+    candleCls = 'text-amber-300';
+  } else if (range > 0 && upperShadow > Math.max(absBody * 1.4, range * 0.45)) {
+    candleText = body >= 0 ? '長上影逢壓' : '長上影收黑';
+    candleCls = 'text-amber-300';
+  } else if (range > 0 && lowerShadow > Math.max(absBody * 1.4, range * 0.45)) {
+    candleText = body >= 0 ? '長下影承接' : '下影測支撐';
+    candleCls = 'text-sky-300';
+  } else if (body > 0 && range > 0 && absBody / range >= 0.65 && (absBody / Math.max(1e-6, prevBase)) >= 0.02) {
+    candleText = '長紅強攻';
+    candleCls = 'text-terminal-up font-semibold';
+  } else if (body < 0 && range > 0 && absBody / range >= 0.65 && (absBody / Math.max(1e-6, prevBase)) >= 0.02) {
+    candleText = '長黑壓回';
+    candleCls = 'text-terminal-down font-semibold';
+  } else if (body > 0) {
+    candleText = chg >= 0 ? '紅K收漲' : '紅K反彈';
+    candleCls = 'text-terminal-up';
+  } else if (body < 0) {
+    candleText = chg < 0 ? '黑K收跌' : '黑K拉回';
+    candleCls = 'text-terminal-down';
+  }
+
+  // 2. 已啟用均線排列、斜率、股價相對位置與突破/回測說明（優先主圖 MA1~4；若未啟用則自動改讀已啟動之旗艦均線：US濾波均線 / 雙河流均線）
+  let maSourceTag = '';
+  let enabledMas = (state.maConfigs || [])
+    .map((cfg, idx) => ({
+      label: `MA${Number(cfg.period) || 0}`,
+      period: Number(cfg.period) || 0,
+      color: cfg.color || '#cbd5e1',
+      val: item.maValues?.[idx] ?? null,
+      prevVal: prevItem?.maValues?.[idx] ?? null,
+      enabled: Boolean(cfg.enabled),
+    }))
+    .filter(m => m.enabled && m.val !== null && Number.isFinite(m.val))
+    .sort((a, b) => a.period - b.period);
+
+  if (!enabledMas.length && state.flagshipCfg?.enableSystem && item.flagship) {
+    const fCfg = state.flagshipCfg;
+    const fl = item.flagship;
+    const pFl = prevItem?.flagship || null;
+    const fallbackMas = [];
+    if (fCfg.enableUSMA) {
+      fallbackMas.push(
+        { label: `US${fCfg.usShortLen}`, period: Number(fCfg.usShortLen) || 5, color: fCfg.colUSShort, val: fl.usShort, prevVal: pFl?.usShort ?? null },
+        { label: `US${fCfg.usMedLen}`, period: Number(fCfg.usMedLen) || 20, color: fCfg.colUSMed, val: fl.usMed, prevVal: pFl?.usMed ?? null },
+        { label: `US${fCfg.usLongLen}`, period: Number(fCfg.usLongLen) || 60, color: fCfg.colUSLong, val: fl.usLong, prevVal: pFl?.usLong ?? null }
+      );
+      maSourceTag = 'US均線';
+    } else if (fCfg.enableRiverModule) {
+      fallbackMas.push(
+        { label: `短河${fCfg.len1}`, period: Number(fCfg.len1) || 10, color: fCfg.colRiverSUpper, val: fl.mid1, prevVal: pFl?.mid1 ?? null },
+        { label: `長河${fCfg.len2}`, period: Number(fCfg.len2) || 46, color: fCfg.colRiverLUpper, val: fl.mid2, prevVal: pFl?.mid2 ?? null }
+      );
+      maSourceTag = '河流均線';
+    }
+    enabledMas = fallbackMas
+      .filter(m => m.val !== null && Number.isFinite(m.val))
+      .sort((a, b) => a.period - b.period);
+  }
+
+  if (!enabledMas.length) {
+    return `
+      <div class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-0.5 text-[10px] leading-snug font-sans">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-400 font-semibold">股價與均線</span>
+          <span class="${candleCls}">${candleText}</span>
+        </div>
+        <div class="text-slate-500">主圖均線皆未啟用或資料不足</div>
+      </div>
+    `;
+  }
+
+  let alignText = '';
+  let alignCls = 'text-slate-200';
+  let slopeText = '';
+  if (enabledMas.length === 1) {
+    const m0 = enabledMas[0];
+    alignText = item.close >= m0.val ? `站上${m0.label}` : `跌破${m0.label}`;
+    alignCls = item.close >= m0.val ? 'text-terminal-up' : 'text-terminal-down';
+    if (m0.prevVal !== null) {
+      slopeText = m0.val > m0.prevVal ? '上揚' : (m0.val < m0.prevVal ? '下彎' : '走平');
+    }
+  } else {
+    let isBullAlign = true;
+    let isBearAlign = true;
+    let maxMa = -Infinity, minMa = Infinity;
+    for (let i = 0; i < enabledMas.length; i++) {
+      maxMa = Math.max(maxMa, enabledMas[i].val);
+      minMa = Math.min(minMa, enabledMas[i].val);
+      if (i > 0) {
+        if (!(enabledMas[i - 1].val > enabledMas[i].val)) isBullAlign = false;
+        if (!(enabledMas[i - 1].val < enabledMas[i].val)) isBearAlign = false;
+      }
+    }
+    const spreadPct = ((maxMa - minMa) / Math.max(1e-6, item.close)) * 100;
+    const alignPrefix = maSourceTag ? `${maSourceTag}` : '';
+    if (isBullAlign) {
+      alignText = `${alignPrefix}多頭排列`;
+      alignCls = 'text-terminal-up font-semibold';
+    } else if (isBearAlign) {
+      alignText = `${alignPrefix}空頭排列`;
+      alignCls = 'text-terminal-down font-semibold';
+    } else if (spreadPct <= 1.5) {
+      alignText = `${alignPrefix}均線糾結`;
+      alignCls = 'text-amber-300 font-semibold';
+    } else {
+      alignText = `${alignPrefix}均線交錯`;
+      alignCls = 'text-slate-200';
+    }
+
+    const withPrev = enabledMas.filter(m => m.prevVal !== null);
+    if (withPrev.length) {
+      const upCnt = withPrev.filter(m => m.val > m.prevVal).length;
+      const dnCnt = withPrev.filter(m => m.val < m.prevVal).length;
+      const shortUp = withPrev[0].val >= withPrev[0].prevVal;
+      const longUp = withPrev[withPrev.length - 1].val >= withPrev[withPrev.length - 1].prevVal;
+      if (upCnt === withPrev.length) slopeText = '全線上揚';
+      else if (dnCnt === withPrev.length) slopeText = '全線下彎';
+      else if (shortUp && !longUp) slopeText = '短揚長壓';
+      else if (!shortUp && longUp) slopeText = '短壓長撐';
+      else slopeText = '斜率分歧';
+    }
+  }
+
+  // 股價與均線支撐壓力位置
+  const aboveMas = enabledMas.filter(m => item.close >= m.val);
+  const belowMas = enabledMas.filter(m => item.close < m.val);
+  let posText = '';
+  let posCls = 'text-slate-200';
+  if (belowMas.length === 0) {
+    posText = enabledMas.length > 1 ? `站上全均線(${enabledMas[0].label}~${enabledMas[enabledMas.length - 1].label})` : `站上${enabledMas[0].label}`;
+    posCls = 'text-terminal-up';
+  } else if (aboveMas.length === 0) {
+    posText = enabledMas.length > 1 ? `跌破全均線(${enabledMas[0].label}~${enabledMas[enabledMas.length - 1].label})` : `跌破${enabledMas[0].label}`;
+    posCls = 'text-terminal-down';
+  } else {
+    const nearestSup = aboveMas.reduce((best, m) => (!best || m.val > best.val ? m : best), null);
+    const nearestRes = belowMas.reduce((best, m) => (!best || m.val < best.val ? m : best), null);
+    posText = `撐${nearestSup.label}(${fmtNum(nearestSup.val, dec)}) · 壓${nearestRes.label}(${fmtNum(nearestRes.val, dec)})`;
+    posCls = 'text-sky-200';
+  }
+
+  // 當根 K 棒與均線互動事件（突破 / 跌破 / 回測守穩 / 反彈受壓）
+  const maActions = [];
+  for (const m of enabledMas) {
+    if (prevItem && m.prevVal !== null) {
+      if (prevItem.close <= m.prevVal && item.close > m.val) {
+        maActions.push({ text: `突破${m.label}`, cls: 'text-terminal-up' });
+        continue;
+      }
+      if (prevItem.close >= m.prevVal && item.close < m.val) {
+        maActions.push({ text: `跌破${m.label}`, cls: 'text-terminal-down' });
+        continue;
+      }
+    }
+    if (item.low <= m.val && item.close > m.val) {
+      maActions.push({ text: `回測${m.label}守穩`, cls: 'text-cyan-300' });
+    } else if (item.high >= m.val && item.close < m.val) {
+      maActions.push({ text: `觸${m.label}受壓`, cls: 'text-amber-300' });
+    }
+  }
+  const actionHtml = maActions.slice(0, 2).map(a => `<span class="${a.cls}">${a.text}</span>`).join('<span class="text-slate-600"> · </span>');
+
+  // 最短啟用均線乖離
+  const shortMa = enabledMas[0];
+  const biasPct = ((item.close - shortMa.val) / Math.max(1e-6, shortMa.val)) * 100;
+  const biasHint = biasPct >= 5 ? '偏熱' : (biasPct <= -5 ? '超跌' : '');
+  const biasCls = biasPct >= 0 ? 'text-rose-300' : 'text-emerald-300';
+
+  return `
+    <div class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-snug font-sans">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-400 font-semibold shrink-0">股價與均線</span>
+        <span class="text-right truncate"><span class="${candleCls}">${candleText}</span><span class="text-slate-600 mx-1">|</span><span class="${alignCls}">${alignText}</span>${slopeText ? `<span class="text-slate-400 ml-1">${slopeText}</span>` : ''}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-[10px]">
+        <span class="${posCls} truncate">${posText}</span>
+        <span class="font-mono ${biasCls} shrink-0">${shortMa.label}乖離${biasPct >= 0 ? '+' : ''}${biasPct.toFixed(1)}%${biasHint ? `(${biasHint})` : ''}</span>
+      </div>
+      ${actionHtml ? `<div class="text-[10px] flex flex-wrap items-center gap-x-1"><span class="text-slate-500">均線互動:</span>${actionHtml}</div>` : ''}
+    </div>
+  `;
+}
+
+function buildFlagshipStatusHtml(item, dec) {
+  const fCfg = state.flagshipCfg;
+  if (!fCfg?.enableSystem) {
+    return `
+      <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
+        <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
+        <span class="text-slate-500">未啟用</span>
+      </div>
+    `;
+  }
+  const fl = item?.flagship;
+  if (!fl) {
+    return `
+      <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
+        <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
+        <span class="text-slate-500">此K棒尚無計算資料</span>
+      </div>
+    `;
+  }
+
+  const rows = [];
+  const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200') => {
+    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls });
+  };
+
+  // 模組一：SuperTrend
+  if (fCfg.enableST) {
+    const isUp = fl.stTrend === 1;
+    const dotCol = isUp ? (fCfg.colSTUp || '#22c55e') : (fCfg.colSTDn || '#ef4444');
+    if (fCfg.stShowSignals && fl.stSigUp) {
+      pushRow('SuperTrend', fCfg.colSTSigUp || dotCol, `★翻多轉折 (${fmtNum(fl.stValue, dec)})`, 'text-terminal-up font-semibold');
+    } else if (fCfg.stShowSignals && fl.stSigDn) {
+      pushRow('SuperTrend', fCfg.colSTSigDn || dotCol, `★翻空轉折 (${fmtNum(fl.stValue, dec)})`, 'text-terminal-down font-semibold');
+    } else {
+      pushRow('SuperTrend', dotCol, `${isUp ? '多頭支撐' : '空頭壓制'} (${fmtNum(fl.stValue, dec)})`, isUp ? 'text-rose-300' : 'text-emerald-300');
+    }
+  }
+
+  // 模組二：KDJ 波段轉折 & 雙重突破
+  if (fCfg.enableKDJSwing) {
+    const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
+    const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
+    const parts = [];
+    let kdjDot = fCfg.colTarget || '#f59e0b';
+    let kdjCls = 'text-slate-200';
+    if (fCfg.showDoubleBreak && fl.isDoubleBreak) {
+      parts.push('▲雙重突破');
+      kdjDot = fCfg.colDoubleBreak || '#fde047';
+      kdjCls = 'text-yellow-300 font-semibold';
+    }
+    if (fCfg.showTargetBreak !== false && fl.targetBreakPrice > 0) {
+      parts.push('突破對標(買)');
+      if (!fl.isDoubleBreak) {
+        kdjDot = fCfg.colTargetBreak || '#38bdf8';
+        kdjCls = 'text-sky-300 font-semibold';
+      }
+    } else if (fCfg.showTargetLine && fl.targetResistPrice > 0) {
+      parts.push(`對標壓 ${fmtNum(fl.targetResistPrice, dec)}`);
+      if (kdjCls === 'text-slate-200') kdjCls = 'text-amber-300';
+    }
+    if (showHighLine) {
+      if (fl.isSwingHigh) parts.push('K高轉折');
+      else if (fl.kHighPrice > 0) parts.push(`K高壓 ${fmtNum(fl.kHighPrice, dec)}`);
+    }
+    if (showLowLine) {
+      if (fl.isSwingLow) parts.push('K低轉折');
+      else if (fl.kLowPrice > 0) parts.push(`K低撐 ${fmtNum(fl.kLowPrice, dec)}`);
+    }
+    pushRow('KDJ波段', kdjDot, parts.length ? parts.join(' · ') : '無有效壓撐', parts.length ? kdjCls : 'text-slate-400');
+  }
+
+  // 模組三：昨收步進線（僅分線生效）
+  if (fCfg.enableStepLines && String(state.klineTimeframe || '').endsWith('m') && fl.stablePreClose > 0) {
+    const r = item.close / fl.stablePreClose;
+    let stepText = r >= 1 ? '昨收之上' : '昨收之下';
+    let stepCls = r >= 1 ? 'text-rose-300' : 'text-emerald-300';
+    let stepDot = fCfg.colStepPreClose || '#94a3b8';
+    const upSteps = [
+      [fCfg.d7, '+7%'], [fCfg.d5, '+5%'], [fCfg.d3, '+3%'], [fCfg.d2, '+2%']
+    ];
+    const dnSteps = [
+      [fCfg.dm7, '-7%'], [fCfg.dm5, '-5%'], [fCfg.dm3, '-3%'], [fCfg.dm2, '-2%']
+    ];
+    for (const [thr, lbl] of upSteps) {
+      if (thr > 1 && r >= thr) { stepText = `站上${lbl}階`; stepCls = 'text-terminal-up font-semibold'; stepDot = fCfg.colStepUp || '#f87171'; break; }
+    }
+    if (r < 1) {
+      for (const [thr, lbl] of dnSteps) {
+        if (thr > 0 && thr < 1 && r <= thr) { stepText = `跌破${lbl}階`; stepCls = 'text-terminal-down font-semibold'; stepDot = fCfg.colStepDn || '#34d399'; break; }
+      }
+    }
+    pushRow('昨收步進', stepDot, `${stepText} (昨收 ${fmtNum(fl.stablePreClose, dec)})`, stepCls);
+  }
+
+  // 模組四：US 濾波均線
+  if (fCfg.enableUSMA) {
+    const isBull = fl.usShort > fl.usMed && fl.usMed > fl.usLong;
+    const isBear = fl.usShort < fl.usMed && fl.usMed < fl.usLong;
+    if (isBull) {
+      const aboveShort = item.close >= fl.usShort;
+      pushRow('US均線', fCfg.colUSShort || '#38bdf8', `多頭排列 (${aboveShort ? '價在短US上' : '回測US帶'})`, 'text-rose-300');
+    } else if (isBear) {
+      const belowShort = item.close <= fl.usShort;
+      pushRow('US均線', fCfg.colUSLong || '#c084fc', `空頭排列 (${belowShort ? '價在短US下' : '反彈US帶'})`, 'text-emerald-300');
+    } else {
+      pushRow('US均線', fCfg.colUSMed || '#facc15', '均線糾結整理', 'text-slate-300');
+    }
+  }
+
+  // 模組五：WMA 色塊 & EMA 動態共振
+  if (fCfg.enableWMAReso) {
+    if (fl.distBull) pushRow('WMA共振', fCfg.colDistBull || '#f43f5e', '★極強多頭共振', 'text-terminal-up font-semibold');
+    else if (fl.condBull) pushRow('WMA共振', fCfg.colCondBull || '#fb7185', '多方動態共振', 'text-rose-300');
+    else if (fl.distBear) pushRow('WMA共振', fCfg.colDistBear || '#10b981', '★極強空頭共振', 'text-terminal-down font-semibold');
+    else if (fl.condBear) pushRow('WMA共振', fCfg.colCondBear || '#4ade80', '空方動態共振', 'text-emerald-300');
+    else pushRow('WMA共振', '#64748b', '無共振訊號', 'text-slate-400');
+  }
+
+  // 系統二：雙均線河流圖 ＋ 多頻共振
+  if (fCfg.enableRiverModule) {
+    const parts = [];
+    let rvDot = fl.mid1 >= fl.mid2 ? (fCfg.colFillLongBull || '#f59e0b') : (fCfg.colFillLongBear || '#06b6d4');
+    let rvCls = fl.mid1 >= fl.mid2 ? 'text-rose-300' : 'text-emerald-300';
+    if (fl.mid1 >= fl.mid2) {
+      if (item.close > fl.sUpper) parts.push('多河強勢');
+      else if (item.close >= fl.lLower) parts.push('多河支撐');
+      else { parts.push('多河轉弱'); rvCls = 'text-amber-300'; }
+    } else {
+      if (item.close < fl.sLower) parts.push('空河弱勢');
+      else if (item.close <= fl.lUpper) parts.push('空河反壓');
+      else { parts.push('空河反彈'); rvCls = 'text-amber-300'; }
+    }
+    if (fCfg.showRiverSignals) {
+      if (fl.finalEntry) { parts.push('▲買訊'); rvDot = fCfg.colRiverBuy || '#ef4444'; rvCls = 'text-terminal-up font-semibold'; }
+      else if (fl.finalExit) { parts.push('▼賣訊'); rvDot = fCfg.colRiverSell || '#22c55e'; rvCls = 'text-terminal-down font-semibold'; }
+    }
+    const rm = Number(fCfg.riverResoMode) || 0;
+    if (rm > 0 && fl.resoType && fl.resoType !== 'none') {
+      const t = fl.resoType;
+      const matched = rm === 1
+        || (rm === 2 && (t === 'd' || t === 'dw' || t === 'dwm'))
+        || (rm === 3 && (t === 'w' || t === 'dw' || t === 'dwm'))
+        || (rm === 4 && (t === 'm' || t === 'dwm'))
+        || (rm === 5 && (t === 'dw' || t === 'dwm'))
+        || (rm === 6 && t === 'dwm');
+      if (matched) {
+        const resoLabels = { d: '日共振', w: '周共振', m: '月共振', dw: '日周共振', dwm: '日周月共振' };
+        if (resoLabels[t]) parts.push(resoLabels[t]);
+      }
+    }
+    pushRow('雙河流', rvDot, parts.join(' · '), rvCls);
+  }
+
+  // 系統二延伸：雙河流 7 大趨勢區塊
+  if (fCfg.enableTrendBlock && fl.trendCode) {
+    const tInfo = {
+      1: ['1.強多加速', fCfg.colTrend1, 'text-terminal-up font-semibold'],
+      2: ['2.多頭回檔', fCfg.colTrend2, 'text-amber-300'],
+      3: ['3.多轉空警訊', fCfg.colTrend3, 'text-yellow-300'],
+      4: ['4.強空下殺', fCfg.colTrend4, 'text-terminal-down font-semibold'],
+      5: ['5.空頭反彈', fCfg.colTrend5, 'text-cyan-300'],
+      6: ['6.空轉多契機', fCfg.colTrend6, 'text-sky-300'],
+      7: ['7.河道糾結', fCfg.colTrend7, 'text-slate-300'],
+    }[fl.trendCode];
+    if (tInfo) pushRow('趨勢區塊', tInfo[1], tInfo[0], tInfo[2]);
+  }
+
+  // 系統三：ATR 動態軌道追蹤
+  if (fCfg.enableATR_TS) {
+    const isUp = fl.atrTrend === 1;
+    pushRow(
+      'ATR軌道',
+      isUp ? (fCfg.colATRUp || '#f472b6') : (fCfg.colATRDn || '#2dd4bf'),
+      `${isUp ? '多頭保護' : '空頭壓制'} (${fmtNum(fl.atrTrail, dec)})`,
+      isUp ? 'text-rose-300' : 'text-emerald-300'
+    );
+  }
+
+  // 模組六：3K 多週期進場流程
+  if (fCfg.enableMtf3K) {
+    const m3 = fl.mtf3k;
+    const colBuy = fCfg.colMtfBuy || '#22d3ee';
+    const colT2 = fCfg.colMtfT2 || '#fb923c';
+    const colSig = fCfg.colMtfSignal || '#f43f5e';
+    const fmtTargets = (st) => {
+      const segs = [];
+      if (fCfg.mtfShowT1 !== false && st.t1 > 0) segs.push(`T1 ${fmtNum(st.t1, dec)}`);
+      if (fCfg.mtfShowT2 !== false && st.t2 > 0) segs.push(`T2 ${fmtNum(st.t2, dec)}`);
+      return segs.length ? `｜${segs.join(' ')}` : '';
+    };
+    if (fCfg.mtfShowSignals !== false && m3?.buySig5M) {
+      pushRow('3K流程', colSig, `★3K買進 (${fmtNum(m3.buySig5M.refBuy, dec)}${fmtTargets(m3.buySig5M)})`, 'text-rose-300 font-semibold');
+    } else if (m3?.activeSetupAtBar) {
+      const st = m3.activeSetupAtBar;
+      if (st.status === 'triggered') {
+        pushRow('3K流程', colSig, `已觸發買進 (${fmtNum(st.refBuy, dec)}${fmtTargets(st)})`, 'text-rose-300 font-semibold');
+      } else {
+        pushRow('3K流程', colBuy, `等回測買點 ${fmtNum(st.refBuy, dec)}${fmtTargets(st)}`, 'text-cyan-300');
+      }
+    } else if (m3?.base5M) {
+      pushRow('3K流程', colBuy, `5M第一根紅K (買點 ${fmtNum(m3.base5M.refBuy, dec)})`, 'text-cyan-300');
+    } else if (m3?.sweep1H) {
+      pushRow('3K流程', colT2, `1H買方拒絕下跌 (T2 ${fmtNum(m3.sweep1H.rangeHighT2, dec)})`, 'text-amber-300 font-semibold');
+    } else if (m3?.active1HAtBar) {
+      pushRow('3K流程', colT2, `1H機會有效 · 等5M起漲`, 'text-amber-300');
+    } else if (m3?.sweep1D) {
+      pushRow('3K流程', colBuy, `1D跌破失敗 → 隔天偏多`, 'text-emerald-300 font-semibold');
+    } else if (m3?.is1DBullDay) {
+      pushRow('3K流程', colBuy, `1D隔天偏多 · 待1H機會`, 'text-emerald-300');
+    } else {
+      pushRow('3K流程', '#64748b', '觀望 (未符合1D條件)', 'text-slate-400');
+    }
+  }
+
+  if (!rows.length) {
+    return `
+      <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
+        <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
+        <span class="text-slate-500">尚未勾選子模組</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-0.5 text-[10px] leading-snug font-sans">
+      <div class="flex items-center justify-between text-amber-300/90 font-semibold pb-0.5">
+        <span>旗艦指標狀態</span>
+        <span class="text-[9px] text-slate-500 font-normal">已啟動 ${rows.length} 項</span>
+      </div>
+      ${rows.map(r => `
+        <div class="flex items-start justify-between gap-2">
+          <span class="inline-flex items-center gap-1 text-slate-400 shrink-0"><i class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${r.dotColor}"></i>${r.name}</span>
+          <span class="${r.textCls} text-right break-words">${r.statusText}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
   const tooltip = document.getElementById('crosshairTooltip');
   if (!tooltip || !item) return;
   tooltip.classList.remove('hidden');
@@ -115,30 +563,42 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight) {
     const chg = item.close - prevBase;
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.close) : 1;
+
+    let resolvedIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.klineData.indexOf(item);
+    if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
+    const prevItem = resolvedIdx > 0 ? state.klineData[resolvedIdx - 1] : null;
+
     document.getElementById('ttDate').textContent = `${item.date} (${tfTag})${lockBadge}`;
     document.getElementById('ttBody').innerHTML = `
-      <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, 1)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, 1)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, 1)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, dec)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, dec)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, dec)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
-      <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[11px]">
-        <span class="text-sky-400">DIF:${item.dif != null ? item.dif.toFixed(1) : '-'}</span>
-        <span class="text-amber-400">DEM:${item.dea != null ? item.dea.toFixed(1) : '-'}</span>
-        <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span>
-      </div>
+      ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
+      ${buildFlagshipStatusHtml(item, dec)}
     `;
   } else {
     const prevBase = item.prevClose || item.price || 1;
     const chg = item.price - prevBase;
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
+    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.price) : 1;
+    const avgDiffPct = item.avgPrice > 0 ? ((item.price - item.avgPrice) / item.avgPrice) * 100 : null;
+    const avgStateText = avgDiffPct === null
+      ? '-'
+      : `${avgDiffPct >= 0 ? '站上均價線' : '跌破均價線'} (${avgDiffPct >= 0 ? '+' : ''}${avgDiffPct.toFixed(2)}%)`;
+    const avgStateCls = avgDiffPct === null ? 'text-slate-400' : (avgDiffPct >= 0 ? 'text-terminal-up' : 'text-terminal-down');
     document.getElementById('ttDate').textContent = `盤中 ${item.time}${lockBadge}`;
     document.getElementById('ttBody').innerHTML = `
-      <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, 1)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, 1)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, dec)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">RSI(${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)})</span><span class="text-fuchsia-400">${item.rsi1 != null ? item.rsi1.toFixed(1) : '-'}</span></div>
+      <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[10px] font-sans">
+        <span class="text-slate-400">均價狀況</span>
+        <span class="${avgStateCls} font-semibold">${avgStateText}</span>
+      </div>
     `;
   }
 }
@@ -318,15 +778,17 @@ function bindEvents() {
     }
 
     if (item) {
+      let fullIdxPass = -1;
       if (state.chartMode === 'kline') {
         const fullIdx = startIdx + idx;
+        fullIdxPass = fullIdx;
         const pinLatest = fullIdx === state.klineData.length - 1;
         state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx, pinLatest };
       } else {
         const pinLatest = idx === state.intradayData.length - 1;
         state.crosshairAnchor = { mode: 'intraday', time: item.time, idx, pinLatest };
       }
-      updateCrosshairTooltipUI(item, relX, plotW, padRight);
+      updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdxPass);
     }
     renderMainFinancialChart();
   };

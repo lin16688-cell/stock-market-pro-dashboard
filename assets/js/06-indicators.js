@@ -821,11 +821,63 @@ function computeMtf3KFlow(chartArr, cfg) {
       }
     }
 
+    const tradeDayKeyBar = resolveSessionTradeDay(dStr);
+    const is1DBullDay = Boolean(bullBiasDates.has(tradeDayKeyBar));
+
+    // 該根 K 棒當下有效的 1H 機會與 5M Setup 狀態（供十字游標固定於歷史或最新 K 棒時精準回報）
+    let active1HAtBar = null;
+    if (h1Events.length) {
+      for (let h = h1Events.length - 1; h >= 0; h--) {
+        const he = h1Events[h];
+        if (isIntradayChart) {
+          if (curMs > 0 && he.tsMs <= curMs && (curMs - he.tsMs) <= validHours1H * 3600 * 1000) {
+            active1HAtBar = he;
+            break;
+          }
+        } else if (he.dayKey === dDay) {
+          active1HAtBar = he;
+          break;
+        }
+      }
+    }
+    let activeSetupAtBar = null;
+    if (m5Setups.length) {
+      for (let s = m5Setups.length - 1; s >= 0; s--) {
+        const st = m5Setups[s];
+        if (isIntradayChart) {
+          if (curMs > 0 && curMs >= st.createdMs && (!st.endMs || curMs <= st.endMs)) {
+            activeSetupAtBar = {
+              status: (st.triggerMs > 0 && curMs >= st.triggerMs) ? 'triggered' : 'waiting_retest',
+              refBuy: st.refBuy,
+              t1: st.t1,
+              t2: st.t2,
+              hitT1: st.hitT1,
+              hitT2: st.hitT2,
+            };
+            break;
+          }
+        } else if (String(st.createdTime || '').slice(0, 10) === dDay) {
+          activeSetupAtBar = {
+            status: st.status,
+            refBuy: st.refBuy,
+            t1: st.t1,
+            t2: st.t2,
+            hitT1: st.hitT1,
+            hitT2: st.hitT2,
+          };
+          break;
+        }
+      }
+    }
+
     cur.flagship.mtf3k = {
+      is1DBullDay,
       sweep1D,
       sweep1H,
+      active1HAtBar,
       buySig5M,
       base5M,
+      activeSetupAtBar,
       lineBuy,
       lineT1,
       lineT2,

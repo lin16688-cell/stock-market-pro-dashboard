@@ -2107,8 +2107,12 @@ function renderMainFinancialChart() {
     ctx.textAlign = 'center';
     ctx.fillText(lbl, lblX + lblW / 2, usableH + 14);
 
-    if (state.crosshairLocked && typeof updateCrosshairTooltipUI === 'function') {
-      updateCrosshairTooltipUI(activeItem, cx - padLeft, plotW, padRight);
+    const ttEl = document.getElementById('crosshairTooltip');
+    if ((state.crosshairLocked || (ttEl && !ttEl.classList.contains('hidden'))) && typeof updateCrosshairTooltipUI === 'function') {
+      const fullIdxForTt = state.chartMode === 'kline'
+        ? ((state.lastMainScale?.startIdx ?? Math.max(0, state.viewEndIndex - state.visibleCount)) + state.hoverIndex)
+        : -1;
+      updateCrosshairTooltipUI(activeItem, cx - padLeft, plotW, padRight, fullIdxForTt);
     }
   }
 }
