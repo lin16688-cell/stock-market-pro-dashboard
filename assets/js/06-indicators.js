@@ -761,10 +761,13 @@ function computeMtf3KFlow(chartArr, cfg) {
 
     let lineBuy = null, lineT1 = null, lineT2 = null;
     if (latestSetup) {
-      if (isIntradayChart && curMs >= latestSetup.createdMs && (!latestSetup.endMs || curMs <= latestSetup.endMs)) {
-        lineBuy = latestSetup.refBuy;
-        lineT1 = latestSetup.t1;
-        lineT2 = latestSetup.t2;
+      const baseMs = parseMtfDateMs(latestSetup.baseTime) || latestSetup.createdMs;
+      const h1Ms = parseMtfDateMs(latestSetup.h1Time) || latestSetup.createdMs;
+      const inEnd = !latestSetup.endMs || curMs <= latestSetup.endMs;
+      if (isIntradayChart && inEnd) {
+        if (curMs >= baseMs) lineBuy = latestSetup.refBuy;
+        if (curMs >= latestSetup.createdMs) lineT1 = latestSetup.t1;
+        if (curMs >= h1Ms) lineT2 = latestSetup.t2;
       } else if (!isIntradayChart && i >= Math.max(0, chartArr.length - 12)) {
         lineBuy = latestSetup.refBuy;
         lineT1 = latestSetup.t1;

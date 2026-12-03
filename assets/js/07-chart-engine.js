@@ -989,35 +989,74 @@ function renderMainFinancialChart() {
               ctx.stroke();
             }
 
-            // 5M 回測參考買點 → 買進建議標註
+            // 5M 回測參考買點 → 買進建議標註（自動虛線連接觸發點，並支援自由拖曳與雙擊還原）
             if (m3.buySig5M) {
-              const y = Math.min(mainTop + mainH - 16, Math.max(mainTop + 16, getMainY(d.low - off * 2.1)));
+              const sigKey = `mtfSig_${String(m3.buySig5M.triggerTime || d.date || i)}`;
+              const anchorY = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, getMainY(m3.buySig5M.refBuy || d.low)));
+              const defaultY = Math.min(mainTop + mainH - 16, Math.max(mainTop + 16, getMainY(d.low - off * 2.1)));
               const label = m3.buySig5M.has1DBull ? '★3K買進' : '3K買進';
               ctx.font = 'bold 9.5px "Noto Sans TC", "JetBrains Mono", sans-serif';
               const tw = ctx.measureText(label).width;
               const bw = tw + 8;
               const bh = 14;
-              const bx = Math.max(padLeft + 2, Math.min(padLeft + plotW - bw - 2, x - bw / 2));
-              const by = Math.min(mainTop + mainH - bh - 2, y + 3);
-              // 箭頭指向 K 棒低點
+              const minBX = padLeft + 2;
+              const maxBX = Math.max(minBX, padLeft + plotW - bw - 2);
+              const minBY = mainTop + 2;
+              const maxBY = Math.max(minBY, mainTop + mainH - bh - 2);
+              const customSigPos = fCfg.levelTagPos?.[sigKey];
+              const hasSigPos = Boolean(customSigPos && Number.isFinite(Number(customSigPos.rx)) && Number.isFinite(Number(customSigPos.ry)));
+              const bx = hasSigPos
+                ? (minBX + Math.max(0, Math.min(1, Number(customSigPos.rx))) * (maxBX - minBX))
+                : Math.max(minBX, Math.min(maxBX, x - bw / 2));
+              const by = hasSigPos
+                ? (minBY + Math.max(0, Math.min(1, Number(customSigPos.ry))) * (maxBY - minBY))
+                : Math.max(minBY, Math.min(maxBY, defaultY + 3));
+              const sigActive = state.activeFlagshipTagKey === sigKey;
+              const sigHover = state.hoveredFlagshipTagKey === sigKey;
+
+              // 虛線從 3K買進 窗口外框連接至發生觸發點 (x, anchorY)
+              const scx = bx + bw / 2;
+              const scy = by + bh / 2;
+              const sdx = x - scx;
+              const sdy = anchorY - scy;
+              const sigInside = x >= bx && x <= bx + bw && anchorY >= by && anchorY <= by + bh;
+              ctx.save();
+              if (!sigInside && Math.hypot(sdx, sdy) > 2) {
+                const ssx = Math.abs(sdx) > 1e-6 ? (bw / 2) / Math.abs(sdx) : Infinity;
+                const ssy = Math.abs(sdy) > 1e-6 ? (bh / 2) / Math.abs(sdy) : Infinity;
+                const ss = Math.min(ssx, ssy);
+                const sex = scx + sdx * ss;
+                const sey = scy + sdy * ss;
+                ctx.globalAlpha = sigActive ? 0.96 : (sigHover ? 0.9 : 0.78);
+                ctx.strokeStyle = colSig;
+                ctx.lineWidth = sigActive ? 1.7 : (sigHover ? 1.4 : 1.15);
+                ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                ctx.moveTo(sex, sey);
+                ctx.lineTo(x, anchorY);
+                ctx.stroke();
+              }
+              // 觸發起始點圓形錨點
+              ctx.setLineDash([]);
+              ctx.globalAlpha = 1;
               ctx.fillStyle = colSig;
               ctx.strokeStyle = '#0b0e14';
               ctx.lineWidth = 1;
               ctx.beginPath();
-              ctx.moveTo(x, by - 5);
-              ctx.lineTo(x + 4.5, by + 1);
-              ctx.lineTo(x - 4.5, by + 1);
-              ctx.closePath();
+              ctx.arc(x, anchorY, sigActive ? 3.4 : 2.8, 0, Math.PI * 2);
               ctx.fill();
               ctx.stroke();
-              // 膠囊文字框
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+              ctx.restore();
+
+              // 膠囊文字框（支援滑鼠左鍵長壓拖曳移動，放開仍保持虛線連接）
+              ctx.fillStyle = (sigActive || sigHover) ? 'rgba(15, 23, 42, 0.98)' : 'rgba(15, 23, 42, 0.94)';
               ctx.strokeStyle = colSig;
-              ctx.lineWidth = 1.3;
+              ctx.lineWidth = sigActive ? 2 : (sigHover ? 1.6 : 1.3);
               ctx.fillRect(bx, by, bw, bh);
               ctx.strokeRect(bx, by, bw, bh);
               ctx.fillStyle = colSig;
               ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
+              state.flagshipLevelTagRects.push({ key: sigKey, x: bx, y: by, w: bw, h: bh, lineY: anchorY });
             }
           });
           ctx.restore();
