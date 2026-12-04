@@ -1469,16 +1469,39 @@ function renderMainFinancialChart() {
     return null;
   };
 
+  const baseSubFontPx = cPx('leftChartSection', 10);
+  const getSubHeaderMetrics = (subH) => {
+    const fontPx = Math.max(9, Math.min(baseSubFontPx, Math.floor(subH * 0.34)));
+    const headerH = Math.min(Math.max(15, Math.ceil(fontPx + 6)), Math.max(14, Math.floor(subH * 0.42)));
+    const baselineOffset = Math.round((headerH + fontPx * 0.74) / 2);
+    return { fontPx, headerH, baselineOffset };
+  };
+
   const drawVolSubchart = (volTop, volH, slot, sIdx) => {
+    const hm = getSubHeaderMetrics(volH);
     let maxVol = 0;
     data.forEach(d => {
       const sd = d.subData?.[sIdx] || {};
       maxVol = Math.max(maxVol, d.volume, sd.vma1 || 0, sd.vma2 || 0);
     });
     maxVol = maxVol * 1.15 || 1;
-    const headerPad = 14;
-    const innerH = Math.max(12, volH - headerPad);
-    const getVolY = (v) => volTop + volH - (v / maxVol) * innerH;
+    const innerTop = volTop + hm.headerH + 2;
+    const innerH = Math.max(12, volH - hm.headerH - 3);
+    const getVolY = (v) => innerTop + innerH - (v / maxVol) * innerH;
+
+    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, fmtNum(maxVol));
+    drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
+
+    data.forEach((d, i) => {
+      const x = getX(i);
+      const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
+      ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
+      const y = getVolY(d.volume);
+      ctx.fillRect(x - barW / 2, y, barW, innerTop + innerH - y);
+    });
+
+    if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, slot.vma1Color, 1.15);
+    if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, slot.vma2Color, 1.15);
 
     const actSd = activeItem?.subData?.[sIdx] || {};
     const prevSd = prevItem?.subData?.[sIdx] || {};
@@ -1489,31 +1512,23 @@ function renderMainFinancialChart() {
     if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
     if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
     const tfTagVol = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, volTop + 11, `${tfTagVol}成交量(VOL)`, volSegs, padLeft + plotW - 4);
-    drawRightAxisText(ctx, padLeft + plotW + 6, volTop + 11, fmtNum(maxVol));
-    drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
-
-    data.forEach((d, i) => {
-      const x = getX(i);
-      const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
-      ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
-      const y = getVolY(d.volume);
-      ctx.fillRect(x - barW / 2, y, barW, volTop + volH - y);
+    drawSubHeaderValues(ctx, padLeft + 6, volTop + hm.baselineOffset, `${tfTagVol}成交量(VOL)`, volSegs, padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: volTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
     });
-
-    if (slot.vma1Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma1 ?? null, slot.vma1Color, 1.15);
-    if (slot.vma2Enabled) drawSmoothLineFn(ctx, data, getX, getVolY, d => d.subData?.[sIdx]?.vma2 ?? null, slot.vma2Color, 1.15);
   };
 
   const drawMacdSubchart = (macdTop, macdH, slot, sIdx) => {
+    const hm = getSubHeaderMetrics(macdH);
     let maxMacd = 0.01;
     data.forEach(d => {
       const sd = d.subData?.[sIdx] || {};
       maxMacd = Math.max(maxMacd, Math.abs(sd.dif || 0), Math.abs(sd.dea || 0), Math.abs(sd.osc || 0));
     });
     maxMacd *= 1.18;
-    const macdMidY = macdTop + 7 + (macdH - 7) / 2;
-    const getMacdY = (v) => macdMidY - (v / maxMacd) * ((macdH - 12) / 2);
+    const innerTop = macdTop + hm.headerH + 3;
+    const innerH = Math.max(14, macdH - hm.headerH - 6);
+    const macdMidY = innerTop + innerH / 2;
+    const getMacdY = (v) => macdMidY - (v / maxMacd) * (innerH / 2);
 
     ctx.strokeStyle = '#2a3246';
     ctx.beginPath();
@@ -1521,16 +1536,7 @@ function renderMainFinancialChart() {
     ctx.lineTo(padLeft + plotW, macdMidY);
     ctx.stroke();
 
-    const actSd = activeItem?.subData?.[sIdx] || {};
-    const prevSd = prevItem?.subData?.[sIdx] || {};
-    const oscVal = actSd.osc ?? 0;
-    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, macdTop + 11, `${tfTag}MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
-      { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor, arrow: diffArrow(actSd.dif, prevSd.dif) },
-      { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor, arrow: diffArrow(actSd.dea, prevSd.dea) },
-      { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399', arrow: diffArrow(actSd.osc, prevSd.osc) },
-    ], padLeft + plotW - 4);
-    drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + 11, maxMacd.toFixed(1));
+    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, maxMacd.toFixed(1));
     drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
 
     data.forEach((d, i) => {
@@ -1544,17 +1550,32 @@ function renderMainFinancialChart() {
 
     drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dif ?? null, slot.difColor, 1.25);
     drawSmoothLineFn(ctx, data, getX, getMacdY, d => d.subData?.[sIdx]?.dea ?? null, slot.deaColor, 1.25);
+
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const oscVal = actSd.osc ?? 0;
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, macdTop + hm.baselineOffset, `${tfTag}MACD(${slot.macdFast},${slot.macdSlow},${slot.macdSignal})`, [
+      { text: `DIF:${actSd.dif != null ? actSd.dif.toFixed(2) : '-'}`, color: slot.difColor, arrow: diffArrow(actSd.dif, prevSd.dif) },
+      { text: `DEA:${actSd.dea != null ? actSd.dea.toFixed(2) : '-'}`, color: slot.deaColor, arrow: diffArrow(actSd.dea, prevSd.dea) },
+      { text: `OSC:${actSd.osc != null ? (oscVal >= 0 ? '+' : '') + oscVal.toFixed(2) : '-'}`, color: oscVal >= 0 ? '#f87171' : '#34d399', arrow: diffArrow(actSd.osc, prevSd.osc) },
+    ], padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: macdTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
+    });
   };
 
   const drawRsiSubchart = (rsiTop, rsiH, slot, sIdx) => {
-    const getRsiY = (v) => rsiTop + rsiH - (v / 100) * rsiH;
+    const hm = getSubHeaderMetrics(rsiH);
+    const innerTop = rsiTop + hm.headerH + 2;
+    const innerH = Math.max(14, rsiH - hm.headerH - 4);
+    const getRsiY = (v) => innerTop + innerH - (v / 100) * innerH;
     const y70 = getRsiY(70);
     const y30 = getRsiY(30);
 
     ctx.fillStyle = 'rgba(239, 68, 68, 0.05)';
-    ctx.fillRect(padLeft, rsiTop, plotW, y70 - rsiTop);
+    ctx.fillRect(padLeft, innerTop, plotW, Math.max(0, y70 - innerTop));
     ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
-    ctx.fillRect(padLeft, y30, plotW, rsiTop + rsiH - y30);
+    ctx.fillRect(padLeft, y30, plotW, Math.max(0, innerTop + innerH - y30));
 
     ctx.save();
     ctx.setLineDash([3, 3]);
@@ -1563,6 +1584,12 @@ function renderMainFinancialChart() {
     ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
     ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(padLeft + plotW, y30); ctx.stroke();
     ctx.restore();
+
+    drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
+    drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
+
+    if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, slot.rsi1Color, 1.3);
+    if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, slot.rsi2Color, 1.2);
 
     const actSd = activeItem?.subData?.[sIdx] || {};
     const prevSd = prevItem?.subData?.[sIdx] || {};
@@ -1577,19 +1604,17 @@ function renderMainFinancialChart() {
       rsiSegs.push({ text: `RSI${slot.rsi2Period}:${actSd.rsi2 != null ? actSd.rsi2.toFixed(1) : '-'}`, color: slot.rsi2Color, arrow: diffArrow(actSd.rsi2, prevSd.rsi2) });
     }
     const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, rsiTop + 11, `${tfTag}RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4);
-    drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
-    drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
-
-    if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, slot.rsi1Color, 1.3);
-    if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, slot.rsi2Color, 1.2);
+    drawSubHeaderValues(ctx, padLeft + 6, rsiTop + hm.baselineOffset, `${tfTag}RSI(${rsiParts.join(', ') || '關閉'})`, rsiSegs, padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: rsiTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
+    });
   };
 
   const drawTowerSubchart = (tTop, tH, slot, sIdx) => {
-    const headerH = 14;
-    const footerH = 10;
-    const innerTop = tTop + headerH;
-    const innerH = Math.max(14, tH - headerH - footerH);
+    const hm = getSubHeaderMetrics(tH);
+    const topMarkPad = Math.min(9, Math.max(4, Math.floor((tH - hm.headerH) * 0.12)));
+    const footerH = Math.min(15, Math.max(10, Math.floor((tH - hm.headerH) * 0.18)));
+    const innerTop = tTop + hm.headerH + topMarkPad;
+    const innerH = Math.max(14, tH - hm.headerH - topMarkPad - footerH);
 
     let minVal = Infinity, maxVal = -Infinity;
     data.forEach(d => {
@@ -1635,8 +1660,10 @@ function renderMainFinancialChart() {
       drawSmoothLineFn(ctx, data, getX, getTY, d => d.subData?.[sIdx]?.tTrendMA ?? null, slot.towerTrendMAColor || '#e879f9', 1.2);
     }
 
-    // 狀態標記與轉折／最佳買賣點
-    const floorY = tTop + tH - 5;
+    // 狀態標記與轉折／最佳買賣點（自動避讓頂部標題列與底部狀態點）
+    const floorY = tTop + tH - 4;
+    const minMarkY = tTop + hm.headerH + 2;
+    const maxMarkY = Math.max(minMarkY + 4, floorY - 4);
     const stateColorMap = {
       1: '#ef4444', // 買盤
       2: '#10b981', // 賣盤
@@ -1665,19 +1692,21 @@ function renderMainFinancialChart() {
 
       // 翻紅 / 翻綠轉折 (Plot6, Plot7)
       if (sd.flipRed) {
+        const triTipY = Math.min(maxMarkY - 5, yBot + 2);
         ctx.fillStyle = '#ff4d6d';
         ctx.beginPath();
-        ctx.moveTo(x, yBot + 2);
-        ctx.lineTo(x - 3, yBot + 7);
-        ctx.lineTo(x + 3, yBot + 7);
+        ctx.moveTo(x, triTipY);
+        ctx.lineTo(x - 3, triTipY + 5);
+        ctx.lineTo(x + 3, triTipY + 5);
         ctx.closePath();
         ctx.fill();
       } else if (sd.flipGreen) {
+        const triBaseY = Math.max(minMarkY, yTop - 7);
         ctx.fillStyle = '#00e676';
         ctx.beginPath();
-        ctx.moveTo(x, yTop - 2);
-        ctx.lineTo(x - 3, yTop - 7);
-        ctx.lineTo(x + 3, yTop - 7);
+        ctx.moveTo(x, triBaseY + 5);
+        ctx.lineTo(x - 3, triBaseY);
+        ctx.lineTo(x + 3, triBaseY);
         ctx.closePath();
         ctx.fill();
       }
@@ -1686,12 +1715,12 @@ function renderMainFinancialChart() {
       if (slot.towerShowPullback && sd.stateCode === 3) {
         ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
-        ctx.arc(x, Math.max(innerTop + 2, yTop - 3), 1.8, 0, Math.PI * 2);
+        ctx.arc(x, Math.max(minMarkY + 2, yTop - 3), 1.8, 0, Math.PI * 2);
         ctx.fill();
       } else if (slot.towerShowRebound && sd.stateCode === 4) {
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.arc(x, Math.min(floorY - 4, yBot + 3), 1.8, 0, Math.PI * 2);
+        ctx.arc(x, Math.min(maxMarkY, yBot + 3), 1.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -1700,7 +1729,7 @@ function renderMainFinancialChart() {
         if (sd.isBestBuy) {
           ctx.fillStyle = '#facc15';
           ctx.beginPath();
-          const by = Math.min(floorY - 4, yBot + 5);
+          const by = Math.min(maxMarkY, yBot + 5);
           ctx.moveTo(x, by - 2.5);
           ctx.lineTo(x + 2.5, by);
           ctx.lineTo(x, by + 2.5);
@@ -1737,20 +1766,30 @@ function renderMainFinancialChart() {
       if (slot.towerShowBestMarks && actSd.isBestClearSellFirst) towerSegs.push({ text: '★最佳清倉', color: '#22c55e' });
     }
     const tfTagTower = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, tTop + 11, `${tfTagTower}寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4);
+    drawSubHeaderValues(ctx, padLeft + 6, tTop + hm.baselineOffset, `${tfTagTower}寶塔線(${slot.towerLen})`, towerSegs, padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: tTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
+    });
   };
 
   const drawBbpRsiSubchart = (subTop, subH, slot, sIdx) => {
-    const headerPad = 16;
-    const innerTop = subTop + headerPad;
-    const innerH = Math.max(18, subH - headerPad - 4);
+    const hm = getSubHeaderMetrics(subH);
+    const showMarks = slot.bbpShowMarks !== false;
+    const availAfterHeader = Math.max(18, subH - hm.headerH);
+    const sq = showMarks
+      ? Math.max(4, Math.min(8, stepX * 0.62, Math.floor(availAfterHeader * 0.14)))
+      : 0;
+    const topMarkY = subTop + hm.headerH + 2;
+    const botMarkY = subTop + subH - sq - 2;
+    const innerTop = showMarks ? (topMarkY + sq + 3) : (subTop + hm.headerH + 3);
+    const innerBot = showMarks ? (botMarkY - 2) : (subTop + subH - 3);
+    const innerH = Math.max(16, innerBot - innerTop);
     const minY = 0, maxY = 100;
     const getBY = (v) => innerTop + innerH - ((v - minY) / (maxY - minY)) * innerH;
     const midVal = Number(slot.bbpRsiNeutral) || 50;
     const yMid = getBY(midVal);
 
     // 1. 底部狀態柱狀區 (Plot14 暗紅長柱 > Plot12 紫紅柱 > Plot11 青柱)
-    if (slot.bbpShowMarks !== false) {
+    if (showMarks) {
       const bw = Math.max(1.5, Math.min(9, stepX * 0.62));
       const yBot = getBY(0);
       data.forEach((d, i) => {
@@ -1822,33 +1861,30 @@ function renderMainFinancialChart() {
     ctx.restore();
     drawSmoothLineFn(ctx, data, getX, getBY, d => d.subData?.[sIdx]?.rsi1, slot.bbpRsi1Color || '#facc15', 1.5);
 
-    // 5. 頂部互斥方塊標註 (Plot41/42) 與底部進出場小方塊 (Plot20/21)
-    if (slot.bbpShowMarks !== false) {
-      const sq = Math.max(5, Math.min(9, stepX * 0.65));
-      const topY = subTop + 2;
-      const botY = subTop + subH - sq - 2;
+    // 5. 頂部互斥方塊標註 (Plot41/42，自動置於標題列正下方獨立軌道) 與底部進出場小方塊 (Plot20/21)
+    if (showMarks && sq >= 3) {
       data.forEach((d, i) => {
         const sd = d.subData?.[sIdx];
         if (!sd) return;
         const x = getX(i) - sq / 2;
         if (sd.cond1) {
           ctx.fillStyle = slot.bbpCond1Color || '#ef4444';
-          ctx.fillRect(x, topY, sq, sq);
+          ctx.fillRect(x, topMarkY, sq, sq);
         } else if (sd.cond2) {
           ctx.fillStyle = slot.bbpCond2Color || '#22c55e';
-          ctx.fillRect(x, topY, sq, sq);
+          ctx.fillRect(x, topMarkY, sq, sq);
         }
         if (sd.plot20) {
           ctx.fillStyle = slot.bbpEntryColor || '#ef4444';
-          ctx.fillRect(x, botY, sq, sq);
+          ctx.fillRect(x, botMarkY, sq, sq);
         } else if (sd.plot21) {
           ctx.fillStyle = slot.bbpExitColor || '#22c55e';
-          ctx.fillRect(x, botY, sq, sq);
+          ctx.fillRect(x, botMarkY, sq, sq);
         }
       });
     }
 
-    // 副圖標題與即時數值列
+    // 副圖標題與即時數值列（獨立標題帶，與下方紅綠方塊完全分離不重疊）
     const actSd = activeItem?.subData?.[sIdx] || {};
     const prevSd = prevItem?.subData?.[sIdx] || {};
     const segs = [
@@ -1861,13 +1897,15 @@ function renderMainFinancialChart() {
     if (actSd.plot20) segs.push({ text: '多進', color: slot.bbpEntryColor });
     if (actSd.plot21) segs.push({ text: '空進', color: slot.bbpExitColor });
     const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW);
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + hm.baselineOffset, `${tfTag}2026-牛熊力道指標(${slot.bbpLen1},${slot.bbpLen2})`, segs, padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: subTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
+    });
   };
 
   const drawRsMacdSubchart = (subTop, subH, slot, sIdx) => {
-    const headerPad = 16;
-    const innerTop = subTop + headerPad;
-    const innerH = Math.max(18, subH - headerPad - 4);
+    const hm = getSubHeaderMetrics(subH);
+    const innerTop = subTop + hm.headerH + 4;
+    const innerH = Math.max(18, subH - hm.headerH - 8);
     const getRY = (v) => innerTop + innerH - (v / 100) * innerH;
     const yZero = getRY(50);
 
@@ -1931,9 +1969,10 @@ function renderMainFinancialChart() {
       drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', 1.45);
     }
 
-    // 多空 1 ~ 74 標註圖示 (Plot10 ~ Plot83，繪於零軸處，各號獨立啟閉與自訂顏色)
+    // 多空 1 ~ 74 標註圖示 (Plot10 ~ Plot83，繪於零軸處，自動避讓頂部標題帶)
     if (slot.rsShowSignals !== false) {
       const enMap = slot.rsCondEnabled || {};
+      const showNum = stepX >= 7;
       data.forEach((d, i) => {
         const sd = d.subData?.[sIdx];
         if (!sd || !Array.isArray(sd.conds) || !sd.conds.length) return;
@@ -1941,15 +1980,17 @@ function renderMainFinancialChart() {
         if (!activeConds.length) return;
         const x = getX(i);
         const r = Math.max(2.2, Math.min(4.2, stepX * 0.34));
+        const minDotY = innerTop + r + (showNum ? 9 : 1);
+        const maxDotY = Math.max(minDotY, innerTop + innerH - r);
         activeConds.forEach((num, kIdx) => {
           const offsetY = activeConds.length > 1 ? ((kIdx - (activeConds.length - 1) / 2) * (r * 2.2)) : 0;
-          const py = Math.max(innerTop + r, Math.min(innerTop + innerH - r, yZero + offsetY));
+          const py = Math.max(minDotY, Math.min(maxDotY, yZero + offsetY));
           const col = getRsCondColor(slot, num);
           ctx.fillStyle = col;
           ctx.beginPath();
           ctx.arc(x, py, r, 0, Math.PI * 2);
           ctx.fill();
-          if (stepX >= 7) {
+          if (showNum) {
             ctx.fillStyle = col;
             ctx.font = 'bold 8px "JetBrains Mono", monospace';
             ctx.textAlign = 'center';
@@ -1974,7 +2015,9 @@ function renderMainFinancialChart() {
       });
     }
     const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, subTop + 14, `${tfTag}RS-MACD`, segs, padLeft + plotW);
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + hm.baselineOffset, `${tfTag}RS-MACD`, segs, padLeft + plotW - 4, {
+      fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: subTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
+    });
   };
 
   const subchartRenderers = {
@@ -2162,21 +2205,48 @@ function drawSubLabel(ctx, x, y, text, color) {
   ctx.fillText(text, x, y);
 }
 
-function drawSubHeaderValues(ctx, x, y, title, segments, maxX) {
+function liftDarkHeaderColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return hex || '#cbd5e1';
+  const n = parseInt(m[1], 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lum = (r * 299 + g * 587 + b * 114) / 1000;
+  if (lum >= 92) return `#${m[1]}`;
+  const mix = Math.min(0.55, (105 - lum) / 160);
+  r = Math.min(255, Math.round(r + (255 - r) * mix));
+  g = Math.min(255, Math.round(g + (255 - g) * mix));
+  b = Math.min(255, Math.round(b + (255 - b) * mix));
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawSubHeaderValues(ctx, x, y, title, segments, maxX, opts = null) {
+  ctx.save();
+  const fontPx = opts?.fontPx || cPx('leftChartSection', 10);
+  if (opts && opts.barW > 0 && opts.barH > 0) {
+    ctx.fillStyle = 'rgba(15, 20, 30, 0.88)';
+    ctx.fillRect(opts.barLeft, opts.barTop, opts.barW, opts.barH);
+    ctx.strokeStyle = 'rgba(35, 41, 54, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(opts.barLeft, opts.barTop + opts.barH - 0.5);
+    ctx.lineTo(opts.barLeft + opts.barW, opts.barTop + opts.barH - 0.5);
+    ctx.stroke();
+  }
   ctx.textAlign = 'left';
-  ctx.font = `600 ${cPx('leftChartSection', 10)}px "Noto Sans TC", sans-serif`;
-  ctx.fillStyle = '#94a3b8';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `600 ${fontPx}px "Noto Sans TC", sans-serif`;
+  ctx.fillStyle = '#a8b3c7';
   ctx.fillText(title, x, y);
   let curX = x + ctx.measureText(title).width + 8;
 
-  ctx.font = `${cPx('leftChartSection', 10)}px "JetBrains Mono", "Noto Sans TC", monospace`;
+  ctx.font = `${fontPx}px "JetBrains Mono", "Noto Sans TC", monospace`;
   for (const seg of segments) {
     if (!seg || !seg.text) continue;
     const arrowChar = seg.arrow === 'up' ? '▲' : (seg.arrow === 'down' ? '▼' : '');
     const arrowW = arrowChar ? ctx.measureText(arrowChar).width + 1 : 0;
     const w = ctx.measureText(seg.text).width;
     if (curX + w + arrowW > maxX) break;
-    ctx.fillStyle = seg.color || '#cbd5e1';
+    ctx.fillStyle = liftDarkHeaderColor(seg.color || '#cbd5e1');
     ctx.fillText(seg.text, curX, y);
     if (arrowChar) {
       ctx.fillStyle = seg.arrow === 'up' ? '#ef4444' : '#10b981';
@@ -2184,6 +2254,7 @@ function drawSubHeaderValues(ctx, x, y, title, segments, maxX) {
     }
     curX += w + arrowW + 8;
   }
+  ctx.restore();
 }
 
 function drawRightAxisText(ctx, x, y, text) {
