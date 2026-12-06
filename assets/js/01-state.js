@@ -172,7 +172,7 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   bestMaStatMode: 750,          // 250: 近一年, 500: 近二年, 750: 近三年, -1: 指定起訖日期
   bestMaStartDate: 20200101,
   bestMaEndDate: 20251231,
-  bestMaOptMode: 2,             // 1: 最高勝率優先, 2: 最高報酬優先
+  bestMaOptMode: 1,             // 1: 最高勝率優先（對齊 XQ 實測數值）, 2: 最高報酬優先
   bestMaFloor: 5,
   bestMaCeiling: 240,
   bestMaStep: 5,
@@ -224,6 +224,10 @@ function normalizeFlagshipCfg(raw) {
     cfg.mtfBaseCandleMode = 0;
   }
   cfg._mtf3kStrictV2 = true;
+  if (!cfg._bestMaXqAlignV1) {
+    cfg.bestMaOptMode = 1;
+  }
+  cfg._bestMaXqAlignV1 = true;
   cfg.levelTagPos = (hasRaw && raw.levelTagPos && typeof raw.levelTagPos === 'object' && !Array.isArray(raw.levelTagPos))
     ? { ...raw.levelTagPos }
     : {};

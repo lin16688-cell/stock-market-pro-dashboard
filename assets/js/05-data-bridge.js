@@ -264,7 +264,17 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   }
 
   state.stockMeta = payload.meta;
-  state.rawDailyKlineData = payload.klineData.map(b => ({ ...b, maValues: [null, null, null, null] }));
+  const rawBarsIn = Array.isArray(payload.klineData) ? payload.klineData : [];
+  const shouldDropZeroVolFlat = !isIdx && !isGlobal && !isFut;
+  const cleanedBars = shouldDropZeroVolFlat
+    ? rawBarsIn.filter(b => !(Number(b?.volume || 0) <= 0 && b.open === b.high && b.high === b.low && b.low === b.close))
+    : rawBarsIn;
+  state.rawDailyKlineData = cleanedBars.map((b, idx) => ({
+    ...b,
+    prevClose: idx > 0 ? cleanedBars[idx - 1].close : (b.prevClose ?? b.open),
+    adjPrevClose: idx > 0 ? (cleanedBars[idx - 1].adjClose ?? cleanedBars[idx - 1].close) : (b.adjPrevClose ?? b.adjOpen ?? b.open),
+    maValues: [null, null, null, null],
+  }));
   state.inst40Data = payload.inst40Data || [];
   state.margin20Data = payload.margin20Data || [];
   const latestGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];

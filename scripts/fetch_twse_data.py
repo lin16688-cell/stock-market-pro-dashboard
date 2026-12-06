@@ -682,6 +682,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
 
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     vol_div = 1.0 if is_glob else 1000.0
+    is_idx_sym = code.upper() in {"TAIEX", "^TWII", "TPEX", "^TWOII"}
     bars_by_date: dict[str, dict[str, Any]] = {}
     for i, ts in enumerate(timestamps):
         o = opens[i] if i < len(opens) else None
@@ -692,22 +693,26 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         v = volumes[i] if i < len(volumes) else 0
         if None in (ts, o, h, l, c):
             continue
-        raw_c = float(c)
+        raw_o, raw_h, raw_l, raw_c = float(o), float(h), float(l), float(c)
+        raw_v = float(v or 0)
+        # 過濾 Yahoo Finance 於台灣國定假日（如 2026/10/23 補假休市）誤塞的零成交量平盤假 K 棒
+        if not is_glob and not is_idx_sym and raw_v <= 0 and raw_o == raw_h == raw_l == raw_c:
+            continue
         ratio = (float(ac) / raw_c) if (ac is not None and raw_c > 0) else 1.0
         d_str = dt.datetime.fromtimestamp(ts, tz_tw).strftime("%Y/%m/%d")
         bars_by_date[d_str] = {
             "date": d_str,
             "shortDate": d_str[5:],
-            "open": _round_price(float(o), is_glob),
-            "high": _round_price(float(h), is_glob),
-            "low": _round_price(float(l), is_glob),
+            "open": _round_price(raw_o, is_glob),
+            "high": _round_price(raw_h, is_glob),
+            "low": _round_price(raw_l, is_glob),
             "close": _round_price(raw_c, is_glob),
-            "adjOpen": _round_price(float(o) * ratio, is_glob),
-            "adjHigh": _round_price(float(h) * ratio, is_glob),
-            "adjLow": _round_price(float(l) * ratio, is_glob),
+            "adjOpen": _round_price(raw_o * ratio, is_glob),
+            "adjHigh": _round_price(raw_h * ratio, is_glob),
+            "adjLow": _round_price(raw_l * ratio, is_glob),
             "adjClose": _round_price(float(ac) if ac is not None else raw_c, is_glob),
-            "volume": int(round(float(v or 0) / vol_div)),
-            "amount": int(round(float(v or 0) * raw_c)),
+            "volume": int(round(raw_v / vol_div)),
+            "amount": int(round(raw_v * raw_c)),
         }
 
     bars = [bars_by_date[d] for d in sorted(bars_by_date.keys())]

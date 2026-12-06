@@ -1952,6 +1952,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             p_obj = json.loads(raw_bytes.decode("utf-8"))
                             kd = p_obj.get("klineData", [])
                             if p_obj.get("meta", {}).get("historyVersion") == expected_hist_ver and kd:
+                                if not is_global and not is_fut and market != "idx":
+                                    cleaned_kd = [
+                                        b for b in kd
+                                        if not ((float(b.get("volume") or 0) <= 0) and b.get("open") == b.get("high") == b.get("low") == b.get("close"))
+                                    ]
+                                    if len(cleaned_kd) != len(kd) and cleaned_kd:
+                                        for idx_b in range(1, len(cleaned_kd)):
+                                            cleaned_kd[idx_b]["prevClose"] = cleaned_kd[idx_b - 1]["close"]
+                                            if "adjClose" in cleaned_kd[idx_b - 1]:
+                                                cleaned_kd[idx_b]["adjPrevClose"] = cleaned_kd[idx_b - 1]["adjClose"]
+                                        p_obj["klineData"] = cleaned_kd
+                                        kd = cleaned_kd
+                                        try:
+                                            fp.write_text(json.dumps(p_obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                                        except Exception:
+                                            pass
                                 if str(kd[-1].get("date", "")) >= expected_date:
                                     with BridgeHandler._resp_cache_lock:
                                         if len(BridgeHandler._hist_payload_cache) >= 32:

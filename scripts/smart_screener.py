@@ -79,7 +79,7 @@ DEFAULT_FLAGSHIP_CFG: dict[str, Any] = {
     "enableBestAutoMA": True,
     "bestMaChartMode": 2, "bestMaTradeMode": 1, "bestMaIncludeOpen": 0,
     "bestMaStatMode": 750, "bestMaStartDate": 20200101, "bestMaEndDate": 20251231,
-    "bestMaOptMode": 2, "bestMaFloor": 5, "bestMaCeiling": 240, "bestMaStep": 5,
+    "bestMaOptMode": 1, "bestMaFloor": 5, "bestMaCeiling": 240, "bestMaStep": 5,
     "bestMaMinGroups": 5, "bestMaMinTrades": 10, "bestMaKeepPct": 80, "bestMaWinGap": 5,
 }
 
@@ -340,15 +340,19 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
             v = vols[idx] if idx < len(vols) else 0
             if None in (c, o, h, l) or float(c) <= 0:
                 continue
+            fo, fh, fl, fc = float(o), float(h), float(l), float(c)
+            fv = float(v or 0)
+            if not is_glob and code.upper() not in {"TAIEX", "^TWII"} and fv <= 0 and fo == fh == fl == fc:
+                continue
             d_str = dt.datetime.fromtimestamp(int(ts), tz_tw).strftime("%Y/%m/%d")
-            vol_val = int(round((float(v or 0)) / (1.0 if is_glob else 1000.0)))
-            dec = 4 if (is_glob and abs(float(c)) < 20) else 2
+            vol_val = int(round(fv / (1.0 if is_glob else 1000.0)))
+            dec = 4 if (is_glob and abs(fc) < 20) else 2
             by_date[d_str] = {
                 "date": d_str,
-                "open": round(float(o), dec),
-                "high": round(float(h), dec),
-                "low": round(float(l), dec),
-                "close": round(float(c), dec),
+                "open": round(fo, dec),
+                "high": round(fh, dec),
+                "low": round(fl, dec),
+                "close": round(fc, dec),
                 "volume": max(0, vol_val),
             }
         if by_date:
@@ -359,7 +363,7 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
     return []
 
 
-def _normalize_bars(raw_bars: list[dict[str, Any]], max_bars: int = 1050) -> list[dict[str, Any]]:
+def _normalize_bars(raw_bars: list[dict[str, Any]], max_bars: int = 1050, drop_zero_vol_flat: bool = False) -> list[dict[str, Any]]:
     tail = raw_bars[-max_bars:] if len(raw_bars) > max_bars else raw_bars
     out: list[dict[str, Any]] = []
     for b in tail:
@@ -370,15 +374,21 @@ def _normalize_bars(raw_bars: list[dict[str, Any]], max_bars: int = 1050) -> lis
         o_f = float(b.get("open") if b.get("open") is not None else c_f)
         h_f = float(b.get("high") if b.get("high") is not None else c_f)
         l_f = float(b.get("low") if b.get("low") is not None else c_f)
+        v_f = float(b.get("volume") or 0)
+        if drop_zero_vol_flat and v_f <= 0 and o_f == h_f == l_f == c_f:
+            continue
         out.append({
             "date": str(b.get("date", "")),
             "open": o_f,
             "high": max(h_f, o_f, c_f),
             "low": min(l_f, o_f, c_f),
             "close": c_f,
-            "volume": float(b.get("volume") or 0),
+            "volume": v_f,
             "prevClose": float(b.get("prevClose") or o_f),
         })
+    for i, b in enumerate(out):
+        if i > 0:
+            b["prevClose"] = out[i - 1]["close"]
     return out
 
 
@@ -476,6 +486,8 @@ def load_symbol_daily_bars(
         expected_date = _expected_latest_daily_tw()
         is_glob = is_global_symbol(code, market)
         is_fut = not is_glob and (market == "fut" or "*" in code or code.upper().startswith("FITX"))
+        is_idx = code.upper() in {"TAIEX", "^TWII", "TPEX"} or market == "idx"
+        drop_flat = not is_glob and not is_fut and not is_idx
         stale_bars: list[dict[str, Any]] | None = None
         for fp in (cache_dir / f"{safe_code}.json", data_dir / f"{safe_code}.json"):
             if not fp.exists():
@@ -484,7 +496,7 @@ def load_symbol_daily_bars(
                 obj = json.loads(fp.read_text(encoding="utf-8"))
                 kd = obj.get("klineData") or []
                 if kd:
-                    norm_kd = _normalize_bars(kd)
+                    norm_kd = _normalize_bars(kd, drop_zero_vol_flat=drop_flat)
                     if str(kd[-1].get("date", "")) >= expected_date or is_glob or is_fut:
                         bars = norm_kd
                         break
@@ -496,7 +508,7 @@ def load_symbol_daily_bars(
         if bars is None and not is_fut:
             fetched = _fetch_yahoo_1y_bars(code, market)
             if fetched:
-                bars = _normalize_bars(fetched)
+                bars = _normalize_bars(fetched, drop_zero_vol_flat=drop_flat)
         if bars is None:
             bars = stale_bars or []
 
