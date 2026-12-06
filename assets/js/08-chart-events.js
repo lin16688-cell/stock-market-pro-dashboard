@@ -1412,8 +1412,51 @@ function bindEvents() {
     }
   }, { passive: false });
   let touchStartMeta = null;
+  let twoFingerState = null;
+  let _suppressSingleTouchUntil = 0;
+  const finishTwoFingerGesture = (remainingTouches) => {
+    if (!twoFingerState) return;
+    if (twoFingerState.mode === 'pan' && twoFingerState.moved) {
+      const maxEnd = state.klineData?.length || 0;
+      localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, maxEnd - state.viewEndIndex)));
+    }
+    if (remainingTouches < 2) {
+      twoFingerState = null;
+      _suppressSingleTouchUntil = Date.now() + 260;
+    }
+  };
+
   mainCanvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length === 2 && state.drawTool === 'pointer') {
+      // 雙指觸控：同時支援「2指捏合縮放網頁(交給瀏覽器原生)」與「2指平行左右滑動移動時間軸」
+      touchStartMeta = null;
+      if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
+        window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+      }
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      twoFingerState = {
+        startX0: t0.clientX,
+        startY0: t0.clientY,
+        startX1: t1.clientX,
+        startY1: t1.clientY,
+        startMidX: (t0.clientX + t1.clientX) / 2,
+        startMidY: (t0.clientY + t1.clientY) / 2,
+        startDist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
+        origEnd: state.viewEndIndex,
+        mode: 'undecided',
+        moved: false,
+      };
+      return;
+    }
+    if (e.touches.length !== 1) {
+      touchStartMeta = null;
+      return;
+    }
+    if (Date.now() < _suppressSingleTouchUntil) {
+      touchStartMeta = null;
+      return;
+    }
     const t = e.touches[0];
     touchStartMeta = { x: t.clientX, y: t.clientY, ts: Date.now(), moved: false, mouseDownSent: false };
     const rect = mainCanvas.getBoundingClientRect();
@@ -1444,14 +1487,68 @@ function bindEvents() {
       mainCanvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: t.clientX, clientY: t.clientY, bubbles: true }));
     }
   }, { passive: false });
+
   mainCanvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && twoFingerState && state.drawTool === 'pointer') {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dx0 = t0.clientX - twoFingerState.startX0;
+      const dx1 = t1.clientX - twoFingerState.startX1;
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      const panDX = midX - twoFingerState.startMidX;
+      const panDY = midY - twoFingerState.startMidY;
+      const curDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const distDelta = Math.abs(curDist - twoFingerState.startDist);
+
+      if (twoFingerState.mode === 'undecided') {
+        const canTimelinePan = state.chartMode === 'kline' && state.klineData.length > state.visibleCount;
+        const sameHorizDir = (dx0 * dx1 > 0) && Math.abs(dx0) >= 3 && Math.abs(dx1) >= 3;
+        const isParallelHorizPan = canTimelinePan
+          && sameHorizDir
+          && Math.abs(panDX) >= 5
+          && Math.abs(panDX) > Math.abs(panDY) * 1.1
+          && distDelta <= Math.max(10, Math.abs(panDX) * 0.65);
+        const isPinchOrVert = distDelta >= 10
+          || (dx0 * dx1 < -16 && distDelta >= 6)
+          || (Math.abs(panDY) >= 10 && Math.abs(panDY) > Math.abs(panDX));
+
+        if (isParallelHorizPan) {
+          twoFingerState.mode = 'pan';
+        } else if (isPinchOrVert) {
+          twoFingerState.mode = 'pinch';
+        }
+      }
+
+      if (twoFingerState.mode === 'pan') {
+        if (e.cancelable) e.preventDefault();
+        const stepX = state.lastMainScale?.stepX || Math.max(2, (mainCanvas.getBoundingClientRect().width - 80) / Math.max(1, state.visibleCount));
+        const barDelta = Math.round(panDX / Math.max(1.5, stepX));
+        const maxEnd = state.klineData.length;
+        const minEnd = Math.min(maxEnd, state.visibleCount);
+        const nextEnd = Math.max(minEnd, Math.min(maxEnd, twoFingerState.origEnd - barDelta));
+        if (nextEnd !== state.viewEndIndex) {
+          state.viewEndIndex = nextEnd;
+          twoFingerState.moved = true;
+          const sliderEl = document.getElementById('timeSlider');
+          if (sliderEl && maxEnd > minEnd) {
+            sliderEl.value = Math.round(((nextEnd - minEnd) / (maxEnd - minEnd)) * 100);
+          }
+          renderMainFinancialChart();
+        }
+      }
+      // 若為 'pinch'（雙指張合縮放網頁）則刻意不攔截，交由平板／手機瀏覽器原生流暢縮放網頁大小
+      return;
+    }
+
     if (e.touches.length !== 1) return;
+    if (Date.now() < _suppressSingleTouchUntil) return;
     const t = e.touches[0];
     if (touchStartMeta && Math.hypot(t.clientX - touchStartMeta.x, t.clientY - touchStartMeta.y) > 6) {
       touchStartMeta.moved = true;
     }
     if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState || state.drawTool !== 'pointer') {
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       window.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
       mainCanvas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
       return;
@@ -1466,7 +1563,16 @@ function bindEvents() {
       handlePointerMove(t.clientX);
     }
   }, { passive: false });
-  mainCanvas.addEventListener('touchend', () => {
+
+  mainCanvas.addEventListener('touchend', (e) => {
+    if (twoFingerState) {
+      finishTwoFingerGesture(e.touches.length);
+      return;
+    }
+    if (Date.now() < _suppressSingleTouchUntil) {
+      touchStartMeta = null;
+      return;
+    }
     if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
     }
@@ -1480,6 +1586,16 @@ function bindEvents() {
       tooltip.classList.add('hidden');
     }
     renderMainFinancialChart();
+  });
+
+  mainCanvas.addEventListener('touchcancel', (e) => {
+    if (twoFingerState) {
+      finishTwoFingerGesture(e.touches ? e.touches.length : 0);
+    }
+    touchStartMeta = null;
+    if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    }
   });
 
   // 右側即時走勢圖十字查價線
@@ -1523,7 +1639,7 @@ function bindEvents() {
       renderRightIntradayChart();
     });
     rightIntraCanvas.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) handleRightIntraPointer(e.touches[0].clientX);
+      if (e.touches.length === 1) handleRightIntraPointer(e.touches[0].clientX);
     }, { passive: true });
     rightIntraCanvas.addEventListener('touchend', () => {
       state.rightIntradayHoverIdx = null;

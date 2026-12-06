@@ -647,7 +647,7 @@ function setDrawTool(tool) {
   state.drawPendingPoint = null;
   state.drawPreviewPoint = null;
   const fc = document.getElementById('financialCanvas');
-  if (fc) fc.style.touchAction = tool !== 'pointer' ? 'none' : 'pan-y';
+  if (fc) fc.style.touchAction = tool !== 'pointer' ? 'none' : 'pan-y pinch-zoom';
   if (tool === 'arrow_up') {
     state.drawColor = '#ef4444';
     const inp = document.getElementById('drawColorInput');

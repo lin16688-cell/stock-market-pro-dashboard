@@ -2,7 +2,7 @@
 <html lang="zh-TW" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes" />
   <title>台股專業金融看盤儀表板 · Taiwan Stock Market Pro Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -34,9 +34,9 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261206a" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261206b" />
 </head>
-<body class="desktop-viewport-lock min-h-screen w-full overflow-x-hidden flex flex-col selection:bg-blue-500/30">
+<body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
   <header class="bg-terminal-panel border-b border-terminal-border px-3 py-1 lg:px-3.5 z-30 shadow-lg shrink-0">
@@ -397,7 +397,7 @@
 
       <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
       <div id="chartContainer" class="desktop-viewport-lock relative w-full h-[460px] sm:h-[540px] lg:h-[560px] select-none cursor-crosshair bg-terminal-panel">
-        <canvas id="financialCanvas" style="touch-action: pan-y;" class="block w-full h-full"></canvas>
+        <canvas id="financialCanvas" style="touch-action: pan-y pinch-zoom;" class="block w-full h-full"></canvas>
         
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
         <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14]/94 backdrop-blur-md border border-terminal-border rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[205px] sm:min-w-[245px] max-w-[295px] sm:max-w-[355px] max-h-[calc(100%-16px)] overflow-hidden">
@@ -892,16 +892,16 @@
     </div>
   </div>
 
-  <script src="./assets/js/01-state.js?v=20261206a"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261206a"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261206a"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261206a"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261206a"></script>
-  <script src="./assets/js/06-indicators.js?v=20261206a"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261206a"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261206a"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261206a"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261206a"></script>
+  <script src="./assets/js/01-state.js?v=20261206b"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261206b"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261206b"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261206b"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261206b"></script>
+  <script src="./assets/js/06-indicators.js?v=20261206b"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261206b"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261206b"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261206b"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261206b"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>
