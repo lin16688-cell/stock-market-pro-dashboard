@@ -1019,6 +1019,7 @@ let _lastBridgeMsgTs = 0;
 let _bridgeWatchdogTimer = null;
 let _bridgePollTimer = null;
 let _bridgePollInFlight = false;
+let _remotePollFailCount = 0;
 
 function isRemoteBridgeUrl(url) {
   const s = String(url || '').trim();
@@ -1028,6 +1029,7 @@ function isRemoteBridgeUrl(url) {
 function handleBridgeSnapshotPayload(payload) {
   if (!payload || typeof payload !== 'object') return;
   _lastBridgeMsgTs = Date.now();
+  _remotePollFailCount = 0;
   state.bridgeStatus = payload.status || null;
   const remoteSettingsTs = Number(payload.status?.settingsUpdatedAt || 0);
   const localSettingsTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
@@ -1073,7 +1075,13 @@ function scheduleRemoteBridgePoll() {
   const intervalMs = state.bridgeStatus?.marketOpen ? 2000 : 6000;
   _bridgePollTimer = setTimeout(async () => {
     if (!document.hidden) {
-      await pollBridgeQuotesOnce(4000);
+      const ok = await pollBridgeQuotesOnce(4000);
+      if (!ok) {
+        _remotePollFailCount++;
+        if (_remotePollFailCount >= 2 && typeof refreshRemoteTunnelUrlIfChanged === 'function') {
+          await refreshRemoteTunnelUrlIfChanged(false);
+        }
+      }
     }
     scheduleRemoteBridgePoll();
   }, intervalMs);

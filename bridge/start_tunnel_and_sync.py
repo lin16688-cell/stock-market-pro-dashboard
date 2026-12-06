@@ -14,34 +14,77 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CF_EXE = ROOT_DIR / "bridge" / "cloudflared.exe"
 LOG_FILE = ROOT_DIR / "bridge" / "tunnel.log"
+SYNC_LOG_FILE = ROOT_DIR / "bridge" / "tunnel_sync.log"
 TUNNEL_JSON = ROOT_DIR / "data" / "tunnel_url.json"
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 
+def _log_sync(msg: str) -> None:
+    try:
+        ts = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+        with SYNC_LOG_FILE.open("a", encoding="utf-8") as fp:
+            fp.write(f"[{ts}] {msg}\n")
+    except Exception:
+        pass
+
+
+def _run_git(args: list[str], flags: int) -> subprocess.CompletedProcess[str]:
+    git_base = ["git", "-c", f"safe.directory={ROOT_DIR.as_posix()}"]
+    return subprocess.run(
+        [*git_base, *args],
+        cwd=ROOT_DIR,
+        creationflags=flags,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+def _remote_tunnel_url(flags: int) -> str:
+    try:
+        res = _run_git(["show", "origin/main:data/tunnel_url.json"], flags)
+        if res.returncode == 0 and res.stdout.strip():
+            return str(json.loads(res.stdout).get("url", ""))
+    except Exception:
+        pass
+    return ""
+
+
 def sync_tunnel_url(url: str) -> None:
     try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         old = ""
         if TUNNEL_JSON.exists():
             old = json.loads(TUNNEL_JSON.read_text(encoding="utf-8")).get("url", "")
-        if old == url:
+        if old != url:
+            payload = {
+                "url": url,
+                "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
+            }
+            TUNNEL_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            _run_git(["add", "data/tunnel_url.json"], flags)
+            c_res = _run_git(["commit", "-m", "chore: update remote mobile tunnel URL"], flags)
+            _log_sync(f"commit rc={c_res.returncode} url={url} err={(c_res.stderr or '').strip()[:160]}")
+        elif _remote_tunnel_url(flags) == url:
             return
-        payload = {
-            "url": url,
-            "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
-        }
-        TUNNEL_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        git_base = ["git", "-c", f"safe.directory={ROOT_DIR.as_posix()}"]
-        subprocess.run([*git_base, "add", "data/tunnel_url.json"], cwd=ROOT_DIR, creationflags=flags, check=False)
-        subprocess.run(
-            [*git_base, "commit", "-m", "chore: update remote mobile tunnel URL"],
-            cwd=ROOT_DIR,
-            creationflags=flags,
-            check=False,
-        )
-        subprocess.run([*git_base, "push", "origin", "main"], cwd=ROOT_DIR, creationflags=flags, check=False)
-    except Exception:
-        pass
+
+        # 避免開機當下網路尚未就緒或遠端有新提交導致 push 靜默失敗：先 pull --rebase 再重試 push
+        for attempt, delay_sec in enumerate([0, 5, 10, 20, 30, 30], start=1):
+            if delay_sec:
+                time.sleep(delay_sec)
+            pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", "main"], flags)
+            push_res = _run_git(["push", "origin", "main"], flags)
+            if push_res.returncode == 0:
+                _log_sync(f"push OK attempt={attempt} url={url}")
+                return
+            _log_sync(
+                f"push retry attempt={attempt} pull_rc={pull_res.returncode} push_rc={push_res.returncode} "
+                f"err={(push_res.stderr or pull_res.stderr or '').strip()[:200]}"
+            )
+    except Exception as exc:
+        _log_sync(f"sync_tunnel_url exception: {exc!r}")
 
 
 def main() -> None:

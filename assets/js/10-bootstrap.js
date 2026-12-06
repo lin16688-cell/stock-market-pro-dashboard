@@ -138,19 +138,53 @@ window.addEventListener('pagehide', () => {
   saveUiViewState();
   scheduleSyncSettingsToBridge(true);
 });
-document.addEventListener('visibilitychange', () => {
+let _lastTunnelRefreshCheckTs = 0;
+async function refreshRemoteTunnelUrlIfChanged(force = false) {
+  if (!window.location.hostname.endsWith('github.io')) return false;
+  const nowTs = Date.now();
+  if (!force && nowTs - _lastTunnelRefreshCheckTs < 25000) return false;
+  _lastTunnelRefreshCheckTs = nowTs;
+  try {
+    const tResp = await fetch(`./data/tunnel_url.json?t=${nowTs}`, { cache: 'no-store' });
+    if (!tResp.ok) return false;
+    const tData = await tResp.json();
+    const nextUrl = (tData && typeof tData.url === 'string' && tData.url.startsWith('https://'))
+      ? tData.url.replace(/\/+$/, '')
+      : '';
+    if (!nextUrl || nextUrl === state.bridgeUrl) return false;
+    state.bridgeUrl = nextUrl;
+    const inp = document.getElementById('bridgeUrlInput');
+    if (inp) inp.value = nextUrl;
+    state.stockPayloadCache = {};
+    state.intradayKlineCache = {};
+    if (typeof connectLiveBridge === 'function') connectLiveBridge();
+    if (typeof loadStockData === 'function' && state.currentStockId) {
+      await loadStockData(state.currentStockId);
+      if (typeof updateHeaderAndSidePanels === 'function') updateHeaderAndSidePanels();
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+    }
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden') {
     saveUiViewState();
     scheduleSyncSettingsToBridge(true);
   } else if (document.visibilityState === 'visible') {
-    pollBridgeQuotesOnce(3500);
+    const ok = await pollBridgeQuotesOnce(3500);
+    if (!ok) {
+      await refreshRemoteTunnelUrlIfChanged(false);
+    }
     if (typeof rehydrateSettingsIfNewer === 'function') rehydrateSettingsIfNewer();
   }
 });
 
 window.onload = async function() {
   await resolveSmartBridgeUrl();
-  await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(2000)]);
+  await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(3500)]);
   applyLimitLampTheme();
   applyAllWidgetLayoutOrders();
   updateLayoutLockUI();
