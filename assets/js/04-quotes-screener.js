@@ -254,8 +254,12 @@ async function switchInstCardMode(mode) {
       badge.classList.add('hidden');
       renderInstCardWatchlist();
     }
+    if (typeof syncSmartScreenerRealtimeTimer === 'function') syncSmartScreenerRealtimeTimer();
     renderRightIntradayChart();
     renderRightTickTape();
+  }
+  if (mode === 'institutional' && typeof syncSmartScreenerRealtimeTimer === 'function') {
+    syncSmartScreenerRealtimeTimer();
   }
 }
 
@@ -697,8 +701,56 @@ function openSmartScreenerMode() {
   switchInstCardMode('screener');
 }
 
+const SCREENER_TF_LABELS = {
+  '1D': '日K',
+  '1W': '週K',
+  '1M': '月K',
+  '60m': '60分K',
+  '30m': '30分K',
+  '15m': '15分K',
+  '10m': '10分K',
+  '5m': '5分K',
+  '3m': '3分K',
+  '1m': '1分K',
+};
+
+let _screenerRealtimeTimer = null;
+
+function syncSmartScreenerRealtimeTimer() {
+  clearInterval(_screenerRealtimeTimer);
+  _screenerRealtimeTimer = null;
+  if (state.instCardMode === 'screener' && state.smartScreener?.mode === 'realtime_ai') {
+    const intervalMs = state.bridgeStatus?.marketOpen ? 20000 : 45000;
+    _screenerRealtimeTimer = setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        state.instCardMode === 'screener' &&
+        state.smartScreener?.mode === 'realtime_ai' &&
+        !state.screenerScanning
+      ) {
+        runSmartScreener(false);
+      }
+    }, intervalMs);
+  }
+}
+
 function setSmartScreenerMode(m) {
   state.smartScreener.mode = m;
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  syncSmartScreenerRealtimeTimer();
+  runSmartScreener(true);
+}
+
+function setSmartScreenerTimeframe(tf) {
+  state.smartScreener.timeframe = tf || '1D';
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  runSmartScreener(true);
+}
+
+function setSmartScreenerRealtimeDir(dir) {
+  state.smartScreener.realtimeDir = ['buy', 'sell', 'both'].includes(dir) ? dir : 'buy';
   saveSmartScreenerConfig();
   syncScreenerControlsUI();
   runSmartScreener(true);
@@ -717,13 +769,31 @@ function syncScreenerControlsUI() {
     ['scModeAiBuy', 'ai_buy', 'bg-red-500/25 text-red-300', 'text-slate-400 hover:text-white'],
     ['scModeAiSell', 'ai_sell', 'bg-emerald-500/25 text-emerald-300', 'text-slate-400 hover:text-white'],
     ['scModeCustom', 'custom', 'bg-sky-500/25 text-sky-300', 'text-slate-400 hover:text-white'],
+    ['scModeRealtime', 'realtime_ai', 'bg-amber-500/25 text-amber-300', 'text-amber-300/80 hover:text-amber-200'],
   ];
   btns.forEach(([id, val, onCls, offCls]) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const sep = id === 'scModeAiSell' ? ' border-x border-terminal-border' : '';
-    el.className = `px-1.5 py-0.5 font-semibold transition-colors cursor-pointer${sep} ${sc.mode === val ? onCls : offCls}`;
+    const sep = id === 'scModeAiSell'
+      ? ' border-x border-terminal-border'
+      : (id === 'scModeCustom' ? ' border-r border-terminal-border' : '');
+    el.className = `px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap${sep} ${sc.mode === val ? onCls : offCls}`;
   });
+  const tfSel = document.getElementById('screenerTfSelect');
+  if (tfSel) {
+    const curTf = sc.timeframe || '1D';
+    tfSel.value = curTf;
+    const followOpt = tfSel.querySelector('option[value="follow"]');
+    if (followOpt) {
+      const mainLbl = SCREENER_TF_LABELS[state.klineTimeframe || '1D'] || (state.klineTimeframe || '1D');
+      followOpt.textContent = `跟隨主圖(${mainLbl})`;
+    }
+  }
+  const rtDirSel = document.getElementById('screenerRealtimeDir');
+  if (rtDirSel) {
+    rtDirSel.classList.toggle('hidden', sc.mode !== 'realtime_ai');
+    rtDirSel.value = sc.realtimeDir || 'buy';
+  }
   const poolSel = document.getElementById('screenerPoolSelect');
   if (poolSel) poolSel.value = sc.pool || 'xq_current';
   const condBtn = document.getElementById('openScreenerCondBtn');
@@ -860,11 +930,14 @@ function renderScreenerCondModalGrid() {
   `;
 }
 
+let _screenerReqSeq = 0;
+
 async function runSmartScreener(forceRun = true) {
   const listEl = document.getElementById('smartScreenerList');
   const statusEl = document.getElementById('screenerStatusBar');
   const btnEl = document.getElementById('runScreenerBtn');
   if (!listEl) return;
+  const reqSeq = ++_screenerReqSeq;
   const sc = state.smartScreener;
   syncScreenerControlsUI();
 
@@ -896,13 +969,19 @@ async function runSmartScreener(forceRun = true) {
 
   state.screenerScanning = true;
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = '掃描中'; }
+  const reqTf = sc.timeframe || '1D';
+  const effTf = reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf;
+  const effTfLbl = SCREENER_TF_LABELS[effTf] || effTf;
   if (!state.screenerLastResult || forceRun) {
-    listEl.innerHTML = '<div class="text-center text-sky-300 py-6 text-[11px]">正在以真實K線與主圖旗艦/副圖公式分析中...</div>';
+    listEl.innerHTML = `<div class="text-center text-sky-300 py-6 text-[11px]">正在以真實 ${effTfLbl} 與主圖旗艦/副圖公式即時分析中...</div>`;
   }
 
   try {
     const payload = {
       mode: sc.mode || 'ai_buy',
+      realtimeDir: sc.realtimeDir || 'buy',
+      timeframe: reqTf,
+      mainTimeframe: state.klineTimeframe || '1D',
       pool: sc.pool || 'xq_current',
       conditions: sc.conditions || [],
       matchLogic: sc.matchLogic || 'AND',
@@ -920,6 +999,7 @@ async function runSmartScreener(forceRun = true) {
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
+    if (reqSeq !== _screenerReqSeq) return;
     if (resp.ok && data && data.ok) {
       state.screenerLastResult = data;
       renderSmartScreenerList();
@@ -927,10 +1007,13 @@ async function runSmartScreener(forceRun = true) {
       listEl.innerHTML = `<div class="text-center text-rose-400 py-5 text-[11px]">篩選失敗：${data?.error || resp.status}</div>`;
     }
   } catch (_err) {
+    if (reqSeq !== _screenerReqSeq) return;
     listEl.innerHTML = '<div class="text-center text-rose-400 py-5 text-[11px]">無法連線至本機 Bridge (/api/smart_screener)，請確認本機橋接已啟動</div>';
   } finally {
-    state.screenerScanning = false;
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = '掃描'; }
+    if (reqSeq === _screenerReqSeq) {
+      state.screenerScanning = false;
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = '掃描'; }
+    }
   }
 }
 
@@ -954,9 +1037,18 @@ function renderSmartScreenerList() {
 
   if (statusEl) {
     const modStr = (res.activeModulesSummary || []).slice(0, 5).join('·');
-    const modeTxt = sc.mode === 'ai_buy' ? 'AI買進' : (sc.mode === 'ai_sell' ? 'AI賣出' : `${sc.matchLogic || 'AND'}條件`);
+    const rtDirTxt = sc.realtimeDir === 'sell' ? '賣出' : (sc.realtimeDir === 'both' ? '多空' : '買進');
+    const modeTxt = sc.mode === 'ai_buy'
+      ? 'AI買進'
+      : (sc.mode === 'ai_sell'
+        ? 'AI賣出'
+        : (sc.mode === 'realtime_ai' ? `⚡即時選股(${rtDirTxt})` : `${sc.matchLogic || 'AND'}條件`));
+    const resTfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || sc.timeframe || '1D'] || '日K';
+    const tfBadgeTxt = (res.requestedTimeframe === 'follow' || sc.timeframe === 'follow') ? `跟隨:${resTfLbl}` : resTfLbl;
+    const updTxt = res.updatedAt ? ` · ${res.updatedAt}` : '';
     statusEl.innerHTML = `
-      <span class="text-slate-300 font-mono">掃描 <b class="text-white">${res.scannedCount}</b> 檔 · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms)</span>
+      <span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-semibold">${tfBadgeTxt}</span>
+      <span class="text-slate-300 font-mono">掃描 <b class="text-white">${res.scannedCount}</b> 檔 · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms${updTxt})</span>
       <span class="text-terminal-muted truncate max-w-[260px]" title="目前採計模組：${(res.activeModulesSummary || []).join('、')}">${modeTxt}${modStr ? ' · ' + modStr : ''}</span>
       ${chips}
     `;

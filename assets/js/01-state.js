@@ -527,6 +527,8 @@ const state = {
   smartScreener: (() => {
     const def = {
       mode: 'ai_buy',
+      timeframe: '1D',
+      realtimeDir: 'buy',
       pool: 'xq_current',
       conditions: [],
       matchLogic: 'AND',

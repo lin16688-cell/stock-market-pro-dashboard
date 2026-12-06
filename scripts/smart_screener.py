@@ -31,6 +31,22 @@ from fetch_twse_data import (
 _BARS_LOCK = threading.Lock()
 _BARS_MEM_CACHE: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
 _BARS_TTL_SEC = 300.0
+_MIN_BARS_LOCK = threading.Lock()
+_MIN_BARS_MEM_CACHE: dict[tuple[str, str, int], tuple[float, list[dict[str, Any]]]] = {}
+_MIN_BARS_TTL_SEC = 60.0
+_SUPPORTED_TFS = {"1D", "1W", "1M", "60m", "30m", "15m", "10m", "5m", "3m", "1m"}
+_TF_LABELS = {
+    "1D": "日K",
+    "1W": "週K",
+    "1M": "月K",
+    "60m": "60分K",
+    "30m": "30分K",
+    "15m": "15分K",
+    "10m": "10分K",
+    "5m": "5分K",
+    "3m": "3分K",
+    "1m": "1分K",
+}
 
 _HOT_TW_LOCK = threading.Lock()
 _HOT_TW_CACHE: tuple[float, list[dict[str, str]]] | None = None
@@ -482,6 +498,314 @@ def load_symbol_daily_bars(
     if not bars:
         return []
     return _apply_live_quote_overlay(bars, code, market, live_quote)
+
+
+def _fetch_fast_yahoo_minute_bars(
+    code: str,
+    market: str,
+    interval_min: int,
+    data_dir: Path,
+) -> list[dict[str, Any]]:
+    """Fast single-request real Yahoo Finance intraday bar fetcher with rolling local cache fallback."""
+    is_glob = is_global_symbol(code, market)
+    cu = code.upper()
+    is_idx = cu in {"TAIEX", "^TWII"}
+    if is_glob:
+        candidates = [code]
+    elif is_idx:
+        candidates = ["^TWII"]
+    elif market == "otc":
+        candidates = [f"{code}.TWO", f"{code}.TW"]
+    else:
+        candidates = [f"{code}.TW", f"{code}.TWO"]
+
+    interval_min = max(1, int(interval_min))
+    if interval_min >= 60 and interval_min % 60 == 0:
+        y_int, y_range, agg_min = "60m", "60d", (None if interval_min == 60 else interval_min)
+    elif interval_min == 30:
+        y_int, y_range, agg_min = "30m", "30d", None
+    elif interval_min == 15:
+        y_int, y_range, agg_min = "15m", "15d", None
+    elif interval_min == 10:
+        y_int, y_range, agg_min = "5m", "15d", 10
+    elif interval_min == 5:
+        y_int, y_range, agg_min = "5m", "10d", None
+    elif interval_min == 3:
+        y_int, y_range, agg_min = "1m", "5d", 3
+    else:
+        y_int, y_range, agg_min = "1m", "5d", (None if interval_min == 1 else interval_min)
+
+    vol_div = 1.0 if is_glob else 1000.0
+    fetched_rows: list[dict[str, Any]] = []
+    used_sym = candidates[0]
+    for y_sym in candidates:
+        url = (
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}"
+            f"?range={y_range}&interval={y_int}"
+        )
+        try:
+            payload = http_get_json(url, timeout=6)
+        except Exception:  # noqa: BLE001
+            continue
+        res = (payload.get("chart", {}).get("result") or [None])[0]
+        if not res:
+            continue
+        timestamps = res.get("timestamp") or []
+        quote = (res.get("indicators", {}).get("quote") or [{}])[0]
+        opens = quote.get("open") or []
+        highs = quote.get("high") or []
+        lows = quote.get("low") or []
+        closes = quote.get("close") or []
+        volumes = quote.get("volume") or []
+        for i, ts in enumerate(timestamps):
+            o = opens[i] if i < len(opens) else None
+            h = highs[i] if i < len(highs) else None
+            l = lows[i] if i < len(lows) else None
+            c = closes[i] if i < len(closes) else None
+            v = volumes[i] if i < len(volumes) else 0
+            if None in (ts, o, h, l, c) or float(c) <= 0:
+                continue
+            fetched_rows.append({
+                "ts": int(ts),
+                "o": float(o),
+                "h": float(h),
+                "l": float(l),
+                "c": float(c),
+                "v": float(v or 0) / vol_div,
+            })
+        if fetched_rows:
+            used_sym = y_sym
+            break
+
+    # 合併既有本機分鐘歷史快取以確保暖身根數充足（不寫檔避免高併發 I/O 鎖競爭）
+    merged_map: dict[int, dict[str, Any]] = {}
+    safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
+    cache_file = data_dir / "cache_on_demand" / "minute_history" / f"{safe_sym}_{y_int}.json"
+    if cache_file.exists():
+        try:
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(cached, list):
+                for row in cached[-600:]:
+                    if isinstance(row, dict) and "ts" in row:
+                        merged_map[int(row["ts"])] = row
+        except Exception:  # noqa: BLE001
+            pass
+    for row in fetched_rows:
+        merged_map[row["ts"]] = row
+    if not merged_map:
+        return []
+
+    sorted_rows = [merged_map[t] for t in sorted(merged_map.keys())[-600:]]
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    if agg_min is None:
+        out: list[dict[str, Any]] = []
+        for idx, b in enumerate(sorted_rows):
+            dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
+            out.append({
+                "date": dt_tw.strftime("%Y/%m/%d %H:%M"),
+                "open": float(b["o"]),
+                "high": float(b["h"]),
+                "low": float(b["l"]),
+                "close": float(b["c"]),
+                "volume": float(b.get("v") or 0),
+                "prevClose": float(sorted_rows[idx - 1]["c"]) if idx > 0 else float(b["o"]),
+            })
+        return out
+
+    buckets: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for b in sorted_rows:
+        dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
+        total_min = dt_tw.hour * 60 + dt_tw.minute
+        slot_start = (total_min // agg_min) * agg_min if is_glob else (540 + (max(0, total_min - 540) // agg_min) * agg_min)
+        hh, mm = divmod(slot_start, 60)
+        key = f"{dt_tw.strftime('%Y/%m/%d')} {hh:02d}:{mm:02d}"
+        if key not in buckets:
+            order.append(key)
+            buckets[key] = {
+                "date": key,
+                "open": float(b["o"]),
+                "high": float(b["h"]),
+                "low": float(b["l"]),
+                "close": float(b["c"]),
+                "volume": float(b.get("v") or 0),
+            }
+        else:
+            bk = buckets[key]
+            bk["high"] = max(bk["high"], float(b["h"]))
+            bk["low"] = min(bk["low"], float(b["l"]))
+            bk["close"] = float(b["c"])
+            bk["volume"] += float(b.get("v") or 0)
+    out = [buckets[k] for k in order]
+    for idx, b in enumerate(out):
+        b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
+    return out
+
+
+def _is_valid_session_minute(
+    date_str: str,
+    hh: int,
+    mm: int,
+    code: str,
+    market: str,
+) -> bool:
+    """Reject out-of-session / weekend snapshot poll timestamps from fabricating phantom minute bars."""
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        return False
+    try:
+        wd = dt.datetime.strptime(date_str[:10], "%Y/%m/%d").weekday()
+    except Exception:
+        return False
+    mins = hh * 60 + mm
+    cu = code.upper()
+    is_glob = is_global_symbol(code, market)
+    if is_glob:
+        if any(cu.endswith(suf) for suf in ("-USD", "USDT")):
+            return True
+        return wd < 5
+    is_fut = market == "fut" or "*" in code or cu.startswith("FITX")
+    if is_fut:
+        if wd == 6:
+            return False
+        if wd == 5:
+            return mins <= 305
+        return (525 <= mins <= 825) or (mins >= 900) or (wd >= 1 and mins <= 305)
+    # 台股現貨與加權/櫃買指數：僅週一至週五 09:00 ~ 13:35
+    return wd < 5 and (540 <= mins <= 815)
+
+
+def _apply_live_minute_overlay(
+    bars: list[dict[str, Any]],
+    code: str,
+    market: str,
+    interval_min: int,
+    live_quote: dict[str, Any] | None,
+    intraday_ticks: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge real-time ticks / live quote into the latest intraday K-bar bucket."""
+    if not bars:
+        return bars
+    out = [dict(b) for b in bars]
+    m_step = max(1, int(interval_min or 5))
+    by_date = {b["date"]: b for b in out}
+
+    if intraday_ticks:
+        q_date = str((live_quote or {}).get("date") or out[-1]["date"][:10])[:10]
+        for t in intraday_ticks[-120:]:
+            hhmm = str(t.get("time", ""))[:5]
+            if ":" not in hhmm:
+                continue
+            try:
+                hh_i, mm_i = int(hhmm.split(":", 1)[0]), int(hhmm.split(":", 1)[1])
+                p = float(t.get("price") or t.get("close") or 0)
+                v = float(t.get("volume") or 0)
+            except Exception:
+                continue
+            if p <= 0 or not _is_valid_session_minute(q_date, hh_i, mm_i, code, market):
+                continue
+            slot = ((hh_i * 60 + mm_i) // m_step) * m_step
+            bh, bm = divmod(slot, 60)
+            key = f"{q_date} {bh:02d}:{bm:02d}"
+            if key in by_date:
+                ex = by_date[key]
+                ex["high"] = max(ex["high"], p)
+                ex["low"] = min(ex["low"], p)
+                ex["close"] = p
+                ex["volume"] = max(ex["volume"], v)
+            elif key > out[-1]["date"]:
+                nb = {"date": key, "open": p, "high": p, "low": p, "close": p, "volume": v, "prevClose": out[-1]["close"]}
+                by_date[key] = nb
+                out.append(nb)
+
+    if live_quote:
+        price = live_quote.get("price")
+        q_date = str(live_quote.get("date") or "")[:10]
+        q_time = str(live_quote.get("time") or "")[:5]
+        if price is not None and float(price) > 0 and q_date and ":" in q_time:
+            try:
+                hh_i, mm_i = int(q_time.split(":", 1)[0]), int(q_time.split(":", 1)[1])
+                p_f = float(price)
+                if _is_valid_session_minute(q_date, hh_i, mm_i, code, market):
+                    slot = ((hh_i * 60 + mm_i) // m_step) * m_step
+                    bh, bm = divmod(slot, 60)
+                    key = f"{q_date} {bh:02d}:{bm:02d}"
+                    if key in by_date:
+                        ex = by_date[key]
+                        ex["high"] = max(ex["high"], p_f)
+                        ex["low"] = min(ex["low"], p_f)
+                        ex["close"] = p_f
+                    elif key > out[-1]["date"] and abs(p_f - out[-1]["close"]) > 1e-9:
+                        out.append({
+                            "date": key,
+                            "open": p_f,
+                            "high": p_f,
+                            "low": p_f,
+                            "close": p_f,
+                            "volume": 0.0,
+                            "prevClose": out[-1]["close"],
+                        })
+            except Exception:
+                pass
+
+    out.sort(key=lambda x: x["date"])
+    for idx, b in enumerate(out):
+        b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
+    return out
+
+
+def load_symbol_minute_bars(
+    code: str,
+    market: str,
+    interval_min: int,
+    data_dir: Path,
+    live_quote: dict[str, Any] | None = None,
+    intraday_ticks: list[dict[str, Any]] | None = None,
+    taifex_intraday_fetcher: Any = None,
+) -> list[dict[str, Any]]:
+    m_int = max(1, int(interval_min or 5))
+    key = (code, market or "tse", m_int)
+    now_mono = time.monotonic()
+    bars: list[dict[str, Any]] | None = None
+
+    with _MIN_BARS_LOCK:
+        hit = _MIN_BARS_MEM_CACHE.get(key)
+        if hit:
+            ttl = _MIN_BARS_TTL_SEC if hit[1] else 45.0
+            if (now_mono - hit[0]) < ttl:
+                bars = hit[1]
+
+    if bars is None:
+        cu = code.upper()
+        is_glob = is_global_symbol(code, market)
+        is_fut = not is_glob and (market == "fut" or "*" in code or cu.startswith("FITX"))
+        raw_bars: list[dict[str, Any]] = []
+        if is_fut and callable(taifex_intraday_fetcher):
+            try:
+                raw_bars = taifex_intraday_fetcher(interval_min=m_int) or []
+            except Exception:  # noqa: BLE001
+                raw_bars = []
+        elif cu == "TPEX" and callable(taifex_intraday_fetcher):
+            try:
+                raw_bars = taifex_intraday_fetcher(interval_min=m_int, spot_symbol="GTF-S") or []
+            except Exception:  # noqa: BLE001
+                raw_bars = []
+        else:
+            raw_bars = _fetch_fast_yahoo_minute_bars(code, market, m_int, data_dir)
+            if not raw_bars and cu in {"TAIEX", "^TWII"} and callable(taifex_intraday_fetcher):
+                try:
+                    raw_bars = taifex_intraday_fetcher(interval_min=m_int, spot_symbol="TXF-S") or []
+                except Exception:  # noqa: BLE001
+                    raw_bars = []
+        bars = _normalize_bars(raw_bars[-420:]) if raw_bars else []
+        with _MIN_BARS_LOCK:
+            if len(_MIN_BARS_MEM_CACHE) >= 320:
+                oldest = min(_MIN_BARS_MEM_CACHE, key=lambda k: _MIN_BARS_MEM_CACHE[k][0])
+                _MIN_BARS_MEM_CACHE.pop(oldest, None)
+            _MIN_BARS_MEM_CACHE[key] = (now_mono, bars)
+
+    if not bars:
+        return []
+    return _apply_live_minute_overlay(bars, code, market, m_int, live_quote, intraday_ticks)
 
 
 # ---------------------------------------------------------------------------
@@ -1493,15 +1817,22 @@ def _resolve_pool_symbols(
         out: list[dict[str, str]] = []
         seen: set[str] = set()
         for s in custom_symbols:
-            c = str(s.get("code") or "").strip()
+            if isinstance(s, str):
+                c = s.strip()
+                s_obj: dict[str, Any] = {"code": c}
+            elif isinstance(s, dict):
+                c = str(s.get("code") or "").strip()
+                s_obj = s
+            else:
+                continue
             if not c or c in seen:
                 continue
             seen.add(c)
             d_info = dir_map.get(c, {})
             out.append({
                 "code": c,
-                "name": str(s.get("name") or d_info.get("name") or c),
-                "market": str(s.get("market") or d_info.get("market") or "tse"),
+                "name": str(s_obj.get("name") or d_info.get("name") or c),
+                "market": str(s_obj.get("market") or d_info.get("market") or "tse"),
             })
         return out[:80]
 
@@ -1554,10 +1885,21 @@ def run_smart_screener(
     live_quotes: dict[str, dict[str, Any]],
     cache_dir: Path,
     data_dir: Path,
+    taifex_intraday_fetcher: Any = None,
+    intraday_ticks_getter: Any = None,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     mode = str(req_body.get("mode") or "ai_buy")
+    realtime_dir = str(req_body.get("realtimeDir") or "buy")
     pool = str(req_body.get("pool") or "xq_current")
+    req_tf = str(req_body.get("timeframe") or "1D").strip()
+    main_tf = str(req_body.get("mainTimeframe") or "1D").strip()
+    effective_tf = main_tf if req_tf == "follow" else req_tf
+    if effective_tf not in _SUPPORTED_TFS:
+        effective_tf = "1D"
+    is_minute_tf = effective_tf.endswith("m")
+    interval_min = int(effective_tf[:-1]) if is_minute_tf and effective_tf[:-1].isdigit() else 0
+
     conditions = [str(c) for c in (req_body.get("conditions") or []) if c in SCREENER_CONDITION_LABELS]
     match_logic = "OR" if str(req_body.get("matchLogic") or "AND").upper() == "OR" else "AND"
     ai_only_active = bool(req_body.get("aiOnlyActiveModules", True))
@@ -1578,7 +1920,17 @@ def run_smart_screener(
         c = sym["code"]
         m = sym["market"]
         lq = live_quotes.get(c)
-        return c, load_symbol_daily_bars(c, m, cache_dir, data_dir, lq)
+        if is_minute_tf:
+            ticks = intraday_ticks_getter(c) if callable(intraday_ticks_getter) else None
+            return c, load_symbol_minute_bars(
+                c, m, interval_min, data_dir, lq, ticks, taifex_intraday_fetcher
+            )
+        daily = load_symbol_daily_bars(c, m, cache_dir, data_dir, lq)
+        if effective_tf == "1W":
+            return c, _aggregate_weekly(daily)
+        if effective_tf == "1M":
+            return c, _aggregate_monthly(daily)
+        return c, daily
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         for c, b_list in ex.map(_load_one, targets):
@@ -1614,13 +1966,37 @@ def run_smart_screener(
                 continue
             if apply_custom_with_ai and conditions and not cond_ok:
                 continue
+        elif mode == "realtime_ai":
+            if realtime_dir == "sell":
+                if ai["aiAction"] not in ("strong_sell", "sell"):
+                    continue
+            elif realtime_dir == "both":
+                if ai["aiAction"] not in ("strong_buy", "buy", "strong_sell", "sell"):
+                    continue
+            else:
+                if ai["aiAction"] not in ("strong_buy", "buy"):
+                    continue
+            if apply_custom_with_ai and conditions and not cond_ok:
+                continue
         else:
             if conditions and not cond_ok:
                 continue
 
         last = bars[-1]
-        prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else last["close"]))
+        lq = live_quotes.get(code) or {}
         price = float(last["close"])
+        prev_c = 0.0
+        if is_minute_tf:
+            if lq.get("prevClose") and float(lq["prevClose"]) > 0:
+                prev_c = float(lq["prevClose"])
+            else:
+                last_day = str(last["date"])[:10]
+                for b_prev in reversed(bars[:-1]):
+                    if str(b_prev["date"])[:10] != last_day:
+                        prev_c = float(b_prev["close"])
+                        break
+        if prev_c <= 0:
+            prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
         chg = price - prev_c
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
@@ -1634,6 +2010,7 @@ def run_smart_screener(
             "changePct": round(pct, 2),
             "volume": int(round(last.get("volume") or 0)),
             "lastDate": last["date"],
+            "timeframe": effective_tf,
             "aiScore": ai["aiScore"],
             "aiAction": ai["aiAction"],
             "aiLabel": ai["aiLabel"],
@@ -1644,18 +2021,26 @@ def run_smart_screener(
             "matchedCount": len(cond_matched),
         })
 
-    if mode == "ai_sell":
+    if mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
         matched_items.sort(key=lambda x: (x["aiScore"], -x["matchedCount"], -x["volume"]))
+    elif mode == "realtime_ai" and realtime_dir == "both":
+        matched_items.sort(key=lambda x: (-abs(x["aiScore"]), -x["aiScore"], -x["volume"]))
     elif mode == "custom":
         matched_items.sort(key=lambda x: (-x["matchedCount"], -x["aiScore"], -x["volume"]))
     else:
         matched_items.sort(key=lambda x: (-x["aiScore"], -x["matchedCount"], -x["volume"]))
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
     return {
         "ok": True,
         "mode": mode,
+        "realtimeDir": realtime_dir,
         "pool": pool,
+        "requestedTimeframe": req_tf,
+        "timeframe": effective_tf,
+        "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+        "updatedAt": now_tw,
         "scannedCount": len(bars_by_code),
         "matchedCount": len(matched_items),
         "elapsedMs": elapsed_ms,

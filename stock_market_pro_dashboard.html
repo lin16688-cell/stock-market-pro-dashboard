@@ -34,7 +34,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261206b" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261206c" />
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
@@ -609,15 +609,31 @@
           <div id="globalQuoteList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-t-0 border-terminal-border rounded-b-lg px-1.5 py-1 text-xs"></div>
         </div>
 
-        <!-- 模式 F：智慧選股（旗艦指標 + 均線/副圖條件 + AI 買賣研判） -->
+        <!-- 模式 F：智慧選股（旗艦指標 + 均線/副圖條件 + AI 買賣研判 + 多週期即時智慧選股） -->
         <div id="smartScreenerBody" class="hidden flex-1 min-h-0 flex flex-col">
           <div class="flex flex-wrap items-center justify-between gap-1 mb-1 shrink-0 text-[10px]">
             <div class="inline-flex items-center rounded border border-terminal-border bg-terminal-bg overflow-hidden shrink-0">
-              <button type="button" id="scModeAiBuy" onclick="setSmartScreenerMode('ai_buy')" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer">AI 買進</button>
-              <button type="button" id="scModeAiSell" onclick="setSmartScreenerMode('ai_sell')" class="px-1.5 py-0.5 font-semibold border-x border-terminal-border transition-colors cursor-pointer">AI 賣出</button>
-              <button type="button" id="scModeCustom" onclick="setSmartScreenerMode('custom')" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer">條件勾選</button>
+              <button type="button" id="scModeAiBuy" onclick="setSmartScreenerMode('ai_buy')" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap">AI 買進</button>
+              <button type="button" id="scModeAiSell" onclick="setSmartScreenerMode('ai_sell')" class="px-1.5 py-0.5 font-semibold border-x border-terminal-border transition-colors cursor-pointer whitespace-nowrap">AI 賣出</button>
+              <button type="button" id="scModeCustom" onclick="setSmartScreenerMode('custom')" class="px-1.5 py-0.5 font-semibold border-r border-terminal-border transition-colors cursor-pointer whitespace-nowrap">條件勾選</button>
+              <button type="button" id="scModeRealtime" onclick="setSmartScreenerMode('realtime_ai')" title="依所選 K 線週期自動即時輪詢智慧選股訊號" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap">即時智慧選股</button>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
+            <div class="flex flex-wrap items-center gap-1 shrink-0">
+              <select id="screenerTfSelect" onchange="setSmartScreenerTimeframe(this.value)" title="選擇智慧選股計算之 K 線週期（可獨立切換分K/日K或跟隨主圖）" class="bg-terminal-bg border border-amber-500/45 rounded px-1 py-0.5 text-[10px] font-mono text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer">
+                <option value="1D">日K</option>
+                <option value="60m">60分K</option>
+                <option value="30m">30分K</option>
+                <option value="15m">15分K</option>
+                <option value="10m">10分K</option>
+                <option value="5m">5分K</option>
+                <option value="3m">3分K</option>
+                <option value="follow">跟隨主圖</option>
+              </select>
+              <select id="screenerRealtimeDir" onchange="setSmartScreenerRealtimeDir(this.value)" title="即時智慧選股篩選方向" class="hidden bg-terminal-bg border border-cyan-500/45 rounded px-1 py-0.5 text-[10px] text-cyan-300 focus:outline-none focus:border-cyan-400 cursor-pointer">
+                <option value="buy">即時買進</option>
+                <option value="sell">即時賣出</option>
+                <option value="both">多空全選</option>
+              </select>
               <select id="screenerPoolSelect" onchange="setSmartScreenerPool(this.value)" title="選擇要掃描的標的範圍" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 focus:outline-none focus:border-terminal-accent cursor-pointer">
                 <option value="xq_current">目前XQ組合</option>
                 <option value="hot_tw">台股熱門60</option>
@@ -892,16 +908,16 @@
     </div>
   </div>
 
-  <script src="./assets/js/01-state.js?v=20261206b"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261206b"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261206b"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261206b"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261206b"></script>
-  <script src="./assets/js/06-indicators.js?v=20261206b"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261206b"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261206b"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261206b"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261206b"></script>
+  <script src="./assets/js/01-state.js?v=20261206c"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261206c"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261206c"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261206c"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261206c"></script>
+  <script src="./assets/js/06-indicators.js?v=20261206c"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261206c"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261206c"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261206c"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261206c"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>

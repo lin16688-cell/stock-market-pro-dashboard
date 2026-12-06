@@ -1483,6 +1483,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     live_quotes=merged_quotes,
                     cache_dir=ON_DEMAND_CACHE_DIR,
                     data_dir=ROOT_DIR / "data",
+                    taifex_intraday_fetcher=fetch_taifex_intraday_kline,
+                    intraday_ticks_getter=self.store.intraday_for,
                 )
                 self._send_json(result)
             except Exception as err:  # noqa: BLE001
