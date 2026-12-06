@@ -193,6 +193,8 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   colBestMaShortOut: '#38bdf8',
   // 價格標註框自訂拖曳位置 ({ resist, kHigh, kLow, mtfBuy, mtfT1, mtfT2 } -> { rx, ry })
   levelTagPos: {},
+  // 「自動 最佳均線」浮動標籤全頁自訂位置 ({ rx, ry } 為視窗比例 0~1；null 表示停靠於圖例列預設位置)
+  bestMaBadgePos: null,
 });
 
 function normalizeFlagshipCfg(raw) {
@@ -231,6 +233,10 @@ function normalizeFlagshipCfg(raw) {
   cfg.levelTagPos = (hasRaw && raw.levelTagPos && typeof raw.levelTagPos === 'object' && !Array.isArray(raw.levelTagPos))
     ? { ...raw.levelTagPos }
     : {};
+  cfg.bestMaBadgePos = (hasRaw && raw.bestMaBadgePos && typeof raw.bestMaBadgePos === 'object'
+    && Number.isFinite(Number(raw.bestMaBadgePos.rx)) && Number.isFinite(Number(raw.bestMaBadgePos.ry)))
+    ? { rx: Math.max(0, Math.min(1, Number(raw.bestMaBadgePos.rx))), ry: Math.max(0, Math.min(1, Number(raw.bestMaBadgePos.ry))) }
+    : null;
   return cfg;
 }
 

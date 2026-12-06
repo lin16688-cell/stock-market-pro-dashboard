@@ -909,7 +909,7 @@ function renderMainFinancialChart() {
         const posTxt = bma.pos === 1 ? '持多' : (bma.pos === -1 ? '持空' : '空手');
         const lines = [
           {
-            text: `最佳自動均線 · 圖表均線 MA=${bma.chartMA} (${modeTxt}) · 持倉:${posTxt}`,
+            text: `自動 最佳均線 · MA=${bma.chartMA} (${modeTxt}) · 持倉:${posTxt}`,
             color: fCfg.colBestMa || '#fbbf24',
           },
           {
@@ -2433,6 +2433,176 @@ function formatDateWithWeekday(dateStr) {
   return { dateOnly: raw || '-', timeOnly: '', boxText: raw || '--/--/--(-)' };
 }
 
+let _bestMaFloatingBadgeEl = null;
+
+function getOrCreateBestMaFloatingBadge() {
+  if (_bestMaFloatingBadgeEl) return _bestMaFloatingBadgeEl;
+  let el = document.getElementById('bestMaFloatingBadge');
+  if (el) {
+    _bestMaFloatingBadgeEl = el;
+    return el;
+  }
+  el = document.createElement('div');
+  _bestMaFloatingBadgeEl = el;
+  el.id = 'bestMaFloatingBadge';
+  el.setAttribute('data-layout-exempt', 'true');
+  el.style.touchAction = 'none';
+  el.title = '按住左鍵拖曳可自由移動至畫面任意位置（不限主圖K線內）· 雙擊還原預設位置';
+
+  let dragState = null;
+
+  const applyFixedCoords = (leftPx, topPx) => {
+    const rect = el.getBoundingClientRect();
+    const bw = Math.max(80, rect.width || 160);
+    const bh = Math.max(20, rect.height || 24);
+    const minX = 6;
+    const minY = 6;
+    const maxX = Math.max(minX, window.innerWidth - bw - 6);
+    const maxY = Math.max(minY, window.innerHeight - bh - 6);
+    const clampedX = Math.max(minX, Math.min(maxX, leftPx));
+    const clampedY = Math.max(minY, Math.min(maxY, topPx));
+    el.style.left = `${Math.round(clampedX)}px`;
+    el.style.top = `${Math.round(clampedY)}px`;
+    return {
+      rx: maxX > minX ? (clampedX - minX) / (maxX - minX) : 0,
+      ry: maxY > minY ? (clampedY - minY) / (maxY - minY) : 0,
+    };
+  };
+
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = el.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      moved: false,
+      lastNorm: null,
+    };
+    try { el.setPointerCapture(e.pointerId); } catch (_err) {}
+    el.classList.add('cursor-grabbing');
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
+    if (!dragState.moved) {
+      dragState.moved = true;
+      el._isDragging = true;
+      if (el.parentElement !== document.body) {
+        const legendEl = document.getElementById('mainLegend');
+        document.body.appendChild(el);
+        if (legendEl && !legendEl.children.length && !legendEl.textContent.trim()) {
+          legendEl.classList.add('hidden');
+        }
+      }
+      el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/92 backdrop-blur-md border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
+    }
+    dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
+  });
+
+  const endDrag = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    const norm = dragState.lastNorm;
+    dragState = null;
+    el._isDragging = false;
+    try { el.releasePointerCapture(e.pointerId); } catch (_err) {}
+    el.classList.remove('cursor-grabbing');
+    el.classList.add('cursor-grab');
+    if (wasMoved && norm) {
+      state.flagshipCfg.bestMaBadgePos = {
+        rx: Number(norm.rx.toFixed(4)),
+        ry: Number(norm.ry.toFixed(4)),
+      };
+      localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+      if (typeof scheduleSyncSettingsToBridge === 'function') {
+        scheduleSyncSettingsToBridge(false);
+      }
+    }
+  };
+
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+
+  el.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!state.flagshipCfg.bestMaBadgePos) return;
+    state.flagshipCfg.bestMaBadgePos = null;
+    localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
+    if (typeof scheduleSyncSettingsToBridge === 'function') {
+      scheduleSyncSettingsToBridge(false);
+    }
+    const lastBar = state.klineData?.[state.klineData.length - 1];
+    if (lastBar) updateMainLegend(lastBar);
+    if (typeof showActionToast === 'function') {
+      showActionToast('已將「自動 最佳均線」還原至預設位置');
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    const pos = state.flagshipCfg?.bestMaBadgePos;
+    if (!pos || el.classList.contains('hidden') || el.parentElement !== document.body) return;
+    const rect = el.getBoundingClientRect();
+    const bw = Math.max(80, rect.width || 160);
+    const bh = Math.max(20, rect.height || 24);
+    const minX = 6, minY = 6;
+    const maxX = Math.max(minX, window.innerWidth - bw - 6);
+    const maxY = Math.max(minY, window.innerHeight - bh - 6);
+    el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
+    el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+  });
+
+  return el;
+}
+
+function syncBestMaFloatingBadge(bm, dec, legendEl) {
+  const el = getOrCreateBestMaFloatingBadge();
+  if (!bm || !Number.isFinite(bm.val) || state.chartMode !== 'kline') {
+    el.classList.add('hidden');
+    return;
+  }
+  const fCfg = state.flagshipCfg || {};
+  const col = fCfg.colBestMa || '#fbbf24';
+  const arrowBadge = bm.above ? ' ↑' : '';
+  el.style.color = col;
+  el.innerHTML = `<span class="opacity-60 text-[10px] leading-none">⋮⋮</span><span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
+  if (el._isDragging) return;
+
+  const pos = fCfg.bestMaBadgePos;
+  const hasCustomPos = Boolean(pos && Number.isFinite(Number(pos.rx)) && Number.isFinite(Number(pos.ry)));
+  if (hasCustomPos) {
+    if (el.parentElement !== document.body) {
+      document.body.appendChild(el);
+    }
+    el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/92 backdrop-blur-md border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
+    el.classList.remove('hidden');
+    const rect = el.getBoundingClientRect();
+    const bw = Math.max(80, rect.width || 160);
+    const bh = Math.max(20, rect.height || 24);
+    const minX = 6, minY = 6;
+    const maxX = Math.max(minX, window.innerWidth - bw - 6);
+    const maxY = Math.max(minY, window.innerHeight - bh - 6);
+    el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
+    el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+  } else {
+    el.style.left = '';
+    el.style.top = '';
+    el.className = 'inline-flex items-center gap-1 px-1.5 py-0.2 rounded hover:bg-slate-800/80 border border-transparent hover:border-amber-400/40 select-none cursor-grab transition-colors';
+    if (legendEl && el.parentElement !== legendEl) {
+      legendEl.appendChild(el);
+    }
+    el.classList.remove('hidden');
+  }
+}
+
 function updateMainLegend(item) {
   const legendEl = document.getElementById('mainLegend');
   const boxEl = document.getElementById('xqDateWeekdayBox');
@@ -2511,23 +2681,28 @@ function updateMainLegend(item) {
         return `<span style="color:${cfg.color}">MA${cfg.period}:${v !== null ? fmtNum(v, dec) : '-'}</span>`;
       }).filter(Boolean);
       const fCfg = state.flagshipCfg;
-      if (fCfg?.enableSystem && fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false) {
-        const bm = item.flagship?.bestMa;
-        if (bm && Number.isFinite(bm.val)) {
-          const arrowBadge = bm.above ? ' ↑' : '';
-          maSpansList.push(`<span style="color:${fCfg.colBestMa || '#fbbf24'}">圖表均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`);
-        }
-      }
+      const showBestMaBadge = Boolean(
+        fCfg?.enableSystem && fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false
+        && item.flagship?.bestMa && Number.isFinite(item.flagship.bestMa.val)
+      );
+      const hasCustomPos = Boolean(
+        fCfg?.bestMaBadgePos
+        && Number.isFinite(Number(fCfg.bestMaBadgePos.rx))
+        && Number.isFinite(Number(fCfg.bestMaBadgePos.ry))
+      );
       const maSpans = maSpansList.join('');
-      if (maSpans) {
+      const dockBestMaInLegend = showBestMaBadge && !hasCustomPos;
+      if (maSpans || dockBestMaInLegend) {
         legendEl.classList.remove('hidden');
         legendEl.innerHTML = maSpans;
       } else {
         legendEl.classList.add('hidden');
         legendEl.innerHTML = '';
       }
+      syncBestMaFloatingBadge(showBestMaBadge ? item.flagship.bestMa : null, dec, legendEl);
     }
   } else {
+    syncBestMaFloatingBadge(null, 1, legendEl);
     const refDate = state.liveQuote?.date || state.rawDailyKlineData?.[state.rawDailyKlineData.length - 1]?.date || '';
     const dw = formatDateWithWeekday(refDate);
     if (boxEl) boxEl.textContent = dw.boxText;

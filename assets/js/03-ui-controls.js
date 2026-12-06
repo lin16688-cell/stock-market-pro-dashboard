@@ -1012,8 +1012,8 @@ function renderFlagshipDrawerUI() {
 
       <div class="xl:col-span-2 bg-slate-900/70 border border-amber-500/40 rounded p-2 space-y-1.5">
         <div class="flex flex-wrap items-center gap-2.5 font-semibold text-amber-300">
-          ${chk('enableBestAutoMA', '模組七 最佳自動均線 (V44 全自動單點最佳／高原代表)')}
-          ${chk('bestMaShowLine', '圖表均線')}
+          ${chk('enableBestAutoMA', '模組七 自動 最佳均線 (V44 全自動單點最佳／高原代表)')}
+          ${chk('bestMaShowLine', '自動 最佳均線')}
           ${chk('bestMaShowUpArrow', '主圖下方「↑」提示 (價>最佳MA)')}
           ${chk('bestMaShowLongIn', '多單進場')}
           ${chk('bestMaShowLongOut', '多單出場')}
