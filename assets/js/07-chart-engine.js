@@ -540,12 +540,51 @@ function renderMainFinancialChart() {
         }
       }
     });
+    // 自動計算主圖底部多軌標註分層高度，確保「7大趨勢區塊 / 買賣共振箭頭 / 自動最佳均線↑」永不重疊且不壓住K線
+    const bottomLanes = { bestMaArrow: null, riverSig: null, trendBlock: null, riverReso: null };
+    let bottomLaneCursor = mainTop + mainH - 3;
+    const BOTTOM_LANE_GAP = 3;
+    if (fActive) {
+      if (fCfg.enableBestAutoMA && fCfg.bestMaShowUpArrow) {
+        const arrowSz = Math.max(6, Math.min(32, Number(fCfg.bestMaArrowSize) || 12));
+        const arrowWt = Math.max(1, Math.min(6, Number(fCfg.bestMaArrowWeight) || 2));
+        const padWt = Math.ceil(arrowWt * 0.5);
+        const bot = bottomLaneCursor - padWt;
+        const top = Math.max(mainTop + 24, bot - arrowSz);
+        bottomLanes.bestMaArrow = { top, bottom: bot, size: bot - top, weight: arrowWt };
+        bottomLaneCursor = top - padWt - BOTTOM_LANE_GAP;
+      }
+      if (fCfg.enableRiverModule && fCfg.showRiverSignals && Number(fCfg.plotPosMode) === 2) {
+        const h = 10;
+        const bot = bottomLaneCursor;
+        const top = Math.max(mainTop + 16, bot - h);
+        bottomLanes.riverSig = { top, bottom: bot, midY: (top + bot) / 2 };
+        bottomLaneCursor = top - BOTTOM_LANE_GAP;
+      }
+      if (fCfg.enableTrendBlock && Number(fCfg.trendBlockMode) === 2) {
+        const h = 6;
+        const bot = bottomLaneCursor;
+        const top = Math.max(mainTop + 10, bot - h);
+        bottomLanes.trendBlock = { top, bottom: bot, height: 5 };
+        bottomLaneCursor = top - BOTTOM_LANE_GAP;
+      }
+      if (fCfg.enableRiverModule && Number(fCfg.riverResoMode) > 0 && Number(fCfg.resoBarHeightMode) === 2) {
+        const usedH = Math.max(12, (mainTop + mainH - 2) - bottomLaneCursor);
+        bottomLanes.riverReso = { top: Math.max(mainTop + 6, mainTop + mainH - 2 - usedH), height: usedH };
+      }
+    }
+    const bottomReservedPx = Math.min(
+      Math.floor(mainH * 0.34),
+      Math.max(0, (mainTop + mainH) - bottomLaneCursor)
+    );
+    const pricePlotH = Math.max(48, mainH - bottomReservedPx);
+
     const padP = (maxP - minP) * 0.06 || 1;
     minP -= padP;
     maxP += padP;
-    getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
+    getMainY = (val) => mainTop + pricePlotH - ((val - minP) / (maxP - minP)) * pricePlotH;
 
-    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, pricePlotH, minP, maxP, 4, (v) => fmtNum(v, 1));
 
     // 繪製主圖旗艦整合系統 (Layers 1 ~ 4，確保 Layer 5 K棒永遠置頂不被遮擋)
     if (fActive) {
@@ -585,10 +624,11 @@ function renderMainFinancialChart() {
           const w = Math.max(2, stepX * 0.9);
           if (Number(fCfg.resoBarHeightMode) === 1) {
             const yTop = getMainY(d.high);
-            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + pricePlotH - yTop));
           } else {
-            const yOrb = mainTop + mainH - 18;
-            ctx.fillRect(x, yOrb, w, 16);
+            const yOrb = bottomLanes.riverReso ? bottomLanes.riverReso.top : (mainTop + mainH - 18);
+            const hOrb = bottomLanes.riverReso ? bottomLanes.riverReso.height : 16;
+            ctx.fillRect(x, yOrb, w, hOrb);
           }
         });
       }
@@ -605,13 +645,15 @@ function renderMainFinancialChart() {
           const w = Math.max(2, stepX * 0.72);
           if (tbMode === 5) {
             const yTop = getMainY(d.high);
-            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + mainH - yTop));
+            ctx.fillRect(x, yTop, w, Math.max(2, mainTop + pricePlotH - yTop));
+          } else if (tbMode === 2 && bottomLanes.trendBlock) {
+            ctx.fillRect(x, bottomLanes.trendBlock.top, w, bottomLanes.trendBlock.height);
           } else {
             let anchorVal = d.low * (1 - offPct);
             if (tbMode === 2) anchorVal = minP + (maxP - minP) * 0.05;
             else if (tbMode === 3) anchorVal = fl.mid1 >= fl.mid2 ? fl.lLower * (1 - offPct * 0.4) : fl.lUpper * (1 + offPct * 0.4);
             else if (tbMode === 4) anchorVal = fl.atrTrail;
-            const y = Math.min(mainTop + mainH - 7, Math.max(mainTop + 3, getMainY(anchorVal)));
+            const y = Math.min(mainTop + pricePlotH - 7, Math.max(mainTop + 3, getMainY(anchorVal)));
             ctx.fillRect(x, y, w, 5);
           }
         });
@@ -734,16 +776,26 @@ function renderMainFinancialChart() {
           const fl = d.flagship;
           const x = getX(i);
           if (fl.finalEntry) {
-            const y = posMode === 1 ? getMainY(d.low * (1 - offPct)) : (mainTop + mainH - 12);
             ctx.fillStyle = fCfg.colRiverBuy;
             ctx.beginPath();
-            ctx.moveTo(x, y - 6); ctx.lineTo(x + 4.5, y + 2); ctx.lineTo(x - 4.5, y + 2);
+            if (posMode === 2 && bottomLanes.riverSig) {
+              const my = bottomLanes.riverSig.midY;
+              ctx.moveTo(x, my - 4); ctx.lineTo(x + 4, my + 4); ctx.lineTo(x - 4, my + 4);
+            } else {
+              const y = getMainY(d.low * (1 - offPct));
+              ctx.moveTo(x, y - 6); ctx.lineTo(x + 4.5, y + 2); ctx.lineTo(x - 4.5, y + 2);
+            }
             ctx.closePath(); ctx.fill();
           } else if (fl.finalExit) {
-            const y = posMode === 1 ? getMainY(d.high * (1 + offPct)) : (mainTop + mainH - 12);
             ctx.fillStyle = fCfg.colRiverSell;
             ctx.beginPath();
-            ctx.moveTo(x, y + 6); ctx.lineTo(x + 4.5, y - 2); ctx.lineTo(x - 4.5, y - 2);
+            if (posMode === 2 && bottomLanes.riverSig) {
+              const my = bottomLanes.riverSig.midY;
+              ctx.moveTo(x, my + 4); ctx.lineTo(x + 4, my - 4); ctx.lineTo(x - 4, my - 4);
+            } else {
+              const y = getMainY(d.high * (1 + offPct));
+              ctx.moveTo(x, y + 6); ctx.lineTo(x + 4.5, y - 2); ctx.lineTo(x - 4.5, y - 2);
+            }
             ctx.closePath(); ctx.fill();
           }
         });
@@ -838,13 +890,10 @@ function renderMainFinancialChart() {
         ctx.restore();
       }
 
-      // 2. 當股價大於「最佳均線」時，在主圖下方標註符號「↑」（預設關閉，可自訂大小/粗細/顏色）
-      if (fCfg.bestMaShowUpArrow) {
+      // 2. 當股價大於「最佳均線」時，在主圖下方標註符號「↑」（預設關閉，可自訂大小/粗細/顏色；採獨立底部軌道永不與買賣/趨勢標註重疊）
+      if (fCfg.bestMaShowUpArrow && bottomLanes.bestMaArrow) {
         const arrowCol = fCfg.colBestMaArrow || '#ef4444';
-        const arrowSz = Math.max(6, Math.min(32, Number(fCfg.bestMaArrowSize) || 12));
-        const arrowWt = Math.max(1, Math.min(6, Number(fCfg.bestMaArrowWeight) || 2));
-        const bottomY = mainTop + mainH - Math.max(3, Math.ceil(arrowWt * 0.6) + 2);
-        const topY = Math.max(mainTop + 4, bottomY - arrowSz);
+        const { top: topY, bottom: bottomY, size: arrowSz, weight: arrowWt } = bottomLanes.bestMaArrow;
         const headH = Math.max(3, Math.min(arrowSz * 0.45, arrowSz - 2));
         const headW = Math.min(arrowSz * 0.36, Math.max(2.2, stepX * 0.42));
         ctx.save();
@@ -1416,7 +1465,7 @@ function renderMainFinancialChart() {
 
     // 紀錄主圖座標換算資訊供十字游標與畫線工具共用（確保 0 偏移）
     const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
-    state.lastMainScale = { mode: 'kline', minP, maxP, mainTop, mainH, padLeft, padRight, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
+    state.lastMainScale = { mode: 'kline', minP, maxP, mainTop, mainH: pricePlotH, padLeft, padRight, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
 
     // --- Layer 6: 使用者自訂畫線與圖形標記 ---
     const fullArr = state.klineData || [];
