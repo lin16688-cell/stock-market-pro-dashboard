@@ -835,8 +835,15 @@ function updateFlagshipCfg(key, val, isLiveInput = false) {
   if ((key === 'enableMtf3K' || key === 'enableSystem') && state.flagshipCfg.enableSystem && state.flagshipCfg.enableMtf3K && typeof ensureMtf3KData === 'function') {
     ensureMtf3KData(state.currentStockId);
   }
-  const isColorKey = String(key).startsWith('col');
-  notifyIndicatorSettingsChanged({ recalc: !isColorKey, skipScreener: isLiveInput || isColorKey });
+  const isStyleOnlyKey = String(key).startsWith('col') || [
+    'bestMaLineWidth', 'bestMaLineStyle', 'bestMaArrowSize', 'bestMaArrowWeight',
+    'bestMaShowLine', 'bestMaShowUpArrow', 'bestMaShowLongIn', 'bestMaShowLongOut',
+    'bestMaShowShortIn', 'bestMaShowShortOut', 'bestMaShowHud',
+  ].includes(key);
+  notifyIndicatorSettingsChanged({ recalc: !isStyleOnlyKey, skipScreener: isLiveInput || isStyleOnlyKey });
+  if (!isLiveInput && state.flagshipDrawerOpen && String(key).startsWith('bestMa') && !isStyleOnlyKey) {
+    renderFlagshipDrawerUI();
+  }
 }
 
 function resetFlagshipCfg() {
@@ -854,6 +861,11 @@ function renderFlagshipDrawerUI() {
   const num = (key, label, step = 1, w = 'w-14') => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><input type="number" step="${step}" value="${c[key]}" oninput="updateFlagshipCfg('${key}', this.value, true)" onchange="updateFlagshipCfg('${key}', this.value, false)" class="${w} bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 font-mono text-[11px]"></label>`;
   const col = (key, title) => `<label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-400" title="${title}"><span>${title}</span><input type="color" value="${c[key]}" oninput="updateFlagshipCfg('${key}', this.value, true)" onchange="updateFlagshipCfg('${key}', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"></label>`;
   const sel = (key, label, opts) => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><select onchange="updateFlagshipCfg('${key}', Number(this.value), false)" class="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 text-[11px]">${opts.map(([v, t]) => `<option value="${v}" ${Number(c[key]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const strSel = (key, label, opts) => `<label class="inline-flex items-center gap-1 text-slate-400"><span>${label}</span><select onchange="updateFlagshipCfg('${key}', this.value, false)" class="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 text-[11px]">${opts.map(([v, t]) => `<option value="${v}" ${String(c[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const bmaInfo = state.bestAutoMAAnalysis;
+  const bmaBadge = (bmaInfo && bmaInfo.chartMA > 0)
+    ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 font-mono text-[10px]">目前 MA=${bmaInfo.chartMA} (${bmaInfo.chartModeOut === 2 ? '高原代表' : '單點最佳'}) · 勝率${bmaInfo.winRate.toFixed(1)}% · 報酬${bmaInfo.retPct >= 0 ? '+' : ''}${bmaInfo.retPct.toFixed(1)}%${bmaInfo.plateauStatus ? ` · 高原[${bmaInfo.plateauLowMA}~${bmaInfo.plateauHighMA}]` : ''}</span>`
+    : '';
 
   container.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800">
@@ -995,6 +1007,51 @@ function renderFlagshipDrawerUI() {
           ${col('colMtfT1', 'T1目標')}
           ${col('colMtfT2', 'T2目標')}
           ${col('colMtfSignal', '買進標註')}
+        </div>
+      </div>
+
+      <div class="xl:col-span-2 bg-slate-900/70 border border-amber-500/40 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5 font-semibold text-amber-300">
+          ${chk('enableBestAutoMA', '模組七 最佳自動均線 (V44 全自動單點最佳／高原代表)')}
+          ${chk('bestMaShowLine', '圖表均線')}
+          ${chk('bestMaShowUpArrow', '主圖下方「↑」提示 (價>最佳MA)')}
+          ${chk('bestMaShowLongIn', '多單進場')}
+          ${chk('bestMaShowLongOut', '多單出場')}
+          ${chk('bestMaShowShortIn', '空單進場')}
+          ${chk('bestMaShowShortOut', '空單回補')}
+          ${chk('bestMaShowHud', '統計摘要卡')}
+          ${bmaBadge}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-amber-200/90 font-semibold">線條樣式:</span>
+          ${col('colBestMa', '線色')}
+          ${num('bestMaLineWidth', '粗細', 0.5, 'w-12')}
+          ${strSel('bestMaLineStyle', '樣式', [['solid', '實線'], ['dashed', '虛線'], ['dotted', '點線'], ['dashdot', '點劃線']])}
+          <span class="text-slate-600">|</span>
+          <span class="text-rose-300/90 font-semibold">下方「↑」提示:</span>
+          ${col('colBestMaArrow', '顏色')}
+          ${num('bestMaArrowSize', '大小', 1, 'w-12')}
+          ${num('bestMaArrowWeight', '粗細', 0.5, 'w-12')}
+          <span class="text-slate-600">|</span>
+          ${col('colBestMaLongIn', '多進')}
+          ${col('colBestMaLongOut', '多出')}
+          ${col('colBestMaShortIn', '空進')}
+          ${col('colBestMaShortOut', '空補')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${sel('bestMaChartMode', '圖表採用', [[1, '單點最佳'], [2, '高原代表']])}
+          ${sel('bestMaTradeMode', '交易方向', [[1, '只做多'], [-1, '只做空'], [2, '多空雙做']])}
+          ${sel('bestMaIncludeOpen', '未平倉', [[0, '不納入'], [1, '納入']])}
+          ${sel('bestMaStatMode', '統計區間', [[250, '近一年(250K)'], [500, '近二年(500K)'], [750, '近三年(750K)'], [-1, '指定起訖日期']])}
+          ${sel('bestMaOptMode', '優化目標', [[1, '最高勝率優先'], [2, '最高報酬優先']])}
+          ${num('bestMaFloor', '下限', 1, 'w-12')}
+          ${num('bestMaCeiling', '上限', 5, 'w-14')}
+          ${num('bestMaStep', '間距', 1, 'w-11')}
+          ${num('bestMaMinGroups', '高原連續組', 1, 'w-11')}
+          ${num('bestMaMinTrades', '最低交易數', 1, 'w-11')}
+          ${num('bestMaKeepPct', '保留率%', 1, 'w-12')}
+          ${num('bestMaWinGap', '勝率落差', 0.5, 'w-12')}
+          ${Number(c.bestMaStatMode) === -1 ? `${num('bestMaStartDate', '起日', 1, 'w-20')} ${num('bestMaEndDate', '迄日', 1, 'w-20')}` : ''}
         </div>
       </div>
     </div>

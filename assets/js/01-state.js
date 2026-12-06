@@ -157,6 +157,40 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   colMtfT1: '#facc15',
   colMtfT2: '#fb923c',
   colMtfSignal: '#f43f5e',
+  // 模組七：最佳自動均線 V44 (全自動單點最佳／高原代表平滑均線 + 下方「↑」提示；預設僅圖表均線開啟，其餘皆默認關閉)
+  enableBestAutoMA: true,
+  bestMaShowLine: true,         // 預設開啟：圖表均線
+  bestMaShowUpArrow: false,     // 預設關閉：股價大於最佳均線時於主圖下方標註「↑」
+  bestMaShowLongIn: false,      // 預設關閉：多單進場標記
+  bestMaShowLongOut: false,     // 預設關閉：多單出場標記
+  bestMaShowShortIn: false,     // 預設關閉：空單進場標記
+  bestMaShowShortOut: false,    // 預設關閉：空單回補標記
+  bestMaShowHud: false,         // 預設關閉：最佳均線統計摘要卡
+  bestMaChartMode: 2,           // 1: 單點最佳, 2: 高原代表
+  bestMaTradeMode: 1,           // 1: 只做多, -1: 只做空, 2: 多空雙做
+  bestMaIncludeOpen: 0,         // 0: 不納入, 1: 納入
+  bestMaStatMode: 750,          // 250: 近一年, 500: 近二年, 750: 近三年, -1: 指定起訖日期
+  bestMaStartDate: 20200101,
+  bestMaEndDate: 20251231,
+  bestMaOptMode: 2,             // 1: 最高勝率優先, 2: 最高報酬優先
+  bestMaFloor: 5,
+  bestMaCeiling: 240,
+  bestMaStep: 5,
+  bestMaMinGroups: 5,
+  bestMaMinTrades: 10,
+  bestMaKeepPct: 80,
+  bestMaWinGap: 5,
+  // 線條與「↑」提示樣式可自訂
+  colBestMa: '#fbbf24',
+  bestMaLineWidth: 2,
+  bestMaLineStyle: 'solid',     // solid / dashed / dotted / dashdot
+  colBestMaArrow: '#ef4444',
+  bestMaArrowSize: 12,
+  bestMaArrowWeight: 2,
+  colBestMaLongIn: '#ef4444',
+  colBestMaLongOut: '#f97316',
+  colBestMaShortIn: '#10b981',
+  colBestMaShortOut: '#38bdf8',
   // 價格標註框自訂拖曳位置 ({ resist, kHigh, kLow, mtfBuy, mtfT1, mtfT2 } -> { rx, ry })
   levelTagPos: {},
 });

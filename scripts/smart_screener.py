@@ -76,6 +76,11 @@ DEFAULT_FLAGSHIP_CFG: dict[str, Any] = {
     "sigMode": 1, "filterMode": 1,
     "enableTrendBlock": False, "entanglePct": 1.5,
     "enableATR_TS": True, "atrtsLength": 10, "atrtsMultiplier": 2.0,
+    "enableBestAutoMA": True,
+    "bestMaChartMode": 2, "bestMaTradeMode": 1, "bestMaIncludeOpen": 0,
+    "bestMaStatMode": 750, "bestMaStartDate": 20200101, "bestMaEndDate": 20251231,
+    "bestMaOptMode": 2, "bestMaFloor": 5, "bestMaCeiling": 240, "bestMaStep": 5,
+    "bestMaMinGroups": 5, "bestMaMinTrades": 10, "bestMaKeepPct": 80, "bestMaWinGap": 5,
 }
 
 DEFAULT_MA_CONFIGS: list[dict[str, Any]] = [
@@ -145,6 +150,12 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     # 系統三 ATR軌道
     "atr_bull": "ATR動態軌道偏多",
     "atr_bear": "ATR動態軌道偏空",
+    # 旗艦模組七 最佳自動均線 V44
+    "bestma_above": "股價大於最佳均線(↑)",
+    "bestma_cross_up": "近2K上穿最佳均線",
+    "bestma_plateau_bull": "高原穩定且站上最佳均線",
+    "bestma_below": "股價小於最佳均線",
+    "bestma_cross_dn": "近2K下穿最佳均線",
     # 均線 MA1~MA4
     "ma_bull_align": "均線多排且站上短均",
     "ma_golden_cross": "均線黃金交叉",
@@ -348,8 +359,8 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
     return []
 
 
-def _normalize_bars(raw_bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    tail = raw_bars[-280:] if len(raw_bars) > 280 else raw_bars
+def _normalize_bars(raw_bars: list[dict[str, Any]], max_bars: int = 1050) -> list[dict[str, Any]]:
+    tail = raw_bars[-max_bars:] if len(raw_bars) > max_bars else raw_bars
     out: list[dict[str, Any]] = []
     for b in tail:
         c = b.get("close")
@@ -1311,6 +1322,258 @@ def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> d
     }
 
 
+def _parse_ymd_int(date_str: str) -> int:
+    s = str(date_str or "")[:10]
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) >= 8:
+        try:
+            return int(digits[:8])
+        except Exception:
+            return 0
+    return 0
+
+
+def compute_best_auto_ma_flags(
+    bars: list[dict[str, Any]],
+    cfg_raw: dict[str, Any],
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    """Exact port of 最佳均線 V44 (全自動單點最佳／高原代表) for smart screener."""
+    cfg = {**DEFAULT_FLAGSHIP_CFG, **(cfg_raw or {})}
+    total_len = len(bars)
+    if total_len < 4:
+        return {}, {}
+
+    ring_size = 3000
+    max_cands = 500
+    sub_bars = bars[-ring_size:] if total_len > ring_size else bars
+    m = len(sub_bars)
+
+    cond_chart_mode = 1 if int(cfg.get("bestMaChartMode") or 2) == 1 else 2
+    raw_tm = int(cfg.get("bestMaTradeMode") or 1)
+    cond_trade_mode = raw_tm if raw_tm in (-1, 1, 2) else 1
+    cond_include_open = 1 if int(cfg.get("bestMaIncludeOpen") or 0) == 1 else 0
+    raw_sm = int(cfg.get("bestMaStatMode") or 750)
+    cond_stat_mode = -1 if raw_sm == -1 else max(10, raw_sm)
+    cond_start_date = int(cfg.get("bestMaStartDate") or 20200101)
+    cond_end_date = int(cfg.get("bestMaEndDate") or 20251231)
+    cond_opt_mode = 1 if int(cfg.get("bestMaOptMode") or 2) == 1 else 2
+
+    ma_floor = max(2, int(cfg.get("bestMaFloor") or 5))
+    ma_step = max(1, int(cfg.get("bestMaStep") or 5))
+    ma_ceiling = min(1000, max(ma_floor, int(cfg.get("bestMaCeiling") or 240)))
+    min_groups = max(1, int(cfg.get("bestMaMinGroups") or 5))
+    min_trades = max(0, int(cfg.get("bestMaMinTrades") or 10))
+    keep_pct = max(0.0, min(100.0, float(cfg.get("bestMaKeepPct") if cfg.get("bestMaKeepPct") is not None else 80.0)))
+    win_gap = max(0.0, float(cfg.get("bestMaWinGap") if cfg.get("bestMaWinGap") is not None else 5.0))
+
+    num_cands = min(max_cands, max(1, (ma_ceiling - ma_floor) // ma_step + 1))
+    cand_ma = [ma_floor + k * ma_step for k in range(num_cands)]
+
+    closes = [float(b["close"]) for b in sub_bars]
+    pref = [0.0] * (m + 1)
+    acc = 0.0
+    for i, c in enumerate(closes):
+        acc += c
+        pref[i + 1] = acc
+
+    if cond_stat_mode == -1:
+        win_start = -1
+        win_end = -1
+        for b_idx, b_obj in enumerate(sub_bars):
+            d_int = _parse_ymd_int(str(b_obj.get("date", "")))
+            if cond_start_date <= d_int <= cond_end_date:
+                if win_start < 0:
+                    win_start = b_idx
+                win_end = b_idx
+        if win_start < 1:
+            win_start = 1
+    else:
+        win_end = m - 1
+        win_start = max(1, m - cond_stat_mode)
+
+    if win_start < 1 or win_end <= win_start:
+        return {}, {}
+
+    cand_win_rate = [0.0] * num_cands
+    cand_ret = [0.0] * num_cands
+    cand_trades = [0] * num_cands
+    end_c = closes[win_end]
+
+    for k in range(num_cands):
+        p = cand_ma[k]
+        sim_pos = 0
+        entry_px = 0.0
+        equity = 1.0
+        wins = 0
+        losses = 0
+        start_b = win_start if win_start >= p else p
+        if start_b <= win_end:
+            inv_p = 1.0 / p
+            for b in range(start_b, win_end + 1):
+                ma_now = (pref[b + 1] - pref[b + 1 - p]) * inv_p
+                ma_prev = (pref[b] - pref[b - p]) * inv_p
+                c_now = closes[b]
+                c_prev = closes[b - 1]
+                cross_up = (c_prev <= ma_prev) and (c_now > ma_now)
+                cross_dn = (c_prev >= ma_prev) and (c_now < ma_now)
+                if cond_trade_mode == 1:
+                    if sim_pos == 0 and cross_up:
+                        sim_pos = 1
+                        entry_px = c_now
+                    elif sim_pos == 1 and cross_dn:
+                        ret_pct = ((c_now - entry_px) / entry_px * 100.0) if entry_px > 0 else 0.0
+                        equity *= (1.0 + ret_pct * 0.01)
+                        if ret_pct > 0:
+                            wins += 1
+                        else:
+                            losses += 1
+                        sim_pos = 0
+                elif cond_trade_mode == -1:
+                    if sim_pos == 0 and cross_dn:
+                        sim_pos = -1
+                        entry_px = c_now
+                    elif sim_pos == -1 and cross_up:
+                        ret_pct = ((entry_px - c_now) / entry_px * 100.0) if entry_px > 0 else 0.0
+                        equity *= (1.0 + ret_pct * 0.01)
+                        if ret_pct > 0:
+                            wins += 1
+                        else:
+                            losses += 1
+                        sim_pos = 0
+                else:
+                    if sim_pos == 0:
+                        if cross_up:
+                            sim_pos = 1
+                            entry_px = c_now
+                        elif cross_dn:
+                            sim_pos = -1
+                            entry_px = c_now
+                    elif sim_pos == 1 and cross_dn:
+                        ret_pct = ((c_now - entry_px) / entry_px * 100.0) if entry_px > 0 else 0.0
+                        equity *= (1.0 + ret_pct * 0.01)
+                        if ret_pct > 0:
+                            wins += 1
+                        else:
+                            losses += 1
+                        sim_pos = -1
+                        entry_px = c_now
+                    elif sim_pos == -1 and cross_up:
+                        ret_pct = ((entry_px - c_now) / entry_px * 100.0) if entry_px > 0 else 0.0
+                        equity *= (1.0 + ret_pct * 0.01)
+                        if ret_pct > 0:
+                            wins += 1
+                        else:
+                            losses += 1
+                        sim_pos = 1
+                        entry_px = c_now
+
+        open_ret = 0.0
+        if sim_pos == 1 and entry_px > 0:
+            open_ret = (end_c - entry_px) / entry_px * 100.0
+        elif sim_pos == -1 and entry_px > 0:
+            open_ret = (entry_px - end_c) / entry_px * 100.0
+
+        if cond_include_open == 1 and sim_pos != 0:
+            total_ret = (equity * (1.0 + open_ret * 0.01) - 1.0) * 100.0
+            eval_trades = wins + losses + 1
+            eval_wins = wins + (1 if open_ret > 0 else 0)
+        else:
+            total_ret = (equity - 1.0) * 100.0
+            eval_trades = wins + losses
+            eval_wins = wins
+
+        cand_ret[k] = total_ret
+        cand_trades[k] = eval_trades
+        cand_win_rate[k] = (eval_wins / eval_trades * 100.0) if eval_trades > 0 else 0.0
+
+    best_idx = 0
+    has_trade_best = False
+    best_s1 = -1e18
+    best_s2 = -1e18
+    for k in range(num_cands):
+        if cand_trades[k] > 0:
+            s1 = cand_win_rate[k] if cond_opt_mode == 1 else cand_ret[k]
+            s2 = cand_ret[k] if cond_opt_mode == 1 else cand_win_rate[k]
+            if (not has_trade_best) or (s1 > best_s1) or (s1 == best_s1 and s2 > best_s2):
+                has_trade_best = True
+                best_idx = k
+                best_s1 = s1
+                best_s2 = s2
+
+    best_ret = cand_ret[best_idx]
+    best_win = cand_win_rate[best_idx]
+    ret_thresh = best_ret - abs(best_ret) * (1.0 - keep_pct / 100.0)
+    win_thresh = best_win - win_gap
+
+    best_seg_start = -1
+    best_seg_end = -1
+    best_seg_len = 0
+    best_seg_avg = -1e18
+    in_seg = False
+    seg_start = 0
+    seg_end = 0
+    seg_sum = 0.0
+    for k in range(num_cands):
+        ok_k = (cand_trades[k] >= min_trades) and (cand_ret[k] >= ret_thresh) and (cand_win_rate[k] >= win_thresh)
+        if ok_k:
+            if not in_seg:
+                in_seg = True
+                seg_start = k
+                seg_sum = cand_ret[k]
+            else:
+                seg_sum += cand_ret[k]
+            seg_end = k
+        if ((not ok_k) or (k == num_cands - 1)) and in_seg:
+            seg_len = seg_end - seg_start + 1
+            if seg_len >= min_groups:
+                avg_r = seg_sum / seg_len
+                if seg_len > best_seg_len or (seg_len == best_seg_len and avg_r > best_seg_avg):
+                    best_seg_start = seg_start
+                    best_seg_end = seg_end
+                    best_seg_len = seg_len
+                    best_seg_avg = avg_r
+            in_seg = False
+
+    plateau_status = 1 if (best_seg_len >= min_groups and 0 <= best_seg_start <= best_seg_end < num_cands) else 0
+    plateau_rep_idx = (best_seg_start + best_seg_end) // 2 if plateau_status == 1 else 0
+    chart_idx = plateau_rep_idx if (cond_chart_mode == 2 and plateau_status == 1) else best_idx
+    chart_ma = cand_ma[chart_idx]
+
+    if m < chart_ma:
+        return {}, {}
+
+    ma_last = (pref[m] - pref[m - chart_ma]) / chart_ma
+    c_last = closes[m - 1]
+    above = c_last > ma_last
+    below = c_last < ma_last
+    cross_up = False
+    cross_dn = False
+    if m >= chart_ma + 1:
+        ma_prev = (pref[m - 1] - pref[m - 1 - chart_ma]) / chart_ma
+        c_prev = closes[m - 2]
+        cross_up = (c_prev <= ma_prev) and (c_last > ma_last)
+        cross_dn = (c_prev >= ma_prev) and (c_last < ma_last)
+        if m >= chart_ma + 2:
+            ma_prev2 = (pref[m - 2] - pref[m - 2 - chart_ma]) / chart_ma
+            c_prev2 = closes[m - 3]
+            cross_up = cross_up or ((c_prev2 <= ma_prev2) and (c_prev > ma_prev))
+            cross_dn = cross_dn or ((c_prev2 >= ma_prev2) and (c_prev < ma_prev))
+
+    flags = {
+        "bestma_above": above,
+        "bestma_below": below,
+        "bestma_cross_up": cross_up,
+        "bestma_cross_dn": cross_dn,
+        "bestma_plateau_bull": (plateau_status == 1) and above,
+    }
+    meta = {
+        "bestMaPeriod": chart_ma,
+        "bestMaVal": round(ma_last, 4),
+        "bestMaPlateau": plateau_status == 1,
+    }
+    return flags, meta
+
+
 def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]]) -> dict[str, bool]:
     n = len(bars)
     if n < 3:
@@ -1670,7 +1933,7 @@ def _get_active_modules(
     only_active: bool,
 ) -> tuple[set[str], list[str]]:
     if not only_active:
-        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd"}
+        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd"}
         return all_mods, ["全主圖旗艦 + 均線 + 全副圖"]
 
     mods: set[str] = set()
@@ -1698,6 +1961,9 @@ def _get_active_modules(
         if flagship_cfg.get("enableATR_TS", True):
             mods.add("atr")
             labels.append("ATR軌道")
+        if flagship_cfg.get("enableBestAutoMA", True):
+            mods.add("bestma")
+            labels.append("最佳均線")
     if sum(1 for m in (ma_configs or []) if m.get("enabled")) >= 2:
         mods.add("ma")
         labels.append("主圖均線")
@@ -1746,6 +2012,15 @@ def evaluate_ai_recommendation(
     _add("river", 18.0, flags.get("river_bull", False) or flags.get("river_buy_sig", False), flags.get("river_bear", False) or flags.get("river_sell_sig", False), "河流日週月共振" if flags.get("river_dwm_reso") else ("河流日週共振" if flags.get("river_dw_reso") else "雙河流多頭"), "雙河流賣訊" if flags.get("river_sell_sig") else "雙河流空頭", flags.get("river_dw_reso", False) or flags.get("river_buy_sig", False), flags.get("river_sell_sig", False))
     _add("trend", 10.0, flags.get("trend_1_strong_bull", False) or flags.get("trend_6_bear_to_bull", False), flags.get("trend_4_strong_bear", False) or flags.get("trend_3_bull_rev", False), "強多區塊" if flags.get("trend_1_strong_bull") else "空轉多區塊", "強空區塊" if flags.get("trend_4_strong_bear") else "多反轉區塊")
     _add("atr", 12.0, flags.get("atr_bull", False), flags.get("atr_bear", False), "ATR軌道多方", "ATR軌道空方")
+    _add(
+        "bestma", 14.0,
+        flags.get("bestma_above", False) or flags.get("bestma_cross_up", False),
+        flags.get("bestma_below", False) or flags.get("bestma_cross_dn", False),
+        "剛上穿最佳MA" if flags.get("bestma_cross_up") else ("高原最佳MA↑" if flags.get("bestma_plateau_bull") else "站上最佳MA↑"),
+        "剛跌破最佳MA" if flags.get("bestma_cross_dn") else "破最佳MA",
+        flags.get("bestma_cross_up", False) or flags.get("bestma_plateau_bull", False),
+        flags.get("bestma_cross_dn", False),
+    )
     _add("ma", 10.0, flags.get("ma_bull_align", False) or flags.get("ma_golden_cross", False), flags.get("ma_bear_align", False) or flags.get("ma_death_cross", False), "均線金叉" if flags.get("ma_golden_cross") else "均線多排", "均線死叉" if flags.get("ma_death_cross") else "均線空排", flags.get("ma_golden_cross", False), flags.get("ma_death_cross", False))
     _add("vol", 6.0, flags.get("vol_expand", False) and (flags.get("st_bull") or flags.get("river_bull")), flags.get("vol_expand", False) and (flags.get("st_bear") or flags.get("river_bear")), "放量攻擊", "放量下殺")
     _add("macd", 12.0, flags.get("macd_bull", False) or flags.get("macd_golden", False), flags.get("macd_bear", False) or flags.get("macd_death", False), "MACD金叉" if flags.get("macd_golden") else "MACD多方", "MACD死叉" if flags.get("macd_death") else "MACD空方", flags.get("macd_golden", False), flags.get("macd_death", False))
@@ -1937,6 +2212,7 @@ def run_smart_screener(
             if len(b_list) >= 3:
                 bars_by_code[c] = b_list
 
+    need_bestma = ("bestma" in active_mods) or any(c.startswith("bestma_") for c in conditions)
     matched_items: list[dict[str, Any]] = []
     for sym in targets:
         code = sym["code"]
@@ -1944,10 +2220,14 @@ def run_smart_screener(
         if not bars:
             continue
 
+        short_bars = bars[-280:] if len(bars) > 280 else bars
         flags: dict[str, bool] = {}
-        flags.update(compute_flagship_flags(bars, flagship_cfg))
-        flags.update(compute_ma_flags(bars, ma_configs))
-        flags.update(compute_subcharts_flags(bars, sub_slots))
+        flags.update(compute_flagship_flags(short_bars, flagship_cfg))
+        if need_bestma:
+            bma_flags, _bma_meta = compute_best_auto_ma_flags(bars, flagship_cfg)
+            flags.update(bma_flags)
+        flags.update(compute_ma_flags(short_bars, ma_configs))
+        flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
         cond_matched = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
         if conditions:

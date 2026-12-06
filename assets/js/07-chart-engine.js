@@ -534,6 +534,10 @@ function renderMainFinancialChart() {
           if (fCfg.mtfShowT1 !== false && inBound(m3.lineT1)) { minP = Math.min(minP, m3.lineT1); maxP = Math.max(maxP, m3.lineT1); }
           if (fCfg.mtfShowT2 !== false && inBound(m3.lineT2)) { minP = Math.min(minP, m3.lineT2); maxP = Math.max(maxP, m3.lineT2); }
         }
+        if (fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false && fl.bestMa && Number.isFinite(fl.bestMa.val)) {
+          minP = Math.min(minP, fl.bestMa.val);
+          maxP = Math.max(maxP, fl.bestMa.val);
+        }
       }
     });
     const padP = (maxP - minP) * 0.06 || 1;
@@ -800,6 +804,157 @@ function renderMainFinancialChart() {
       if (!maCfg.enabled) return;
       drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
     });
+
+    // --- Layer 5.2: 模組七「最佳自動均線 V44」(可自訂線條顏色/粗細/樣式、下方「↑」提示、進出場標記與統計卡) ---
+    if (fActive && fCfg.enableBestAutoMA) {
+      // 1. 圖表均線（預設開啟）
+      if (fCfg.bestMaShowLine !== false) {
+        const lw = Math.max(0.5, Math.min(8, Number(fCfg.bestMaLineWidth) || 2));
+        const dashPat = getDrawingDashPattern(fCfg.bestMaLineStyle || 'solid', lw);
+        ctx.save();
+        ctx.strokeStyle = fCfg.colBestMa || '#fbbf24';
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.setLineDash(dashPat);
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < data.length; i++) {
+          const v = data[i].flagship?.bestMa?.val;
+          if (v === null || v === undefined || !Number.isFinite(v)) {
+            started = false;
+            continue;
+          }
+          const x = getX(i);
+          const y = getMainY(v);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. 當股價大於「最佳均線」時，在主圖下方標註符號「↑」（預設關閉，可自訂大小/粗細/顏色）
+      if (fCfg.bestMaShowUpArrow) {
+        const arrowCol = fCfg.colBestMaArrow || '#ef4444';
+        const arrowSz = Math.max(6, Math.min(32, Number(fCfg.bestMaArrowSize) || 12));
+        const arrowWt = Math.max(1, Math.min(6, Number(fCfg.bestMaArrowWeight) || 2));
+        const bottomY = mainTop + mainH - Math.max(3, Math.ceil(arrowWt * 0.6) + 2);
+        const topY = Math.max(mainTop + 4, bottomY - arrowSz);
+        const headH = Math.max(3, Math.min(arrowSz * 0.45, arrowSz - 2));
+        const headW = Math.min(arrowSz * 0.36, Math.max(2.2, stepX * 0.42));
+        ctx.save();
+        ctx.strokeStyle = arrowCol;
+        ctx.lineWidth = arrowWt;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < data.length; i++) {
+          const bm = data[i].flagship?.bestMa;
+          if (!bm || !bm.above) continue;
+          const x = getX(i);
+          ctx.moveTo(x, bottomY);
+          ctx.lineTo(x, topY);
+          ctx.moveTo(x - headW, topY + headH);
+          ctx.lineTo(x, topY);
+          ctx.lineTo(x + headW, topY + headH);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. 進出場訊號標記（預設全關閉）
+      if (fCfg.bestMaShowLongIn || fCfg.bestMaShowLongOut || fCfg.bestMaShowShortIn || fCfg.bestMaShowShortOut) {
+        const r = Math.max(3.5, Math.min(6, stepX * 0.42));
+        const drawTri = (x, y, dirUp, fillCol) => {
+          ctx.save();
+          ctx.fillStyle = fillCol;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          if (dirUp) {
+            ctx.moveTo(x, y - r);
+            ctx.lineTo(x + r * 0.85, y + r * 0.75);
+            ctx.lineTo(x - r * 0.85, y + r * 0.75);
+          } else {
+            ctx.moveTo(x, y + r);
+            ctx.lineTo(x + r * 0.85, y - r * 0.75);
+            ctx.lineTo(x - r * 0.85, y - r * 0.75);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        };
+        for (let i = 0; i < data.length; i++) {
+          const bm = data[i].flagship?.bestMa;
+          if (!bm || !Number.isFinite(bm.val)) continue;
+          const x = getX(i);
+          const y = getMainY(bm.val);
+          if (fCfg.bestMaShowLongIn && bm.longIn) drawTri(x, y, true, fCfg.colBestMaLongIn || '#ef4444');
+          if (fCfg.bestMaShowLongOut && bm.longOut) drawTri(x, y, false, fCfg.colBestMaLongOut || '#f97316');
+          if (fCfg.bestMaShowShortIn && bm.shortIn) drawTri(x, y, false, fCfg.colBestMaShortIn || '#10b981');
+          if (fCfg.bestMaShowShortOut && bm.shortOut) drawTri(x, y, true, fCfg.colBestMaShortOut || '#38bdf8');
+        }
+      }
+
+      // 4. 最佳均線統計摘要卡（預設關閉，開啟後可自由拖曳）
+      const bma = state.bestAutoMAAnalysis;
+      if (fCfg.bestMaShowHud && bma && bma.chartMA > 0 && mainH >= 85) {
+        const modeTxt = bma.chartModeOut === 2 ? '高原代表' : '單點最佳';
+        const posTxt = bma.pos === 1 ? '持多' : (bma.pos === -1 ? '持空' : '空手');
+        const lines = [
+          {
+            text: `最佳自動均線 · 圖表均線 MA=${bma.chartMA} (${modeTxt}) · 持倉:${posTxt}`,
+            color: fCfg.colBestMa || '#fbbf24',
+          },
+          {
+            text: `勝率 ${bma.winRate.toFixed(1)}% (${bma.wins}勝/${bma.losses}敗·${bma.trades}筆) · 報酬 ${bma.retPct >= 0 ? '+' : ''}${bma.retPct.toFixed(1)}% · 未平倉 ${bma.openRetPct >= 0 ? '+' : ''}${bma.openRetPct.toFixed(1)}%`,
+            color: bma.retPct >= 0 ? '#fda4af' : '#6ee7b7',
+          },
+          {
+            text: bma.plateauStatus
+              ? `高原區間 MA[${bma.plateauLowMA}~${bma.plateauHighMA}] (${bma.plateauGroups}組·保留${bma.plateauKeepPct.toFixed(0)}%) · 單點最佳 MA=${bma.bestMA} (${bma.bestRetPct >= 0 ? '+' : ''}${bma.bestRetPct.toFixed(1)}%)`
+              : `無符合高原區間 · 採單點最佳 MA=${bma.bestMA} · 測試${bma.numCands}組 (${bma.actBarCount}K)`,
+            color: '#cbd5e1',
+          },
+        ];
+        ctx.save();
+        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const maxTw = Math.max(...lines.map(l => ctx.measureText(l.text).width));
+        const boxW = Math.min(plotW - 12, maxTw + 14);
+        const rowH = 14;
+        const boxH = lines.length * rowH + 8;
+        const customHud = fCfg.levelTagPos?.bestMaHud;
+        const hasHudPos = Boolean(customHud && Number.isFinite(Number(customHud.rx)) && Number.isFinite(Number(customHud.ry)));
+        const minHX = padLeft + 4;
+        const maxHX = Math.max(minHX, padLeft + plotW - boxW - 4);
+        const minHY = mainTop + 4;
+        const maxHY = Math.max(minHY, mainTop + mainH - boxH - 4);
+        const defaultY = (fCfg.enableMtf3K && fCfg.mtfShowHud !== false && state.mtf3KAnalysis) ? Math.min(maxHY, minHY + 56) : minHY;
+        const bx = hasHudPos ? (minHX + Math.max(0, Math.min(1, Number(customHud.rx))) * (maxHX - minHX)) : minHX;
+        const by = hasHudPos ? (minHY + Math.max(0, Math.min(1, Number(customHud.ry))) * (maxHY - minHY)) : defaultY;
+        const hudActive = state.activeFlagshipTagKey === 'bestMaHud';
+        const hudHover = state.hoveredFlagshipTagKey === 'bestMaHud';
+        ctx.fillStyle = (hudActive || hudHover) ? 'rgba(15, 23, 42, 0.94)' : 'rgba(11, 14, 20, 0.78)';
+        ctx.strokeStyle = hudActive ? '#fbbf24' : 'rgba(251, 191, 36, 0.45)';
+        ctx.lineWidth = hudActive ? 1.8 : 1;
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeRect(bx, by, boxW, boxH);
+        lines.forEach((ln, idx) => {
+          ctx.fillStyle = ln.color;
+          ctx.fillText(ln.text, bx + 7, by + 4 + idx * rowH + rowH / 2);
+        });
+        state.flagshipLevelTagRects.push({ key: 'bestMaHud', x: bx, y: by, w: boxW, h: boxH, lineY: NaN });
+        ctx.restore();
+      }
+    }
 
     // --- Layer 5.5: 模組二 (對標壓力線 / 波段K高低) 與 模組六 (3K多週期進場流程) ---
     if (fActive && (fCfg.enableKDJSwing || fCfg.enableMtf3K)) {
@@ -2350,11 +2505,20 @@ function updateMainLegend(item) {
     }
 
     if (legendEl) {
-      const maSpans = state.maConfigs.map((cfg, idx) => {
+      const maSpansList = state.maConfigs.map((cfg, idx) => {
         if (!cfg.enabled) return '';
         const v = item.maValues[idx];
         return `<span style="color:${cfg.color}">MA${cfg.period}:${v !== null ? fmtNum(v, dec) : '-'}</span>`;
-      }).filter(Boolean).join('');
+      }).filter(Boolean);
+      const fCfg = state.flagshipCfg;
+      if (fCfg?.enableSystem && fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false) {
+        const bm = item.flagship?.bestMa;
+        if (bm && Number.isFinite(bm.val)) {
+          const arrowBadge = bm.above ? ' ↑' : '';
+          maSpansList.push(`<span style="color:${fCfg.colBestMa || '#fbbf24'}">圖表均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`);
+        }
+      }
+      const maSpans = maSpansList.join('');
       if (maSpans) {
         legendEl.classList.remove('hidden');
         legendEl.innerHTML = maSpans;

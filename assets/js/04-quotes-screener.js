@@ -588,6 +588,18 @@ const SCREENER_CONDITION_GROUPS = [
     ],
   },
   {
+    id: 'bestma', title: '旗艦模組七 · 最佳自動均線 (V44)', category: 'flagship',
+    isActive: (f) => f.enableSystem && f.enableBestAutoMA,
+    paramText: (f) => `${Number(f.bestMaChartMode) === 1 ? '單點最佳' : '高原代表'} · MA(${f.bestMaFloor ?? 5}~${f.bestMaCeiling ?? 240}/${f.bestMaStep ?? 5})`,
+    items: [
+      { key: 'bestma_above', label: '股價大於最佳均線 (↑多方)', tone: 'bull' },
+      { key: 'bestma_cross_up', label: '近2K上穿最佳均線 (多進)', tone: 'bull' },
+      { key: 'bestma_plateau_bull', label: '通過高原區間且站上最佳均線', tone: 'bull' },
+      { key: 'bestma_below', label: '股價小於最佳均線 (空方)', tone: 'bear' },
+      { key: 'bestma_cross_dn', label: '近2K下穿最佳均線 (出場/空)', tone: 'bear' },
+    ],
+  },
+  {
     id: 'ma', title: '主圖均線 · MA1 ~ MA4 均線排列', category: 'sub',
     isActive: (_f, ma) => ma.filter(m => m.enabled).length >= 2,
     paramText: (_f, ma) => {

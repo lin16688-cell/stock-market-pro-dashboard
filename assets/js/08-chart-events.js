@@ -166,6 +166,11 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
         { label: `長河${fCfg.len2}`, period: Number(fCfg.len2) || 46, color: fCfg.colRiverLUpper, val: fl.mid2, prevVal: pFl?.mid2 ?? null }
       );
       maSourceTag = '河流均線';
+    } else if (fCfg.enableBestAutoMA && fl.bestMa && Number.isFinite(fl.bestMa.val)) {
+      fallbackMas.push(
+        { label: `最佳MA${fl.bestMa.period}`, period: Number(fl.bestMa.period) || 5, color: fCfg.colBestMa || '#fbbf24', val: fl.bestMa.val, prevVal: pFl?.bestMa?.val ?? null }
+      );
+      maSourceTag = '最佳均線';
     }
     enabledMas = fallbackMas
       .filter(m => m.val !== null && Number.isFinite(m.val))
@@ -507,6 +512,25 @@ function buildFlagshipStatusHtml(item, dec) {
       pushRow('3K流程', colBuy, `1D隔天偏多 · 待1H機會`, 'text-emerald-300');
     } else {
       pushRow('3K流程', '#64748b', '觀望 (未符合1D條件)', 'text-slate-400');
+    }
+  }
+
+  // 模組七：最佳自動均線 (V44)
+  if (fCfg.enableBestAutoMA) {
+    const bm = fl.bestMa;
+    const lineCol = fCfg.colBestMa || '#fbbf24';
+    if (bm && Number.isFinite(bm.val)) {
+      const modeLbl = bm.modeOut === 2 ? '高原' : '最佳';
+      const sigParts = [];
+      if (bm.longIn) sigParts.push('▲多進');
+      if (bm.longOut) sigParts.push('▼多出');
+      if (bm.shortIn) sigParts.push('▼空進');
+      if (bm.shortOut) sigParts.push('▲空補');
+      const posTxt = bm.above ? '股價大於均線 ↑' : '股價於均線下';
+      const txt = `MA${bm.period}(${modeLbl}) ${fmtNum(bm.val, dec)} · ${posTxt}${sigParts.length ? ` · ${sigParts.join('/')}` : ''}`;
+      pushRow('最佳均線', bm.above ? (fCfg.colBestMaArrow || lineCol) : lineCol, txt, bm.above ? 'text-rose-300 font-semibold' : 'text-emerald-300');
+    } else {
+      pushRow('最佳均線', '#64748b', '暖身資料不足', 'text-slate-400');
     }
   }
 

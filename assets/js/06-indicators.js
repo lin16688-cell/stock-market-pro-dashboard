@@ -476,6 +476,406 @@ function computeFlagshipIndicators(fullArr) {
   } else {
     state.mtf3KAnalysis = null;
   }
+
+  // 10. 模組七：最佳自動均線 V44 (全自動單點最佳／高原代表平滑均線)
+  if (cfg.enableBestAutoMA) {
+    computeBestAutoMAFlow(arr, cfg);
+  } else {
+    state.bestAutoMAAnalysis = null;
+  }
+}
+
+function parseDateToYmdInt(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (!m) return 0;
+  return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+}
+
+function computeBestAutoMAFlow(arr, cfg) {
+  const totalLen = arr ? arr.length : 0;
+  if (totalLen < 4) {
+    state.bestAutoMAAnalysis = null;
+    return;
+  }
+
+  const RING_SIZE = 3000;
+  const MAX_CANDS = 500;
+  const baseOffset = Math.max(0, totalLen - RING_SIZE);
+  const m = totalLen - baseOffset;
+
+  const condChartMode = Number(cfg.bestMaChartMode) === 1 ? 1 : 2;
+  const rawTradeMode = Number(cfg.bestMaTradeMode);
+  const condTradeMode = (rawTradeMode === -1 || rawTradeMode === 2) ? rawTradeMode : 1;
+  const condIncludeOpen = Number(cfg.bestMaIncludeOpen) === 1 ? 1 : 0;
+  const rawStatMode = Number(cfg.bestMaStatMode);
+  const condStatMode = rawStatMode === -1 ? -1 : Math.max(10, Math.floor(rawStatMode || 750));
+  const condStartDate = Math.floor(Number(cfg.bestMaStartDate) || 20200101);
+  const condEndDate = Math.floor(Number(cfg.bestMaEndDate) || 20251231);
+  const condOptMode = Number(cfg.bestMaOptMode) === 1 ? 1 : 2;
+
+  const vMaFloor = Math.max(2, Math.floor(Number(cfg.bestMaFloor) || 5));
+  const vMaStep = Math.max(1, Math.floor(Number(cfg.bestMaStep) || 5));
+  const vMaCeiling = Math.min(1000, Math.max(vMaFloor, Math.floor(Number(cfg.bestMaCeiling) || 240)));
+  const condMinGroups = Math.max(1, Math.floor(Number(cfg.bestMaMinGroups) || 5));
+  const condMinTrades = Math.max(0, Math.floor(Number(cfg.bestMaMinTrades) || 10));
+  const condKeepPct = Math.max(0, Math.min(100, Number(cfg.bestMaKeepPct ?? 80)));
+  const condWinGap = Math.max(0, Number(cfg.bestMaWinGap ?? 5));
+
+  const numCands = Math.min(MAX_CANDS, Math.max(1, Math.floor((vMaCeiling - vMaFloor) / vMaStep) + 1));
+  const candMA = new Int32Array(numCands);
+  for (let k = 0; k < numCands; k++) candMA[k] = vMaFloor + k * vMaStep;
+
+  const closes = new Float64Array(m);
+  const pref = new Float64Array(m + 1);
+  const datesInt = new Int32Array(m);
+  for (let i = 0; i < m; i++) {
+    const bar = arr[baseOffset + i];
+    const c = Number(bar?.close) || 0;
+    closes[i] = c;
+    pref[i + 1] = pref[i] + c;
+    datesInt[i] = parseDateToYmdInt(bar?.date);
+  }
+
+  let winStart = -1;
+  let winEnd = -1;
+  if (condStatMode === -1) {
+    for (let b = 0; b < m; b++) {
+      const dInt = datesInt[b];
+      if (dInt >= condStartDate && dInt <= condEndDate) {
+        if (winStart < 0) winStart = b;
+        winEnd = b;
+      }
+    }
+    if (winStart < 1) winStart = 1;
+  } else {
+    winEnd = m - 1;
+    winStart = Math.max(1, m - condStatMode);
+  }
+
+  if (winStart < 1 || winEnd <= winStart) {
+    state.bestAutoMAAnalysis = null;
+    return;
+  }
+
+  const candWinRate = new Float64Array(numCands);
+  const candWins = new Int32Array(numCands);
+  const candLosses = new Int32Array(numCands);
+  const candRet = new Float64Array(numCands);
+  const candOpenRet = new Float64Array(numCands);
+  const candTrades = new Int32Array(numCands);
+  const candPos = new Int8Array(numCands);
+  const candLongIn = new Int32Array(numCands);
+  const candLongOut = new Int32Array(numCands);
+  const candShortIn = new Int32Array(numCands);
+  const candShortOut = new Int32Array(numCands);
+
+  for (let k = 0; k < numCands; k++) {
+    const p = candMA[k];
+    let simPos = 0;
+    let entryPx = 0;
+    let equity = 1;
+    let wins = 0;
+    let losses = 0;
+    let longIn = 0;
+    let longOut = 0;
+    let shortIn = 0;
+    let shortOut = 0;
+
+    const startB = Math.max(winStart, p);
+    if (startB <= winEnd) {
+      for (let b = startB; b <= winEnd; b++) {
+        const maNow = (pref[b + 1] - pref[b + 1 - p]) / p;
+        const maPrev = (pref[b] - pref[b - p]) / p;
+        const cNow = closes[b];
+        const cPrev = closes[b - 1];
+        const crossUp = (cPrev <= maPrev) && (cNow > maNow);
+        const crossDn = (cPrev >= maPrev) && (cNow < maNow);
+
+        if (condTradeMode === 1) {
+          if (simPos === 0 && crossUp) {
+            simPos = 1;
+            entryPx = cNow;
+            longIn++;
+          } else if (simPos === 1 && crossDn) {
+            const retPct = entryPx > 0 ? ((cNow - entryPx) / entryPx) * 100 : 0;
+            equity *= (1 + retPct / 100);
+            if (retPct > 0) wins++;
+            else losses++;
+            simPos = 0;
+            longOut++;
+          }
+        } else if (condTradeMode === -1) {
+          if (simPos === 0 && crossDn) {
+            simPos = -1;
+            entryPx = cNow;
+            shortIn++;
+          } else if (simPos === -1 && crossUp) {
+            const retPct = entryPx > 0 ? ((entryPx - cNow) / entryPx) * 100 : 0;
+            equity *= (1 + retPct / 100);
+            if (retPct > 0) wins++;
+            else losses++;
+            simPos = 0;
+            shortOut++;
+          }
+        } else {
+          if (simPos === 0) {
+            if (crossUp) {
+              simPos = 1;
+              entryPx = cNow;
+              longIn++;
+            } else if (crossDn) {
+              simPos = -1;
+              entryPx = cNow;
+              shortIn++;
+            }
+          } else if (simPos === 1 && crossDn) {
+            const retPct = entryPx > 0 ? ((cNow - entryPx) / entryPx) * 100 : 0;
+            equity *= (1 + retPct / 100);
+            if (retPct > 0) wins++;
+            else losses++;
+            longOut++;
+            simPos = -1;
+            entryPx = cNow;
+            shortIn++;
+          } else if (simPos === -1 && crossUp) {
+            const retPct = entryPx > 0 ? ((entryPx - cNow) / entryPx) * 100 : 0;
+            equity *= (1 + retPct / 100);
+            if (retPct > 0) wins++;
+            else losses++;
+            shortOut++;
+            simPos = 1;
+            entryPx = cNow;
+            longIn++;
+          }
+        }
+      }
+    }
+
+    let openRet = 0;
+    const endC = closes[winEnd];
+    if (simPos === 1 && entryPx > 0) openRet = ((endC - entryPx) / entryPx) * 100;
+    else if (simPos === -1 && entryPx > 0) openRet = ((entryPx - endC) / entryPx) * 100;
+
+    let totalRet = 0;
+    let evalTrades = 0;
+    let evalWins = 0;
+    if (condIncludeOpen === 1 && simPos !== 0) {
+      totalRet = (equity * (1 + openRet / 100) - 1) * 100;
+      evalTrades = wins + losses + 1;
+      evalWins = openRet > 0 ? (wins + 1) : wins;
+    } else {
+      totalRet = (equity - 1) * 100;
+      evalTrades = wins + losses;
+      evalWins = wins;
+    }
+
+    const winRate = evalTrades > 0 ? (evalWins / evalTrades) * 100 : 0;
+    candWinRate[k] = winRate;
+    candWins[k] = evalWins;
+    candLosses[k] = evalTrades - evalWins;
+    candRet[k] = totalRet;
+    candOpenRet[k] = openRet;
+    candTrades[k] = evalTrades;
+    candPos[k] = simPos;
+    candLongIn[k] = longIn;
+    candLongOut[k] = longOut;
+    candShortIn[k] = shortIn;
+    candShortOut[k] = shortOut;
+  }
+
+  // 尋找單點最佳 MA
+  let bestIdx = 0;
+  let hasTradeBest = false;
+  let bestScore1 = -Infinity;
+  let bestScore2 = -Infinity;
+  for (let k = 0; k < numCands; k++) {
+    if (candTrades[k] > 0) {
+      const s1 = condOptMode === 1 ? candWinRate[k] : candRet[k];
+      const s2 = condOptMode === 1 ? candRet[k] : candWinRate[k];
+      if (!hasTradeBest || s1 > bestScore1 || (s1 === bestScore1 && s2 > bestScore2)) {
+        hasTradeBest = true;
+        bestIdx = k;
+        bestScore1 = s1;
+        bestScore2 = s2;
+      }
+    }
+  }
+
+  // 尋找參數高原區間
+  const bestRet = candRet[bestIdx];
+  const bestWin = candWinRate[bestIdx];
+  const retThresh = bestRet - Math.abs(bestRet) * (1 - condKeepPct / 100);
+  const winThresh = bestWin - condWinGap;
+  const plateauOK = new Uint8Array(numCands);
+  for (let k = 0; k < numCands; k++) {
+    plateauOK[k] = (candTrades[k] >= condMinTrades && candRet[k] >= retThresh && candWinRate[k] >= winThresh) ? 1 : 0;
+  }
+
+  let bestSegStart = -1;
+  let bestSegEnd = -1;
+  let bestSegLen = 0;
+  let bestSegAvgRet = -Infinity;
+  let inSeg = false;
+  let segStart = 0;
+  let segEnd = 0;
+  let segSumRet = 0;
+  for (let k = 0; k < numCands; k++) {
+    if (plateauOK[k] === 1) {
+      if (!inSeg) {
+        inSeg = true;
+        segStart = k;
+        segSumRet = candRet[k];
+      } else {
+        segSumRet += candRet[k];
+      }
+      segEnd = k;
+    }
+    if ((plateauOK[k] === 0 || k === numCands - 1) && inSeg) {
+      const segLen = segEnd - segStart + 1;
+      if (segLen >= condMinGroups) {
+        const avgRet = segSumRet / segLen;
+        if (segLen > bestSegLen || (segLen === bestSegLen && avgRet > bestSegAvgRet)) {
+          bestSegStart = segStart;
+          bestSegEnd = segEnd;
+          bestSegLen = segLen;
+          bestSegAvgRet = avgRet;
+        }
+      }
+      inSeg = false;
+    }
+  }
+
+  let plateauStatus = 0;
+  let plateauLowMA = 0;
+  let plateauHighMA = 0;
+  let plateauGroups = 0;
+  let plateauRepIdx = 0;
+  let plateauRepMA = 0;
+  let plateauMedRet = 0;
+  let plateauMedWin = 0;
+  let plateauKeepPct = 0;
+
+  if (bestSegLen >= condMinGroups && bestSegStart >= 0 && bestSegEnd < numCands) {
+    plateauStatus = 1;
+    plateauLowMA = candMA[bestSegStart];
+    plateauHighMA = candMA[bestSegEnd];
+    plateauGroups = bestSegLen;
+    plateauRepIdx = Math.floor((bestSegStart + bestSegEnd) / 2);
+    plateauRepMA = candMA[plateauRepIdx];
+
+    const segRets = [];
+    const segWins = [];
+    for (let idx = bestSegStart; idx <= bestSegEnd; idx++) {
+      segRets.push(candRet[idx]);
+      segWins.push(candWinRate[idx]);
+    }
+    segRets.sort((a, b) => a - b);
+    segWins.sort((a, b) => a - b);
+    const mid = Math.floor(bestSegLen / 2);
+    plateauMedRet = bestSegLen % 2 === 1 ? segRets[mid] : (segRets[mid - 1] + segRets[mid]) / 2;
+    plateauMedWin = bestSegLen % 2 === 1 ? segWins[mid] : (segWins[mid - 1] + segWins[mid]) / 2;
+    if (bestRet > 0) plateauKeepPct = (candRet[plateauRepIdx] / bestRet) * 100;
+    else if (bestRet < 0) plateauKeepPct = (1 - (bestRet - candRet[plateauRepIdx]) / Math.abs(bestRet)) * 100;
+    else plateauKeepPct = 100;
+  }
+
+  const chartIdx = (condChartMode === 2 && plateauStatus === 1) ? plateauRepIdx : bestIdx;
+  const chartModeOut = (condChartMode === 2 && plateauStatus === 1) ? 2 : 1;
+  const chartMA = candMA[chartIdx];
+
+  // 將單一最佳均線平滑映射回所有歷史 K 棒，並於統計區間內標記進出場點
+  let chartPos = 0;
+  let curChartMAVal = null;
+  for (let b = 0; b < m; b++) {
+    const bar = arr[baseOffset + b];
+    if (!bar || !bar.flagship) continue;
+    if (b < chartMA - 1) {
+      bar.flagship.bestMa = null;
+      continue;
+    }
+    const maNow = (pref[b + 1] - pref[b + 1 - chartMA]) / chartMA;
+    let longInSig = false;
+    let longOutSig = false;
+    let shortInSig = false;
+    let shortOutSig = false;
+    let crossUp = false;
+    let crossDn = false;
+
+    if (b >= chartMA) {
+      const maPrev = (pref[b] - pref[b - chartMA]) / chartMA;
+      const cNow = closes[b];
+      const cPrev = closes[b - 1];
+      crossUp = (cPrev <= maPrev) && (cNow > maNow);
+      crossDn = (cPrev >= maPrev) && (cNow < maNow);
+
+      if (b >= winStart && b <= winEnd) {
+        if (condTradeMode === 1) {
+          if (chartPos === 0 && crossUp) { chartPos = 1; longInSig = true; }
+          else if (chartPos === 1 && crossDn) { chartPos = 0; longOutSig = true; }
+        } else if (condTradeMode === -1) {
+          if (chartPos === 0 && crossDn) { chartPos = -1; shortInSig = true; }
+          else if (chartPos === -1 && crossUp) { chartPos = 0; shortOutSig = true; }
+        } else {
+          if (chartPos === 0) {
+            if (crossUp) { chartPos = 1; longInSig = true; }
+            else if (crossDn) { chartPos = -1; shortInSig = true; }
+          } else if (chartPos === 1 && crossDn) {
+            chartPos = -1; longOutSig = true; shortInSig = true;
+          } else if (chartPos === -1 && crossUp) {
+            chartPos = 1; shortOutSig = true; longInSig = true;
+          }
+        }
+      }
+    }
+
+    bar.flagship.bestMa = {
+      val: maNow,
+      period: chartMA,
+      above: closes[b] > maNow,
+      crossUp,
+      crossDn,
+      longIn: longInSig,
+      longOut: longOutSig,
+      shortIn: shortInSig,
+      shortOut: shortOutSig,
+      modeOut: chartModeOut,
+      plateauStatus,
+    };
+    if (b === m - 1) curChartMAVal = maNow;
+  }
+
+  state.bestAutoMAAnalysis = {
+    chartMA,
+    chartMAVal: curChartMAVal,
+    chartModeOut,
+    winRate: candWinRate[chartIdx],
+    wins: candWins[chartIdx],
+    losses: candLosses[chartIdx],
+    retPct: candRet[chartIdx],
+    openRetPct: candOpenRet[chartIdx],
+    trades: candTrades[chartIdx],
+    pos: candPos[chartIdx],
+    longInCount: candLongIn[chartIdx],
+    longOutCount: candLongOut[chartIdx],
+    shortInCount: candShortIn[chartIdx],
+    shortOutCount: candShortOut[chartIdx],
+    bestMA: candMA[bestIdx],
+    bestWinRate: candWinRate[bestIdx],
+    bestRetPct: candRet[bestIdx],
+    bestTrades: candTrades[bestIdx],
+    plateauStatus,
+    plateauLowMA,
+    plateauHighMA,
+    plateauGroups,
+    plateauRepMA,
+    plateauMedRet,
+    plateauMedWin,
+    plateauKeepPct,
+    actStartDate: arr[baseOffset + winStart]?.date || '',
+    actEndDate: arr[baseOffset + winEnd]?.date || '',
+    actBarCount: winEnd - winStart + 1,
+    numCands,
+  };
 }
 
 function parseMtfDateMs(dateStr) {
