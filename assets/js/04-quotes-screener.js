@@ -831,6 +831,148 @@ function setSmartScreenerBacktestDate(val) {
   runSmartScreener(true);
 }
 
+let _btCalViewYear = 2026;
+let _btCalViewMonth = 12; // 1..12
+
+function _getTodayTwParts() {
+  const d = new Date(Date.now() + 8 * 3600000);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const iso = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { y, m, day, iso };
+}
+
+function openBacktestCalendarModal() {
+  const today = _getTodayTwParts();
+  const cur = String(state.smartScreener?.backtestDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cur)) {
+    _btCalViewYear = parseInt(cur.slice(0, 4), 10) || today.y;
+    _btCalViewMonth = parseInt(cur.slice(5, 7), 10) || today.m;
+  } else {
+    _btCalViewYear = today.y;
+    _btCalViewMonth = today.m;
+  }
+  renderBacktestCalendarGrid();
+  document.getElementById('backtestCalendarModal')?.classList.remove('hidden');
+}
+
+function closeBacktestCalendarModal() {
+  document.getElementById('backtestCalendarModal')?.classList.add('hidden');
+}
+
+function shiftBacktestCalMonth(delta) {
+  const today = _getTodayTwParts();
+  let total = _btCalViewYear * 12 + (_btCalViewMonth - 1) + Number(delta || 0);
+  const minTotal = 2020 * 12;
+  const maxTotal = today.y * 12 + (today.m - 1);
+  total = Math.max(minTotal, Math.min(maxTotal, total));
+  _btCalViewYear = Math.floor(total / 12);
+  _btCalViewMonth = (total % 12) + 1;
+  renderBacktestCalendarGrid();
+}
+
+function setBacktestCalYearMonth(yearVal, monthVal) {
+  const today = _getTodayTwParts();
+  if (yearVal != null) _btCalViewYear = Math.max(2020, Math.min(today.y, parseInt(yearVal, 10) || today.y));
+  if (monthVal != null) _btCalViewMonth = Math.max(1, Math.min(12, parseInt(monthVal, 10) || 1));
+  if (_btCalViewYear === today.y && _btCalViewMonth > today.m) {
+    _btCalViewMonth = today.m;
+  }
+  renderBacktestCalendarGrid();
+}
+
+function pickBacktestCalendarDay(isoDate) {
+  closeBacktestCalendarModal();
+  setSmartScreenerBacktestDate(isoDate);
+}
+
+function pickBacktestOffsetTradingDays(nDays) {
+  const today = _getTodayTwParts();
+  const d = new Date(Date.UTC(today.y, today.m - 1, today.day));
+  let left = Math.max(1, Number(nDays) || 1);
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() - 1);
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) left -= 1;
+  }
+  const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  closeBacktestCalendarModal();
+  setSmartScreenerBacktestDate(iso);
+}
+
+function renderBacktestCalendarGrid() {
+  const ySel = document.getElementById('btCalYearSelect');
+  const mSel = document.getElementById('btCalMonthSelect');
+  const grid = document.getElementById('btCalDaysGrid');
+  if (!grid) return;
+
+  const today = _getTodayTwParts();
+  if (ySel) {
+    const yrs = [];
+    for (let y = today.y; y >= 2020; y--) {
+      yrs.push(`<option value="${y}" ${y === _btCalViewYear ? 'selected' : ''}>${y} 年</option>`);
+    }
+    ySel.innerHTML = yrs.join('');
+  }
+  if (mSel) {
+    const maxM = (_btCalViewYear === today.y) ? today.m : 12;
+    const ms = [];
+    for (let m = 1; m <= 12; m++) {
+      const dis = m > maxM ? 'disabled' : '';
+      ms.push(`<option value="${m}" ${m === _btCalViewMonth ? 'selected' : ''} ${dis}>${m} 月</option>`);
+    }
+    mSel.innerHTML = ms.join('');
+  }
+
+  const testedSet = new Set(
+    (state.screenerBacktestHistory || [])
+      .map(r => String(r.backtestDate || '').replace(/\//g, '-').slice(0, 10))
+      .filter(Boolean)
+  );
+  const selectedIso = String(state.smartScreener?.backtestDate || '').trim();
+  const firstDow = new Date(Date.UTC(_btCalViewYear, _btCalViewMonth - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(_btCalViewYear, _btCalViewMonth, 0)).getUTCDate();
+
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) {
+    cells.push('<div class="h-9"></div>');
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${_btCalViewYear}-${String(_btCalViewMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const dow = (firstDow + day - 1) % 7;
+    const isWeekend = dow === 0 || dow === 6;
+    const isFuture = iso > today.iso;
+    const isToday = iso === today.iso;
+    const isSelected = iso === selectedIso;
+    const isTested = testedSet.has(iso);
+    const dotHtml = isTested ? '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>' : '<span class="w-1.5 h-1.5"></span>';
+
+    if (isFuture) {
+      cells.push(`
+        <button type="button" disabled title="未來日期不可選" class="h-9 rounded-lg flex flex-col items-center justify-center text-slate-600/45 cursor-not-allowed">
+          <span>${day}</span>${dotHtml}
+        </button>`);
+    } else if (isWeekend) {
+      cells.push(`
+        <button type="button" disabled title="週末休市" class="h-9 rounded-lg flex flex-col items-center justify-center text-slate-600 bg-slate-900/35 cursor-not-allowed">
+          <span>${day}</span>${dotHtml}
+        </button>`);
+    } else {
+      const cls = isSelected
+        ? 'bg-violet-500 text-white font-bold shadow-md shadow-violet-500/30 border border-violet-300'
+        : (isToday
+          ? 'bg-amber-500/15 text-amber-200 font-bold border border-amber-400/70 hover:bg-violet-500/35 hover:text-white'
+          : 'bg-slate-900/70 text-slate-200 border border-terminal-border/50 hover:bg-violet-500/30 hover:border-violet-400/70 hover:text-white');
+      cells.push(`
+        <button type="button" data-bt-cal-date="${iso}" onclick="pickBacktestCalendarDay('${iso}')" title="點選以 ${iso.replace(/-/g, '/')} 進行回測驗證" class="h-9 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${cls}">
+          <span class="leading-none">${day}</span>${dotHtml}
+        </button>`);
+    }
+  }
+  grid.innerHTML = cells.join('');
+}
+
 function _saveLocalBacktestHistory(records) {
   const capped = (Array.isArray(records) ? records : []).slice(0, MAX_SCREENER_BACKTEST_HISTORY);
   state.screenerBacktestHistory = capped;
@@ -1089,16 +1231,13 @@ function syncScreenerControlsUI() {
   const exEtf2 = document.getElementById('investReportExcludeEtfChk');
   if (exEtf2) exEtf2.checked = Boolean(sc.excludeEtf);
 
-  const btDateInp = document.getElementById('screenerBacktestDate');
+  const btDateTxt = document.getElementById('screenerBacktestDateText');
   const btClearBtn = document.getElementById('clearScreenerDateBtn');
   const btDateBox = document.getElementById('screenerDateBox');
   const btBanner = document.getElementById('screenerBacktestBanner');
   const hasBtDate = Boolean(sc.backtestDate);
-  if (btDateInp) {
-    btDateInp.value = sc.backtestDate || '';
-    try {
-      btDateInp.max = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    } catch (_e) {}
+  if (btDateTxt) {
+    btDateTxt.textContent = hasBtDate ? String(sc.backtestDate).replace(/-/g, '/') : '回測日:即時';
   }
   if (btClearBtn) btClearBtn.classList.toggle('hidden', !hasBtDate);
   if (btDateBox) {

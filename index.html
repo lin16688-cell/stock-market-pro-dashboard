@@ -647,10 +647,12 @@
                 <input type="checkbox" id="screenerExcludeEtfChk" onchange="setSmartScreenerExcludeEtf(this.checked)" class="accent-amber-400 rounded cursor-pointer">
                 <span>排除ETF</span>
               </label>
-              <div id="screenerDateBox" class="inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0" title="選擇歷史日期進行回測驗證多空及勝率（留空＝即時選股）">
-                <span class="px-1 py-0.5 text-[9.5px] text-violet-300 border-r border-terminal-border/70 select-none whitespace-nowrap">回測日</span>
-                <input type="date" id="screenerBacktestDate" onchange="setSmartScreenerBacktestDate(this.value)" class="bg-transparent px-1 py-0.5 text-[10px] font-mono text-violet-200 focus:outline-none cursor-pointer w-[98px]" style="color-scheme: dark;" />
-                <button type="button" id="clearScreenerDateBtn" onclick="setSmartScreenerBacktestDate('')" title="清除回測日期並回到即時選股" class="hidden px-1 py-0.5 text-[9.5px] text-amber-300 hover:bg-slate-800 border-l border-terminal-border/70 cursor-pointer whitespace-nowrap">即時</button>
+              <div id="screenerDateBox" class="inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0" title="點擊彈出年月曆視窗選擇回測日期（免手動填寫）">
+                <button type="button" id="screenerBacktestDateBtn" onclick="openBacktestCalendarModal()" class="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-violet-200 hover:bg-violet-500/20 transition-colors cursor-pointer whitespace-nowrap">
+                  <span>📅</span>
+                  <span id="screenerBacktestDateText">回測日:即時</span>
+                </button>
+                <button type="button" id="clearScreenerDateBtn" onclick="setSmartScreenerBacktestDate('')" title="清除回測日期並回到即時選股" class="hidden px-1.5 py-0.5 text-[9.5px] text-amber-300 hover:bg-slate-800 border-l border-terminal-border/70 cursor-pointer whitespace-nowrap">即時</button>
               </div>
               <button type="button" id="openBacktestHistoryBtn" onclick="openBacktestHistoryModal()" title="檢視與管理歷史回測紀錄（預設保留 100 則，超過自動覆蓋最舊資料）" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-violet-500/45 hover:border-violet-400 text-violet-300 font-semibold cursor-pointer whitespace-nowrap">紀錄(0/100)</button>
               <button type="button" id="openScreenerCondBtn" onclick="openScreenerCondModal()" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold cursor-pointer whitespace-nowrap">條件(0)</button>
@@ -955,16 +957,78 @@
     </div>
   </div>
 
-  <script src="./assets/js/01-state.js?v=20261207i"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261207i"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261207i"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261207i"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261207i"></script>
-  <script src="./assets/js/06-indicators.js?v=20261207i"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261207i"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261207i"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261207i"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261207i"></script>
+  <!-- 智慧選股回測日期彈出式年月曆選擇視窗（免手動填寫） -->
+  <div id="backtestCalendarModal" class="hidden fixed inset-0 z-[108] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3" onclick="if(event.target===this) closeBacktestCalendarModal()">
+    <div class="w-full max-w-[360px] bg-[#111520] border border-violet-500/50 rounded-xl shadow-2xl overflow-hidden select-none">
+      <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-terminal-border bg-[#161b28]">
+        <div class="flex items-center gap-1.5">
+          <span class="text-sm">📅</span>
+          <h3 class="font-bold text-xs sm:text-sm text-white">選擇回測日期（年月曆）</h3>
+        </div>
+        <button type="button" onclick="closeBacktestCalendarModal()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer">✕</button>
+      </div>
+      <!-- 年 / 月 切換列 -->
+      <div class="px-3 pt-2.5 pb-2 bg-[#0d111a] border-b border-terminal-border/70 space-y-2">
+        <div class="flex items-center justify-between gap-1">
+          <div class="inline-flex items-center gap-0.5">
+            <button type="button" onclick="shiftBacktestCalMonth(-12)" title="上一年" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer">«</button>
+            <button type="button" onclick="shiftBacktestCalMonth(-1)" title="上個月" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer">‹</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="btCalYearSelect" onchange="setBacktestCalYearMonth(this.value, null)" class="bg-terminal-panel border border-violet-500/45 rounded px-2 py-1 text-xs font-mono font-bold text-violet-200 focus:outline-none cursor-pointer"></select>
+            <select id="btCalMonthSelect" onchange="setBacktestCalYearMonth(null, this.value)" class="bg-terminal-panel border border-violet-500/45 rounded px-2 py-1 text-xs font-mono font-bold text-violet-200 focus:outline-none cursor-pointer"></select>
+          </div>
+          <div class="inline-flex items-center gap-0.5">
+            <button type="button" onclick="shiftBacktestCalMonth(1)" title="下個月" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer">›</button>
+            <button type="button" onclick="shiftBacktestCalMonth(12)" title="下一年" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono cursor-pointer">»</button>
+          </div>
+        </div>
+        <!-- 快捷回測日按鈕 -->
+        <div class="flex flex-wrap items-center gap-1 text-[10px]">
+          <span class="text-slate-400">快捷：</span>
+          <button type="button" onclick="pickBacktestOffsetTradingDays(1)" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-violet-500/30 border border-terminal-border text-slate-200 cursor-pointer">前1日</button>
+          <button type="button" onclick="pickBacktestOffsetTradingDays(3)" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-violet-500/30 border border-terminal-border text-slate-200 cursor-pointer">前3日</button>
+          <button type="button" onclick="pickBacktestOffsetTradingDays(5)" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-violet-500/30 border border-terminal-border text-slate-200 cursor-pointer">前5日</button>
+          <button type="button" onclick="pickBacktestOffsetTradingDays(10)" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-violet-500/30 border border-terminal-border text-slate-200 cursor-pointer">前10日</button>
+          <button type="button" onclick="pickBacktestOffsetTradingDays(20)" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-violet-500/30 border border-terminal-border text-slate-200 cursor-pointer">前20日</button>
+        </div>
+      </div>
+      <!-- 星期標題 + 日期格 -->
+      <div class="p-3 bg-[#111520]">
+        <div class="grid grid-cols-7 gap-1 text-center text-[10.5px] font-semibold mb-1.5">
+          <span class="text-slate-500">日</span>
+          <span class="text-slate-300">一</span>
+          <span class="text-slate-300">二</span>
+          <span class="text-slate-300">三</span>
+          <span class="text-slate-300">四</span>
+          <span class="text-slate-300">五</span>
+          <span class="text-slate-500">六</span>
+        </div>
+        <div id="btCalDaysGrid" class="grid grid-cols-7 gap-1 text-center font-mono text-xs tabular-nums"></div>
+      </div>
+      <!-- 底部說明與回到即時 -->
+      <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-between gap-2 text-[10.5px]">
+        <span class="text-slate-400 flex items-center gap-1.5">
+          <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>曾回測日期
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="setSmartScreenerBacktestDate(''); closeBacktestCalendarModal();" class="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 font-semibold cursor-pointer">回到即時選股</button>
+          <button type="button" onclick="closeBacktestCalendarModal()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./assets/js/01-state.js?v=20261207j"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261207j"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261207j"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261207j"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261207j"></script>
+  <script src="./assets/js/06-indicators.js?v=20261207j"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261207j"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261207j"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261207j"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261207j"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>
