@@ -619,7 +619,7 @@
               <button type="button" id="scModeRealtime" onclick="setSmartScreenerMode('realtime_ai')" title="依所選 K 線週期自動即時輪詢智慧選股訊號" class="px-1.5 py-0.5 font-semibold border-r border-terminal-border transition-colors cursor-pointer whitespace-nowrap">即時智慧選股</button>
               <button type="button" id="scModeReport" onclick="setSmartScreenerMode('invest_report')" title="隨主圖 K 線週期深度分析大盤狀態，並 AI 篩選多方 30 檔與空方 30 檔" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap">投資報告</button>
             </div>
-            <div id="screenerStdControls" class="flex flex-wrap items-center gap-1 shrink-0">
+            <div id="screenerStdControls" class="flex flex-wrap items-center gap-1 w-full min-w-0">
               <select id="screenerTfSelect" onchange="setSmartScreenerTimeframe(this.value)" title="選擇智慧選股計算之 K 線週期（可獨立切換分K/日K或跟隨主圖）" class="bg-terminal-bg border border-amber-500/45 rounded px-1 py-0.5 text-[10px] font-mono text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer">
                 <option value="1D">日K</option>
                 <option value="60m">60分K</option>
@@ -635,7 +635,7 @@
                 <option value="sell">即時賣出</option>
                 <option value="both">多空全選</option>
               </select>
-              <select id="screenerPoolSelect" onchange="setSmartScreenerPool(this.value)" title="選擇要掃描的標的範圍（預設全市場上市/上櫃/ETF）" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 focus:outline-none focus:border-terminal-accent cursor-pointer">
+              <select id="screenerPoolSelect" onchange="setSmartScreenerPool(this.value)" title="選擇要掃描的標的範圍（預設全市場上市/上櫃/ETF）" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 focus:outline-none focus:border-terminal-accent cursor-pointer max-w-[142px]">
                 <option value="all_tw">全市場(上市/上櫃/ETF)</option>
                 <option value="xq_current">目前XQ組合</option>
                 <option value="hot_tw">台股熱門60</option>
@@ -647,10 +647,16 @@
                 <input type="checkbox" id="screenerExcludeEtfChk" onchange="setSmartScreenerExcludeEtf(this.checked)" class="accent-amber-400 rounded cursor-pointer">
                 <span>排除ETF</span>
               </label>
-              <button type="button" id="openScreenerCondBtn" onclick="openScreenerCondModal()" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold cursor-pointer">條件(0)</button>
-              <button type="button" id="runScreenerBtn" onclick="runSmartScreener(true)" class="px-2 py-0.5 rounded bg-terminal-accent hover:opacity-90 text-white font-semibold cursor-pointer active:scale-[0.97]">掃描</button>
+              <div id="screenerDateBox" class="inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0" title="選擇歷史日期進行回測驗證多空及勝率（留空＝即時選股）">
+                <span class="px-1 py-0.5 text-[9.5px] text-violet-300 border-r border-terminal-border/70 select-none whitespace-nowrap">回測日</span>
+                <input type="date" id="screenerBacktestDate" onchange="setSmartScreenerBacktestDate(this.value)" class="bg-transparent px-1 py-0.5 text-[10px] font-mono text-violet-200 focus:outline-none cursor-pointer w-[98px]" style="color-scheme: dark;" />
+                <button type="button" id="clearScreenerDateBtn" onclick="setSmartScreenerBacktestDate('')" title="清除回測日期並回到即時選股" class="hidden px-1 py-0.5 text-[9.5px] text-amber-300 hover:bg-slate-800 border-l border-terminal-border/70 cursor-pointer whitespace-nowrap">即時</button>
+              </div>
+              <button type="button" id="openBacktestHistoryBtn" onclick="openBacktestHistoryModal()" title="檢視與管理歷史回測紀錄（預設保留 100 則，超過自動覆蓋最舊資料）" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-violet-500/45 hover:border-violet-400 text-violet-300 font-semibold cursor-pointer whitespace-nowrap">紀錄(0/100)</button>
+              <button type="button" id="openScreenerCondBtn" onclick="openScreenerCondModal()" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold cursor-pointer whitespace-nowrap">條件(0)</button>
+              <button type="button" id="runScreenerBtn" onclick="runSmartScreener(true)" class="px-2 py-0.5 rounded bg-terminal-accent hover:opacity-90 text-white font-semibold cursor-pointer active:scale-[0.97] whitespace-nowrap">掃描</button>
             </div>
-            <div id="investReportToolbar" class="hidden flex flex-wrap items-center gap-1 shrink-0">
+            <div id="investReportToolbar" class="hidden flex flex-wrap items-center gap-1 w-full min-w-0">
               <span id="investReportTfBadge" class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-mono font-semibold">隨主圖:日K</span>
               <label title="勾選後排除所有 ETF / ETN，僅以全市場上市與上櫃個股產出多空精選" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border hover:border-amber-400/60 text-[10px] text-slate-200 cursor-pointer select-none whitespace-nowrap">
                 <input type="checkbox" id="investReportExcludeEtfChk" onchange="setSmartScreenerExcludeEtf(this.checked)" class="accent-amber-400 rounded cursor-pointer">
@@ -663,6 +669,7 @@
             </div>
           </div>
           <div id="screenerStatusBar" class="text-[10px] text-terminal-muted mb-1 flex flex-wrap items-center gap-1 shrink-0 leading-tight"></div>
+          <div id="screenerBacktestBanner" class="hidden mb-1 shrink-0 rounded-lg border border-violet-500/45 bg-violet-950/35 px-2 py-1.5 text-[10.5px]"></div>
           <div id="smartScreenerList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-terminal-border rounded-lg px-1.5 py-1 text-xs"></div>
           <div id="investReportContainer" class="hidden flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 text-xs"></div>
         </div>
@@ -926,16 +933,38 @@
     </div>
   </div>
 
-  <script src="./assets/js/01-state.js?v=20261207h"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261207h"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261207h"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261207h"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261207h"></script>
-  <script src="./assets/js/06-indicators.js?v=20261207h"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261207h"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261207h"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261207h"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261207h"></script>
+  <!-- 智慧選股歷史回測紀錄彈窗（預設保留 100 則，超過自動覆蓋最舊資料） -->
+  <div id="backtestHistoryModal" class="hidden fixed inset-0 z-[105] bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeBacktestHistoryModal()">
+    <div class="w-full max-w-4xl max-h-[88vh] bg-[#111520] border border-violet-500/45 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-2.5 border-b border-terminal-border bg-[#161b28]">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-violet-400 shrink-0"></span>
+          <h3 class="font-bold text-sm text-white truncate">智慧選股 · 日期回測驗證紀錄（保留上限 100 則）</h3>
+        </div>
+        <button type="button" onclick="closeBacktestHistoryModal()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer">✕ 關閉</button>
+      </div>
+      <div id="backtestHistoryMetaBar" class="px-4 py-2 border-b border-terminal-border/80 bg-[#0d111a] flex flex-wrap items-center justify-between gap-2 text-[11px]"></div>
+      <div id="backtestHistoryList" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 text-xs"></div>
+      <div class="px-4 py-2 border-t border-terminal-border bg-[#161b28] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span>系統預設保留最近 100 則回測日期資料，超過 100 則將自動覆蓋最舊紀錄。</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="clearAllBacktestHistory()" class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 cursor-pointer">清空全部紀錄</button>
+          <button type="button" onclick="closeBacktestHistoryModal()" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./assets/js/01-state.js?v=20261207i"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261207i"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261207i"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261207i"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261207i"></script>
+  <script src="./assets/js/06-indicators.js?v=20261207i"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261207i"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261207i"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261207i"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261207i"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>

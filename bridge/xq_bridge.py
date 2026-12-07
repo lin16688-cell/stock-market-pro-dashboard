@@ -1537,6 +1537,30 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except Exception as err:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(err), "items": []}, status=500)
             return
+        if parsed.path == "/api/screener_backtest_history":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 256 * 1024)).decode("utf-8", "replace")
+                payload = json.loads(raw) if raw.strip() else {}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from smart_screener import MAX_BACKTEST_HISTORY, delete_backtest_record, load_backtest_history
+
+                action = str(payload.get("action") or "").strip().lower()
+                if action == "clear":
+                    records = delete_backtest_record(ON_DEMAND_CACHE_DIR, clear_all=True)
+                elif action == "delete":
+                    records = delete_backtest_record(ON_DEMAND_CACHE_DIR, record_id=str(payload.get("id") or ""))
+                else:
+                    records = load_backtest_history(ON_DEMAND_CACHE_DIR)
+                self._send_json({
+                    "ok": True,
+                    "maxRecords": MAX_BACKTEST_HISTORY,
+                    "count": len(records),
+                    "records": records,
+                })
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "records": []}, status=500)
+            return
         if parsed.path == "/api/user_settings":
             try:
                 length = int(self.headers.get("Content-Length") or "0")
@@ -1654,6 +1678,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
             snap = self.store.snapshot()
             snap["status"]["marketSnapshot"] = get_snapshot_stats()
             self._send_json(snap)
+            return
+
+        if parsed.path == "/api/screener_backtest_history":
+            try:
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from smart_screener import MAX_BACKTEST_HISTORY, load_backtest_history
+
+                records = load_backtest_history(ON_DEMAND_CACHE_DIR)
+                self._send_json({
+                    "ok": True,
+                    "maxRecords": MAX_BACKTEST_HISTORY,
+                    "count": len(records),
+                    "records": records,
+                })
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "records": []}, status=500)
             return
 
         if parsed.path == "/api/user_settings":

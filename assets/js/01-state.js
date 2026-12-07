@@ -575,6 +575,7 @@ const state = {
       realtimeDir: 'buy',
       pool: 'all_tw',
       excludeEtf: false,
+      backtestDate: '',
       conditions: [],
       matchLogic: 'AND',
       aiOnlyActiveModules: true,
@@ -589,6 +590,7 @@ const state = {
           ...def,
           ...s,
           excludeEtf: Boolean(s.excludeEtf),
+          backtestDate: '',
           conditions: Array.isArray(s.conditions) ? s.conditions : [],
         };
         if (!s._allTwDefaultV1 && (!s.pool || s.pool === 'xq_current' || s.pool === 'hot_tw')) {
@@ -601,6 +603,12 @@ const state = {
     return def;
   })(),
   screenerLastResult: null,
+  screenerBacktestHistory: (() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem('screener_backtest_history_v1') || '[]');
+      return Array.isArray(arr) ? arr.slice(0, 100) : [];
+    } catch (_e) { return []; }
+  })(),
   screenerScanning: false,
   specialQuoteTab: 'byVol',
   specialQuotesData: null,

@@ -2541,6 +2541,202 @@ _INVEST_REPORT_LOCK = threading.Lock()
 _INVEST_REPORT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _INVEST_REPORT_TTL_SEC = 12.0
 
+MAX_BACKTEST_HISTORY = 100
+_BACKTEST_HIST_LOCK = threading.Lock()
+_BACKTEST_HIST_FILENAME = "screener_backtest_history.json"
+
+
+def _normalize_backtest_date(raw: Any) -> str:
+    """Normalize 'YYYY-MM-DD' or 'YYYY/MM/DD' into canonical 'YYYY/MM/DD', else ''."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    s = s.replace("-", "/")[:10]
+    try:
+        dt.datetime.strptime(s, "%Y/%m/%d")
+        return s
+    except Exception:
+        return ""
+
+
+def _date_gap_days(d1_str: str, d2_str: str) -> int:
+    try:
+        d1 = dt.datetime.strptime(d1_str[:10], "%Y/%m/%d").date()
+        d2 = dt.datetime.strptime(d2_str[:10], "%Y/%m/%d").date()
+        return abs((d2 - d1).days)
+    except Exception:
+        return 9999
+
+
+def load_backtest_history(cache_dir: Path) -> list[dict[str, Any]]:
+    fp = cache_dir / _BACKTEST_HIST_FILENAME
+    with _BACKTEST_HIST_LOCK:
+        if not fp.exists():
+            return []
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("records"), list):
+                return list(data["records"])[:MAX_BACKTEST_HISTORY]
+            if isinstance(data, list):
+                return list(data)[:MAX_BACKTEST_HISTORY]
+        except Exception:  # noqa: BLE001
+            return []
+    return []
+
+
+def _write_backtest_history_locked(cache_dir: Path, records: list[dict[str, Any]]) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fp = cache_dir / _BACKTEST_HIST_FILENAME
+    tmp = cache_dir / f"{_BACKTEST_HIST_FILENAME}.tmp"
+    payload = {
+        "maxRecords": MAX_BACKTEST_HISTORY,
+        "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d %H:%M:%S"),
+        "records": records[:MAX_BACKTEST_HISTORY],
+    }
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(fp)
+
+
+def save_backtest_record(
+    cache_dir: Path,
+    record: dict[str, Any],
+    max_records: int = MAX_BACKTEST_HISTORY,
+) -> dict[str, Any]:
+    """Append newest backtest record; automatically evict oldest when exceeding max_records (100)."""
+    cap = max(1, int(max_records or MAX_BACKTEST_HISTORY))
+    fp = cache_dir / _BACKTEST_HIST_FILENAME
+    with _BACKTEST_HIST_LOCK:
+        existing: list[dict[str, Any]] = []
+        if fp.exists():
+            try:
+                data = json.loads(fp.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("records"), list):
+                    existing = list(data["records"])
+                elif isinstance(data, list):
+                    existing = list(data)
+            except Exception:  # noqa: BLE001
+                existing = []
+        # 新紀錄置於最前，超過 100 則時自動覆蓋（淘汰）最舊的紀錄
+        updated = [record] + [r for r in existing if r.get("id") != record.get("id")]
+        evicted = max(0, len(updated) - cap)
+        updated = updated[:cap]
+        _write_backtest_history_locked(cache_dir, updated)
+        return {
+            "savedId": record.get("id"),
+            "totalCount": len(updated),
+            "maxRecords": cap,
+            "evictedOldest": evicted,
+        }
+
+
+def delete_backtest_record(
+    cache_dir: Path,
+    record_id: str | None = None,
+    clear_all: bool = False,
+) -> list[dict[str, Any]]:
+    fp = cache_dir / _BACKTEST_HIST_FILENAME
+    with _BACKTEST_HIST_LOCK:
+        if clear_all:
+            _write_backtest_history_locked(cache_dir, [])
+            return []
+        existing: list[dict[str, Any]] = []
+        if fp.exists():
+            try:
+                data = json.loads(fp.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("records"), list):
+                    existing = list(data["records"])
+            except Exception:  # noqa: BLE001
+                existing = []
+        updated = [r for r in existing if str(r.get("id") or "") != str(record_id or "")]
+        _write_backtest_history_locked(cache_dir, updated)
+        return updated
+
+
+def _compute_backtest_summary(
+    matched_items: list[dict[str, Any]],
+    backtest_date: str,
+    effective_tf: str,
+) -> dict[str, Any]:
+    horizon_unit = "日" if effective_tf == "1D" else ("週" if effective_tf == "1W" else ("月" if effective_tf == "1M" else "K"))
+    long_items = [x for x in matched_items if (x.get("backtest") or {}).get("direction") == "long"]
+    short_items = [x for x in matched_items if (x.get("backtest") or {}).get("direction") == "short"]
+
+    def _agg(rows: list[dict[str, Any]], key: str) -> tuple[int, int, float | None, float | None]:
+        vals = [
+            float(x["backtest"][key])
+            for x in rows
+            if isinstance(x.get("backtest"), dict) and x["backtest"].get(key) is not None
+        ]
+        cnt = len(vals)
+        if cnt == 0:
+            return 0, 0, None, None
+        wins = sum(1 for v in vals if v > 0)
+        return cnt, wins, round(wins / cnt * 100.0, 1), round(sum(vals) / cnt, 2)
+
+    ev_cnt, lat_wins, lat_wr, lat_avg = _agg(matched_items, "dirRetLatest")
+    _, _, _, raw_avg = _agg(matched_items, "rawRetLatest")
+    d1_cnt, _, d1_wr, d1_avg = _agg(matched_items, "dirRet1")
+    d3_cnt, _, d3_wr, d3_avg = _agg(matched_items, "dirRet3")
+    d5_cnt, _, d5_wr, d5_avg = _agg(matched_items, "dirRet5")
+    l_ev, _, l_wr, l_avg = _agg(long_items, "dirRetLatest")
+    s_ev, _, s_wr, s_avg = _agg(short_items, "dirRetLatest")
+
+    eval_rows = [
+        x for x in matched_items
+        if isinstance(x.get("backtest"), dict) and x["backtest"].get("dirRetLatest") is not None
+    ]
+    best_pick = None
+    worst_pick = None
+    latest_ref_date = ""
+    if eval_rows:
+        best_r = max(eval_rows, key=lambda x: float(x["backtest"]["dirRetLatest"]))
+        worst_r = min(eval_rows, key=lambda x: float(x["backtest"]["dirRetLatest"]))
+        best_pick = {
+            "code": best_r["code"],
+            "name": best_r["name"],
+            "direction": best_r["backtest"]["direction"],
+            "dirRetPct": best_r["backtest"]["dirRetLatest"],
+        }
+        worst_pick = {
+            "code": worst_r["code"],
+            "name": worst_r["name"],
+            "direction": worst_r["backtest"]["direction"],
+            "dirRetPct": worst_r["backtest"]["dirRetLatest"],
+        }
+        latest_ref_date = max(str(x["backtest"].get("latestDate") or "") for x in eval_rows)
+
+    return {
+        "backtestDate": backtest_date,
+        "latestRefDate": latest_ref_date,
+        "horizonUnit": horizon_unit,
+        "totalMatched": len(matched_items),
+        "evaluatedCount": ev_cnt,
+        "longCount": len(long_items),
+        "shortCount": len(short_items),
+        "latestWinCount": lat_wins,
+        "latestLossCount": max(0, ev_cnt - lat_wins),
+        "latestWinRate": lat_wr,
+        "avgDirRetLatest": lat_avg,
+        "avgRawRetLatest": raw_avg,
+        "d1Count": d1_cnt,
+        "d1WinRate": d1_wr,
+        "d1AvgRet": d1_avg,
+        "d3Count": d3_cnt,
+        "d3WinRate": d3_wr,
+        "d3AvgRet": d3_avg,
+        "d5Count": d5_cnt,
+        "d5WinRate": d5_wr,
+        "d5AvgRet": d5_avg,
+        "longEvalCount": l_ev,
+        "longWinRate": l_wr,
+        "longAvgRet": l_avg,
+        "shortEvalCount": s_ev,
+        "shortWinRate": s_wr,
+        "shortAvgRet": s_avg,
+        "bestPick": best_pick,
+        "worstPick": worst_pick,
+    }
+
 
 def _classify_candle_pattern(o: float, h: float, l: float, c: float, prev_c: float) -> tuple[str, str]:
     rng = max(h - l, 1e-6)
@@ -3357,6 +3553,8 @@ def run_smart_screener(
     realtime_dir = str(req_body.get("realtimeDir") or "buy")
     pool = str(req_body.get("pool") or "all_tw")
     exclude_etf = bool(req_body.get("excludeEtf", False))
+    backtest_date = _normalize_backtest_date(req_body.get("backtestDate"))
+    save_history = bool(req_body.get("saveHistory", True))
     req_tf = str(req_body.get("timeframe") or "1D").strip()
     main_tf = str(req_body.get("mainTimeframe") or "1D").strip()
     effective_tf = main_tf if req_tf == "follow" else req_tf
@@ -3431,17 +3629,34 @@ def run_smart_screener(
 
     need_bestma = ("bestma" in active_mods) or any(c.startswith("bestma_") for c in conditions)
     matched_items: list[dict[str, Any]] = []
+    max_gap_days = 35 if effective_tf in ("1W", "1M") else 7
+    scanned_valid = 0
+
     for sym in targets:
         code = sym["code"]
-        bars = bars_by_code.get(code)
-        if not bars:
+        raw_bars = bars_by_code.get(code)
+        if not raw_bars:
             continue
 
-        short_bars = bars[-280:] if len(bars) > 280 else bars
+        if backtest_date:
+            hist_bars = [b for b in raw_bars if str(b.get("date", ""))[:10] <= backtest_date]
+            future_bars = [b for b in raw_bars if str(b.get("date", ""))[:10] > backtest_date]
+            if len(hist_bars) < 3:
+                continue
+            if _date_gap_days(str(hist_bars[-1].get("date", ""))[:10], backtest_date) > max_gap_days:
+                continue
+            eval_bars = hist_bars
+        else:
+            eval_bars = raw_bars
+            future_bars = []
+
+        scanned_valid += 1
+        short_bars = eval_bars[-280:] if len(eval_bars) > 280 else eval_bars
         flags: dict[str, bool] = {}
         flags.update(compute_flagship_flags(short_bars, flagship_cfg))
+        bma_meta: dict[str, Any] = {}
         if need_bestma:
-            bma_flags, _bma_meta = compute_best_auto_ma_flags(bars, flagship_cfg)
+            bma_flags, bma_meta = compute_best_auto_ma_flags(eval_bars[-750:] if len(eval_bars) > 750 else eval_bars, flagship_cfg)
             flags.update(bma_flags)
         flags.update(compute_ma_flags(short_bars, ma_configs))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
@@ -3452,8 +3667,8 @@ def run_smart_screener(
         else:
             cond_ok = True
 
-        last = bars[-1]
-        lq = effective_quotes.get(code) or {}
+        last = eval_bars[-1]
+        lq = {} if backtest_date else (effective_quotes.get(code) or {})
         price = float(last["close"])
         open_p = float(last["open"])
         prev_c = 0.0
@@ -3462,12 +3677,12 @@ def run_smart_screener(
                 prev_c = float(lq["prevClose"])
             else:
                 last_day = str(last["date"])[:10]
-                for b_prev in reversed(bars[:-1]):
+                for b_prev in reversed(eval_bars[:-1]):
                     if str(b_prev["date"])[:10] != last_day:
                         prev_c = float(b_prev["close"])
                         break
         if prev_c <= 0:
-            prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
+            prev_c = float(last.get("prevClose") or (eval_bars[-2]["close"] if len(eval_bars) >= 2 else price))
         chg = price - prev_c
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
@@ -3505,7 +3720,70 @@ def run_smart_screener(
             if conditions and not cond_ok:
                 continue
 
-        matched_items.append({
+        bt_info: dict[str, Any] | None = None
+        if backtest_date:
+            if mode == "ai_buy" or (mode == "realtime_ai" and realtime_dir == "buy"):
+                bt_dir = "long"
+            elif mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
+                bt_dir = "short"
+            else:
+                bt_dir = "long" if ai["aiScore"] >= 0 else "short"
+            sign = 1.0 if bt_dir == "long" else -1.0
+
+            def _dir_ret(px_val: float) -> float:
+                if price <= 0:
+                    return 0.0
+                return round(((px_val - price) / price * 100.0) * sign, 2)
+
+            if future_bars:
+                lat_bar = future_bars[-1]
+                lat_px = float(lat_bar["close"])
+                raw_lat = round(((lat_px - price) / price * 100.0), 2) if price > 0 else 0.0
+                dir_lat = _dir_ret(lat_px)
+                dir_1 = _dir_ret(float(future_bars[0]["close"])) if len(future_bars) >= 1 else None
+                dir_3 = _dir_ret(float(future_bars[2]["close"])) if len(future_bars) >= 3 else None
+                dir_5 = _dir_ret(float(future_bars[4]["close"])) if len(future_bars) >= 5 else None
+                if bt_dir == "long":
+                    max_fav = round((max(float(b["high"]) for b in future_bars) - price) / price * 100.0, 2) if price > 0 else 0.0
+                    max_adv = round((min(float(b["low"]) for b in future_bars) - price) / price * 100.0, 2) if price > 0 else 0.0
+                else:
+                    max_fav = round((price - min(float(b["low"]) for b in future_bars)) / price * 100.0, 2) if price > 0 else 0.0
+                    max_adv = round((price - max(float(b["high"]) for b in future_bars)) / price * 100.0, 2) if price > 0 else 0.0
+                bt_info = {
+                    "asOfDate": str(last["date"]),
+                    "direction": bt_dir,
+                    "entryPrice": price,
+                    "latestPrice": lat_px,
+                    "latestDate": str(lat_bar["date"]),
+                    "barsAfter": len(future_bars),
+                    "rawRetLatest": raw_lat,
+                    "dirRetLatest": dir_lat,
+                    "dirRet1": dir_1,
+                    "dirRet3": dir_3,
+                    "dirRet5": dir_5,
+                    "maxFavorablePct": max_fav,
+                    "maxAdversePct": max_adv,
+                    "isWin": dir_lat > 0,
+                }
+            else:
+                bt_info = {
+                    "asOfDate": str(last["date"]),
+                    "direction": bt_dir,
+                    "entryPrice": price,
+                    "latestPrice": price,
+                    "latestDate": str(last["date"]),
+                    "barsAfter": 0,
+                    "rawRetLatest": None,
+                    "dirRetLatest": None,
+                    "dirRet1": None,
+                    "dirRet3": None,
+                    "dirRet5": None,
+                    "maxFavorablePct": None,
+                    "maxAdversePct": None,
+                    "isWin": None,
+                }
+
+        item_obj: dict[str, Any] = {
             "code": code,
             "name": sym["name"],
             "market": sym["market"],
@@ -3524,7 +3802,11 @@ def run_smart_screener(
             "bearTags": ai["bearTags"],
             "matchedConditions": cond_matched,
             "matchedCount": len(cond_matched),
-        })
+            "bestMaPeriod": bma_meta.get("bestMaPeriod"),
+        }
+        if bt_info is not None:
+            item_obj["backtest"] = bt_info
+        matched_items.append(item_obj)
 
     if mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
         matched_items.sort(key=lambda x: (x["aiScore"], -x["matchedCount"], -x["volume"]))
@@ -3536,21 +3818,58 @@ def run_smart_screener(
         matched_items.sort(key=lambda x: (-x["aiScore"], -x["matchedCount"], -x["volume"]))
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
-    return {
+    now_dt = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    now_tw = now_dt.strftime("%H:%M:%S")
+    resp_obj: dict[str, Any] = {
         "ok": True,
         "mode": mode,
         "realtimeDir": realtime_dir,
         "pool": pool,
         "excludeEtf": exclude_etf,
         "universeCount": universe_count,
+        "backtestDate": backtest_date,
         "requestedTimeframe": req_tf,
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
         "updatedAt": now_tw,
-        "scannedCount": len(bars_by_code),
+        "scannedCount": scanned_valid if backtest_date else len(bars_by_code),
         "matchedCount": len(matched_items),
         "elapsedMs": elapsed_ms,
         "activeModulesSummary": active_mod_labels,
         "items": matched_items,
     }
+
+    if backtest_date:
+        bt_summary = _compute_backtest_summary(matched_items, backtest_date, effective_tf)
+        resp_obj["backtestSummary"] = bt_summary
+        if save_history:
+            rt_lbl = "賣出" if realtime_dir == "sell" else ("多空" if realtime_dir == "both" else "買進")
+            mode_lbl = (
+                "AI買進" if mode == "ai_buy"
+                else ("AI賣出" if mode == "ai_sell"
+                      else (f"即時選股({rt_lbl})" if mode == "realtime_ai" else f"{match_logic}條件"))
+            )
+            rec_id = f"bt_{now_dt.strftime('%Y%m%d_%H%M%S')}_{int(time.perf_counter() * 1000) % 1000:03d}"
+            hist_record = {
+                "id": rec_id,
+                "savedAt": now_dt.strftime("%Y/%m/%d %H:%M:%S"),
+                "backtestDate": backtest_date,
+                "mode": mode,
+                "modeLabel": mode_lbl,
+                "realtimeDir": realtime_dir,
+                "timeframe": effective_tf,
+                "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+                "requestedTimeframe": req_tf,
+                "pool": pool,
+                "excludeEtf": exclude_etf,
+                "conditions": conditions,
+                "matchLogic": match_logic,
+                "universeCount": universe_count,
+                "scannedCount": resp_obj["scannedCount"],
+                "matchedCount": len(matched_items),
+                "activeModulesSummary": active_mod_labels,
+                "backtestSummary": bt_summary,
+                "items": matched_items[:60],
+            }
+            resp_obj["backtestHistoryMeta"] = save_backtest_record(cache_dir, hist_record, MAX_BACKTEST_HISTORY)
+    return resp_obj
