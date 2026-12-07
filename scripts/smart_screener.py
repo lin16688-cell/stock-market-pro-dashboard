@@ -2138,6 +2138,30 @@ def _get_active_modules(
     return mods, labels
 
 
+def _calc_bar_momentum_context(bars: list[dict[str, Any]]) -> tuple[float | None, float | None, float | None]:
+    """Compute look-ahead-free (prev3_ret_pct, ma20_bias_pct, upper_shadow_ratio) at bars[-1]."""
+    if not bars:
+        return None, None, None
+    last = bars[-1]
+    c = float(last["close"])
+    o = float(last["open"])
+    h = float(last["high"])
+    l = float(last["low"])
+    prev3_ret: float | None = None
+    if len(bars) >= 4:
+        c3 = float(bars[-4]["close"])
+        if c3 > 0:
+            prev3_ret = round((c - c3) / c3 * 100.0, 2)
+    ma20_bias: float | None = None
+    if len(bars) >= 20:
+        ma20 = sum(float(b["close"]) for b in bars[-20:]) / 20.0
+        if ma20 > 0:
+            ma20_bias = round((c - ma20) / ma20 * 100.0, 2)
+    rng = h - l
+    upper_shadow = round((h - max(o, c)) / rng, 3) if rng > 1e-6 else 0.0
+    return prev3_ret, ma20_bias, upper_shadow
+
+
 def evaluate_ai_recommendation(
     flags: dict[str, bool],
     active_mods: set[str],
@@ -2145,6 +2169,9 @@ def evaluate_ai_recommendation(
     change_pct: float | None = None,
     candle_bearish: bool = False,
     candle_bullish: bool = False,
+    prev3_ret_pct: float | None = None,
+    ma20_bias_pct: float | None = None,
+    upper_shadow_ratio: float | None = None,
 ) -> dict[str, Any]:
     raw_score = 0.0
     max_weight = 0.0
@@ -2187,7 +2214,7 @@ def evaluate_ai_recommendation(
     if "rsi" in active_mods:
         max_weight += 8.0
         if flags.get("rsi_overbought"):
-            raw_score -= 3.0
+            raw_score -= 4.0
             bear_tags.append("RSI>75過熱")
         elif flags.get("rsi_oversold"):
             raw_score += 3.0
@@ -2201,9 +2228,35 @@ def evaluate_ai_recommendation(
     _add("bbp_rsi", 14.0, flags.get("bbp_entry_buy", False) or flags.get("bbp_common_buy", False) or flags.get("bbp_sync_bull", False), flags.get("bbp_exit_sell", False), "BBP多頭進場" if flags.get("bbp_entry_buy") else "BBP多頭共振", "BBP空頭進場", flags.get("bbp_entry_buy", False), flags.get("bbp_exit_sell", False))
     _add("rs_macd", 14.0, flags.get("rsmacd_super_buy", False) or flags.get("rsmacd_bull", False), flags.get("rsmacd_bear", False), "RS-MACD強突破" if flags.get("rsmacd_super_buy") else "RS-MACD多方", "RS-MACD空方", flags.get("rsmacd_super_buy", False), False)
 
-    # 即時價量動能與極端漲跌風控調整（避免跌停/重挫仍因落後指標被判為買進）
+    tech_bull_cnt = len(bull_tags)
+    tech_bear_cnt = len(bear_tags)
+
+    thresholds = {
+        "strict": (50, 70),
+        "normal": (38, 60),
+        "loose": (24, 46),
+    }.get(sensitivity, (38, 60))
+    buy_th, strong_th = thresholds
+
+    # 價量動能與追高/重挫雙向風控：
+    # - 重挫／跌停：嚴格禁止買進
+    # - 起漲甜區（健康紅K + 乖離適中 + 剛翻多共振）：給予溫和加分
+    # - 漲停／連漲高乖離過熱：禁止判空，但「不再無腦灌分」，改為降溫並標記追高警戒
     risk_cap_max: int | None = None
     risk_floor_min: int | None = None
+    is_extended = (
+        (prev3_ret_pct is not None and prev3_ret_pct >= 12.0)
+        or (ma20_bias_pct is not None and ma20_bias_pct >= 12.0)
+    )
+    is_parabolic = (
+        (prev3_ret_pct is not None and prev3_ret_pct >= 18.0)
+        or (ma20_bias_pct is not None and ma20_bias_pct >= 16.0)
+    )
+    fresh_bull_trigger = any(
+        flags.get(k, False)
+        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden")
+    )
+
     if change_pct is not None:
         if change_pct <= -8.5:
             raw_score -= max_weight * 0.65
@@ -2218,27 +2271,50 @@ def evaluate_ai_recommendation(
             bear_tags.insert(0, f"黑K下殺({change_pct:.1f}%)")
             risk_cap_max = 10
         elif change_pct >= 8.5:
-            raw_score += max_weight * 0.65
-            bull_tags.insert(0, f"強勢漲停(+{change_pct:.1f}%)")
-            risk_floor_min = 35
-        elif change_pct >= 4.5:
-            raw_score += max_weight * 0.40
-            bull_tags.insert(0, f"強勢急漲(+{change_pct:.1f}%)")
-            risk_floor_min = 12
-        elif change_pct >= 2.5 and candle_bullish:
-            raw_score += max_weight * 0.15
-            bull_tags.insert(0, f"紅K轉強(+{change_pct:.1f}%)")
+            # 漲停股不應判空，但若已連漲過熱則避免收盤追高
+            risk_floor_min = -(buy_th - 4)
+            if is_extended:
+                raw_score -= max_weight * 0.24
+                bear_tags.insert(0, f"漲停追高警戒(+{change_pct:.1f}%)")
+                risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+            else:
+                raw_score -= max_weight * 0.06
+                bear_tags.append(f"漲停留意追價(+{change_pct:.1f}%)")
+                risk_cap_max = min(risk_cap_max, strong_th - 2) if risk_cap_max is not None else (strong_th - 2)
+        elif change_pct >= 6.0:
+            risk_floor_min = -(buy_th - 4)
+            if is_extended:
+                raw_score -= max_weight * 0.16
+                bear_tags.insert(0, f"急漲過熱(+{change_pct:.1f}%)")
+                risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+        elif 0.5 <= change_pct <= 5.0 and candle_bullish and not is_extended:
+            raw_score += max_weight * 0.10
+            bull_tags.insert(0, f"健康起漲(+{change_pct:.1f}%)")
+
+        if (
+            fresh_bull_trigger
+            and 0.0 <= change_pct <= 5.8
+            and (ma20_bias_pct is None or ma20_bias_pct <= 9.5)
+            and (prev3_ret_pct is None or prev3_ret_pct <= 11.0)
+            and tech_bull_cnt >= 3
+        ):
+            raw_score += max_weight * 0.10
+            bull_tags.insert(0, "剛起漲共振")
+
+    if is_parabolic:
+        raw_score -= max_weight * 0.18
+        bias_txt = f"20MA+{ma20_bias_pct:.1f}%" if (ma20_bias_pct is not None and ma20_bias_pct >= 12.0) else f"3K+{prev3_ret_pct:.1f}%"
+        bear_tags.insert(0, f"乖離過大({bias_txt})")
+        risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+
+    if upper_shadow_ratio is not None and upper_shadow_ratio >= 0.45 and change_pct is not None and change_pct > 1.5:
+        raw_score -= max_weight * 0.10
+        bear_tags.append("長上影遇壓")
 
     score = int(round(max(-100.0, min(100.0, (raw_score / max(1.0, max_weight)) * 100.0))))
-    thresholds = {
-        "strict": (42, 65),
-        "normal": (26, 52),
-        "loose": (16, 38),
-    }.get(sensitivity, (26, 52))
-    buy_th, strong_th = thresholds
 
     # 強制風控閘門：
-    # 1) 跌停/重挫嚴禁買進；漲停/急漲嚴禁賣出
+    # 1) 跌停/重挫與過熱追高封頂；漲停/急漲禁止判賣
     if risk_cap_max is not None:
         score = min(score, risk_cap_max)
     if risk_floor_min is not None:
@@ -2255,6 +2331,13 @@ def evaluate_ai_recommendation(
                 bear_tags.insert(0, "低於最佳MA")
         elif flags.get("bestma_above", False) and (change_pct is not None and change_pct > 0):
             score = max(score, -(buy_th - 4))
+
+    # 3) 多模組共振門檻（啟用 >= 4 模組時，買進需至少 3 項技術多方共振且多空差 >= 2，濾除雜訊股）
+    if len(active_mods) >= 4:
+        if score >= buy_th and (tech_bull_cnt < 3 or tech_bull_cnt < tech_bear_cnt + 2):
+            score = buy_th - 2
+        elif score <= -buy_th and (change_pct is None or change_pct > -4.5) and (tech_bear_cnt < 3 or tech_bear_cnt < tech_bull_cnt + 2):
+            score = -(buy_th - 2)
 
     if score >= strong_th:
         action, label = "strong_buy", "強力買進"
@@ -2307,12 +2390,12 @@ def _resolve_all_tw_market_targets(
     custom_symbols: list[dict[str, Any]],
     exclude_etf: bool = False,
     limit: int = 180,
+    is_backtest: bool = False,
 ) -> tuple[list[dict[str, str]], int]:
     """Build a balanced full-market (TWSE + TPEx + ETF) candidate pool from all ~2,418 stocks.
 
-    Combines top-volume TSE, top-volume OTC, top-volume ETFs (unless excluded),
-    full-market top gainers/losers (volume >= 300), and user's XQ/watchlist symbols
-    so every market segment is covered while keeping real-time scan latency fast.
+    When `is_backtest=True`, omits today's `top_gainers`/`top_losers` so historical backtests
+    never suffer from future-return selection bias (mixing today's crashers/surgers into past dates).
     """
     dir_map = _load_directory_map()
     universe: list[dict[str, Any]] = []
@@ -2403,17 +2486,27 @@ def _resolve_all_tw_market_targets(
     top_losers = sorted(liquid_all, key=lambda x: (x["changePct"], -x["volume"]))
 
     # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF）
-    if exclude_etf:
-        _pick(tse_common, 65)
-        _pick(otc_common, 50)
+    if is_backtest:
+        # 歷史回測模式：嚴格依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
+        if exclude_etf:
+            _pick(tse_common, 95)
+            _pick(otc_common, 70)
+        else:
+            _pick(tse_common, 75)
+            _pick(otc_common, 55)
+            _pick(etf_list, 26)
     else:
-        _pick(tse_common, 52)
-        _pick(otc_common, 42)
-        _pick(etf_list, 24)
+        if exclude_etf:
+            _pick(tse_common, 65)
+            _pick(otc_common, 50)
+        else:
+            _pick(tse_common, 52)
+            _pick(otc_common, 42)
+            _pick(etf_list, 24)
 
-    # 2. 全市場動能領漲與重挫股（確保中小型強勢突破與弱勢破線股不遺漏）
-    _pick(top_gainers, 26)
-    _pick(top_losers, 26)
+        # 2. 即時模式才納入全市場動能領漲與重挫股（確保中小型強勢突破與弱勢破線股不遺漏）
+        _pick(top_gainers, 26)
+        _pick(top_losers, 26)
 
     # 3. 納入使用者自訂 XQ/關注台股
     for s in (custom_symbols or []):
@@ -2450,6 +2543,7 @@ def _resolve_pool_symbols(
     live_quotes: dict[str, dict[str, Any]] | None = None,
     exclude_etf: bool = False,
     all_tw_limit: int = 180,
+    is_backtest: bool = False,
 ) -> tuple[list[dict[str, str]], int]:
     dir_map = _load_directory_map()
     if pool == "all_tw":
@@ -2458,6 +2552,7 @@ def _resolve_pool_symbols(
             custom_symbols=custom_symbols,
             exclude_etf=exclude_etf,
             limit=all_tw_limit,
+            is_backtest=is_backtest,
         )
 
     def _filter_etf(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -2656,6 +2751,7 @@ def _compute_backtest_summary(
     matched_items: list[dict[str, Any]],
     backtest_date: str,
     effective_tf: str,
+    benchmark: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     horizon_unit = "日" if effective_tf == "1D" else ("週" if effective_tf == "1W" else ("月" if effective_tf == "1M" else "K"))
     long_items = [x for x in matched_items if (x.get("backtest") or {}).get("direction") == "long"]
@@ -2685,6 +2781,34 @@ def _compute_backtest_summary(
         x for x in matched_items
         if isinstance(x.get("backtest"), dict) and x["backtest"].get("dirRetLatest") is not None
     ]
+    bm = benchmark or {}
+    bm_ret_lat = bm.get("retLatest")
+    alpha_lat: float | None = None
+    beat_bm_rate: float | None = None
+    if eval_rows and bm_ret_lat is not None:
+        alphas: list[float] = []
+        beat_cnt = 0
+        for x in eval_rows:
+            bt = x["backtest"]
+            s_dir = 1.0 if bt.get("direction") == "long" else -1.0
+            a_val = float(bt["dirRetLatest"]) - float(bm_ret_lat) * s_dir
+            alphas.append(a_val)
+            if a_val > 0:
+                beat_cnt += 1
+        alpha_lat = round(sum(alphas) / len(alphas), 2)
+        beat_bm_rate = round(beat_cnt / len(alphas) * 100.0, 1)
+
+    max_fav_vals = [
+        float(x["backtest"]["maxFavorablePct"])
+        for x in eval_rows
+        if x["backtest"].get("maxFavorablePct") is not None
+    ]
+    avg_max_fav = round(sum(max_fav_vals) / len(max_fav_vals), 2) if max_fav_vals else None
+    touched_profit2_rate = (
+        round(sum(1 for v in max_fav_vals if v >= 2.0) / len(max_fav_vals) * 100.0, 1)
+        if max_fav_vals else None
+    )
+
     best_pick = None
     worst_pick = None
     latest_ref_date = ""
@@ -2733,6 +2857,15 @@ def _compute_backtest_summary(
         "shortEvalCount": s_ev,
         "shortWinRate": s_wr,
         "shortAvgRet": s_avg,
+        "benchmarkName": bm.get("name", "加權指數") if bm else None,
+        "benchmarkRetLatest": bm_ret_lat,
+        "benchmarkRet1": bm.get("ret1"),
+        "benchmarkRet3": bm.get("ret3"),
+        "benchmarkRet5": bm.get("ret5"),
+        "alphaLatest": alpha_lat,
+        "beatBenchmarkRate": beat_bm_rate,
+        "avgMaxFavPct": avg_max_fav,
+        "touchedProfit2Rate": touched_profit2_rate,
         "bestPick": best_pick,
         "worstPick": worst_pick,
     }
@@ -2834,6 +2967,7 @@ def analyze_market_index_detail(
     chg = c_val - prev_c
     chg_pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
+    prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
     ai = evaluate_ai_recommendation(
         flags,
         all_mods,
@@ -2841,6 +2975,9 @@ def analyze_market_index_detail(
         change_pct=chg_pct,
         candle_bearish=(c_val < o_val),
         candle_bullish=(c_val > o_val),
+        prev3_ret_pct=prev3_ret,
+        ma20_bias_pct=ma20_bias,
+        upper_shadow_ratio=upper_sh,
     )
 
     closes = [float(b["close"]) for b in short_bars]
@@ -3418,6 +3555,7 @@ def run_investment_report(
         chg = price - prev_c
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
+        prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
         ai = evaluate_ai_recommendation(
             flags,
             active_mods,
@@ -3425,6 +3563,9 @@ def run_investment_report(
             change_pct=pct,
             candle_bearish=(price < open_p),
             candle_bullish=(price > open_p),
+            prev3_ret_pct=prev3_ret,
+            ma20_bias_pct=ma20_bias,
+            upper_shadow_ratio=upper_sh,
         )
 
         if chg > 0:
@@ -3582,13 +3723,13 @@ def run_smart_screener(
         live_quotes=live_quotes,
         exclude_etf=exclude_etf,
         all_tw_limit=180 if not is_minute_tf else 140,
+        is_backtest=bool(backtest_date),
     )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 
-    # 補齊所有待掃描台股/指數的官方即時 MIS 報價（優先度：XQ DDE > 官方 MIS 即時 > OpenAPI 盤後快照），
-    # 避免非 DDE 訂閱股在盤中套用到前一交易日收盤價
+    # 即時模式補齊官方 MIS 報價（歷史回測模式跳過即時 MIS 查詢，加快速度並節省配額）
     effective_quotes: dict[str, Any] = dict(live_quotes or {})
-    if callable(mis_batch_fetcher) and targets:
+    if (not backtest_date) and callable(mis_batch_fetcher) and targets:
         try:
             mis_pairs = [
                 (t["code"], t["market"])
@@ -3622,8 +3763,12 @@ def run_smart_screener(
             return c, _aggregate_monthly(daily)
         return c, daily
 
+    load_targets = list(targets)
+    if backtest_date and not any(t["code"] == "TAIEX" for t in load_targets):
+        load_targets.append({"code": "TAIEX", "name": "加權指數", "market": "idx"})
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        for c, b_list in ex.map(_load_one, targets):
+        for c, b_list in ex.map(_load_one, load_targets):
             if len(b_list) >= 3:
                 bars_by_code[c] = b_list
 
@@ -3686,6 +3831,7 @@ def run_smart_screener(
         chg = price - prev_c
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
+        prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
         ai = evaluate_ai_recommendation(
             flags,
             active_mods,
@@ -3693,6 +3839,9 @@ def run_smart_screener(
             change_pct=pct,
             candle_bearish=(price < open_p),
             candle_bullish=(price > open_p),
+            prev3_ret_pct=prev3_ret,
+            ma20_bias_pct=ma20_bias,
+            upper_shadow_ratio=upper_sh,
         )
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):
@@ -3840,7 +3989,26 @@ def run_smart_screener(
     }
 
     if backtest_date:
-        bt_summary = _compute_backtest_summary(matched_items, backtest_date, effective_tf)
+        benchmark_info: dict[str, Any] | None = None
+        bm_raw = bars_by_code.get("TAIEX") or []
+        if bm_raw:
+            bm_hist = [b for b in bm_raw if str(b.get("date", ""))[:10] <= backtest_date]
+            bm_fut = [b for b in bm_raw if str(b.get("date", ""))[:10] > backtest_date]
+            if bm_hist and bm_fut and _date_gap_days(str(bm_hist[-1].get("date", ""))[:10], backtest_date) <= max_gap_days:
+                bm_entry = float(bm_hist[-1]["close"])
+                if bm_entry > 0:
+                    def _bm_ret(bar_obj: dict[str, Any]) -> float:
+                        return round((float(bar_obj["close"]) - bm_entry) / bm_entry * 100.0, 2)
+                    benchmark_info = {
+                        "name": "加權指數",
+                        "entryPrice": round(bm_entry, 2),
+                        "latestPrice": round(float(bm_fut[-1]["close"]), 2),
+                        "retLatest": _bm_ret(bm_fut[-1]),
+                        "ret1": _bm_ret(bm_fut[0]) if len(bm_fut) >= 1 else None,
+                        "ret3": _bm_ret(bm_fut[2]) if len(bm_fut) >= 3 else None,
+                        "ret5": _bm_ret(bm_fut[4]) if len(bm_fut) >= 5 else None,
+                    }
+        bt_summary = _compute_backtest_summary(matched_items, backtest_date, effective_tf, benchmark=benchmark_info)
         resp_obj["backtestSummary"] = bt_summary
         if save_history:
             rt_lbl = "賣出" if realtime_dir == "sell" else ("多空" if realtime_dir == "both" else "買進")

@@ -1165,6 +1165,8 @@ function renderBacktestHistoryModal() {
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums">
           <span>總勝率 <b class="${wrCls}">${fmtWr(wr)}</b> <span class="text-[10px] text-slate-400">(${s.latestWinCount ?? 0}勝/${s.latestLossCount ?? 0}敗)</span></span>
           <span>最新均報 <b class="${retCls}">${fmtPct(avg)}</b></span>
+          ${s.benchmarkRetLatest != null ? `<span class="text-slate-400">大盤 <b class="${s.benchmarkRetLatest >= 0 ? 'text-rose-300' : 'text-emerald-300'}">${fmtPct(s.benchmarkRetLatest)}</b></span>` : ''}
+          ${s.alphaLatest != null ? `<span class="text-slate-400">Alpha <b class="${s.alphaLatest >= 0 ? 'text-amber-300' : 'text-emerald-300'}">${fmtPct(s.alphaLatest)}</b></span>` : ''}
           <span class="text-slate-400">+1${u}: <b class="text-slate-200">${fmtWr(s.d1WinRate)}</b> (${fmtPct(s.d1AvgRet)})</span>
           <span class="text-slate-400">+3${u}: <b class="text-slate-200">${fmtWr(s.d3WinRate)}</b> (${fmtPct(s.d3AvgRet)})</span>
           <span class="text-slate-400">+5${u}: <b class="text-slate-200">${fmtWr(s.d5WinRate)}</b> (${fmtPct(s.d5AvgRet)})</span>
@@ -1878,6 +1880,17 @@ function renderSmartScreenerList() {
       const refTxt = btSum.latestRefDate ? ` → 驗證至 ${btSum.latestRefDate}` : '（選定日無後續K棒可驗證）';
       const bestTxt = btSum.bestPick ? `最佳 ${btSum.bestPick.code}${btSum.bestPick.name} (${fmtPct(btSum.bestPick.dirRetPct)})` : '';
       const worstTxt = btSum.worstPick ? `最弱 ${btSum.worstPick.code}${btSum.worstPick.name} (${fmtPct(btSum.worstPick.dirRetPct)})` : '';
+      const hasBm = btSum.benchmarkRetLatest != null;
+      const bmCls = hasBm && btSum.benchmarkRetLatest >= 0 ? 'text-rose-300' : 'text-emerald-300';
+      const alphaCls = btSum.alphaLatest != null && btSum.alphaLatest >= 0 ? 'text-amber-300' : 'text-emerald-300';
+      const bmRowHtml = (hasBm || btSum.touchedProfit2Rate != null)
+        ? `<div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9.5px] font-mono tabular-nums text-slate-300">
+            ${hasBm ? `<span>同期大盤 <b class="${bmCls}">${fmtPct(btSum.benchmarkRetLatest)}</b></span>` : ''}
+            ${btSum.alphaLatest != null ? `<span>超額Alpha <b class="${alphaCls}">${fmtPct(btSum.alphaLatest)}</b></span>` : ''}
+            ${btSum.beatBenchmarkRate != null ? `<span>勝大盤 <b class="${btSum.beatBenchmarkRate >= 50 ? 'text-amber-300' : 'text-slate-300'}">${fmtWr(btSum.beatBenchmarkRate)}</b></span>` : ''}
+            ${btSum.touchedProfit2Rate != null ? `<span class="text-slate-400">曾獲利≥2%: <b class="text-sky-300">${fmtWr(btSum.touchedProfit2Rate)}</b>${btSum.avgMaxFavPct != null ? ` (均高${fmtPct(btSum.avgMaxFavPct)})` : ''}</span>` : ''}
+          </div>`
+        : '';
       btBanner.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono tabular-nums">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -1893,6 +1906,7 @@ function renderSmartScreenerList() {
             ${btSum.shortEvalCount ? `<span class="text-emerald-300">空${btSum.shortEvalCount}檔:${fmtWr(btSum.shortWinRate)}</span>` : ''}
           </div>
         </div>
+        ${bmRowHtml}
         ${(bestTxt || worstTxt) ? `<div class="mt-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono text-slate-400"><span class="text-rose-300/90">${bestTxt}</span><span class="text-emerald-300/90">${worstTxt}</span></div>` : ''}
       `;
       btBanner.classList.remove('hidden');
