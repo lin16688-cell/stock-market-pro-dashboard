@@ -547,7 +547,11 @@ async function setKlineTimeframe(tf) {
   await applyKlineTimeframe();
   renderMainFinancialChart();
   if (typeof syncScreenerControlsUI === 'function') syncScreenerControlsUI();
-  if (state.instCardMode === 'screener' && state.smartScreener?.timeframe === 'follow' && typeof runSmartScreener === 'function') {
+  if (
+    state.instCardMode === 'screener' &&
+    (state.smartScreener?.timeframe === 'follow' || state.smartScreener?.mode === 'invest_report') &&
+    typeof runSmartScreener === 'function'
+  ) {
     runSmartScreener(false);
   }
 }

@@ -248,18 +248,33 @@ async function switchInstCardMode(mode) {
     } else if (mode === 'screener') {
       badge.classList.add('hidden');
       syncScreenerControlsUI();
-      if (state.screenerLastResult) renderSmartScreenerList();
-      else await runSmartScreener(false);
+      if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
+      if (state.smartScreener?.mode === 'invest_report') {
+        const curMainTf = state.klineTimeframe || '1D';
+        if (state.investReportLastResult && state.investReportLastResult.timeframe === curMainTf) {
+          renderInvestReportUI();
+        } else {
+          await runSmartScreener(false);
+        }
+      } else if (state.screenerLastResult) {
+        renderSmartScreenerList();
+      } else {
+        await runSmartScreener(false);
+      }
     } else {
       badge.classList.add('hidden');
       renderInstCardWatchlist();
     }
+    if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
     if (typeof syncSmartScreenerRealtimeTimer === 'function') syncSmartScreenerRealtimeTimer();
-    renderRightIntradayChart();
-    renderRightTickTape();
+    if (!(typeof isInvestReportLayoutActive === 'function' && isInvestReportLayoutActive())) {
+      renderRightIntradayChart();
+      renderRightTickTape();
+    }
   }
-  if (mode === 'institutional' && typeof syncSmartScreenerRealtimeTimer === 'function') {
-    syncSmartScreenerRealtimeTimer();
+  if (mode === 'institutional') {
+    if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
+    if (typeof syncSmartScreenerRealtimeTimer === 'function') syncSmartScreenerRealtimeTimer();
   }
 }
 
@@ -496,8 +511,13 @@ function resetCurrentGlobalOrder() {
 function onQuoteRowSelect(code, market, safeName, isGlobal = false) {
   if (Date.now() < (state._suppressRowClickUntil || 0)) return;
   selectMarketStock(code, market, safeName);
-  if (state.instCardMode === 'screener') renderSmartScreenerList();
-  else if (isGlobal) renderGlobalQuoteList();
+  if (state.instCardMode === 'screener') {
+    if (state.smartScreener?.mode === 'invest_report') {
+      updateInvestReportActiveStock(code);
+    } else {
+      renderSmartScreenerList();
+    }
+  } else if (isGlobal) renderGlobalQuoteList();
   else renderXqGroupList();
 }
 
@@ -750,8 +770,19 @@ function setSmartScreenerMode(m) {
   state.smartScreener.mode = m;
   saveSmartScreenerConfig();
   syncScreenerControlsUI();
+  if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
   syncSmartScreenerRealtimeTimer();
-  runSmartScreener(true);
+  if (m === 'invest_report') {
+    const curMainTf = state.klineTimeframe || '1D';
+    if (state.investReportLastResult && state.investReportLastResult.timeframe === curMainTf) {
+      renderInvestReportUI();
+      runSmartScreener(false);
+    } else {
+      runSmartScreener(true);
+    }
+  } else {
+    runSmartScreener(true);
+  }
 }
 
 function setSmartScreenerTimeframe(tf) {
@@ -777,27 +808,41 @@ function setSmartScreenerPool(pool) {
 
 function syncScreenerControlsUI() {
   const sc = state.smartScreener;
+  const isReport = sc.mode === 'invest_report';
+  const mainLbl = SCREENER_TF_LABELS[state.klineTimeframe || '1D'] || (state.klineTimeframe || '1D');
   const btns = [
     ['scModeAiBuy', 'ai_buy', 'bg-red-500/25 text-red-300', 'text-slate-400 hover:text-white'],
     ['scModeAiSell', 'ai_sell', 'bg-emerald-500/25 text-emerald-300', 'text-slate-400 hover:text-white'],
     ['scModeCustom', 'custom', 'bg-sky-500/25 text-sky-300', 'text-slate-400 hover:text-white'],
     ['scModeRealtime', 'realtime_ai', 'bg-amber-500/25 text-amber-300', 'text-amber-300/80 hover:text-amber-200'],
+    ['scModeReport', 'invest_report', 'bg-indigo-500/30 text-indigo-200', 'text-indigo-300/85 hover:text-indigo-200'],
   ];
   btns.forEach(([id, val, onCls, offCls]) => {
     const el = document.getElementById(id);
     if (!el) return;
     const sep = id === 'scModeAiSell'
       ? ' border-x border-terminal-border'
-      : (id === 'scModeCustom' ? ' border-r border-terminal-border' : '');
+      : ((id === 'scModeCustom' || id === 'scModeRealtime') ? ' border-r border-terminal-border' : '');
     el.className = `px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap${sep} ${sc.mode === val ? onCls : offCls}`;
   });
+  const stdCtrl = document.getElementById('screenerStdControls');
+  if (stdCtrl) stdCtrl.classList.toggle('hidden', isReport);
+  const repBar = document.getElementById('investReportToolbar');
+  if (repBar) repBar.classList.toggle('hidden', !isReport);
+  const repTfBadge = document.getElementById('investReportTfBadge');
+  if (repTfBadge) repTfBadge.textContent = `隨主圖:${mainLbl}`;
+
+  const listEl = document.getElementById('smartScreenerList');
+  if (listEl) listEl.classList.toggle('hidden', isReport);
+  const repBox = document.getElementById('investReportContainer');
+  if (repBox) repBox.classList.toggle('hidden', !isReport);
+
   const tfSel = document.getElementById('screenerTfSelect');
   if (tfSel) {
     const curTf = sc.timeframe || '1D';
     tfSel.value = curTf;
     const followOpt = tfSel.querySelector('option[value="follow"]');
     if (followOpt) {
-      const mainLbl = SCREENER_TF_LABELS[state.klineTimeframe || '1D'] || (state.klineTimeframe || '1D');
       followOpt.textContent = `跟隨主圖(${mainLbl})`;
     }
   }
@@ -946,19 +991,27 @@ let _screenerReqSeq = 0;
 
 async function runSmartScreener(forceRun = true) {
   const listEl = document.getElementById('smartScreenerList');
+  const repEl = document.getElementById('investReportContainer');
   const statusEl = document.getElementById('screenerStatusBar');
   const btnEl = document.getElementById('runScreenerBtn');
-  if (!listEl) return;
+  const repBtnEl = document.getElementById('refreshInvestReportBtn');
+  if (!listEl && !repEl) return;
   const reqSeq = ++_screenerReqSeq;
   const sc = state.smartScreener;
+  const isReport = sc.mode === 'invest_report';
   syncScreenerControlsUI();
 
-  if (sc.pool === 'xq_current' && (!state.xqGroups || !state.xqGroups.length)) {
+  if ((sc.pool === 'xq_current' || isReport) && (!state.xqGroups || !state.xqGroups.length)) {
     await loadXqGroups(false).catch(() => {});
   }
 
   let symbols = [];
-  if (sc.pool === 'xq_current') {
+  if (isReport) {
+    const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
+    const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
+    const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+    symbols = [...xqSyms, ...wlSyms];
+  } else if (sc.pool === 'xq_current') {
     const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
     symbols = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
     if (!symbols.length && state.stocksIndexList?.length) {
@@ -968,23 +1021,34 @@ async function runSmartScreener(forceRun = true) {
     symbols = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
   }
 
-  if ((sc.pool === 'watchlist' || sc.pool === 'xq_current') && !symbols.length) {
+  if (!isReport && (sc.pool === 'watchlist' || sc.pool === 'xq_current') && !symbols.length) {
     state.screenerLastResult = { ok: true, scannedCount: 0, matchedCount: 0, elapsedMs: 0, activeModulesSummary: [], items: [] };
     if (statusEl) statusEl.innerHTML = `<span class="text-amber-300">${sc.pool === 'watchlist' ? '我的關注清單尚無個股' : '目前尚無 XQ 報價組合清單'}</span>`;
-    listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">請先選擇「台股熱門60」、「本機已快取」或「國際22檔」，或先加入標的後再掃描</div>';
+    if (listEl) listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">請先選擇「台股熱門60」、「本機已快取」或「國際22檔」，或先加入標的後再掃描</div>';
     return;
   }
 
-  if (sc.mode === 'custom' && !(sc.conditions || []).length) {
+  if (!isReport && sc.mode === 'custom' && !(sc.conditions || []).length) {
     if (statusEl) statusEl.innerHTML = '<span class="text-sky-300">尚未勾選自訂條件，請按上方「條件(0)」勾選或切換「AI 買進 / AI 賣出」</span>';
   }
 
   state.screenerScanning = true;
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = '掃描中'; }
-  const reqTf = sc.timeframe || '1D';
+  if (repBtnEl) { repBtnEl.disabled = true; repBtnEl.textContent = '分析中...'; }
+  const reqTf = isReport ? 'follow' : (sc.timeframe || '1D');
   const effTf = reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf;
   const effTfLbl = SCREENER_TF_LABELS[effTf] || effTf;
-  if (!state.screenerLastResult || forceRun) {
+
+  if (isReport) {
+    if (statusEl) statusEl.innerHTML = `<span class="text-indigo-300">正在以隨主圖 <b class="text-white">${effTfLbl}</b> 真實數據分析大盤旗艦/最佳均線/價量/各副圖指標，並 AI 篩選多空各 30 檔...</span>`;
+    if (repEl && (!state.investReportLastResult || forceRun)) {
+      repEl.innerHTML = `
+        <div class="bg-terminal-bg/80 border border-indigo-500/35 rounded-lg p-6 text-center space-y-2">
+          <div class="text-indigo-300 font-semibold text-xs">正在生成「投資報告」（隨主圖 ${effTfLbl}）</div>
+          <div class="text-[11px] text-terminal-muted">即時演算加權指數（旗艦指標 / 自動最佳均線 / 價量關係 / 六大副圖）並掃描台股篩選多方 30 檔與空方 30 檔...</div>
+        </div>`;
+    }
+  } else if (listEl && (!state.screenerLastResult || forceRun)) {
     listEl.innerHTML = `<div class="text-center text-sky-300 py-6 text-[11px]">正在以真實 ${effTfLbl} 與主圖旗艦/副圖公式即時分析中...</div>`;
   }
 
@@ -995,6 +1059,7 @@ async function runSmartScreener(forceRun = true) {
       timeframe: reqTf,
       mainTimeframe: state.klineTimeframe || '1D',
       pool: sc.pool || 'xq_current',
+      force: Boolean(forceRun),
       conditions: sc.conditions || [],
       matchLogic: sc.matchLogic || 'AND',
       aiOnlyActiveModules: sc.aiOnlyActiveModules !== false,
@@ -1013,20 +1078,324 @@ async function runSmartScreener(forceRun = true) {
     const data = await resp.json();
     if (reqSeq !== _screenerReqSeq) return;
     if (resp.ok && data && data.ok) {
-      state.screenerLastResult = data;
-      renderSmartScreenerList();
+      if (isReport) {
+        state.investReportLastResult = data;
+        renderInvestReportUI();
+      } else {
+        state.screenerLastResult = data;
+        renderSmartScreenerList();
+      }
     } else {
-      listEl.innerHTML = `<div class="text-center text-rose-400 py-5 text-[11px]">篩選失敗：${data?.error || resp.status}</div>`;
+      const errHtml = `<div class="text-center text-rose-400 py-5 text-[11px]">${isReport ? '報告生成失敗' : '篩選失敗'}：${data?.error || resp.status}</div>`;
+      if (isReport && repEl) repEl.innerHTML = errHtml;
+      else if (listEl) listEl.innerHTML = errHtml;
     }
   } catch (_err) {
     if (reqSeq !== _screenerReqSeq) return;
-    listEl.innerHTML = '<div class="text-center text-rose-400 py-5 text-[11px]">無法連線至本機 Bridge (/api/smart_screener)，請確認本機橋接已啟動</div>';
+    const errHtml = '<div class="text-center text-rose-400 py-5 text-[11px]">無法連線至本機 Bridge (/api/smart_screener)，請確認本機橋接已啟動</div>';
+    if (isReport && repEl) repEl.innerHTML = errHtml;
+    else if (listEl) listEl.innerHTML = errHtml;
   } finally {
     if (reqSeq === _screenerReqSeq) {
       state.screenerScanning = false;
       if (btnEl) { btnEl.disabled = false; btnEl.textContent = '掃描'; }
+      if (repBtnEl) { repBtnEl.disabled = false; repBtnEl.textContent = '重整報告'; }
     }
   }
+}
+
+function scrollInvestReportSection(which) {
+  const box = document.getElementById('investReportContainer');
+  if (!box) return;
+  if (which === 'top') {
+    box.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  const targetId = which === 'bull' ? 'investReportBullSec' : 'investReportBearSec';
+  const el = document.getElementById(targetId);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function updateInvestReportActiveStock(activeCode) {
+  const box = document.getElementById('investReportContainer');
+  if (!box) return;
+  box.querySelectorAll('[data-report-stock-code]').forEach(row => {
+    const isCur = row.dataset.reportStockCode === activeCode;
+    row.classList.toggle('bg-terminal-accent/25', isCur);
+    row.classList.toggle('border-l-2', isCur);
+    row.classList.toggle('border-terminal-accent', isCur);
+    const arrow = row.querySelector('[data-report-cur-arrow]');
+    if (arrow) arrow.classList.toggle('hidden', !isCur);
+  });
+}
+
+function renderInvestReportUI() {
+  const box = document.getElementById('investReportContainer');
+  const statusEl = document.getElementById('screenerStatusBar');
+  if (!box) return;
+  const res = state.investReportLastResult;
+  if (!res || !res.marketReport) {
+    box.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">點擊「重整報告」開始即時分析大盤與多空各 30 檔</div>';
+    return;
+  }
+
+  const escH = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const mr = res.marketReport;
+  const pv = mr.priceVolume || {};
+  const sum = mr.summary || {};
+  const br = res.marketBreadth || {};
+  const bullList = res.bullTop30 || [];
+  const bearList = res.bearTop30 || [];
+  const tfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || state.klineTimeframe || '1D'] || '日K';
+
+  if (statusEl) {
+    statusEl.innerHTML = `
+      <span class="px-1 py-0 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 font-mono font-semibold">隨主圖:${escH(tfLbl)}</span>
+      <span class="text-slate-300 font-mono">大盤基準 <b class="text-white">${escH(mr.lastDate || '-')}</b> · 掃描 <b class="text-white">${res.scannedCount || 0}</b> 檔 · 多<b class="text-rose-300">${bullList.length}</b> / 空<b class="text-emerald-300">${bearList.length}</b></span>
+      <span class="text-terminal-muted font-mono">(${res.elapsedMs || 0}ms · ${escH(res.updatedAt || '')})</span>
+    `;
+  }
+
+  const toneBadge = (tone, txt) => {
+    const cls = tone === 'bull'
+      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      : (tone === 'bear' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-slate-800/90 text-slate-300 border-slate-600/70');
+    return `<span class="inline-block px-1.5 py-0.2 rounded border text-[10px] font-semibold leading-snug ${cls}">${escH(txt)}</span>`;
+  };
+
+  const chg = Number(mr.change || 0);
+  const chgPct = Number(mr.changePct || 0);
+  const idxChgCls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200');
+  const idxArrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '');
+  const score = Number(sum.aiScore || 0);
+  const scoreStr = score > 0 ? `+${score}` : `${score}`;
+  const stanceCls = sum.stanceTone === 'bull'
+    ? 'bg-rose-500/20 text-rose-200 border-rose-500/50'
+    : (sum.stanceTone === 'bear' ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/50' : 'bg-amber-500/15 text-amber-200 border-amber-500/40');
+
+  const peersHtml = (mr.peers || []).map(p => {
+    const pc = Number(p.change || 0);
+    const pp = Number(p.changePct || 0);
+    const pCls = pc > 0 ? 'text-terminal-up' : (pc < 0 ? 'text-terminal-down' : 'text-slate-300');
+    const safeNm = (p.name || p.code).replace(/'/g, "\\'");
+    return `
+      <button type="button" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-terminal-border/80 hover:border-sky-400/70 cursor-pointer transition-colors tabular-nums">
+        <span class="text-slate-300 font-medium">${p.name}</span>
+        <span class="font-mono font-bold text-white">${fmtNum(p.price, 2)}</span>
+        <span class="font-mono text-[10px] ${pCls}">${pp >= 0 ? '+' : ''}${pp.toFixed(2)}%</span>
+      </button>`;
+  }).join('');
+
+  const brTotal = Math.max(1, Number(br.scanned || 0));
+  const brBullPct = Math.round(((br.bullishCount || 0) / brTotal) * 100);
+  const brBearPct = Math.round(((br.bearishCount || 0) / brTotal) * 100);
+  const brNeuPct = Math.max(0, 100 - brBullPct - brBearPct);
+
+  const fsItems = mr.flagshipItems || [];
+  const bestMaItem = fsItems.find(x => x.key === 'bestma');
+  const otherFsItems = fsItems.filter(x => x.key !== 'bestma');
+  const subItems = mr.subchartItems || [];
+
+  const renderStockRows = (list, side) => {
+    if (!list.length) {
+      return '<div class="text-center text-terminal-muted py-4 text-[11px]">暫無符合資料</div>';
+    }
+    const isBullSide = side === 'bull';
+    return list.map((r, idx) => {
+      const isCurrent = state.currentStockId === r.code;
+      const safeName = (r.name || r.code).replace(/'/g, "\\'");
+      const liveQ = state.liveQuotesMap[r.code];
+      const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+      const dispPrice = hasFreshLiveQ ? liveQ.price : r.price;
+      const dispPrev = (hasFreshLiveQ && liveQ.prevClose > 0) ? liveQ.prevClose : (r.prevClose > 0 ? r.prevClose : 0);
+      const dec = getPriceDecimals(r.code, dispPrice);
+      const pct = (dispPrice != null && dispPrev > 0) ? ((dispPrice - dispPrev) / dispPrev) * 100 : Number(r.changePct || 0);
+      const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
+      const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
+      const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+      const aiCls = r.aiScore > 0
+        ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-200 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/35')
+        : (r.aiScore < 0
+          ? (r.aiAction === 'strong_sell' ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35')
+          : 'bg-slate-800 text-slate-300 border-slate-700');
+      const sStr = r.aiScore > 0 ? `+${r.aiScore}` : `${r.aiScore}`;
+      const tags = (isBullSide ? (r.bullTags?.length ? r.bullTags : r.bearTags) : (r.bearTags?.length ? r.bearTags : r.bullTags)) || [];
+      const tagsHtml = tags.slice(0, 3).map(t => `<span class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[92px]">${t}</span>`).join('');
+      const bmaChip = r.bestMaPeriod ? `<span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[9px]">MA${r.bestMaPeriod}</span>` : '';
+      return `
+        <div data-report-stock-code="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊直接切換左側主圖K線與副圖）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/75'}">
+          <div class="flex items-center justify-between gap-1 tabular-nums">
+            <div class="flex items-center gap-1 truncate min-w-0">
+              <span class="font-mono text-[9px] w-4 text-right shrink-0 ${isBullSide ? 'text-rose-400/90' : 'text-emerald-400/90'}">${idx + 1}.</span>
+              <span data-report-cur-arrow class="font-mono text-[10px] text-amber-300 font-bold ${isCurrent ? '' : 'hidden'}">&gt;</span>
+              ${limDot}
+              <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
+              <span class="text-slate-200 truncate">${r.name}</span>
+              <span class="px-1 py-0 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${sStr}</span>
+            </div>
+            <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+              <span class="${pCls} font-semibold min-w-[3.2rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
+              <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.3rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+            </div>
+          </div>
+          ${(tagsHtml || bmaChip) ? `<div class="mt-0.5 pl-5 flex flex-wrap items-center gap-1">${bmaChip}${tagsHtml}</div>` : ''}
+        </div>`;
+    }).join('');
+  };
+
+  box.innerHTML = `
+    <!-- 1. 大盤總評卡 -->
+    <div class="bg-terminal-bg/90 border border-indigo-500/35 rounded-lg p-2.5 space-y-2">
+      <div class="flex flex-wrap items-start justify-between gap-1.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" onclick="onQuoteRowSelect('TAIEX', 'idx', '加權指數(上市)', false)" title="點擊切換左側主圖為加權指數" class="font-bold text-sm text-white hover:text-amber-300 transition-colors cursor-pointer">加權指數 TAIEX</button>
+            <span class="px-1.5 py-0.2 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 font-mono text-[10px] font-semibold">${tfLbl}</span>
+          </div>
+          <div class="flex items-baseline gap-2 mt-0.5 tabular-nums font-mono">
+            <span class="text-lg font-extrabold ${idxChgCls}">${mr.price != null ? fmtNum(mr.price, 2) : '-'}</span>
+            <span class="text-xs font-bold ${idxChgCls}">${idxArrow}${chg >= 0 ? '+' : ''}${fmtNum(chg, 2)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span>
+          </div>
+        </div>
+        <div class="flex flex-col items-end gap-1 shrink-0">
+          <span class="px-2 py-0.5 rounded-md border font-bold text-[11px] ${stanceCls}">${sum.stanceLabel || '盤勢分析'} · AI ${scoreStr}</span>
+          <span class="text-[10px] font-mono text-slate-400">多 <b class="text-rose-300">${sum.bullCount || 0}</b> · 空 <b class="text-emerald-300">${sum.bearCount || 0}</b> · 中 <b class="text-slate-300">${sum.neutralCount || 0}</b></span>
+        </div>
+      </div>
+
+      ${peersHtml ? `<div class="flex flex-wrap items-center gap-1.5 text-[10px]">${peersHtml}</div>` : ''}
+
+      <!-- 市場多空廣度條 -->
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono text-slate-400">
+          <span class="whitespace-nowrap">活躍台股廣度 (${br.scanned || 0}檔)：多 <b class="text-rose-300">${br.bullishCount || 0}</b> · 中 ${br.neutralCount || 0} · 空 <b class="text-emerald-300">${br.bearishCount || 0}</b></span>
+          <span class="whitespace-nowrap">漲 <b class="text-rose-300">${br.upCount || 0}</b> / 跌 <b class="text-emerald-300">${br.downCount || 0}</b></span>
+        </div>
+        <div class="h-1.5 w-full rounded-full overflow-hidden flex bg-slate-800">
+          <div style="width:${brBullPct}%" class="bg-rose-500/85"></div>
+          <div style="width:${brNeuPct}%" class="bg-slate-500/60"></div>
+          <div style="width:${brBearPct}%" class="bg-emerald-500/85"></div>
+        </div>
+      </div>
+
+      <!-- AI 研判要點 -->
+      <div class="bg-slate-900/75 border border-terminal-border/80 rounded-md p-2 space-y-1 text-[11px] leading-relaxed text-slate-200">
+        ${(sum.bullets || []).map(b => `<div class="flex items-start gap-1.5"><span class="text-indigo-400 shrink-0">▪</span><span>${escH(b)}</span></div>`).join('')}
+        ${sum.strategyNote ? `<div class="mt-1 pt-1 border-t border-terminal-border/70 text-[10.5px] text-amber-200/95"><b class="text-amber-300">操作參考：</b>${escH(sum.strategyNote)}</div>` : ''}
+      </div>
+    </div>
+
+    <!-- 2. 價量關係與均線結構 -->
+    <div class="bg-terminal-bg/85 border border-terminal-border rounded-lg p-2 space-y-1.5">
+      <div class="flex flex-wrap items-center justify-between gap-1 border-b border-terminal-border/70 pb-1">
+        <span class="font-bold text-[11px] text-sky-300 whitespace-nowrap">價量關係與均線結構</span>
+        <span class="font-mono text-[10px] text-slate-400 tabular-nums whitespace-nowrap">開 ${fmtNum(mr.open, 1)} · 高 ${fmtNum(mr.high, 1)} · 低 ${fmtNum(mr.low, 1)}</span>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
+        <div class="bg-slate-900/75 border border-terminal-border/70 rounded p-1.5">
+          <div class="text-[9.5px] text-slate-400 mb-0.5">當根 K 棒型態</div>
+          <div>${toneBadge(pv.candleTone, pv.candlePattern || '-')}</div>
+        </div>
+        <div class="bg-slate-900/75 border border-terminal-border/70 rounded p-1.5">
+          <div class="text-[9.5px] text-slate-400 mb-0.5">價量配合研判</div>
+          <div>${toneBadge(pv.priceVolTone, pv.priceVolVerdict || '-')}</div>
+        </div>
+        <div class="bg-slate-900/75 border border-terminal-border/70 rounded p-1.5">
+          <div class="text-[9.5px] text-slate-400 mb-0.5">成交量能</div>
+          <div class="text-slate-200 font-medium">${escH(pv.volState || '-')}</div>
+        </div>
+        <div class="bg-slate-900/75 border border-terminal-border/70 rounded p-1.5">
+          <div class="text-[9.5px] text-slate-400 mb-0.5">均線排列 · 20MA乖離</div>
+          <div class="text-slate-200 font-medium">${escH(pv.maAlignment || '-')} <span class="font-mono ${(pv.bias20Pct || 0) >= 0 ? 'text-rose-300' : 'text-emerald-300'}">(${(pv.bias20Pct || 0) >= 0 ? '+' : ''}${Number(pv.bias20Pct || 0).toFixed(2)}%)</span></div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-900/60 font-mono text-[10px] text-slate-300 tabular-nums">
+        <span>MA5: <b class="text-white">${pv.ma5 != null ? fmtNum(pv.ma5, 1) : '-'}</b></span>
+        <span>MA10: <b class="text-white">${pv.ma10 != null ? fmtNum(pv.ma10, 1) : '-'}</b></span>
+        <span>MA20: <b class="text-white">${pv.ma20 != null ? fmtNum(pv.ma20, 1) : '-'}</b></span>
+        <span>MA60: <b class="text-white">${pv.ma60 != null ? fmtNum(pv.ma60, 1) : '-'}</b></span>
+      </div>
+    </div>
+
+    <!-- 3. 主圖旗艦指標 & 自動最佳均線 (V44) -->
+    <div class="bg-terminal-bg/85 border border-amber-500/30 rounded-lg p-2 space-y-1.5">
+      <div class="flex items-center justify-between border-b border-terminal-border/70 pb-1">
+        <span class="font-bold text-[11px] text-amber-300">旗艦指標 & 自動 最佳均線 (V44)</span>
+        <span class="text-[10px] text-slate-400 font-mono">${escH(tfLbl)} 即時計算</span>
+      </div>
+      ${bestMaItem ? `
+        <div class="bg-amber-500/10 border border-amber-400/45 rounded-md p-2 flex flex-col gap-0.5">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="font-bold text-[11px] text-amber-200">★ ${escH(bestMaItem.name)}</span>
+            ${toneBadge(bestMaItem.tone, bestMaItem.status)}
+          </div>
+          <div class="text-[10px] font-mono text-amber-100/90 tabular-nums">${escH(bestMaItem.detail)}</div>
+        </div>
+      ` : ''}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        ${otherFsItems.map(it => `
+          <div class="bg-slate-900/75 border border-terminal-border/70 rounded p-1.5 flex flex-col gap-0.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-[10.5px] text-slate-200 truncate">${escH(it.name)}</span>
+              ${toneBadge(it.tone, it.status)}
+            </div>
+            <div class="text-[9.5px] font-mono text-slate-400 tabular-nums leading-snug">${escH(it.detail)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- 4. 各副圖指標多空狀態分析 -->
+    <div class="bg-terminal-bg/85 border border-sky-500/30 rounded-lg p-2 space-y-1.5">
+      <div class="flex items-center justify-between border-b border-terminal-border/70 pb-1">
+        <span class="font-bold text-[11px] text-sky-300">各副圖指標多空狀態分析</span>
+        <span class="text-[9.5px] text-slate-400">● 標記為目前主圖已顯示副圖</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        ${subItems.map(it => `
+          <div class="bg-slate-900/75 border ${it.enabledInChart ? 'border-sky-500/45' : 'border-terminal-border/70'} rounded p-1.5 flex flex-col gap-0.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-[10.5px] text-slate-200 truncate">${it.enabledInChart ? '<span class="text-sky-400 mr-0.5">●</span>' : ''}${escH(it.name)}</span>
+              ${toneBadge(it.tone, it.status)}
+            </div>
+            <div class="text-[9.5px] font-mono text-slate-400 tabular-nums leading-snug">${escH(it.detail)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- 5. AI 篩選：多方 30 檔 -->
+    <div id="investReportBullSec" class="bg-terminal-bg/90 border border-rose-500/40 rounded-lg overflow-hidden">
+      <div class="flex items-center justify-between px-2.5 py-1.5 bg-rose-500/15 border-b border-rose-500/30">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+          <span class="font-bold text-xs text-rose-200">AI 篩選 · 多方 ${bullList.length} 檔</span>
+          <span class="text-[10px] font-mono text-rose-300/90">(正分 ${br.bullPickPositiveCount ?? bullList.length} 檔)</span>
+        </div>
+        <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(bullList, 'bull')}
+      </div>
+    </div>
+
+    <!-- 6. AI 篩選：空方 30 檔 -->
+    <div id="investReportBearSec" class="bg-terminal-bg/90 border border-emerald-500/40 rounded-lg overflow-hidden">
+      <div class="flex items-center justify-between px-2.5 py-1.5 bg-emerald-500/15 border-b border-emerald-500/30">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="font-bold text-xs text-emerald-200">AI 篩選 · 空方 ${bearList.length} 檔</span>
+          <span class="text-[10px] font-mono text-emerald-300/90">(負分 ${br.bearPickNegativeCount ?? bearList.length} 檔)</span>
+        </div>
+        <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(bearList, 'bear')}
+      </div>
+    </div>
+  `;
 }
 
 function renderSmartScreenerList() {
@@ -1034,6 +1403,7 @@ function renderSmartScreenerList() {
   const statusEl = document.getElementById('screenerStatusBar');
   if (!listEl) return;
   const sc = state.smartScreener;
+  if (sc?.mode === 'invest_report') return;
   const res = state.screenerLastResult;
   if (!res) {
     listEl.innerHTML = '<div class="text-center text-terminal-muted py-6 text-[11px]">點擊「掃描」開始分析</div>';

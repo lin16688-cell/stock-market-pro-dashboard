@@ -280,7 +280,7 @@ def _fetch_hot_tw_symbols(limit: int = 60) -> list[dict[str, str]]:
 
     out: list[dict[str, str]] = []
     seen: set[str] = set()
-    for _vol, code, name, mkt in ranked[:100]:
+    for _vol, code, name, mkt in ranked[:180]:
         if code in seen:
             continue
         seen.add(code)
@@ -288,7 +288,7 @@ def _fetch_hot_tw_symbols(limit: int = 60) -> list[dict[str, str]]:
 
     if not out:
         # 離線備援：以 market_directory 前面與本機既有熱門股代碼為標的池
-        for code, info in list(dir_map.items())[:80]:
+        for code, info in list(dir_map.items())[:150]:
             out.append({"code": code, "name": info.get("name", code), "market": info.get("market", "tse")})
 
     with _HOT_TW_LOCK:
@@ -430,7 +430,8 @@ def _apply_live_quote_overlay(
             return out
 
         is_glob = is_global_symbol(code, market)
-        is_fut = not is_glob and (market == "fut" or "*" in code or code.upper().startswith("FITX"))
+        is_idx = market == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}
+        is_fut = not is_glob and not is_idx and (market == "fut" or "*" in code or code.upper().startswith("FITX"))
         tz_tw = dt.timezone(dt.timedelta(hours=8))
         now_tw = dt.datetime.now(tz_tw)
         tw_date = now_tw.strftime("%Y/%m/%d")
@@ -450,7 +451,7 @@ def _apply_live_quote_overlay(
             and p_f == last["close"]
             and v_f == last["volume"]
         )
-        if session_ready and not same_ohlcv and (is_glob or v_f > 0):
+        if session_ready and not same_ohlcv and (is_glob or is_idx or v_f > 0):
             out.append({
                 "date": q_date,
                 "open": o_f,
@@ -749,7 +750,11 @@ def _apply_live_minute_overlay(
             try:
                 hh_i, mm_i = int(q_time.split(":", 1)[0]), int(q_time.split(":", 1)[1])
                 p_f = float(price)
-                if _is_valid_session_minute(q_date, hh_i, mm_i, code, market):
+                tz_tw = dt.timezone(dt.timedelta(hours=8))
+                now_tw = dt.datetime.now(tz_tw)
+                tw_date = now_tw.strftime("%Y/%m/%d")
+                is_future_today = (q_date == tw_date) and ((hh_i * 60 + mm_i) > (now_tw.hour * 60 + now_tw.minute + 2))
+                if (not is_future_today) and _is_valid_session_minute(q_date, hh_i, mm_i, code, market):
                     slot = ((hh_i * 60 + mm_i) // m_step) * m_step
                     bh, bm = divmod(slot, 60)
                     key = f"{q_date} {bh:02d}:{bm:02d}"
@@ -835,11 +840,16 @@ def load_symbol_minute_bars(
                 raw_bars = []
         else:
             raw_bars = _fetch_fast_yahoo_minute_bars(code, market, m_int, data_dir)
-            if not raw_bars and cu in {"TAIEX", "^TWII"} and callable(taifex_intraday_fetcher):
+            if cu in {"TAIEX", "^TWII"} and callable(taifex_intraday_fetcher):
                 try:
-                    raw_bars = taifex_intraday_fetcher(interval_min=m_int, spot_symbol="TXF-S") or []
+                    spot_bars = taifex_intraday_fetcher(interval_min=m_int, spot_symbol="TXF-S") or []
+                    if spot_bars:
+                        by_d = {b["date"]: b for b in raw_bars}
+                        for sb in spot_bars:
+                            by_d[sb["date"]] = sb
+                        raw_bars = [by_d[k] for k in sorted(by_d.keys())]
                 except Exception:  # noqa: BLE001
-                    raw_bars = []
+                    pass
         bars = _normalize_bars(raw_bars[-420:]) if raw_bars else []
         with _MIN_BARS_LOCK:
             if len(_MIN_BARS_MEM_CACHE) >= 320:
@@ -1035,8 +1045,12 @@ def _compute_river_bull_map(
 # ---------------------------------------------------------------------------
 # Flagship + MA + Subchart Evaluators
 # ---------------------------------------------------------------------------
-def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> dict[str, bool]:
-    """Evaluate all Plot1~Plot88 flagship conditions on the latest 2 daily bars."""
+def compute_flagship_flags(
+    bars: list[dict[str, Any]],
+    cfg: dict[str, Any],
+    detail_out: dict[str, Any] | None = None,
+) -> dict[str, bool]:
+    """Evaluate all Plot1~Plot88 flagship conditions on the latest 2 bars."""
     n = len(bars)
     if n < 3:
         return {}
@@ -1298,29 +1312,60 @@ def compute_flagship_flags(bars: list[dict[str, Any]], cfg: dict[str, Any]) -> d
                 "close": c,
                 "prevClose": prev_c,
                 "stTrend": st_trend,
+                "stLine": st_final_up if st_trend == 1 else st_final_dn,
                 "stSigUp": st_sig_up,
                 "stSigDn": st_sig_dn,
                 "targetPrice": target_price,
+                "kVal": k_val,
+                "dVal": d_val,
                 "jVal": j_val,
                 "isDoubleBreak": is_double_break,
+                "usShort": us_short[i],
+                "usMed": us_med[i],
+                "usLong": us_long[i],
                 "isUSBull": is_us_bull,
                 "isUSBear": is_us_bear,
                 "condBull": cond_bull,
                 "condBear": cond_bear,
                 "distBull": dist_bull,
                 "distBear": dist_bear,
+                "shortMid": mid1,
+                "longMid": mid2,
                 "isBullReso": is_bull_reso,
                 "isBearReso": is_bear_reso,
                 "finalEntry": final_entry,
                 "finalExit": final_exit,
                 "resoType": reso_type,
                 "trendCode": trend_code,
+                "atrTrail": atr_trail,
                 "atrTrend": atr_trend,
             })
 
     cur_s = states[-1]
     prev_s = states[-2] if len(states) >= 2 else cur_s
     pc_ref = cur_s["prevClose"] or prev_s["close"]
+
+    if detail_out is not None:
+        detail_out.update({
+            "stTrend": cur_s["stTrend"],
+            "stLine": round(float(cur_s["stLine"]), 2),
+            "stSigUp": bool(cur_s["stSigUp"] or prev_s["stSigUp"]),
+            "stSigDn": bool(cur_s["stSigDn"] or prev_s["stSigDn"]),
+            "kVal": round(float(cur_s["kVal"]), 1),
+            "dVal": round(float(cur_s["dVal"]), 1),
+            "jVal": round(float(cur_s["jVal"]), 1),
+            "targetPrice": round(float(cur_s["targetPrice"]), 2),
+            "isDoubleBreak": bool(cur_s["isDoubleBreak"] or prev_s["isDoubleBreak"]),
+            "usShort": round(float(cur_s["usShort"]), 2),
+            "usMed": round(float(cur_s["usMed"]), 2),
+            "usLong": round(float(cur_s["usLong"]), 2),
+            "shortMid": round(float(cur_s["shortMid"]), 2),
+            "longMid": round(float(cur_s["longMid"]), 2),
+            "resoType": cur_s["resoType"],
+            "trendCode": cur_s["trendCode"],
+            "atrTrail": round(float(cur_s["atrTrail"]), 2),
+            "atrTrend": cur_s["atrTrend"],
+        })
 
     return {
         "st_bull": cur_s["stTrend"] == 1,
@@ -1603,6 +1648,16 @@ def compute_best_auto_ma_flags(
         "bestMaPeriod": chart_ma,
         "bestMaVal": round(ma_last, 4),
         "bestMaPlateau": plateau_status == 1,
+        "bestMaModeLabel": "高原代表" if (cond_chart_mode == 2 and plateau_status == 1) else "單點最佳",
+        "bestMaWinRate": round(cand_win_rate[chart_idx], 1),
+        "bestMaRetPct": round(cand_ret[chart_idx], 1),
+        "bestMaTrades": int(cand_trades[chart_idx]),
+        "bestMaPlateauLow": cand_ma[best_seg_start] if plateau_status == 1 else 0,
+        "bestMaPlateauHigh": cand_ma[best_seg_end] if plateau_status == 1 else 0,
+        "bestMaAbove": above,
+        "bestMaDiffPct": round(((c_last - ma_last) / ma_last * 100.0) if ma_last > 0 else 0.0, 2),
+        "bestMaCrossUp": cross_up,
+        "bestMaCrossDn": cross_dn,
     }
     return flags, meta
 
@@ -1650,7 +1705,12 @@ def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]
     }
 
 
-def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_type: str) -> dict[str, bool]:
+def _eval_single_sub_type(
+    bars: list[dict[str, Any]],
+    slot: dict[str, Any],
+    sub_type: str,
+    detail_out: dict[str, Any] | None = None,
+) -> dict[str, bool]:
     lvl = str(slot.get("tfLevel") or "auto")
     src = bars
     if lvl == "1W":
@@ -1673,15 +1733,27 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         vma1 = _calc_sma(vols, n - 1, p1) or 0.0
         vma2 = _calc_sma(vols, n - 1, p2) or 0.0
         v_now = vols[-1]
+        if detail_out is not None:
+            detail_out["vol"] = {
+                "p1": p1,
+                "p2": p2,
+                "volume": round(v_now, 2),
+                "vma1": round(vma1, 2),
+                "vma2": round(vma2, 2),
+                "ratio": round(v_now / vma1, 2) if vma1 > 0 else 0.0,
+            }
         return {
             "vol_expand": vma1 > 0 and vma2 > 0 and v_now > vma1 * 1.3 and v_now > vma2,
             "vol_shrink": vma1 > 0 and v_now < vma1 * 0.7,
         }
 
     if sub_type == "macd":
-        kf = 2.0 / (max(1, int(slot.get("macdFast") or 12)) + 1)
-        ks = 2.0 / (max(2, int(slot.get("macdSlow") or 26)) + 1)
-        kd = 2.0 / (max(1, int(slot.get("macdSignal") or 9)) + 1)
+        p_fast = max(1, int(slot.get("macdFast") or 12))
+        p_slow = max(2, int(slot.get("macdSlow") or 26))
+        p_sig = max(1, int(slot.get("macdSignal") or 9))
+        kf = 2.0 / (p_fast + 1)
+        ks = 2.0 / (p_slow + 1)
+        kd = 2.0 / (p_sig + 1)
         ef = closes[0]
         es = closes[0]
         dea = 0.0
@@ -1693,8 +1765,16 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
             dea = dif * kd + dea * (1.0 - kd)
             hist.append((dif, dea, (dif - dea) * 2.0))
         d0, e0, o0 = hist[-1]
-        d1, e1, _ = hist[-2]
+        d1, e1, o1 = hist[-2]
         d2, e2, _ = hist[-3]
+        if detail_out is not None:
+            detail_out["macd"] = {
+                "params": f"({p_fast},{p_slow},{p_sig})",
+                "dif": round(d0, 2),
+                "dea": round(e0, 2),
+                "osc": round(o0, 2),
+                "oscRising": o0 > o1,
+            }
         return {
             "macd_bull": d0 > e0 and o0 > 0,
             "macd_golden": (d1 <= e1 and d0 > e0) or (d2 <= e2 and d1 > e1),
@@ -1703,10 +1783,18 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         }
 
     if sub_type == "rsi":
-        r1 = _calc_rsi_series(closes, int(slot.get("rsi1Period") or 6))
-        r2 = _calc_rsi_series(closes, int(slot.get("rsi2Period") or 12))
+        rp1 = int(slot.get("rsi1Period") or 6)
+        rp2 = int(slot.get("rsi2Period") or 12)
+        r1 = _calc_rsi_series(closes, rp1)
+        r2 = _calc_rsi_series(closes, rp2)
         v1 = r1[-1]
         v2 = r2[-1]
+        if detail_out is not None:
+            detail_out["rsi"] = {
+                "params": f"({rp1},{rp2})",
+                "r1": round(v1, 1),
+                "r2": round(v2, 1),
+            }
         return {
             "rsi_bull": v1 > 50.0 and v1 > v2,
             "rsi_oversold": v1 < 30.0,
@@ -1725,6 +1813,7 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         tmas: list[float | None] = [None] * n
         ttrs: list[float | None] = [None] * n
         out_states: list[dict[str, Any]] = []
+        last_st_code = 5
 
         for i in range(n):
             c, o = closes[i], opens[i]
@@ -1774,6 +1863,7 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
                 )
                 is_sell = not is_pb and not is_rb and (c < ma_n) and (c < tr_n) and (ma_n < ma_p)
                 st_code = 3 if is_pb else (4 if is_rb else (1 if is_buy else (2 if is_sell else 5)))
+                last_st_code = st_code
                 best_buy = (tr == 1) and (bt > b_tops[i - 1]) and (bt > ma_n) and (bt > tr_n)
                 best_tp = (tr == -1) and (c < ma_n) and (ma_n < ma_p)
                 best_cs = (st_code == 2) and (tr == -1) and (tr_n < tr_p)
@@ -1789,6 +1879,15 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
                 })
         cur_t = out_states[-1]
         prev_t = out_states[-2]
+        if detail_out is not None:
+            st_lbl = {1: "買盤", 2: "賣盤", 3: "回檔", 4: "反彈", 5: "盤整"}.get(last_st_code, "盤整")
+            detail_out["tower"] = {
+                "params": f"反轉{tlen} · MA({tma_len}/{ttr_len})",
+                "trend": cur_t["trend"],
+                "stateLabel": st_lbl,
+                "maShort": round(float(tmas[-1] if tmas[-1] is not None else closes[-1]), 2),
+                "maTrend": round(float(ttrs[-1] if ttrs[-1] is not None else closes[-1]), 2),
+            }
         return {
             "tower_red": cur_t["trend"] == 1,
             "tower_flip_red": cur_t["flipRed"] or prev_t["flipRed"],
@@ -1811,6 +1910,8 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         bulls: list[float] = [0.0] * n
         p11 = p12 = p20 = p21 = False
         prev_bbp_rsi = 50.0
+        last_bbp_rsi = 50.0
+        last_rv = 50.0
         for i in range(n):
             c = closes[i]
             ema_val = c if i == 0 else (c * ke + ema_val * (1.0 - ke))
@@ -1829,7 +1930,15 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
                 p12 = bull_p > prev_bull and rv > 50.0 and bbp_rsi > prev_bbp_rsi
                 p20 = c > ema_val and bbp_rsi > 50.0 and bbp_rsi > prev_bbp_rsi and rv > r_neu
                 p21 = c < ema_val and bbp_rsi < 50.0 and bbp_rsi < prev_bbp_rsi and rv < r_neu
+                last_bbp_rsi = bbp_rsi
+                last_rv = rv
             prev_bbp_rsi = bbp_rsi
+        if detail_out is not None:
+            detail_out["bbp_rsi"] = {
+                "params": f"E({b1},{b2}) R{rl1}",
+                "rsi1": round(last_rv, 1),
+                "scaledBbp": round(last_bbp_rsi, 1),
+            }
         return {
             "bbp_sync_bull": p11,
             "bbp_common_buy": p12,
@@ -1838,11 +1947,16 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         }
 
     if sub_type == "rs_macd":
-        kf = 2.0 / (max(1, int(slot.get("rsFastLen") or 6)) + 1)
-        ks = 2.0 / (max(2, int(slot.get("rsSlowLen") or 38)) + 1)
-        km = 2.0 / (max(1, int(slot.get("rsMacdLen") or 64)) + 1)
-        rs_arr = _calc_rsi_series(closes, max(2, int(slot.get("rsRsiShortLen") or 5)))
-        rl_arr = _calc_rsi_series(closes, max(2, int(slot.get("rsRsiLongLen") or 60)))
+        p_f = max(1, int(slot.get("rsFastLen") or 6))
+        p_s = max(2, int(slot.get("rsSlowLen") or 38))
+        p_m = max(1, int(slot.get("rsMacdLen") or 64))
+        p_rs = max(2, int(slot.get("rsRsiShortLen") or 5))
+        p_rl = max(2, int(slot.get("rsRsiLongLen") or 60))
+        kf = 2.0 / (p_f + 1)
+        ks = 2.0 / (p_s + 1)
+        km = 2.0 / (p_m + 1)
+        rs_arr = _calc_rsi_series(closes, p_rs)
+        rl_arr = _calc_rsi_series(closes, p_rl)
         peak_len = max(0, int(slot.get("rsShortPeakLen") if slot.get("rsShortPeakLen") is not None else 5))
 
         ef = es = macd_v = 0.0
@@ -1861,18 +1975,18 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         def _rs_conds(idx: int) -> set[int]:
             if idx < 2:
                 return set()
-            r_s, p_s, p2_s = rs_arr[idx], rs_arr[idx - 1], rs_arr[idx - 2]
-            r_l, p_l, p2_l = rl_arr[idx], rl_arr[idx - 1], rl_arr[idx - 2]
+            r_s, p_s_v, p2_s = rs_arr[idx], rs_arr[idx - 1], rs_arr[idx - 2]
+            r_l, p_l_v, p2_l = rl_arr[idx], rl_arr[idx - 1], rl_arr[idx - 2]
             ov, po, p2o = oscs[idx], oscs[idx - 1], oscs[idx - 2]
             eq = lambda a, b: abs(a - b) <= 1e-6
 
-            sp_high = p_s
+            sp_high = p_s_v
             if peak_len > 0:
                 sp_high = max(rs_arr[max(0, idx - 1 - j)] for j in range(peak_len))
             is_s_gt_pk = r_s > sp_high
             s_gt_l, s_lt_l = r_s > r_l, r_s < r_l
-            s_up, s_dn, s_eq = r_s > p_s, r_s < p_s, eq(r_s, p_s)
-            l_up, l_dn, l_eq = r_l > p_l, r_l < p_l, eq(r_l, p_l)
+            s_up, s_dn, s_eq = r_s > p_s_v, r_s < p_s_v, eq(r_s, p_s_v)
+            l_up, l_dn, l_eq = r_l > p_l_v, r_l < p_l_v, eq(r_l, p_l_v)
             s_gt50, s_lt50 = r_s > 50, r_s < 50
             l_gt50, l_lt50 = r_l > 50, r_l < 50
             o_pos, o_neg, o_up = ov > 0, ov < 0, ov > po
@@ -1885,9 +1999,9 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
             fl[6] = s_lt_l and s_dn and s_lt50 and l_dn and l_gt50 and o_pos and not o_up
             fl[9] = s_lt_l and s_dn and s_lt50 and l_dn and l_gt50 and o_neg and not o_up
             fl[12] = s_lt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_neg and not o_up
-            fl[14] = s_lt_l and s_dn and p_s > 50 and s_lt50 and l_dn and l_lt50 and o_neg and o_up
-            fl[15] = s_lt_l and s_dn and p_s > 50 and s_lt50 and l_dn and l_gt50 and o_neg and o_up
-            fl[16] = s_gt_l and s_up and p_s < 50 and s_gt50 and is_s_gt_pk and l_up and l_lt50 and o_neg and o_up
+            fl[14] = s_lt_l and s_dn and p_s_v > 50 and s_lt50 and l_dn and l_lt50 and o_neg and o_up
+            fl[15] = s_lt_l and s_dn and p_s_v > 50 and s_lt50 and l_dn and l_gt50 and o_neg and o_up
+            fl[16] = s_gt_l and s_up and p_s_v < 50 and s_gt50 and is_s_gt_pk and l_up and l_lt50 and o_neg and o_up
             fl[17] = s_lt_l and s_up and s_lt50 and l_up and l_lt50 and o_neg and not o_up
             fl[18] = s_lt_l and s_dn and s_gt50 and l_dn and l_gt50 and o_pos and not o_up
             fl[20] = s_lt_l and s_up and s_lt50 and l_up and l_gt50 and o_neg and o_up
@@ -1895,29 +2009,29 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
             fl[23] = s_lt_l and s_dn and s_gt50 and l_dn and l_gt50 and o_neg and not o_up
             fl[24] = s_gt_l and s_up and s_gt50 and l_up and l_gt50 and o_pos and not o_up
             fl[25] = s_lt_l and s_up and s_gt50 and l_up and l_gt50 and o_pos and o_up
-            fl[27] = s_gt_l and s_dn and p_s > 50 and s_lt50 and l_dn and l_lt50 and o_neg and o_up
+            fl[27] = s_gt_l and s_dn and p_s_v > 50 and s_lt50 and l_dn and l_lt50 and o_neg and o_up
             fl[29] = s_lt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_pos and not o_up
             fl[30] = s_lt_l and s_dn and s_lt50 and l_dn and l_gt50 and o_neg and o_up
             fl[32] = s_gt_l and s_up and s_gt50 and is_s_gt_pk and l_up and l_lt50 and o_neg and o_up
             fl[34] = s_gt_l and s_up and s_gt50 and l_up and l_lt50 and o_pos and o_up
             fl[37] = s_gt_l and s_up and s_lt50 and l_up and l_lt50 and o_neg and o_up
-            fl[38] = (p_s > r_l and s_lt_l) and s_dn and s_lt50 and l_dn and l_gt50 and o_pos and o_up
+            fl[38] = (p_s_v > r_l and s_lt_l) and s_dn and s_lt50 and l_dn and l_gt50 and o_pos and o_up
             fl[39] = s_lt_l and (s_up or s_eq) and s_gt50 and (l_up or l_eq) and l_gt50 and o_pos and o_up
-            fl[40] = s_gt_l and s_eq and p_s > p2_s and s_gt50 and l_eq and l_gt50 and o_pos and o_up
+            fl[40] = s_gt_l and s_eq and p_s_v > p2_s and s_gt50 and l_eq and l_gt50 and o_pos and o_up
             fl[44] = s_gt_l and s_up and s_lt50 and l_up and l_lt50 and o_pos and o_up
             fl[45] = s_gt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_pos and o_up
             fl[46] = s_lt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_pos and o_up
             fl[47] = s_gt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_pos and not o_up
             fl[49] = s_gt_l and s_dn and s_gt50 and l_dn and l_lt50 and o_pos and not o_up
-            fl[51] = s_gt_l and s_up and p_s < r_l and l_up and l_lt50 and o_pos and not o_up
+            fl[51] = s_gt_l and s_up and p_s_v < r_l and l_up and l_lt50 and o_pos and not o_up
             fl[53] = s_gt_l and s_dn and s_lt50 and l_dn and l_lt50 and o_neg and o_up
-            fl[54] = (s_dn or s_eq) and p_s < p2_s and s_gt50 and l_lt50 and l_dn and o_pos and o_up
+            fl[54] = (s_dn or s_eq) and p_s_v < p2_s and s_gt50 and l_lt50 and l_dn and o_pos and o_up
             fl[55] = s_eq and s_lt50 and l_lt50 and l_eq and o_pos and o_up
             fl[57] = s_lt_l and s_eq and s_lt50 and l_lt50 and l_eq and o_neg and not o_up
             fl[58] = s_eq and s_gt50 and l_lt50 and l_eq and o_pos and o_up
             fl[59] = s_gt_l and s_dn and s_gt50 and l_dn and l_gt50 and o_neg and not o_up
             fl[63] = s_lt50 and l_gt50 and s_lt_l and s_eq and l_eq and o_neg and o_up
-            fl[65] = p_s < 50 and p_s < r_l and s_gt50 and s_gt_l and l_gt50 and l_up and s_up and o_pos and not o_up
+            fl[65] = p_s_v < 50 and p_s_v < r_l and s_gt50 and s_gt_l and l_gt50 and l_up and s_up and o_pos and not o_up
             fl[68] = s_gt_l and s_gt50 and l_gt50 and s_eq and l_eq and o_pos and o_up
             fl[71] = s_gt_l and s_gt50 and l_gt50 and s_eq and l_eq and o_neg and not o_up
             fl[73] = s_lt_l and s_lt50 and l_lt50 and s_up and l_up and o_pos and po < 0 and o_up and po < p2o
@@ -1930,6 +2044,14 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
         cur_c = _rs_conds(n - 1)
         prev_c = _rs_conds(n - 2)
         both_c = cur_c | prev_c
+        if detail_out is not None:
+            detail_out["rs_macd"] = {
+                "params": f"({p_f},{p_s},{p_m}) R({p_rs},{p_rl})",
+                "osc": round(oscs[-1], 2),
+                "rsiShort": round(rs_arr[-1], 1),
+                "rsiLong": round(rl_arr[-1], 1),
+                "activeConds": sorted(cur_c),
+            }
         return {
             "rsmacd_bull": bool(cur_c & RS_MACD_BULL_SET),
             "rsmacd_super_buy": bool(both_c & RS_MACD_SUPER_BULL),
@@ -1940,7 +2062,9 @@ def _eval_single_sub_type(bars: list[dict[str, Any]], slot: dict[str, Any], sub_
 
 
 def compute_subcharts_flags(
-    bars: list[dict[str, Any]], sub_slots: list[dict[str, Any]]
+    bars: list[dict[str, Any]],
+    sub_slots: list[dict[str, Any]],
+    detail_out: dict[str, Any] | None = None,
 ) -> dict[str, bool]:
     """Compute flags for all 6 subchart types using matching slot configs or defaults."""
     slots = sub_slots or DEFAULT_SUB_SLOTS
@@ -1952,7 +2076,7 @@ def compute_subcharts_flags(
     flags: dict[str, bool] = {}
     for st in ("vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd"):
         cfg_slot = by_type.get(st, DEFAULT_SUB_SLOT)
-        flags.update(_eval_single_sub_type(bars, cfg_slot, st))
+        flags.update(_eval_single_sub_type(bars, cfg_slot, st, detail_out=detail_out))
     return flags
 
 
@@ -2188,6 +2312,783 @@ def _resolve_pool_symbols(
     return out
 
 
+_INVEST_REPORT_LOCK = threading.Lock()
+_INVEST_REPORT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_INVEST_REPORT_TTL_SEC = 12.0
+
+
+def _classify_candle_pattern(o: float, h: float, l: float, c: float, prev_c: float) -> tuple[str, str]:
+    rng = max(h - l, 1e-6)
+    body = abs(c - o)
+    upper = h - max(o, c)
+    lower = min(o, c) - l
+    body_ratio = body / rng
+    up_ratio = upper / rng
+    dn_ratio = lower / rng
+    is_red = c > o
+    is_green = c < o
+    chg_pct = ((c - prev_c) / prev_c * 100.0) if prev_c > 0 else 0.0
+
+    if body_ratio < 0.14:
+        if dn_ratio >= 0.55:
+            return "長下影十字（下檔承接）", "bull"
+        if up_ratio >= 0.55:
+            return "長上影十字（上檔遇壓）", "bear"
+        return "十字星（多空觀望）", "neutral"
+    if is_red:
+        if body_ratio >= 0.72 and chg_pct >= 0.6:
+            return "實體長紅K（多頭強攻）", "bull"
+        if dn_ratio >= 0.42:
+            return "帶長下影紅K（低接買盤）", "bull"
+        if up_ratio >= 0.42:
+            return "帶上影紅K（逢高獲利了結）", "neutral"
+        return "紅K收漲（買盤佔優）", "bull"
+    if is_green:
+        if body_ratio >= 0.72 and chg_pct <= -0.6:
+            return "實體長黑K（空方主導）", "bear"
+        if up_ratio >= 0.42:
+            return "帶長上影黑K（反彈受阻）", "bear"
+        if dn_ratio >= 0.42:
+            return "帶下影黑K（尾盤有撐）", "neutral"
+        return "黑K收跌（賣壓偏重）", "bear"
+    return "平盤整理K", "neutral"
+
+
+def analyze_market_index_detail(
+    bars: list[dict[str, Any]],
+    flagship_cfg: dict[str, Any],
+    ma_configs: list[dict[str, Any]],
+    sub_slots: list[dict[str, Any]],
+    live_quote: dict[str, Any] | None,
+    code: str,
+    name: str,
+    effective_tf: str,
+    sensitivity: str = "normal",
+) -> dict[str, Any]:
+    """Build full real-data market diagnosis for TAIEX following main chart K timeframe."""
+    if not bars or len(bars) < 3:
+        return {
+            "ok": False,
+            "code": code,
+            "name": name,
+            "timeframe": effective_tf,
+            "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+            "error": "大盤 K 線資料不足，暫無法產出分析",
+        }
+
+    is_minute_tf = effective_tf.endswith("m")
+    short_bars = bars[-280:] if len(bars) > 280 else bars
+    fs_detail: dict[str, Any] = {}
+    sub_detail: dict[str, Any] = {}
+
+    flags: dict[str, bool] = {}
+    flags.update(compute_flagship_flags(short_bars, flagship_cfg, detail_out=fs_detail))
+    bma_flags, bma_meta = compute_best_auto_ma_flags(bars, flagship_cfg)
+    flags.update(bma_flags)
+    flags.update(compute_ma_flags(short_bars, ma_configs))
+    flags.update(compute_subcharts_flags(short_bars, sub_slots, detail_out=sub_detail))
+
+    all_mods, _ = _get_active_modules(flagship_cfg, ma_configs, sub_slots, only_active=False)
+    ai = evaluate_ai_recommendation(flags, all_mods, sensitivity=sensitivity)
+
+    last = bars[-1]
+    lq = live_quote or {}
+    c_val = float(last["close"])
+    o_val = float(last["open"])
+    h_val = float(last["high"])
+    l_val = float(last["low"])
+    v_val = float(last.get("volume") or 0.0)
+
+    prev_c = 0.0
+    if is_minute_tf:
+        if lq.get("prevClose") and float(lq["prevClose"]) > 0:
+            prev_c = float(lq["prevClose"])
+        else:
+            last_day = str(last["date"])[:10]
+            for bp in reversed(bars[:-1]):
+                if str(bp["date"])[:10] != last_day:
+                    prev_c = float(bp["close"])
+                    break
+    if prev_c <= 0:
+        prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else c_val))
+    chg = c_val - prev_c
+    chg_pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
+
+    closes = [float(b["close"]) for b in short_bars]
+    n_s = len(closes)
+    ma5 = _calc_sma(closes, n_s - 1, 5)
+    ma10 = _calc_sma(closes, n_s - 1, 10)
+    ma20 = _calc_sma(closes, n_s - 1, 20)
+    ma60 = _calc_sma(closes, n_s - 1, 60)
+    bias20 = round(((c_val - ma20) / ma20 * 100.0), 2) if (ma20 and ma20 > 0) else 0.0
+
+    if ma5 and ma10 and ma20:
+        if c_val > ma5 > ma10 > ma20:
+            ma_align, ma_tone = "均線多頭排列（站上5/10/20MA）", "bull"
+        elif c_val < ma5 < ma10 < ma20:
+            ma_align, ma_tone = "均線空頭排列（跌破5/10/20MA）", "bear"
+        elif c_val >= ma20:
+            ma_align, ma_tone = "20MA之上震盪整理", "bull" if c_val >= ma5 else "neutral"
+        else:
+            ma_align, ma_tone = "20MA之下弱勢反覆", "bear" if c_val < ma5 else "neutral"
+    else:
+        ma_align, ma_tone = "短中均線暖身中", "neutral"
+
+    candle_pat, candle_tone = _classify_candle_pattern(o_val, h_val, l_val, c_val, prev_c)
+    vol_d = sub_detail.get("vol") or {}
+    v_ratio = float(vol_d.get("ratio") or 0.0)
+    vma1_v = float(vol_d.get("vma1") or 0.0)
+    has_vol = v_val > 0 and vma1_v > 0
+
+    if not has_vol:
+        vol_state = "指數分K未揭示成交量" if is_minute_tf else "量能資料尚未更新"
+        pv_verdict = "以大盤點位結構與旗艦動能為主"
+        pv_tone = "bull" if chg > 0 else ("bear" if chg < 0 else "neutral")
+    else:
+        if v_ratio >= 1.3:
+            vol_state = f"顯著放量（{v_ratio:.2f}x VMA）"
+            if chg > 0:
+                pv_verdict, pv_tone = "價漲量增 · 買盤積極追價", "bull"
+            elif chg < 0:
+                pv_verdict, pv_tone = "價跌量增 · 賣壓集中釋放", "bear"
+            else:
+                pv_verdict, pv_tone = "爆量收平 · 高檔/關鍵位換手", "neutral"
+        elif v_ratio <= 0.72:
+            vol_state = f"量能萎縮（{v_ratio:.2f}x VMA）"
+            if chg > 0:
+                pv_verdict, pv_tone = "價漲量縮 · 追價意願保守", "neutral"
+            elif chg < 0:
+                pv_verdict, pv_tone = "價跌量縮 · 殺盤力道趨緩", "neutral"
+            else:
+                pv_verdict, pv_tone = "量縮整理 · 等待方向表態", "neutral"
+        else:
+            vol_state = f"溫和量能（{v_ratio:.2f}x VMA）"
+            if chg > 0:
+                pv_verdict, pv_tone = "價漲量穩 · 多頭結構平穩", "bull"
+            elif chg < 0:
+                pv_verdict, pv_tone = "價跌量穩 · 偏弱震盪消化", "bear"
+            else:
+                pv_verdict, pv_tone = "價平量穩 · 區間均衡", "neutral"
+
+    # --- Flagship Diagnostic Items ---
+    trend_names = {
+        1: ("1.強多區", "bull"),
+        2: ("2.多回檔", "bull"),
+        3: ("3.多反轉", "bear"),
+        4: ("4.強空區", "bear"),
+        5: ("5.空反彈", "bear"),
+        6: ("6.空轉多", "bull"),
+        7: ("7.糾結整理", "neutral"),
+    }
+    reso_labels = {
+        "dwm": ("日週月大共振", "bull"),
+        "dw": ("日週多方共振", "bull"),
+        "d": ("單日河流多方", "bull"),
+        "w": ("週級距支撐", "neutral"),
+        "m": ("月級距支撐", "neutral"),
+        "none": ("無多週期共振", "bear" if flags.get("river_bear") else "neutral"),
+    }
+
+    st_line = fs_detail.get("stLine", 0.0)
+    st_dist = ((c_val - st_line) / st_line * 100.0) if st_line > 0 else 0.0
+    st_status = (
+        "剛翻多訊號" if fs_detail.get("stSigUp")
+        else ("剛翻空訊號" if fs_detail.get("stSigDn")
+              else ("多頭軌道支撐" if fs_detail.get("stTrend") == 1 else "空頭軌道壓制"))
+    )
+    st_tone = "bull" if fs_detail.get("stTrend") == 1 else "bear"
+
+    bma_p = bma_meta.get("bestMaPeriod")
+    bma_v = bma_meta.get("bestMaVal")
+    if bma_p and bma_v:
+        bma_above = bool(bma_meta.get("bestMaAbove"))
+        bma_diff = float(bma_meta.get("bestMaDiffPct") or 0.0)
+        bma_status = (
+            f"剛上穿 MA={bma_p} ↑" if bma_meta.get("bestMaCrossUp")
+            else (f"剛跌破 MA={bma_p}" if bma_meta.get("bestMaCrossDn")
+                  else (f"站上 MA={bma_p} ↑" if bma_above else f"低於 MA={bma_p}"))
+        )
+        bma_tone = "bull" if bma_above else "bear"
+        plat_txt = (
+            f"高原({bma_meta.get('bestMaPlateauLow')}~{bma_meta.get('bestMaPlateauHigh')})"
+            if bma_meta.get("bestMaPlateau")
+            else "單點最佳"
+        )
+        bma_detail = (
+            f"線值 {bma_v:,.1f} ({bma_diff:+.2f}%) · {plat_txt} · "
+            f"勝率 {bma_meta.get('bestMaWinRate', 0):.1f}% · 報酬 {bma_meta.get('bestMaRetPct', 0):+.1f}%"
+        )
+    else:
+        bma_status, bma_tone, bma_detail = "K棒不足無法計算", "neutral", "需更多歷史K棒完成回測優化"
+
+    rv_bull = flags.get("river_bull", False)
+    rv_bear = flags.get("river_bear", False)
+    reso_lbl, reso_tone = reso_labels.get(fs_detail.get("resoType", "none"), ("盤整", "neutral"))
+    rv_status = "雙河流多頭" if rv_bull else ("雙河流空頭" if rv_bear else "河道震盪")
+    rv_tone = "bull" if rv_bull else ("bear" if rv_bear else "neutral")
+    rv_detail = f"短河 {fs_detail.get('shortMid', 0):,.1f} / 長河 {fs_detail.get('longMid', 0):,.1f} · {reso_lbl}"
+
+    tr_code = int(fs_detail.get("trendCode") or 7)
+    tr_lbl, tr_tone = trend_names.get(tr_code, ("7.糾結整理", "neutral"))
+
+    tgt_px = float(fs_detail.get("targetPrice") or 0.0)
+    if flags.get("kdj_double_break"):
+        kdj_status, kdj_tone = "雙重突破（對標+波段高）", "bull"
+    elif tgt_px > 0 and c_val > tgt_px:
+        kdj_status, kdj_tone = "站上對標壓力線（=買）", "bull"
+    elif tgt_px > 0 and c_val <= tgt_px:
+        kdj_status, kdj_tone = "處於對標壓力下方", "bear"
+    else:
+        kdj_status, kdj_tone = "波段轉折觀察中", "neutral"
+    kdj_detail = f"K:{fs_detail.get('kVal', 0):.1f} D:{fs_detail.get('dVal', 0):.1f} J:{fs_detail.get('jVal', 0):.1f}" + (
+        f" · 對標 {tgt_px:,.1f}" if tgt_px > 0 else ""
+    )
+
+    us_status = "US均線多頭排列" if flags.get("us_bull") else ("US均線空頭排列" if flags.get("us_bear") else "US均線交錯整理")
+    us_tone = "bull" if flags.get("us_bull") else ("bear" if flags.get("us_bear") else "neutral")
+    us_detail = f"短 {fs_detail.get('usShort', 0):,.1f} / 中 {fs_detail.get('usMed', 0):,.1f} / 長 {fs_detail.get('usLong', 0):,.1f}"
+
+    if flags.get("wma_dist_bull"):
+        wma_status, wma_tone = "極強多頭共振", "bull"
+    elif flags.get("wma_cond_bull"):
+        wma_status, wma_tone = "WMA/EMA多方共振", "bull"
+    elif flags.get("wma_dist_bear"):
+        wma_status, wma_tone = "極強空頭共振", "bear"
+    elif flags.get("wma_cond_bear"):
+        wma_status, wma_tone = "WMA/EMA空方共振", "bear"
+    else:
+        wma_status, wma_tone = "動能共振中性", "neutral"
+
+    atr_tr = fs_detail.get("atrTrend", 1)
+    atr_px = float(fs_detail.get("atrTrail") or 0.0)
+    atr_dist = ((c_val - atr_px) / atr_px * 100.0) if atr_px > 0 else 0.0
+    atr_status = "ATR動態軌道偏多" if atr_tr == 1 else "ATR動態軌道偏空"
+    atr_tone = "bull" if atr_tr == 1 else "bear"
+    atr_detail = f"防守軌道 {atr_px:,.1f} ({atr_dist:+.2f}%)"
+
+    flagship_items = [
+        {
+            "key": "bestma",
+            "name": "自動 最佳均線 (V44)",
+            "status": bma_status,
+            "detail": bma_detail,
+            "tone": bma_tone,
+            "highlight": True,
+        },
+        {
+            "key": "st",
+            "name": "SuperTrend 超級趨勢",
+            "status": st_status,
+            "detail": f"軌道 {st_line:,.1f} ({st_dist:+.2f}%)",
+            "tone": st_tone,
+        },
+        {
+            "key": "river",
+            "name": "雙河流與多週期共振",
+            "status": rv_status,
+            "detail": rv_detail,
+            "tone": rv_tone,
+        },
+        {
+            "key": "trend",
+            "name": "雙河流 7 大趨勢區塊",
+            "status": tr_lbl,
+            "detail": f"多週期：{reso_lbl}",
+            "tone": tr_tone,
+        },
+        {
+            "key": "kdj",
+            "name": "KDJ 波段轉折",
+            "status": kdj_status,
+            "detail": kdj_detail,
+            "tone": kdj_tone,
+        },
+        {
+            "key": "us",
+            "name": "US 濾波均線",
+            "status": us_status,
+            "detail": us_detail,
+            "tone": us_tone,
+        },
+        {
+            "key": "wma",
+            "name": "WMA/EMA 動態共振",
+            "status": wma_status,
+            "detail": "濾波＋WMA/EMA 多重動能檢核",
+            "tone": wma_tone,
+        },
+        {
+            "key": "atr",
+            "name": "ATR 動態追蹤軌道",
+            "status": atr_status,
+            "detail": atr_detail,
+            "tone": atr_tone,
+        },
+    ]
+
+    # --- Subchart Diagnostic Items (all 6) ---
+    enabled_sub_types = {
+        str(sl.get("type") or "")
+        for sl in (sub_slots or DEFAULT_SUB_SLOTS)
+        if sl.get("enabled", True)
+    }
+
+    macd_d = sub_detail.get("macd") or {}
+    if flags.get("macd_golden"):
+        macd_st, macd_tone = "黃金交叉轉多", "bull"
+    elif flags.get("macd_death"):
+        macd_st, macd_tone = "死亡交叉轉空", "bear"
+    elif flags.get("macd_bull"):
+        macd_st, macd_tone = "多方紅柱（DIF>DEA）", "bull"
+    elif flags.get("macd_bear"):
+        macd_st, macd_tone = "空方綠柱（DIF<DEA）", "bear"
+    else:
+        macd_st, macd_tone = "零軸附近整理", "neutral"
+    macd_dtl = (
+        f"DIF {macd_d.get('dif', 0):+.2f} · DEA {macd_d.get('dea', 0):+.2f} · "
+        f"OSC {macd_d.get('osc', 0):+.2f} ({'擴大' if macd_d.get('oscRising') else '收斂'})"
+    )
+
+    rsi_d = sub_detail.get("rsi") or {}
+    r1_v = float(rsi_d.get("r1", 50.0))
+    r2_v = float(rsi_d.get("r2", 50.0))
+    if flags.get("rsi_overbought"):
+        rsi_st, rsi_tone = "超買警戒（>75）", "bear"
+    elif flags.get("rsi_oversold"):
+        rsi_st, rsi_tone = "超賣反彈區（<30）", "bull"
+    elif flags.get("rsi_bull"):
+        rsi_st, rsi_tone = "多方強勢（R1>50且>R2）", "bull"
+    elif r1_v < 50.0 and r1_v < r2_v:
+        rsi_st, rsi_tone = "空方弱勢（R1<50且<R2）", "bear"
+    else:
+        rsi_st, rsi_tone = "中軸震盪整理", "neutral"
+    rsi_dtl = f"RSI短 {r1_v:.1f} · RSI長 {r2_v:.1f} {rsi_d.get('params', '')}"
+
+    tw_d = sub_detail.get("tower") or {}
+    if flags.get("tower_best_buy"):
+        tw_st, tw_tone = "★最佳買點共振", "bull"
+    elif flags.get("tower_flip_red"):
+        tw_st, tw_tone = "由綠翻紅（轉多）", "bull"
+    elif flags.get("tower_take_profit"):
+        tw_st, tw_tone = "停利／清倉警戒", "bear"
+    elif flags.get("tower_flip_green"):
+        tw_st, tw_tone = "由紅翻綠（轉空）", "bear"
+    elif flags.get("tower_red"):
+        tw_st, tw_tone = f"多頭紅磚 · {tw_d.get('stateLabel', '')}", "bull"
+    else:
+        tw_st, tw_tone = f"空頭綠磚 · {tw_d.get('stateLabel', '')}", "bear"
+    tw_dtl = f"MA短 {tw_d.get('maShort', 0):,.1f} / 趨勢MA {tw_d.get('maTrend', 0):,.1f} · {tw_d.get('params', '')}"
+
+    bbp_d = sub_detail.get("bbp_rsi") or {}
+    if flags.get("bbp_entry_buy"):
+        bbp_st, bbp_tone = "多頭進場訊號", "bull"
+    elif flags.get("bbp_common_buy"):
+        bbp_st, bbp_tone = "共同買點增強", "bull"
+    elif flags.get("bbp_sync_bull"):
+        bbp_st, bbp_tone = "多頭共振（R1&BBP>50）", "bull"
+    elif flags.get("bbp_exit_sell"):
+        bbp_st, bbp_tone = "空頭進場訊號", "bear"
+    else:
+        bbp_st, bbp_tone = "多空力道拉鋸", "neutral"
+    bbp_dtl = f"RSI-1 {bbp_d.get('rsi1', 50.0):.1f} · 縮放BBP {bbp_d.get('scaledBbp', 50.0):.1f} · {bbp_d.get('params', '')}"
+
+    rs_d = sub_detail.get("rs_macd") or {}
+    rs_conds = rs_d.get("activeConds") or []
+    if flags.get("rsmacd_super_buy"):
+        rs_st, rs_tone = "強力動能突破", "bull"
+    elif flags.get("rsmacd_bull"):
+        rs_st, rs_tone = "多頭動能觸發", "bull"
+    elif flags.get("rsmacd_bear"):
+        rs_st, rs_tone = "空頭動能觸發", "bear"
+    else:
+        rs_st, rs_tone = "動能中性整理", "neutral"
+    rs_cond_str = f" · 觸發#{','.join(str(x) for x in rs_conds[:4])}" if rs_conds else ""
+    rs_dtl = f"OSC {rs_d.get('osc', 0):+.2f} · 短R {rs_d.get('rsiShort', 50.0):.1f} / 長R {rs_d.get('rsiLong', 50.0):.1f}{rs_cond_str}"
+
+    subchart_items = [
+        {
+            "key": "vol",
+            "name": "成交量 (VOL)",
+            "status": vol_state,
+            "detail": pv_verdict,
+            "tone": pv_tone,
+            "enabledInChart": "vol" in enabled_sub_types,
+        },
+        {
+            "key": "tower",
+            "name": "寶塔線 (TOWER)",
+            "status": tw_st,
+            "detail": tw_dtl,
+            "tone": tw_tone,
+            "enabledInChart": "tower" in enabled_sub_types,
+        },
+        {
+            "key": "bbp_rsi",
+            "name": "牛熊力道 (BBP+RSI)",
+            "status": bbp_st,
+            "detail": bbp_dtl,
+            "tone": bbp_tone,
+            "enabledInChart": "bbp_rsi" in enabled_sub_types,
+        },
+        {
+            "key": "macd",
+            "name": "MACD 趨勢動能",
+            "status": macd_st,
+            "detail": macd_dtl,
+            "tone": macd_tone,
+            "enabledInChart": "macd" in enabled_sub_types,
+        },
+        {
+            "key": "rsi",
+            "name": "相對強弱 (RSI)",
+            "status": rsi_st,
+            "detail": rsi_dtl,
+            "tone": rsi_tone,
+            "enabledInChart": "rsi" in enabled_sub_types,
+        },
+        {
+            "key": "rs_macd",
+            "name": "RS-MACD 多空動能",
+            "status": rs_st,
+            "detail": rs_dtl,
+            "tone": rs_tone,
+            "enabledInChart": "rs_macd" in enabled_sub_types,
+        },
+    ]
+
+    all_items = flagship_items + subchart_items
+    bull_cnt = sum(1 for x in all_items if x["tone"] == "bull")
+    bear_cnt = sum(1 for x in all_items if x["tone"] == "bear")
+    neu_cnt = len(all_items) - bull_cnt - bear_cnt
+
+    score = ai["aiScore"]
+    if score >= 50:
+        stance_label, stance_tone = "強勢多頭格局", "bull"
+        strategy_note = "多數旗艦與副圖指標共振偏多，順勢聚焦「多方 30 檔」強勢領漲族群，防守點參考自動最佳均線與 SuperTrend 支撐。"
+    elif score >= 18:
+        stance_label, stance_tone = "溫和偏多震盪", "bull"
+        strategy_note = "大盤維持偏多結構但仍有部分指標待補量跟進，宜採拉回不破關鍵均線分批承接，優先篩選多方高分股。"
+    elif score <= -50:
+        stance_label, stance_tone = "弱勢空頭主導", "bear"
+        strategy_note = "旗艦與副圖動能同步轉弱，大盤處於空方壓制區，宜嚴控持股水位並避開「空方 30 檔」破線弱勢股。"
+    elif score <= -18:
+        stance_label, stance_tone = "偏空承壓整理", "bear"
+        strategy_note = "大盤短線承壓於關鍵壓力與空方軌道下方，操作以反彈檢視減碼或避險為主，待量能與寶塔/ST翻多再轉積極。"
+    else:
+        stance_label, stance_tone = "多空拉鋸盤整", "neutral"
+        strategy_note = "旗艦與副圖指標訊號分歧，盤面偏向個股輪動表現，建議採強弱分明策略：做多看多方前段班、避開空方破線股。"
+
+    bullets = [
+        f"價量型態：{candle_pat}，{pv_verdict}；{ma_align}（20MA乖離 {bias20:+.2f}%）。",
+        f"最佳均線與主圖：{bma_status}（{bma_detail}）；SuperTrend {st_status}（{st_line:,.1f}）、雙河流 {rv_status}。",
+        f"副圖動能共識：寶塔線「{tw_st}」、牛熊力道「{bbp_st}」、MACD「{macd_st}」、RSI「{rsi_st}」。",
+        f"綜合研判：共 {bull_cnt} 項偏多 / {bear_cnt} 項偏空 / {neu_cnt} 項中性（AI 評分 {score:+d}）。",
+    ]
+
+    return {
+        "ok": True,
+        "code": code,
+        "name": name,
+        "timeframe": effective_tf,
+        "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+        "lastDate": last["date"],
+        "price": round(c_val, 2),
+        "prevClose": round(prev_c, 2),
+        "change": round(chg, 2),
+        "changePct": round(chg_pct, 2),
+        "open": round(o_val, 2),
+        "high": round(h_val, 2),
+        "low": round(l_val, 2),
+        "volume": int(round(v_val)),
+        "priceVolume": {
+            "candlePattern": candle_pat,
+            "candleTone": candle_tone,
+            "volState": vol_state,
+            "volRatio": v_ratio,
+            "hasVolume": has_vol,
+            "priceVolVerdict": pv_verdict,
+            "priceVolTone": pv_tone,
+            "maAlignment": ma_align,
+            "maTone": ma_tone,
+            "bias20Pct": bias20,
+            "ma5": round(ma5, 2) if ma5 is not None else None,
+            "ma10": round(ma10, 2) if ma10 is not None else None,
+            "ma20": round(ma20, 2) if ma20 is not None else None,
+            "ma60": round(ma60, 2) if ma60 is not None else None,
+        },
+        "bestAutoMA": bma_meta,
+        "flagshipItems": flagship_items,
+        "subchartItems": subchart_items,
+        "summary": {
+            "aiScore": score,
+            "aiAction": ai["aiAction"],
+            "aiLabel": ai["aiLabel"],
+            "stanceLabel": stance_label,
+            "stanceTone": stance_tone,
+            "bullCount": bull_cnt,
+            "bearCount": bear_cnt,
+            "neutralCount": neu_cnt,
+            "bullets": bullets,
+            "strategyNote": strategy_note,
+        },
+    }
+
+
+def run_investment_report(
+    req_body: dict[str, Any],
+    live_quotes: dict[str, dict[str, Any]],
+    cache_dir: Path,
+    data_dir: Path,
+    taifex_intraday_fetcher: Any = None,
+    intraday_ticks_getter: Any = None,
+    mis_batch_fetcher: Any = None,
+    dde_quotes: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Generate real-time TAIEX multi-indicator investment report + AI Top 30 Bull & Top 30 Bear picks."""
+    t0 = time.perf_counter()
+    main_tf = str(req_body.get("mainTimeframe") or "1D").strip()
+    effective_tf = main_tf if main_tf in _SUPPORTED_TFS else "1D"
+    is_minute_tf = effective_tf.endswith("m")
+    interval_min = int(effective_tf[:-1]) if is_minute_tf and effective_tf[:-1].isdigit() else 0
+    force_run = bool(req_body.get("force", False))
+
+    flagship_cfg = req_body.get("flagshipCfg") or DEFAULT_FLAGSHIP_CFG
+    ma_configs = req_body.get("maConfigs") or DEFAULT_MA_CONFIGS
+    sub_slots = req_body.get("subSlots") or DEFAULT_SUB_SLOTS
+    ai_only_active = bool(req_body.get("aiOnlyActiveModules", True))
+    sensitivity = str(req_body.get("aiSensitivity") or "normal")
+    custom_symbols = req_body.get("symbols") or []
+
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}"
+    if not force_run:
+        with _INVEST_REPORT_LOCK:
+            hit = _INVEST_REPORT_CACHE.get(cache_key)
+            if hit and (time.monotonic() - hit[0]) < _INVEST_REPORT_TTL_SEC:
+                return hit[1]
+
+    # 建立真實台股掃描池（熱門活躍股 + 使用者 XQ/關注台股，合計約 100 檔，確保能產出不重複多空各 30 檔）
+    hot_tw = _fetch_hot_tw_symbols(limit=110)
+    dir_map = _load_directory_map()
+    stock_targets: list[dict[str, str]] = []
+    seen_codes: set[str] = set()
+
+    def _add_tw_target(c: str, nm: str, mkt: str) -> None:
+        cu = c.upper()
+        if not c or c in seen_codes:
+            return
+        if cu in {"TAIEX", "TPEX", "^TWII"} or mkt in ("idx", "fut", "global") or "*" in c or is_global_symbol(c, mkt):
+            return
+        seen_codes.add(c)
+        d_info = dir_map.get(c, {})
+        stock_targets.append({
+            "code": c,
+            "name": nm or d_info.get("name") or c,
+            "market": mkt if mkt in ("tse", "otc") else d_info.get("market", "tse"),
+        })
+
+    for s in hot_tw:
+        _add_tw_target(str(s.get("code") or "").strip(), str(s.get("name") or "").strip(), str(s.get("market") or "tse"))
+    for s in custom_symbols:
+        if isinstance(s, dict):
+            _add_tw_target(str(s.get("code") or "").strip(), str(s.get("name") or "").strip(), str(s.get("market") or "tse"))
+    stock_targets = stock_targets[:100]
+
+    # 一次補齊 TAIEX / TPEx 與全部待掃描台股的官方即時 MIS 報價（chunk_size=20），再疊加 XQ DDE
+    effective_quotes: dict[str, Any] = dict(live_quotes or {})
+    if callable(mis_batch_fetcher):
+        try:
+            mis_pairs: list[tuple[str, str]] = [("TAIEX", "idx"), ("TPEx", "idx")]
+            mis_pairs.extend((t["code"], t["market"]) for t in stock_targets)
+            mis_live = mis_batch_fetcher(mis_pairs) or {}
+            if mis_live:
+                effective_quotes.update(mis_live)
+        except Exception:  # noqa: BLE001
+            pass
+    if dde_quotes:
+        effective_quotes.update(dde_quotes)
+
+    def _load_bars_for(code: str, market: str) -> list[dict[str, Any]]:
+        lq = effective_quotes.get(code)
+        if is_minute_tf:
+            ticks = intraday_ticks_getter(code) if callable(intraday_ticks_getter) else None
+            return load_symbol_minute_bars(
+                code, market, interval_min, data_dir, lq, ticks, taifex_intraday_fetcher
+            )
+        daily = load_symbol_daily_bars(code, market, cache_dir, data_dir, lq)
+        if effective_tf == "1W":
+            return _aggregate_weekly(daily)
+        if effective_tf == "1M":
+            return _aggregate_monthly(daily)
+        return daily
+
+    # 平行載入 TAIEX + 100 檔台股 K 線
+    all_load_jobs: list[tuple[str, str]] = [("TAIEX", "idx")] + [(t["code"], t["market"]) for t in stock_targets]
+    bars_by_code: dict[str, list[dict[str, Any]]] = {}
+
+    def _load_job(pair: tuple[str, str]) -> tuple[str, list[dict[str, Any]]]:
+        return pair[0], _load_bars_for(pair[0], pair[1])
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as ex:
+        for c, b_list in ex.map(_load_job, all_load_jobs):
+            if len(b_list) >= 3:
+                bars_by_code[c] = b_list
+
+    # 1. 大盤 TAIEX 深度多空診斷
+    taiex_bars = bars_by_code.get("TAIEX") or []
+    market_report = analyze_market_index_detail(
+        bars=taiex_bars,
+        flagship_cfg=flagship_cfg,
+        ma_configs=ma_configs,
+        sub_slots=sub_slots,
+        live_quote=effective_quotes.get("TAIEX"),
+        code="TAIEX",
+        name="加權指數",
+        effective_tf=effective_tf,
+        sensitivity=sensitivity,
+    )
+
+    # 跨市場即時參考（櫃買指數 TPEx / 台指期近全 FITXN*1）
+    peers: list[dict[str, Any]] = []
+    for p_code, p_name, p_mkt in (("TPEx", "櫃買指數", "idx"), ("FITXN*1", "台指期近全", "fut")):
+        pq = effective_quotes.get(p_code)
+        if pq and pq.get("price") is not None and float(pq["price"]) > 0:
+            p_px = float(pq["price"])
+            p_prev = float(pq.get("prevClose") or 0)
+            p_chg = (p_px - p_prev) if p_prev > 0 else 0.0
+            p_pct = (p_chg / p_prev * 100.0) if p_prev > 0 else 0.0
+            peers.append({
+                "code": p_code,
+                "name": p_name,
+                "market": p_mkt,
+                "price": round(p_px, 2),
+                "change": round(p_chg, 2),
+                "changePct": round(p_pct, 2),
+            })
+    market_report["peers"] = peers
+
+    # 2. AI 掃描台股池並產生不重複「多方 30 檔」與「空方 30 檔」
+    active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
+    need_bestma = "bestma" in active_mods
+    evaluated: list[dict[str, Any]] = []
+    up_cnt = down_cnt = flat_cnt = 0
+    bullish_cnt = bearish_cnt = neutral_cnt = 0
+
+    for sym in stock_targets:
+        code = sym["code"]
+        bars = bars_by_code.get(code)
+        if not bars:
+            continue
+        short_bars = bars[-280:] if len(bars) > 280 else bars
+        flags: dict[str, bool] = {}
+        flags.update(compute_flagship_flags(short_bars, flagship_cfg))
+        bma_meta: dict[str, Any] = {}
+        if need_bestma:
+            bma_flags, bma_meta = compute_best_auto_ma_flags(bars[-750:] if len(bars) > 750 else bars, flagship_cfg)
+            flags.update(bma_flags)
+        flags.update(compute_ma_flags(short_bars, ma_configs))
+        flags.update(compute_subcharts_flags(short_bars, sub_slots))
+
+        ai = evaluate_ai_recommendation(flags, active_mods, sensitivity=sensitivity)
+        last = bars[-1]
+        lq = effective_quotes.get(code) or {}
+        price = float(last["close"])
+        prev_c = 0.0
+        if is_minute_tf:
+            if lq.get("prevClose") and float(lq["prevClose"]) > 0:
+                prev_c = float(lq["prevClose"])
+            else:
+                last_day = str(last["date"])[:10]
+                for bp in reversed(bars[:-1]):
+                    if str(bp["date"])[:10] != last_day:
+                        prev_c = float(bp["close"])
+                        break
+        if prev_c <= 0:
+            prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
+        chg = price - prev_c
+        pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
+
+        if chg > 0:
+            up_cnt += 1
+        elif chg < 0:
+            down_cnt += 1
+        else:
+            flat_cnt += 1
+
+        if ai["aiScore"] > 0:
+            bullish_cnt += 1
+        elif ai["aiScore"] < 0:
+            bearish_cnt += 1
+        else:
+            neutral_cnt += 1
+
+        evaluated.append({
+            "code": code,
+            "name": sym["name"],
+            "market": sym["market"],
+            "price": price,
+            "prevClose": prev_c,
+            "change": round(chg, 4 if abs(price) < 20 else 2),
+            "changePct": round(pct, 2),
+            "volume": int(round(last.get("volume") or 0)),
+            "lastDate": last["date"],
+            "timeframe": effective_tf,
+            "aiScore": ai["aiScore"],
+            "aiAction": ai["aiAction"],
+            "aiLabel": ai["aiLabel"],
+            "aiSummary": ai["aiSummary"],
+            "bullTags": ai["bullTags"],
+            "bearTags": ai["bearTags"],
+            "bestMaPeriod": bma_meta.get("bestMaPeriod"),
+        })
+
+    bull_sorted = sorted(
+        evaluated,
+        key=lambda x: (-x["aiScore"], -len(x["bullTags"]), -x["changePct"], -x["volume"]),
+    )
+    bull_top30 = bull_sorted[:30]
+    bull_codes = {x["code"] for x in bull_top30}
+
+    bear_candidates = [x for x in evaluated if x["code"] not in bull_codes]
+    bear_sorted = sorted(
+        bear_candidates,
+        key=lambda x: (x["aiScore"], -len(x["bearTags"]), x["changePct"], -x["volume"]),
+    )
+    bear_top30 = bear_sorted[:30]
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
+    result = {
+        "ok": True,
+        "mode": "invest_report",
+        "requestedTimeframe": "follow",
+        "timeframe": effective_tf,
+        "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+        "updatedAt": now_tw,
+        "scannedCount": len(evaluated),
+        "matchedCount": len(bull_top30) + len(bear_top30),
+        "elapsedMs": elapsed_ms,
+        "activeModulesSummary": active_mod_labels,
+        "marketReport": market_report,
+        "marketBreadth": {
+            "scanned": len(evaluated),
+            "bullishCount": bullish_cnt,
+            "bearishCount": bearish_cnt,
+            "neutralCount": neutral_cnt,
+            "upCount": up_cnt,
+            "downCount": down_cnt,
+            "flatCount": flat_cnt,
+            "bullPickPositiveCount": sum(1 for x in bull_top30 if x["aiScore"] > 0),
+            "bearPickNegativeCount": sum(1 for x in bear_top30 if x["aiScore"] < 0),
+        },
+        "bullTop30": bull_top30,
+        "bearTop30": bear_top30,
+        "items": [],
+    }
+    with _INVEST_REPORT_LOCK:
+        _INVEST_REPORT_CACHE[cache_key] = (time.monotonic(), result)
+    return result
+
+
 def run_smart_screener(
     req_body: dict[str, Any],
     live_quotes: dict[str, dict[str, Any]],
@@ -2200,6 +3101,17 @@ def run_smart_screener(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     mode = str(req_body.get("mode") or "ai_buy")
+    if mode == "invest_report":
+        return run_investment_report(
+            req_body=req_body,
+            live_quotes=live_quotes,
+            cache_dir=cache_dir,
+            data_dir=data_dir,
+            taifex_intraday_fetcher=taifex_intraday_fetcher,
+            intraday_ticks_getter=intraday_ticks_getter,
+            mis_batch_fetcher=mis_batch_fetcher,
+            dde_quotes=dde_quotes,
+        )
     realtime_dir = str(req_body.get("realtimeDir") or "buy")
     pool = str(req_body.get("pool") or "xq_current")
     req_tf = str(req_body.get("timeframe") or "1D").strip()

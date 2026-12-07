@@ -50,6 +50,55 @@ function normalizeFreeCardRects(raw) {
   return out;
 }
 
+function isInvestReportLayoutActive() {
+  return state.instCardMode === 'screener' && state.smartScreener?.mode === 'invest_report';
+}
+
+let _wasInvestReportLayout = false;
+
+function syncInvestReportLayout() {
+  const active = isInvestReportLayoutActive();
+  const c0 = document.getElementById('rightCard0');
+  const c1 = document.getElementById('rightCard1');
+  const c2 = document.getElementById('rightCard2');
+  const rects = state.layoutRatios?.freeCardRects || DEFAULT_FREE_CARD_RECTS;
+  const isDesktopFree = window.innerWidth >= 1024;
+
+  if (c1) c1.classList.toggle('hidden', active);
+  if (c2) c2.classList.toggle('hidden', active);
+
+  if (c0) {
+    if (active) {
+      const leftR = rects.leftChartSection || DEFAULT_FREE_CARD_RECTS.leftChartSection;
+      const r0 = rects.rightCard0 || DEFAULT_FREE_CARD_RECTS.rightCard0;
+      if (isDesktopFree) {
+        c0.style.setProperty('--cy', String(leftR.y));
+        c0.style.setProperty('--ch', String(leftR.h));
+        c0.style.height = '';
+        document.querySelectorAll('[data-card-size-badge="rightCard0"]').forEach(el => {
+          el.textContent = `${Math.round(r0.w)}%×${Math.round(leftR.h)}%`;
+        });
+      } else {
+        c0.style.height = 'min(84vh, 820px)';
+      }
+      c0.dataset.investReportExpanded = '1';
+    } else if (c0.dataset.investReportExpanded === '1') {
+      delete c0.dataset.investReportExpanded;
+    }
+  }
+
+  if (_wasInvestReportLayout && !active) {
+    _wasInvestReportLayout = false;
+    requestAnimationFrame(() => {
+      if (typeof renderRightIntradayChart === 'function') renderRightIntradayChart();
+      if (typeof renderMarginChart === 'function') renderMarginChart();
+      if (typeof renderProfitabilityChart === 'function') renderProfitabilityChart();
+    });
+  } else {
+    _wasInvestReportLayout = active;
+  }
+}
+
 function applyFreeCardRects() {
   if (!state.layoutRatios || typeof state.layoutRatios !== 'object') {
     state.layoutRatios = {
@@ -84,6 +133,8 @@ function applyFreeCardRects() {
       el.textContent = `${Math.round(r.w)}%×${Math.round(r.h)}%`;
     });
   });
+
+  syncInvestReportLayout();
 
   const hmCard = document.getElementById('headerMetricsCard');
   if (hmCard) {
