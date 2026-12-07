@@ -1861,8 +1861,22 @@ def fetch_special_market_quotes(
         _add_rows(sorted((x for x in items if x["foreign"] > 0), key=lambda x: x["foreign"], reverse=True), 6)
         _add_rows(sorted((x for x in items if x["trust"] > 0), key=lambda x: x["trust"], reverse=True), 5)
 
-        live_map: dict[str, dict[str, Any]] = {}
-        # Priority 2: Official TWSE/TPEx MIS (chunk_size=20, max_workers=2)
+        # 統一透過 Data Gateway 驗證與優先序決策（P1 XQ DDE -> P2 官方 MIS -> P3 Yahoo 即時）
+        bridge_dir = str(ROOT_DIR / "bridge")
+        if bridge_dir not in sys.path:
+            sys.path.insert(0, bridge_dir)
+        from data_gateway import fetch_yahoo_live_batch as _gw_yahoo_batch
+        from data_gateway import resolve_quotes_batch as _gw_resolve_batch
+
+        dde_map: dict[str, dict[str, Any]] = {}
+        if dde_quotes:
+            for c, q in dde_quotes.items():
+                if c in by_code and isinstance(q, dict) and q.get("price") is not None:
+                    q_copy = dict(q)
+                    q_copy["source"] = "xq_dde"
+                    dde_map[c] = q_copy
+
+        mis_map: dict[str, dict[str, Any]] = {}
         if callable(mis_batch_fetcher) and live_pairs:
             try:
                 try:
@@ -1873,34 +1887,32 @@ def fetch_special_market_quotes(
                     if isinstance(q, dict) and q.get("price") is not None:
                         q_copy = dict(q)
                         q_copy.setdefault("source", "twse_mis")
-                        live_map[c] = q_copy
+                        mis_map[c] = q_copy
             except Exception:  # noqa: BLE001
                 pass
 
-        # Priority 1: Local XQ DDE live tick stream (highest priority)
-        if dde_quotes:
-            for c, q in dde_quotes.items():
-                if c in by_code and isinstance(q, dict) and q.get("price") is not None:
-                    q_copy = dict(q)
-                    q_copy["source"] = "xq_dde"
-                    live_map[c] = q_copy
+        # 先用 P1+P2 進閘道檢核，確認已有多少筆今日有效即時資料
+        verified_p12 = _gw_resolve_batch(
+            symbols=live_pairs,
+            dde_quotes=dde_map,
+            mis_quotes=mis_map,
+            require_today=True,
+        )
 
-        # Check how many today-dated live quotes succeeded so far
-        valid_today_codes: set[str] = set()
-        for c, q in live_map.items():
-            q_px = parse_num(q.get("price"))
-            q_date = str(q.get("date") or "")[:10]
-            if q_px is not None and q_px > 0 and (not q_date or q_date >= tw_date):
-                valid_today_codes.add(c)
-
-        # Priority 3: Automatic Yahoo Finance v8 intraday fallback when MIS is rate-limited / insufficient
-        if len(valid_today_codes) < 50 and live_pairs:
-            missing_pairs = [(c, m) for c, m in live_pairs if c not in valid_today_codes][:90]
+        # Priority 3: 當 P1(XQ) + P2(MIS) 今日有效筆數不足 50 檔時，啟動 Yahoo v8 即時備援再統一過閘道
+        yf_map: dict[str, dict[str, Any]] = {}
+        if len(verified_p12) < 50 and live_pairs:
+            missing_pairs = [(c, m) for c, m in live_pairs if c not in verified_p12][:90]
             if missing_pairs:
-                yf_quotes = _fetch_yahoo_tw_live_quotes(missing_pairs, tw_date, max_workers=12)
-                for c, q in yf_quotes.items():
-                    if c not in valid_today_codes:
-                        live_map[c] = q
+                yf_map = _gw_yahoo_batch(missing_pairs, require_today_date=tw_date, max_workers=12)
+
+        live_map = _gw_resolve_batch(
+            symbols=live_pairs,
+            dde_quotes=dde_map,
+            mis_quotes=mis_map,
+            yahoo_quotes=yf_map,
+            require_today=True,
+        )
 
         for c, q in live_map.items():
             it = by_code.get(c)

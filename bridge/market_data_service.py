@@ -17,12 +17,20 @@ import concurrent.futures
 import datetime as dt
 import json
 import ssl
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from data_gateway import (  # noqa: E402
+    fetch_yahoo_live_batch,
+    resolve_quotes_batch,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
@@ -474,15 +482,16 @@ def get_unified_quotes_for_symbols(
     include_mis_batch: bool = True,
     mis_priority_codes: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Resolve freshest synchronized quotes for a symbol list across all 4 tiers."""
+    """Resolve freshest verified quotes across all tiers via Data Gateway:
+    P1 XQ DDE -> P2 Official MIS -> P3 Yahoo v8 live -> P4 Official EOD -> P5 Local Cache.
+    """
     live = live_dde_quotes or {}
     snap_map, _stats = fetch_full_market_snapshot()
     mis_map: dict[str, dict[str, Any]] = {}
+    yahoo_map: dict[str, dict[str, Any]] = {}
 
     if include_mis_batch:
-        # Query MIS for symbols not already live from XQ DDE.
-        # When a priority set is given (e.g. active XQ group + indices), query those plus
-        # any missing-from-snapshot symbols so huge multi-group XMLs stay sub-second.
+        # Query P2 MIS for symbols not already live from P1 XQ DDE.
         mis_targets: list[tuple[str, str]] = []
         for c, m in symbols:
             if c in live and live[c].get("source") == "xq_dde":
@@ -496,20 +505,32 @@ def get_unified_quotes_for_symbols(
                 mis_targets.append((c, m))
         if mis_targets:
             mis_map = fetch_mis_batch_quotes(mis_targets[:280])
+            # P3 Yahoo live fallback during market hours for priority symbols missed by MIS
+            if is_market_open_tw():
+                tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+                missing_yf = [
+                    (c, m) for c, m in mis_targets
+                    if c not in mis_map or str(mis_map[c].get("date") or "") < tw_today
+                ][:40]
+                if missing_yf:
+                    yahoo_map = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=8)
 
-    out: dict[str, dict[str, Any]] = {}
+    local_map: dict[str, dict[str, Any]] = {}
     for code, mkt in symbols:
-        if code in live and live[code].get("price"):
-            out[code] = live[code]
-        elif code in mis_map and mis_map[code].get("price"):
-            out[code] = mis_map[code]
-        elif code in snap_map and snap_map[code].get("price"):
-            out[code] = snap_map[code]
-        elif mkt in {"fut", "idx"}:
-            local_q = _read_local_last_bar_quote(code)
-            if local_q:
-                out[code] = local_q
-    return out
+        if mkt in {"fut", "idx"} and code not in live and code not in mis_map and code not in snap_map:
+            lq = _read_local_last_bar_quote(code)
+            if lq:
+                local_map[code] = lq
+
+    return resolve_quotes_batch(
+        symbols=symbols,
+        dde_quotes=live,
+        mis_quotes=mis_map,
+        yahoo_quotes=yahoo_map,
+        snap_quotes=snap_map,
+        local_quotes=local_map,
+        require_today=False,
+    )
 
 
 def get_snapshot_stats() -> dict[str, int]:

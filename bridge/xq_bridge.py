@@ -37,6 +37,15 @@ SSL_CTX = ssl._create_unverified_context()
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+from data_gateway import (  # noqa: E402
+    fetch_yahoo_live_batch,
+    get_data_health_report,
+    ingest_live_quote,
+    resolve_quote,
+    resolve_quotes_batch,
+    validate_kline_bars,
+    validate_quote,
+)
 from market_data_service import (  # noqa: E402
     fetch_full_market_snapshot,
     fetch_mis_batch_quotes,
@@ -1045,8 +1054,17 @@ def _poll_dde_once(
             "source": "xq_dde",
         }
         with store.lock:
-            store.quotes[code] = q
-            store.record_tick(code, q)
+            prev_valid_q = store.quotes.get(code)
+        ok_q, _reason_q, clean_q = ingest_live_quote(
+            code=code,
+            quote=q,
+            market=str(mkt or ""),
+            prev_valid=prev_valid_q,
+        )
+        if ok_q and clean_q is not None:
+            with store.lock:
+                store.quotes[code] = clean_q
+                store.record_tick(code, clean_q)
 
     if fetched_any:
         dde_client.pump_messages()
@@ -1086,23 +1104,47 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
         ]
         if not symbols:
             return
-        fetched = fetch_mis_batch_quotes(symbols)
+        # P2: Official TWSE/TPEx MIS
+        fetched_mis = fetch_mis_batch_quotes(symbols)
+        # P3: Yahoo v8 live fallback when XQ is offline AND MIS missed/rate-limited symbols during market open
+        fetched_yf: dict[str, dict[str, Any]] = {}
+        if _is_market_open_tw():
+            tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+            missing_yf = [
+                (c, m) for c, m in symbols
+                if c not in fetched_mis or str(fetched_mis[c].get("date") or "") < tw_today
+            ][:20]
+            if missing_yf:
+                fetched_yf = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=6)
+
         updated = False
-        for code, q in fetched.items():
+        used_sources: set[str] = set()
+        for code, mkt in symbols:
+            cands = [fetched_mis.get(code), fetched_yf.get(code)]
+            if not any(cands):
+                continue
             with store.lock:
-                store.quotes[code] = q
-                store.record_tick(code, q)
-            updated = True
+                prev_q = store.quotes.get(code)
+            verified = resolve_quote(code, mkt, cands, prev_valid=prev_q)
+            if verified is not None:
+                with store.lock:
+                    store.quotes[code] = verified
+                    store.record_tick(code, verified)
+                used_sources.add(str(verified.get("source") or "twse_mis"))
+                updated = True
 
         if updated:
+            active_src = "twse_mis" if "twse_mis" in used_sources else "yahoo_live"
+            err_msg = (
+                "尚未偵測到 XQ DDE (XQLite|Quote)，目前使用 TWSE/TPEx MIS 官方即時備援"
+                if active_src == "twse_mis"
+                else "尚未偵測到 XQ DDE 且 MIS 暫時限流，目前使用 Yahoo 即時備援"
+            )
             with store.lock:
                 store.status.update(
                     {
-                        "activeSource": "twse_mis",
-                        "lastError": (
-                            "尚未偵測到 XQ DDE (XQLite|Quote)，"
-                            "目前使用 TWSE/TPEx MIS 官方即時備援"
-                        ),
+                        "activeSource": active_src,
+                        "lastError": err_msg,
                         "updatedAt": now_iso,
                     }
                 )
@@ -1110,7 +1152,7 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
     except Exception as err:  # noqa: BLE001
         with store.lock:
             store.status["activeSource"] = "none"
-            store.status["lastError"] = f"XQ DDE 未連線；TWSE MIS 讀取失敗: {err}"
+            store.status["lastError"] = f"XQ DDE 未連線；備援來源讀取失敗: {err}"
             store.status["updatedAt"] = now_iso
 
 
@@ -1142,18 +1184,26 @@ def _merge_today_live_bar(
     trade_date = _last_trading_date_str(is_fut=is_fut)
     with store.lock:
         raw_q = store.quotes.get(code)
-        q = dict(raw_q) if raw_q else None
+        store_q = dict(raw_q) if raw_q else None
 
-    if q is None and not is_fut and str(kd[-1].get("date", "")) < trade_date:
+    cands: list[dict[str, Any] | None] = [store_q]
+    if (store_q is None or str(store_q.get("date") or "") < trade_date) and not is_fut and str(kd[-1].get("date", "")) < trade_date:
         tz_tw = dt.timezone(dt.timedelta(hours=8))
         now_tw = dt.datetime.now(tz_tw)
         if now_tw.weekday() < 5 and (now_tw.hour * 100 + now_tw.minute) >= 900:
             fetched_q = _fetch_single_mis_quote(code, market)
             if fetched_q is not None:
-                with store.lock:
-                    if code not in store.quotes:
-                        store.quotes[code] = fetched_q
-                    q = dict(store.quotes.get(code) or fetched_q)
+                cands.append(fetched_q)
+            else:
+                yf_res = fetch_yahoo_live_batch([(code, market)], require_today_date=trade_date, max_workers=2)
+                if code in yf_res:
+                    cands.append(yf_res[code])
+
+    q = resolve_quote(code, market, cands, prev_valid=store_q)
+    if q is not None and store_q is None:
+        with store.lock:
+            if code not in store.quotes:
+                store.quotes[code] = q
 
     if not q:
         return payload
@@ -1364,8 +1414,16 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                         last_dde_ok_ts = time.monotonic()
                         with store.lock:
                             for code, q in msg.get("quotes", {}).items():
-                                store.quotes[code] = q
-                                store.record_tick(code, q)
+                                prev_q = store.quotes.get(code)
+                                ok_q, _r, clean_q = ingest_live_quote(
+                                    code=code,
+                                    quote=q,
+                                    market=resolve_symbol_market(code, str((q or {}).get("market") or "")),
+                                    prev_valid=prev_q,
+                                )
+                                if ok_q and clean_q is not None:
+                                    store.quotes[code] = clean_q
+                                    store.record_tick(code, clean_q)
                             st = msg.get("status", {})
                             for k in ("ddeConnected", "ddeService", "activeSource", "lastError", "updatedAt"):
                                 if k in st:
@@ -1519,11 +1577,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
                 live_snap = self.store.snapshot().get("quotes", {})
                 snap_map, _snap_stats = fetch_full_market_snapshot()
-                merged_quotes: dict[str, Any] = {}
-                if snap_map:
-                    merged_quotes.update(snap_map)
-                if live_snap:
-                    merged_quotes.update(live_snap)
+                # 統一透過 Data Gateway 檢核並依優先序合併（P1 XQ DDE > P4 官方收盤快照）
+                all_pairs: list[tuple[str, str]] = []
+                seen_p: set[str] = set()
+                for src_map in (live_snap or {}, snap_map or {}):
+                    for c, q in src_map.items():
+                        if c not in seen_p and isinstance(q, dict):
+                            seen_p.add(c)
+                            all_pairs.append((c, resolve_symbol_market(c, str(q.get("market") or ""))))
+                merged_quotes = resolve_quotes_batch(
+                    symbols=all_pairs,
+                    dde_quotes=live_snap,
+                    snap_quotes=snap_map,
+                    require_today=False,
+                )
                 result = run_smart_screener(
                     req_body=req_body,
                     live_quotes=merged_quotes,
@@ -1678,7 +1745,30 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if parsed.path in {"/api/status", "/api/quotes"}:
             snap = self.store.snapshot()
             snap["status"]["marketSnapshot"] = get_snapshot_stats()
+            gw_rep = get_data_health_report(
+                dde_connected=bool(snap["status"].get("ddeConnected")),
+                dde_service=snap["status"].get("ddeService"),
+                active_source=str(snap["status"].get("activeSource") or "unknown"),
+            )
+            snap["status"]["dataGateway"] = {
+                "xqOnline": gw_rep["xqOnline"],
+                "activePrimarySource": gw_rep["activePrimarySource"],
+                "acceptedTotal": gw_rep["acceptedTotal"],
+                "rejectedTotal": gw_rep["rejectedTotal"],
+                "acceptedBySource": gw_rep["acceptedBySource"],
+            }
             self._send_json(snap)
+            return
+
+        if parsed.path == "/api/data_health":
+            snap_st = self.store.snapshot().get("status", {})
+            rep = get_data_health_report(
+                dde_connected=bool(snap_st.get("ddeConnected")),
+                dde_service=snap_st.get("ddeService"),
+                active_source=str(snap_st.get("activeSource") or "unknown"),
+            )
+            rep["marketSnapshot"] = get_snapshot_stats()
+            self._send_json(rep)
             return
 
         if parsed.path == "/api/screener_backtest_history":
@@ -1825,7 +1915,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         bars = [by_date[k] for k in sorted(by_date.keys())]
                         for idx, b in enumerate(bars):
                             b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
-                body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                # 統一進站 K 棒檢核：剔除異常 OHLC、負量與盤外錯位分鐘棒
+                bars, _rej_bars = validate_kline_bars(
+                    code=code,
+                    bars=bars,
+                    market="fut" if is_fut else market,
+                    is_intraday=True,
+                    source="intraday_kline",
+                )
+                body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars, "gatewayVerified": True}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 with BridgeHandler._resp_cache_lock:
                     if len(BridgeHandler._kline_m_bytes_cache) >= 48:
                         oldest_k = min(BridgeHandler._kline_m_bytes_cache, key=lambda k: BridgeHandler._kline_m_bytes_cache[k][0])
@@ -2115,6 +2213,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         name=name,
                         cache_dir=ON_DEMAND_CACHE_DIR,
                     )
+                    if payload.get("klineData"):
+                        clean_kd, _rej_kd = validate_kline_bars(
+                            code=code,
+                            bars=payload["klineData"],
+                            market=market,
+                            is_intraday=False,
+                            source="historical",
+                        )
+                        if clean_kd:
+                            payload["klineData"] = clean_kd
                     if data_file.exists() and payload.get("klineData"):
                         try:
                             data_file.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

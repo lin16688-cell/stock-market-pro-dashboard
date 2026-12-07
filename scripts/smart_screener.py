@@ -3400,6 +3400,58 @@ def analyze_market_index_detail(
     }
 
 
+def _resolve_screener_quotes_via_gateway(
+    pairs: list[tuple[str, str]],
+    base_quotes: dict[str, dict[str, Any]] | None,
+    mis_batch_fetcher: Any,
+    dde_quotes: dict[str, dict[str, Any]] | None,
+    allow_live_fetch: bool = True,
+) -> dict[str, dict[str, Any]]:
+    """Resolve and validate screener quotes through the unified Data Gateway (P1 XQ -> P2 MIS -> P3 Yahoo -> P4 EOD)."""
+    bridge_dir = str(Path(__file__).resolve().parent.parent / "bridge")
+    if bridge_dir not in sys.path:
+        sys.path.insert(0, bridge_dir)
+    from data_gateway import fetch_yahoo_live_batch, resolve_quotes_batch
+
+    mis_map: dict[str, dict[str, Any]] = {}
+    yf_map: dict[str, dict[str, Any]] = {}
+    if allow_live_fetch and pairs:
+        tw_pairs = [
+            (c, m) for c, m in pairs
+            if m not in ("global", "fut") and not is_global_symbol(c, m)
+        ]
+        if callable(mis_batch_fetcher) and tw_pairs:
+            try:
+                mis_map = mis_batch_fetcher(tw_pairs) or {}
+            except Exception:  # noqa: BLE001
+                mis_map = {}
+        # 盤中若 P1(XQ)+P2(MIS) 今日資料覆蓋不足，自動啟用 P3 Yahoo v8 即時備援
+        now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+        tw_today = now_tw.strftime("%Y/%m/%d")
+        hhmm = now_tw.hour * 100 + now_tw.minute
+        if now_tw.weekday() < 5 and (900 <= hhmm <= 1345) and tw_pairs:
+            dde = dde_quotes or {}
+            missing_yf = [
+                (c, m) for c, m in tw_pairs
+                if not (c in dde and str(dde[c].get("date") or "") >= tw_today)
+                and not (c in mis_map and str(mis_map[c].get("date") or "") >= tw_today)
+            ][:40]
+            if missing_yf:
+                yf_map = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=8)
+
+    resolved = resolve_quotes_batch(
+        symbols=pairs,
+        dde_quotes=dde_quotes,
+        mis_quotes=mis_map,
+        yahoo_quotes=yf_map,
+        snap_quotes=base_quotes,
+        require_today=False,
+    )
+    out = dict(base_quotes or {})
+    out.update(resolved)
+    return out
+
+
 def run_investment_report(
     req_body: dict[str, Any],
     live_quotes: dict[str, dict[str, Any]],
@@ -3441,19 +3493,16 @@ def run_investment_report(
         limit=180 if not is_minute_tf else 140,
     )
 
-    # 一次補齊 TAIEX / TPEx 與全部待掃描台股的官方即時 MIS 報價（chunk_size=20），再疊加 XQ DDE
-    effective_quotes: dict[str, Any] = dict(live_quotes or {})
-    if callable(mis_batch_fetcher):
-        try:
-            mis_pairs: list[tuple[str, str]] = [("TAIEX", "idx"), ("TPEx", "idx")]
-            mis_pairs.extend((t["code"], t["market"]) for t in stock_targets)
-            mis_live = mis_batch_fetcher(mis_pairs) or {}
-            if mis_live:
-                effective_quotes.update(mis_live)
-        except Exception:  # noqa: BLE001
-            pass
-    if dde_quotes:
-        effective_quotes.update(dde_quotes)
+    # 統一經由 Data Gateway 檢核並依優先序取用報價（P1 XQ -> P2 MIS -> P3 Yahoo -> P4 收盤快照）
+    rep_pairs: list[tuple[str, str]] = [("TAIEX", "idx"), ("TPEx", "idx"), ("FITXN*1", "fut")]
+    rep_pairs.extend((t["code"], t["market"]) for t in stock_targets)
+    effective_quotes: dict[str, Any] = _resolve_screener_quotes_via_gateway(
+        pairs=rep_pairs,
+        base_quotes=live_quotes,
+        mis_batch_fetcher=mis_batch_fetcher,
+        dde_quotes=dde_quotes,
+        allow_live_fetch=True,
+    )
 
     def _load_bars_for(code: str, market: str) -> list[dict[str, Any]]:
         lq = effective_quotes.get(code)
@@ -3727,23 +3776,15 @@ def run_smart_screener(
     )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 
-    # 即時模式補齊官方 MIS 報價（歷史回測模式跳過即時 MIS 查詢，加快速度並節省配額）
-    effective_quotes: dict[str, Any] = dict(live_quotes or {})
-    if (not backtest_date) and callable(mis_batch_fetcher) and targets:
-        try:
-            mis_pairs = [
-                (t["code"], t["market"])
-                for t in targets
-                if t["market"] not in ("global", "fut") and not is_global_symbol(t["code"], t["market"])
-            ]
-            if mis_pairs:
-                mis_live = mis_batch_fetcher(mis_pairs) or {}
-                if mis_live:
-                    effective_quotes.update(mis_live)
-        except Exception:  # noqa: BLE001
-            pass
-    if dde_quotes:
-        effective_quotes.update(dde_quotes)
+    # 即時模式統一經由 Data Gateway 檢核報價（歷史回測模式跳過即時網路查詢，加快速度並節省配額）
+    sc_pairs = [(t["code"], t["market"]) for t in targets]
+    effective_quotes: dict[str, Any] = _resolve_screener_quotes_via_gateway(
+        pairs=sc_pairs,
+        base_quotes=live_quotes,
+        mis_batch_fetcher=mis_batch_fetcher,
+        dde_quotes=dde_quotes,
+        allow_live_fetch=(not backtest_date),
+    )
 
     bars_by_code: dict[str, list[dict[str, Any]]] = {}
 

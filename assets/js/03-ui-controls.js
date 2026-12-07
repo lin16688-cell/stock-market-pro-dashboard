@@ -35,26 +35,37 @@ function updateDataSourceBadge() {
   const bs = state.bridgeStatus;
   const modeTag = bs && bs.marketOpen ? '開盤高頻(XQ優先)' : '非開盤(XQ輔助)';
   const tStr = state.liveQuote?.time || '';
+  const gw = bs?.dataGateway || null;
+  const gwTag = gw
+    ? ` · 閘道已驗 ${gw.acceptedTotal ?? 0} 筆 / 攔截異常 ${gw.rejectedTotal ?? 0} 筆`
+    : '';
 
   if (bs && bs.activeSource === 'xq_dde') {
     dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
     txt.className = 'text-emerald-400 font-medium';
     txt.textContent = `XQ 即時${tStr ? ' · ' + tStr : ''}`;
-    const fullMsg = `XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}`;
+    const fullMsg = `P1:XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}${gwTag}`;
     detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
   } else if (bs && bs.activeSource === 'twse_mis') {
     dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse shrink-0';
     txt.className = 'text-sky-400 font-medium';
     txt.textContent = `MIS 即時${tStr ? ' · ' + tStr : ''}`;
-    const fullMsg = bs.lastError || `TWSE MIS 官方即時備援 · ${modeTag}`;
+    const fullMsg = `${bs.lastError || `P2:TWSE MIS 官方即時備援 · ${modeTag}`}${gwTag}`;
     detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
+  } else if (bs && bs.activeSource === 'yahoo_live') {
+    dot.className = 'w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse shrink-0';
+    txt.className = 'text-indigo-300 font-medium';
+    txt.textContent = `Yahoo 即時${tStr ? ' · ' + tStr : ''}`;
+    const fullMsg = `${bs.lastError || `P3:Yahoo v8 即時備援 · ${modeTag}`}${gwTag}`;
+    detail.textContent = fullMsg;
+    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
   } else if (bs && bs.updatedAt) {
     dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0';
     txt.className = 'text-amber-300 font-medium';
     txt.textContent = 'Bridge 待連線';
-    const fullMsg = bs.lastError || '等待 XQ DDE 連線';
+    const fullMsg = `${bs.lastError || '等待 XQ DDE 連線'}${gwTag}`;
     detail.textContent = fullMsg;
     if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
   } else {
