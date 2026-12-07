@@ -475,13 +475,34 @@ function getMinuteBucketKey(dateStr, timeStr, minutes) {
   };
 }
 
-function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '') {
+function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut = false) {
   if (!intraday || !intraday.length) return [];
   const mStep = Math.max(1, Number(minutes) || 5);
-  const fallbackDate = tradeDate || state.liveQuote?.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+  const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+  const twNowHm = (() => {
+    const p = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false }).split(':');
+    return (parseInt(p[0], 10) || 0) * 100 + (parseInt(p[1], 10) || 0);
+  })();
+  const fallbackDate = tradeDate || state.liveQuote?.date || twCalDate;
   const buckets = new Map();
   for (const tick of intraday) {
-    const tickDate = (tick.rawDate && String(tick.rawDate).length >= 10) ? String(tick.rawDate).slice(0, 10) : fallbackDate;
+    const hmParts = String(tick.time || '').split(':');
+    if (hmParts.length < 2) continue;
+    const hh = parseInt(hmParts[0], 10);
+    const mm = parseInt(hmParts[1], 10);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) continue;
+    const totMin = hh * 60 + mm;
+    if (isFut) {
+      // 過濾期貨盤前試撮 (08:30~08:44) 等非正式撮合時段
+      if (!((totMin >= 525 && totMin <= 825) || totMin >= 900 || totMin <= 300)) continue;
+    } else if (!state.stockMeta?.sector?.includes('國際')) {
+      if (!(totMin >= 540 && totMin <= 815)) continue;
+    }
+    const hasRawDate = Boolean(tick.rawDate && String(tick.rawDate).length >= 10);
+    // 期貨白天時段若收到缺少 rawDate 的夜盤殘留 tick，略過避免誤蓋到當日未來時間
+    if (isFut && !hasRawDate && (totMin >= 900 && twNowHm < 1430)) continue;
+    if (isFut && !hasRawDate && (totMin <= 300 && twNowHm >= 600)) continue;
+    const tickDate = hasRawDate ? String(tick.rawDate).slice(0, 10) : fallbackDate;
     const bkInfo = getMinuteBucketKey(tickDate, tick.time, mStep);
     const price = tick.price ?? tick.close;
     if (!buckets.has(bkInfo.fullKey)) {
@@ -619,9 +640,9 @@ async function applyKlineTimeframe() {
         ? twCalDateTf
         : (state.liveQuote?.date || twCalDateTf);
       if (!series.length) {
-        series = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate);
+        series = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate, isFut_tf);
       } else {
-        const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate);
+        const liveBars = aggregateIntradayTicksToBars(state.intradayData, mins, minTradeDate, isFut_tf);
         const byDate = new Map(series.map(b => [b.date, b]));
         liveBars.forEach(lb => {
           const ex = byDate.get(lb.date);

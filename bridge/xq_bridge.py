@@ -748,10 +748,20 @@ def fetch_taifex_intraday_kline(
     now = dt.datetime.now(tz_tw)
     hhmm_now = now.hour * 100 + now.minute
     headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
-    trade_date_str = _last_trading_date_str()
-    trade_date_obj = dt.datetime.strptime(trade_date_str, "%Y/%m/%d").date()
-    prev_trade_date_str = _prev_weekday_str(trade_date_obj)
+    cash_trade_date_str = _last_trading_date_str(is_fut=False)
+    fut_trade_date_str = _last_trading_date_str(is_fut=True)
+    fut_trade_date_obj = dt.datetime.strptime(fut_trade_date_str, "%Y/%m/%d").date()
+    prev_fut_date_obj = dt.datetime.strptime(_prev_weekday_str(fut_trade_date_obj), "%Y/%m/%d").date()
     m_step = max(1, int(interval_min or 5))
+
+    def _parse_cdate(raw_cdate: Any) -> dt.date | None:
+        s = "".join(ch for ch in str(raw_cdate or "").strip() if ch.isdigit())
+        if len(s) == 8:
+            try:
+                return dt.datetime.strptime(s, "%Y%m%d").date()
+            except ValueError:
+                return None
+        return None
 
     if spot_symbol:
         buckets: dict[tuple[int, str], dict[str, Any]] = {}
@@ -762,22 +772,25 @@ def fetch_taifex_intraday_kline(
                 headers=headers,
             )
             d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=5).read().decode("utf-8", "replace"))
-            for row in d2.get("RtData", {}).get("Ticks", []):
+            rt_spot = d2.get("RtData", {})
+            spot_cdate = _parse_cdate((rt_spot.get("Quote") or {}).get("CDate"))
+            spot_date_str = spot_cdate.strftime("%Y/%m/%d") if spot_cdate else cash_trade_date_str
+            for row in rt_spot.get("Ticks", []):
                 if len(row) < 5:
                     continue
                 t_str = str(row[0]).zfill(6)
                 hh, mm = int(t_str[:2]), int(t_str[2:4])
-                if not ("09:00" <= f"{hh:02d}:{mm:02d}" <= "13:35"):
+                tot = hh * 60 + mm - 1
+                if not (9 * 60 <= tot <= 13 * 60 + 34):
                     continue
-                tot = hh * 60 + mm
                 slot = (tot // m_step) * m_step
                 bh, bm = divmod(slot, 60)
-                key_str = f"{trade_date_str} {bh:02d}:{bm:02d}"
+                key_str = f"{spot_date_str} {bh:02d}:{bm:02d}"
                 o, h, l, c = float(row[1]), float(row[2]), float(row[3]), float(row[4])
                 v = int(float(row[5] or 0)) if len(row) > 5 else 0
                 bkey = (slot, key_str)
                 if bkey not in buckets:
-                    buckets[bkey] = {"date": key_str, "shortDate": f"{trade_date_str[5:]} {bh:02d}:{bm:02d}", "open": o, "high": h, "low": l, "close": c, "volume": v}
+                    buckets[bkey] = {"date": key_str, "shortDate": f"{spot_date_str[5:]} {bh:02d}:{bm:02d}", "open": o, "high": h, "low": l, "close": c, "volume": v}
                 else:
                     bk = buckets[bkey]
                     bk["high"] = max(bk["high"], h)
@@ -796,8 +809,10 @@ def fetch_taifex_intraday_kline(
         for hb in fetch_taifex_historical_1m(days_back=45):
             raw_1m[hb["d"]] = hb
 
-    for mkt_type in ("0", "1"):
+    # 先套用夜盤(1)再套用日盤(0)，並嚴格採用 TAIFEX 官方 CDate 與「結束分→起始分(-1m)」對齊 XQ
+    for mkt_type in ("1", "0"):
         sym_id = None
+        quote_cdate_raw = ""
         try:
             req = urllib.request.Request(
                 "https://mis.taifex.com.tw/futures/api/getQuoteList",
@@ -809,6 +824,7 @@ def fetch_taifex_intraday_kline(
                 sid = str(item.get("SymbolID", ""))
                 if sid and not sid.endswith(("-P", "-S")) and item.get("CLastPrice"):
                     sym_id = sid
+                    quote_cdate_raw = str(item.get("CDate") or "")
                     break
         except Exception:
             continue
@@ -822,27 +838,56 @@ def fetch_taifex_intraday_kline(
                 headers=headers,
             )
             d2 = json.loads(urllib.request.urlopen(req2, context=SSL_CTX, timeout=6).read().decode("utf-8", "replace"))
-            ticks = d2.get("RtData", {}).get("Ticks", [])
+            rt_data = d2.get("RtData", {})
+            ticks = rt_data.get("Ticks", [])
+            cdate_obj = _parse_cdate((rt_data.get("Quote") or {}).get("CDate")) or _parse_cdate(quote_cdate_raw)
         except Exception:
             continue
+
+        if mkt_type == "1":
+            if cdate_obj is None:
+                cdate_obj = now.date() if hhmm_now >= 1430 else prev_fut_date_obj
+            if cdate_obj == now.date() and hhmm_now < 600:
+                night_start_obj = cdate_obj - dt.timedelta(days=1)
+                night_next_obj = cdate_obj
+            else:
+                night_start_obj = cdate_obj
+                night_next_obj = cdate_obj + dt.timedelta(days=1)
+            night_start_str = night_start_obj.strftime("%Y/%m/%d")
+            night_next_str = night_next_obj.strftime("%Y/%m/%d")
+        else:
+            day_date_obj = cdate_obj or fut_trade_date_obj
+            day_date_str = day_date_obj.strftime("%Y/%m/%d")
 
         for row in ticks:
             if len(row) < 6:
                 continue
             t_str = str(row[0]).zfill(6)
             hh, mm = int(t_str[:2]), int(t_str[2:4])
-            # 過濾掉晚上 15:00 後卻仍殘留在 TAIFEX 夜盤 API 裡的當日凌晨 (00:00~05:59) 舊盤尾巴
-            if mkt_type == "1" and hh < 6 and hhmm_now >= 1400:
-                continue
+            raw_tot = hh * 60 + mm
             if mkt_type == "1":
-                if hh < 6:
-                    date_str = now.strftime("%Y/%m/%d") if hhmm_now < 600 else trade_date_str
+                # 過濾晚上 15:00 後仍殘留的當日凌晨舊盤尾巴
+                if raw_tot <= 300 and hhmm_now >= 1400 and night_start_obj == now.date():
+                    continue
+                if raw_tot == 0 or raw_tot == 24 * 60:
+                    date_str, bh, bm = night_start_str, 23, 59
+                elif 1 <= raw_tot <= 300:
+                    bh, bm = divmod(raw_tot - 1, 60)
+                    date_str = night_next_str
+                elif 15 * 60 + 1 <= raw_tot <= 24 * 60 - 1:
+                    bh, bm = divmod(raw_tot - 1, 60)
+                    date_str = night_start_str
                 else:
-                    date_str = now.strftime("%Y/%m/%d") if hhmm_now >= 1430 else prev_trade_date_str
+                    continue
             else:
-                date_str = trade_date_str
+                # 日盤 08:46..13:45 (結束分) 對應起始分 08:45..13:44
+                tot = raw_tot - 1
+                if not (8 * 60 + 45 <= tot <= 13 * 60 + 44):
+                    continue
+                bh, bm = divmod(tot, 60)
+                date_str = day_date_str
 
-            key_str = f"{date_str} {hh:02d}:{mm:02d}"
+            key_str = f"{date_str} {bh:02d}:{bm:02d}"
             o, h, l, c, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), int(float(row[5] or 0))
             raw_1m[key_str] = {
                 "d": key_str,
@@ -1677,8 +1722,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     tz_tw = dt.timezone(dt.timedelta(hours=8))
                     now_tw = dt.datetime.now(tz_tw)
                     hhmm_now = now_tw.hour * 100 + now_tw.minute
-                    trade_date = _last_trading_date_str()
-                    prev_trade_date = _prev_weekday_str(dt.datetime.strptime(trade_date, "%Y/%m/%d").date())
+                    trade_date = _last_trading_date_str(is_fut=is_fut)
+                    trade_date_obj = dt.datetime.strptime(trade_date, "%Y/%m/%d").date()
+                    prev_trade_date_obj = dt.datetime.strptime(_prev_weekday_str(trade_date_obj), "%Y/%m/%d").date()
+                    prev_trade_date = prev_trade_date_obj.strftime("%Y/%m/%d")
+                    prev_night_next_date = (prev_trade_date_obj + dt.timedelta(days=1)).strftime("%Y/%m/%d")
                     m_step = max(1, int(interval_min or 5))
                     live_buckets: dict[str, dict[str, Any]] = {}
                     for t in ticks:
@@ -1687,12 +1735,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             continue
                         hh_i, mm_i = int(hhmm.split(":", 1)[0]), int(hhmm.split(":", 1)[1])
                         tot = hh_i * 60 + mm_i
+                        if is_fut:
+                            if not ((8 * 60 + 45 <= tot <= 13 * 60 + 45) or tot >= 15 * 60 or tot <= 5 * 60):
+                                continue
+                        else:
+                            if not (9 * 60 <= tot <= 13 * 60 + 35):
+                                continue
                         slot = (tot // m_step) * m_step
                         bh, bm = divmod(slot, 60)
-                        if is_fut and hh_i >= 15 and hhmm_now < 1430:
-                            tick_date = prev_trade_date
-                        elif is_fut and hh_i < 6 and hhmm_now < 600:
-                            tick_date = now_tw.strftime("%Y/%m/%d")
+                        raw_d = str(t.get("rawDate") or "").strip()[:10]
+                        if len(raw_d) == 10 and "/" in raw_d:
+                            tick_date = raw_d
+                        elif is_fut and hh_i >= 15:
+                            tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now >= 1430 else prev_trade_date
+                        elif is_fut and hh_i < 6:
+                            tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now < 600 else prev_night_next_date
                         else:
                             tick_date = trade_date
                         key = f"{tick_date} {bh:02d}:{bm:02d}"
