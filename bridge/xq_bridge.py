@@ -2155,7 +2155,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             is_global = market == "global" or (cu not in {"TAIEX", "TPEX", "^TWII"} and (cu.startswith("^") or "=" in cu or "-USD" in cu))
             is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
             expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
-            expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v1")
+            expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v2")
             mem_key = (code, expected_hist_ver, expected_date)
             with BridgeHandler._resp_cache_lock:
                 mem_hit = BridgeHandler._hist_payload_cache.get(mem_key)

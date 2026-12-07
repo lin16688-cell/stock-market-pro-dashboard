@@ -644,8 +644,44 @@ def _round_price(val: float, is_global: bool = False) -> float:
     return round(val, 2)
 
 
+def _extract_yahoo_splits(result: dict[str, Any], tz: dt.timezone) -> list[tuple[str, float]]:
+    """Extract sorted [(YYYY/MM/DD, numerator/denominator)] split/capital-reduction events from Yahoo chart result."""
+    splits_map = (result.get("events") or {}).get("splits") or {}
+    out: list[tuple[str, float]] = []
+    for ev in splits_map.values():
+        if not isinstance(ev, dict):
+            continue
+        ts = ev.get("date")
+        num = parse_num(ev.get("numerator"))
+        den = parse_num(ev.get("denominator"))
+        if ts is None or num is None or den is None or num <= 0 or den <= 0:
+            continue
+        factor = float(num) / float(den)
+        if abs(factor - 1.0) < 1e-6:
+            continue
+        d_str = dt.datetime.fromtimestamp(int(ts), tz).strftime("%Y/%m/%d")
+        out.append((d_str, factor))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _cum_split_after(splits: list[tuple[str, float]], bar_date_str: str) -> float:
+    """Cumulative split/capital-reduction multiplier for all events strictly after bar_date_str.
+
+    Yahoo Finance v8 returns `quote.open/high/low/close` ALREADY divided by future split factors
+    (and `volume` multiplied by them). Multiplying Yahoo's prices by `cum_split` (and dividing
+    volume by `cum_split`) restores 100% exact exchange/XQ unadjusted raw prices across
+    capital reductions (減資), stock dividends (除權配股), and splits (分割).
+    """
+    mult = 1.0
+    for sp_d, factor in splits:
+        if sp_d > bar_date_str:
+            mult *= factor
+    return mult
+
+
 def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
-    """Fetch full multi-year real daily OHLCV in 1 request via Yahoo Finance."""
+    """Fetch full multi-year real daily OHLCV with XQ-aligned unadjusted raw & backward-adjusted prices."""
     is_glob = is_global_symbol(code, market)
     if is_glob:
         candidates = [code]
@@ -660,7 +696,10 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     now_ts = int(time.time()) + 86400
     result = None
     for y_sym in candidates:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?period1=631152000&period2={now_ts}&interval=1d"
+        url = (
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}"
+            f"?period1=631152000&period2={now_ts}&interval=1d&events=div,splits"
+        )
         try:
             payload = http_get_json(url, timeout=12)
             cand_res = (payload.get("chart", {}).get("result") or [None])[0]
@@ -681,6 +720,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     volumes = quote.get("volume") or []
 
     tz_tw = dt.timezone(dt.timedelta(hours=8))
+    splits = [] if (is_glob or code.upper() in {"TAIEX", "^TWII", "TPEX", "^TWOII"}) else _extract_yahoo_splits(result, tz_tw)
     vol_div = 1.0 if is_glob else 1000.0
     is_idx_sym = code.upper() in {"TAIEX", "^TWII", "TPEX", "^TWOII"}
     bars_by_date: dict[str, dict[str, Any]] = {}
@@ -693,13 +733,22 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         v = volumes[i] if i < len(volumes) else 0
         if None in (ts, o, h, l, c):
             continue
-        raw_o, raw_h, raw_l, raw_c = float(o), float(h), float(l), float(c)
-        raw_v = float(v or 0)
-        # 過濾 Yahoo Finance 於台灣國定假日（如 2026/10/23 補假休市）誤塞的零成交量平盤假 K 棒
-        if not is_glob and not is_idx_sym and raw_v <= 0 and raw_o == raw_h == raw_l == raw_c:
+        # Yahoo 原始回傳值已先經過分割／減資／配股調整（split-adjusted）
+        sp_o, sp_h, sp_l, sp_c = float(o), float(h), float(l), float(c)
+        sp_v = float(v or 0)
+        # 過濾 Yahoo Finance 於台灣國定假日或減資停止買賣期間誤塞的零成交量平盤假 K 棒
+        if not is_glob and not is_idx_sym and sp_v <= 0 and sp_o == sp_h == sp_l == sp_c:
             continue
-        ratio = (float(ac) / raw_c) if (ac is not None and raw_c > 0) else 1.0
         d_str = dt.datetime.fromtimestamp(ts, tz_tw).strftime("%Y/%m/%d")
+        # 還原為交易所／XQ 真實「原始未還原」價格與張數（對齊 XQ 除權／除息／減資前原價）
+        cum_sp = _cum_split_after(splits, d_str) if splits else 1.0
+        raw_o = sp_o * cum_sp
+        raw_h = sp_h * cum_sp
+        raw_l = sp_l * cum_sp
+        raw_c = sp_c * cum_sp
+        raw_v = sp_v / cum_sp if cum_sp > 0 else sp_v
+        # 還原權息（除權＋除息＋減資向後還原）：直接以 Yahoo adjclose / sp_c 換算
+        adj_ratio = (float(ac) / sp_c) if (ac is not None and sp_c > 0) else 1.0
         bars_by_date[d_str] = {
             "date": d_str,
             "shortDate": d_str[5:],
@@ -707,10 +756,10 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
             "high": _round_price(raw_h, is_glob),
             "low": _round_price(raw_l, is_glob),
             "close": _round_price(raw_c, is_glob),
-            "adjOpen": _round_price(raw_o * ratio, is_glob),
-            "adjHigh": _round_price(raw_h * ratio, is_glob),
-            "adjLow": _round_price(raw_l * ratio, is_glob),
-            "adjClose": _round_price(float(ac) if ac is not None else raw_c, is_glob),
+            "adjOpen": _round_price(sp_o * adj_ratio, is_glob),
+            "adjHigh": _round_price(sp_h * adj_ratio, is_glob),
+            "adjLow": _round_price(sp_l * adj_ratio, is_glob),
+            "adjClose": _round_price(float(ac) if ac is not None else sp_c, is_glob),
             "volume": int(round(raw_v / vol_div)),
             "amount": int(round(raw_v * raw_c)),
         }
@@ -726,7 +775,8 @@ _MINUTE_CACHE_LOCK = threading.Lock()
 
 
 def _fetch_yahoo_chart_raw(y_sym: str, query: str, is_global: bool = False) -> list[dict[str, Any]]:
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?{query}"
+    q_full = query if "events=" in query else f"{query}&events=div,splits"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}?{q_full}"
     payload = http_get_json(url, timeout=12)
     result = (payload.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -739,6 +789,8 @@ def _fetch_yahoo_chart_raw(y_sym: str, query: str, is_global: bool = False) -> l
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
 
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    splits = [] if (is_global or y_sym.startswith("^")) else _extract_yahoo_splits(result, tz_tw)
     vol_div = 1.0 if is_global else 1000.0
     out: list[dict[str, Any]] = []
     for i, ts in enumerate(timestamps):
@@ -749,13 +801,16 @@ def _fetch_yahoo_chart_raw(y_sym: str, query: str, is_global: bool = False) -> l
         v = volumes[i] if i < len(volumes) else 0
         if None in (ts, o, h, l, c):
             continue
+        d_str = dt.datetime.fromtimestamp(int(ts), tz_tw).strftime("%Y/%m/%d")
+        cum_sp = _cum_split_after(splits, d_str) if splits else 1.0
+        raw_v = float(v or 0) / cum_sp if cum_sp > 0 else float(v or 0)
         out.append({
             "ts": int(ts),
-            "o": _round_price(float(o), is_global),
-            "h": _round_price(float(h), is_global),
-            "l": _round_price(float(l), is_global),
-            "c": _round_price(float(c), is_global),
-            "v": int(round(float(v or 0) / vol_div)),
+            "o": _round_price(float(o) * cum_sp, is_global),
+            "h": _round_price(float(h) * cum_sp, is_global),
+            "l": _round_price(float(l) * cum_sp, is_global),
+            "c": _round_price(float(c) * cum_sp, is_global),
+            "v": int(round(raw_v / vol_div)),
         })
     return out
 
@@ -827,7 +882,7 @@ def fetch_yahoo_intraday_kline(
 
     safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
     cache_dir = DATA_DIR / "cache_on_demand" / "minute_history"
-    cache_file = cache_dir / f"{safe_sym}_{y_int}.json"
+    cache_file = cache_dir / f"{safe_sym}_{y_int}_v2.json"
     merged_map: dict[int, dict[str, Any]] = {}
     if not today_only:
         with _MINUTE_CACHE_LOCK:
@@ -1199,7 +1254,7 @@ def fetch_single_stock(
                 "opMargin": [],
                 "netMargin": [],
                 "source": "TWSE / TPEx / FinMind 真實指數資料",
-                "historyVersion": "max_adj_v1",
+                "historyVersion": "max_adj_v2",
                 "updatedAt": now_iso,
             },
             "klineData": bars,
@@ -1289,7 +1344,7 @@ def fetch_single_stock(
             "shortChange": latest_m.get("shortChange", 0),
             **q_info,
             "source": "Yahoo / FinMind / MOPS 真實資料",
-            "historyVersion": "max_adj_v1",
+            "historyVersion": "max_adj_v2",
             "updatedAt": now_iso,
         },
         "klineData": bars,

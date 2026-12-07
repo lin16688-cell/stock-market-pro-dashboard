@@ -296,6 +296,34 @@ def _fetch_hot_tw_symbols(limit: int = 60) -> list[dict[str, str]]:
     return out[:limit]
 
 
+def _extract_yahoo_splits(result: dict[str, Any], tz: dt.timezone) -> list[tuple[str, float]]:
+    splits_map = (result.get("events") or {}).get("splits") or {}
+    out: list[tuple[str, float]] = []
+    for ev in splits_map.values():
+        if not isinstance(ev, dict):
+            continue
+        ts = ev.get("date")
+        num = ev.get("numerator")
+        den = ev.get("denominator")
+        try:
+            factor = float(num) / float(den)
+        except Exception:
+            continue
+        if ts is None or factor <= 0 or abs(factor - 1.0) < 1e-6:
+            continue
+        out.append((dt.datetime.fromtimestamp(int(ts), tz).strftime("%Y/%m/%d"), factor))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _cum_split_after(splits: list[tuple[str, float]], bar_date_str: str) -> float:
+    mult = 1.0
+    for sp_d, factor in splits:
+        if sp_d > bar_date_str:
+            mult *= factor
+    return mult
+
+
 def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
     is_glob = is_global_symbol(code, market)
     candidates: list[str] = []
@@ -312,7 +340,7 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
     for y_sym in candidates:
         url = (
             f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}"
-            "?range=1y&interval=1d"
+            "?range=1y&interval=1d&events=div,splits"
         )
         try:
             payload = http_get_json(url, timeout=6)
@@ -328,6 +356,7 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
         lows = quote.get("low") or []
         closes = quote.get("close") or []
         vols = quote.get("volume") or []
+        splits = [] if (is_glob or code.upper() in {"TAIEX", "^TWII", "TPEX", "^TWOII"}) else _extract_yahoo_splits(result, tz_tw)
 
         by_date: dict[str, dict[str, Any]] = {}
         for idx, ts in enumerate(timestamps):
@@ -340,11 +369,14 @@ def _fetch_yahoo_1y_bars(code: str, market: str) -> list[dict[str, Any]]:
             v = vols[idx] if idx < len(vols) else 0
             if None in (c, o, h, l) or float(c) <= 0:
                 continue
-            fo, fh, fl, fc = float(o), float(h), float(l), float(c)
-            fv = float(v or 0)
-            if not is_glob and code.upper() not in {"TAIEX", "^TWII"} and fv <= 0 and fo == fh == fl == fc:
+            sp_o, sp_h, sp_l, sp_c = float(o), float(h), float(l), float(c)
+            sp_v = float(v or 0)
+            if not is_glob and code.upper() not in {"TAIEX", "^TWII"} and sp_v <= 0 and sp_o == sp_h == sp_l == sp_c:
                 continue
             d_str = dt.datetime.fromtimestamp(int(ts), tz_tw).strftime("%Y/%m/%d")
+            cum_sp = _cum_split_after(splits, d_str) if splits else 1.0
+            fo, fh, fl, fc = sp_o * cum_sp, sp_h * cum_sp, sp_l * cum_sp, sp_c * cum_sp
+            fv = sp_v / cum_sp if cum_sp > 0 else sp_v
             vol_val = int(round(fv / (1.0 if is_glob else 1000.0)))
             dec = 4 if (is_glob and abs(fc) < 20) else 2
             by_date[d_str] = {
@@ -496,9 +528,11 @@ def load_symbol_daily_bars(
             try:
                 obj = json.loads(fp.read_text(encoding="utf-8"))
                 kd = obj.get("klineData") or []
+                h_ver = str((obj.get("meta") or {}).get("historyVersion") or "")
+                ver_ok = is_glob or is_fut or is_idx or (h_ver == "max_adj_v2")
                 if kd:
                     norm_kd = _normalize_bars(kd, drop_zero_vol_flat=drop_flat)
-                    if str(kd[-1].get("date", "")) >= expected_date or is_glob or is_fut:
+                    if ver_ok and (str(kd[-1].get("date", "")) >= expected_date or is_glob or is_fut):
                         bars = norm_kd
                         break
                     if stale_bars is None:
@@ -562,10 +596,11 @@ def _fetch_fast_yahoo_minute_bars(
     vol_div = 1.0 if is_glob else 1000.0
     fetched_rows: list[dict[str, Any]] = []
     used_sym = candidates[0]
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
     for y_sym in candidates:
         url = (
             f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y_sym)}"
-            f"?range={y_range}&interval={y_int}"
+            f"?range={y_range}&interval={y_int}&events=div,splits"
         )
         try:
             payload = http_get_json(url, timeout=6)
@@ -581,6 +616,7 @@ def _fetch_fast_yahoo_minute_bars(
         lows = quote.get("low") or []
         closes = quote.get("close") or []
         volumes = quote.get("volume") or []
+        splits = [] if (is_glob or is_idx) else _extract_yahoo_splits(res, tz_tw)
         for i, ts in enumerate(timestamps):
             o = opens[i] if i < len(opens) else None
             h = highs[i] if i < len(highs) else None
@@ -589,13 +625,16 @@ def _fetch_fast_yahoo_minute_bars(
             v = volumes[i] if i < len(volumes) else 0
             if None in (ts, o, h, l, c) or float(c) <= 0:
                 continue
+            d_str = dt.datetime.fromtimestamp(int(ts), tz_tw).strftime("%Y/%m/%d")
+            cum_sp = _cum_split_after(splits, d_str) if splits else 1.0
+            raw_v = float(v or 0) / cum_sp if cum_sp > 0 else float(v or 0)
             fetched_rows.append({
                 "ts": int(ts),
-                "o": float(o),
-                "h": float(h),
-                "l": float(l),
-                "c": float(c),
-                "v": float(v or 0) / vol_div,
+                "o": float(o) * cum_sp,
+                "h": float(h) * cum_sp,
+                "l": float(l) * cum_sp,
+                "c": float(c) * cum_sp,
+                "v": raw_v / vol_div,
             })
         if fetched_rows:
             used_sym = y_sym
@@ -604,7 +643,7 @@ def _fetch_fast_yahoo_minute_bars(
     # 合併既有本機分鐘歷史快取以確保暖身根數充足（不寫檔避免高併發 I/O 鎖競爭）
     merged_map: dict[int, dict[str, Any]] = {}
     safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
-    cache_file = data_dir / "cache_on_demand" / "minute_history" / f"{safe_sym}_{y_int}.json"
+    cache_file = data_dir / "cache_on_demand" / "minute_history" / f"{safe_sym}_{y_int}_v2.json"
     if cache_file.exists():
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
