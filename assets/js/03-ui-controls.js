@@ -40,43 +40,44 @@ function updateDataSourceBadge() {
     ? ` · 閘道已驗 ${gw.acceptedTotal ?? 0} 筆 / 攔截異常 ${gw.rejectedTotal ?? 0} 筆`
     : '';
 
+  const setDot = (cls) => { if (dot && dot.className !== cls) dot.className = cls; };
+  const setTxt = (cls, text) => {
+    if (!txt) return;
+    if (txt.className !== cls) txt.className = cls;
+    if (txt.textContent !== text) txt.textContent = text;
+  };
+  const setDetail = (fullMsg, titleMsg) => {
+    if (detail && detail.textContent !== fullMsg) detail.textContent = fullMsg;
+    if (badge && badge.title !== titleMsg) badge.title = titleMsg;
+  };
+
   if (bs && bs.activeSource === 'xq_dde') {
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
-    txt.className = 'text-emerald-400 font-medium';
-    txt.textContent = `XQ 即時${tStr ? ' · ' + tStr : ''}`;
+    setDot('w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0');
+    setTxt('text-emerald-400 font-medium', `XQ 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `P1:XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}${gwTag}`;
-    detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
   } else if (bs && bs.activeSource === 'twse_mis') {
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse shrink-0';
-    txt.className = 'text-sky-400 font-medium';
-    txt.textContent = `MIS 即時${tStr ? ' · ' + tStr : ''}`;
+    setDot('w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0');
+    setTxt('text-sky-400 font-medium', `MIS 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P2:TWSE MIS 官方即時備援 · ${modeTag}`}${gwTag}`;
-    detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
   } else if (bs && bs.activeSource === 'yahoo_live') {
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse shrink-0';
-    txt.className = 'text-indigo-300 font-medium';
-    txt.textContent = `Yahoo 即時${tStr ? ' · ' + tStr : ''}`;
+    setDot('w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0');
+    setTxt('text-indigo-300 font-medium', `Yahoo 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P3:Yahoo v8 即時備援 · ${modeTag}`}${gwTag}`;
-    detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`;
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
   } else if (bs && bs.updatedAt) {
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0';
-    txt.className = 'text-amber-300 font-medium';
-    txt.textContent = 'Bridge 待連線';
+    setDot('w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0');
+    setTxt('text-amber-300 font-medium', 'Bridge 待連線');
     const fullMsg = `${bs.lastError || '等待 XQ DDE 連線'}${gwTag}`;
-    detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+    setDetail(fullMsg, `${fullMsg}（點擊設定 Bridge）`);
   } else {
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0';
-    txt.className = 'text-slate-300';
+    setDot('w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0');
     const latestBar = state.klineData[state.klineData.length - 1];
     const dateTag = latestBar ? latestBar.date : '無資料';
-    txt.textContent = `盤後資料 (${dateTag})`;
+    setTxt('text-slate-300', `盤後資料 (${dateTag})`);
     const fullMsg = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
-    detail.textContent = fullMsg;
-    if (badge) badge.title = `${fullMsg}（點擊設定 Bridge）`;
+    setDetail(fullMsg, `${fullMsg}（點擊設定 Bridge）`);
   }
 }
 

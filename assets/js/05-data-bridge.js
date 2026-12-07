@@ -819,14 +819,28 @@ async function refreshIntradayFromBridge(stockId, market = 'tse', signal = undef
 }
 
 let _liveRenderPending = false;
+let _liveRenderTimer = null;
+let _lastLiveRenderTs = 0;
 function scheduleLiveChartRedraw() {
   if (_liveRenderPending) return;
+  const now = performance.now();
+  const minIntervalMs = 260;
+  const wait = Math.max(0, minIntervalMs - (now - _lastLiveRenderTs));
   _liveRenderPending = true;
-  requestAnimationFrame(() => {
-    _liveRenderPending = false;
-    updateHeaderAndSidePanels();
-    renderMainFinancialChart();
-  });
+  const flush = () => {
+    _liveRenderTimer = null;
+    requestAnimationFrame(() => {
+      _liveRenderPending = false;
+      _lastLiveRenderTs = performance.now();
+      updateHeaderAndSidePanels();
+      renderMainFinancialChart();
+    });
+  };
+  if (wait > 16) {
+    _liveRenderTimer = setTimeout(flush, wait);
+  } else {
+    flush();
+  }
 }
 
 function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = false) {
@@ -897,7 +911,7 @@ function applyLiveQuote(quote) {
   if (!quote || quote.code !== state.currentStockId || state.isLoadingStock) return;
   if (!state.stockMeta || state.stockMeta.code !== quote.code) return;
   const prevQ = state.liveQuote;
-  const marketFieldsChanged = !(
+  const ohlcvChanged = !(
     prevQ &&
     prevQ.code === quote.code &&
     prevQ.price === quote.price &&
@@ -906,16 +920,22 @@ function applyLiveQuote(quote) {
     prevQ.low === quote.low &&
     prevQ.prevClose === quote.prevClose &&
     prevQ.volume === quote.volume &&
-    prevQ.bid === quote.bid &&
-    prevQ.ask === quote.ask &&
     prevQ.date === quote.date
   );
+  const bookChanged = !(
+    prevQ &&
+    prevQ.bid === quote.bid &&
+    prevQ.ask === quote.ask
+  );
   state.liveQuote = quote;
-  if (!marketFieldsChanged) {
-    // 價量完全未異動（例如現貨盤後心跳）：僅更新時間文字，絕不觸發全圖重繪與 DOM 重建
+  if (!ohlcvChanged) {
+    // 僅時間心跳或買賣五檔微跳（無真實成交價量異動）：僅原地更新時間與買賣價文字，絕不觸發主圖/副圖重繪與指標重算
     updateDataSourceBadge();
     const timeEl = document.getElementById('rightTapeTime');
-    if (timeEl && quote.time) timeEl.textContent = quote.time;
+    if (timeEl && quote.time && timeEl.textContent !== quote.time) timeEl.textContent = quote.time;
+    if (bookChanged && typeof patchRightQuoteBidAsk === 'function') {
+      patchRightQuoteBidAsk(quote);
+    }
     return;
   }
 
@@ -1065,11 +1085,16 @@ function applyLiveQuote(quote) {
         }
       }
       const nowTs = Date.now();
-      if (!state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 600) {
+      if (!state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 1200) {
         state._lastLiveIndTs = nowTs;
         const tailStart = Math.max(0, state.klineData.length - 400);
         computeSeriesIndicators(state.klineData.slice(tailStart), true);
-        if (state.flagshipCfg?.enableSystem) computeFlagshipIndicators(state.klineData);
+        if (state.flagshipCfg?.enableSystem) {
+          const bestLookback = Number(state.flagshipCfg?.bestMaStatMode);
+          const needWin = Math.max(1200, (state.visibleCount || 240) + 600, Number.isFinite(bestLookback) && bestLookback > 0 ? bestLookback + 350 : 900);
+          const useTailFlagship = state.klineData.length > needWin + 200 && bestLookback !== -1;
+          computeFlagshipIndicators(useTailFlagship ? state.klineData.slice(-needWin) : state.klineData);
+        }
       }
     }
   }
@@ -1099,7 +1124,7 @@ function handleBridgeSnapshotPayload(payload) {
     rehydrateSettingsIfNewer();
   }
   if (payload.quotes) {
-    let anyQuoteChanged = false;
+    const changedCodes = new Set();
     for (const [k, nextQ] of Object.entries(payload.quotes)) {
       const prevQ = state.liveQuotesMap[k];
       if (
@@ -1109,13 +1134,21 @@ function handleBridgeSnapshotPayload(payload) {
         prevQ.prevClose !== nextQ?.prevClose ||
         prevQ.date !== nextQ?.date
       ) {
-        anyQuoteChanged = true;
+        changedCodes.add(k);
       }
       state.liveQuotesMap[k] = nextQ;
     }
-    if (anyQuoteChanged) {
-      if (state.instCardMode === 'xq_groups') renderXqGroupList();
-      else if (state.instCardMode === 'screener' && state.screenerLastResult) renderSmartScreenerList();
+    if (changedCodes.size) {
+      if (state.instCardMode === 'xq_groups') {
+        if (typeof patchXqGroupListQuotes === 'function') patchXqGroupListQuotes(changedCodes);
+        else renderXqGroupList();
+      } else if (state.instCardMode === 'screener' && state.screenerLastResult) {
+        const nowSc = Date.now();
+        if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
+          state._lastScreenerLivePatchTs = nowSc;
+          renderSmartScreenerList();
+        }
+      }
     }
   }
   const q = payload.quotes ? payload.quotes[state.currentStockId] : null;

@@ -2764,7 +2764,7 @@ function getOrCreateBestMaFloatingBadge() {
           legendEl.classList.add('hidden');
         }
       }
-      el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/92 backdrop-blur-md border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
+      el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/96 border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
     }
     dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
   });
@@ -2834,8 +2834,12 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const fCfg = state.flagshipCfg || {};
   const col = fCfg.colBestMa || '#fbbf24';
   const arrowBadge = bm.above ? ' ↑' : '';
-  el.style.color = col;
-  el.innerHTML = `<span class="opacity-60 text-[10px] leading-none">⋮⋮</span><span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
+  const nextHtml = `<span class="opacity-60 text-[10px] leading-none">⋮⋮</span><span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
+  if (el.style.color !== col) el.style.color = col;
+  if (el._lastHtml !== nextHtml) {
+    el._lastHtml = nextHtml;
+    el.innerHTML = nextHtml;
+  }
   if (el._isDragging) return;
 
   const pos = fCfg.bestMaBadgePos;
@@ -2844,24 +2848,29 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     if (el.parentElement !== document.body) {
       document.body.appendChild(el);
     }
-    el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/92 backdrop-blur-md border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
-    el.classList.remove('hidden');
-    const rect = el.getBoundingClientRect();
-    const bw = Math.max(80, rect.width || 160);
-    const bh = Math.max(20, rect.height || 24);
-    const minX = 6, minY = 6;
-    const maxX = Math.max(minX, window.innerWidth - bw - 6);
-    const maxY = Math.max(minY, window.innerHeight - bh - 6);
-    el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
-    el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+    const fixedCls = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/96 border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
+    if (el.className !== fixedCls) el.className = fixedCls;
+    const posSig = `fixed|${pos.rx}|${pos.ry}|${window.innerWidth}|${window.innerHeight}`;
+    if (el._lastPosSig !== posSig) {
+      el._lastPosSig = posSig;
+      const rect = el.getBoundingClientRect();
+      const bw = Math.max(80, rect.width || 160);
+      const bh = Math.max(20, rect.height || 24);
+      const minX = 6, minY = 6;
+      const maxX = Math.max(minX, window.innerWidth - bw - 6);
+      const maxY = Math.max(minY, window.innerHeight - bh - 6);
+      el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
+      el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+    }
   } else {
-    el.style.left = '';
-    el.style.top = '';
-    el.className = 'inline-flex items-center gap-1 px-1.5 py-0.2 rounded hover:bg-slate-800/80 border border-transparent hover:border-amber-400/40 select-none cursor-grab transition-colors';
+    el._lastPosSig = 'docked';
+    if (el.style.left) el.style.left = '';
+    if (el.style.top) el.style.top = '';
+    const dockedCls = 'inline-flex items-center gap-1 px-1.5 py-0.2 rounded hover:bg-slate-800/80 border border-transparent hover:border-amber-400/40 select-none cursor-grab transition-colors';
+    if (el.className !== dockedCls) el.className = dockedCls;
     if (legendEl && el.parentElement !== legendEl) {
       legendEl.appendChild(el);
     }
-    el.classList.remove('hidden');
   }
 }
 
@@ -2923,7 +2932,7 @@ function updateMainLegend(item) {
     }
 
     if (readoutEl) {
-      readoutEl.innerHTML = `
+      const nextReadoutHtml = `
         <span class="text-sky-300 font-semibold">${tfLabel}</span>
         ${dw.timeOnly ? `<span class="text-slate-200">${dw.timeOnly}</span>` : ''}
         <span class="text-slate-400">開 <b class="${pCol(item.open)}">${fmtNum(item.open, dec)}</b></span>
@@ -2934,6 +2943,10 @@ function updateMainLegend(item) {
         <span class="text-slate-400">量 <b class="text-slate-100">${volStr}</b></span>
         <b class="${chgCls}">${chgStr}</b>
       `;
+      if (state._lastXqBarReadoutHtml !== nextReadoutHtml) {
+        state._lastXqBarReadoutHtml = nextReadoutHtml;
+        readoutEl.innerHTML = nextReadoutHtml;
+      }
     }
 
     if (legendEl) {
@@ -2956,10 +2969,22 @@ function updateMainLegend(item) {
       const dockBestMaInLegend = showBestMaBadge && !hasCustomPos;
       if (maSpans || dockBestMaInLegend) {
         legendEl.classList.remove('hidden');
-        legendEl.innerHTML = maSpans;
+        let maBox = document.getElementById('mainLegendMaSpans');
+        if (!maBox || maBox.parentElement !== legendEl) {
+          maBox = document.createElement('span');
+          maBox.id = 'mainLegendMaSpans';
+          maBox.className = 'contents';
+          legendEl.prepend(maBox);
+        }
+        if (state._lastMainLegendMaHtml !== maSpans) {
+          state._lastMainLegendMaHtml = maSpans;
+          maBox.innerHTML = maSpans;
+        }
       } else {
         legendEl.classList.add('hidden');
-        legendEl.innerHTML = '';
+        const maBox = document.getElementById('mainLegendMaSpans');
+        if (maBox && maBox.innerHTML) maBox.innerHTML = '';
+        state._lastMainLegendMaHtml = '';
       }
       syncBestMaFloatingBadge(showBestMaBadge ? item.flagship.bestMa : null, dec, legendEl);
     }
@@ -3586,6 +3611,19 @@ function renderRightIntradayChart() {
   }
 }
 
+function patchRightQuoteBidAsk(q) {
+  if (state.instCardMode === 'institutional' || !q) return;
+  const summaryEl = document.getElementById('rightQuoteSummaryGrid');
+  if (!summaryEl || summaryEl.dataset.rqsBuilt !== '1') return;
+  const dec = getPriceDecimals(state.currentStockId, q.price ?? q.prevClose);
+  const bidEl = summaryEl.querySelector('[data-rqs="bid"]');
+  const askEl = summaryEl.querySelector('[data-rqs="ask"]');
+  const bidTxt = q.bid != null ? fmtNum(q.bid, dec) : '-';
+  const askTxt = q.ask != null ? fmtNum(q.ask, dec) : '-';
+  if (bidEl && bidEl.textContent !== bidTxt) bidEl.textContent = bidTxt;
+  if (askEl && askEl.textContent !== askTxt) askEl.textContent = askTxt;
+}
+
 function renderRightTickTape() {
   if (state.instCardMode === 'institutional') return;
   const summaryEl = document.getElementById('rightQuoteSummaryGrid');
@@ -3607,21 +3645,41 @@ function renderRightTickTape() {
   const chgCls = chg != null ? (chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-200')) : 'text-slate-200';
   const avgP = state.intradayData[state.intradayData.length - 1]?.avgPrice;
 
-  if (timeEl) timeEl.textContent = q?.time || lastBar?.date || '--:--:--';
+  const nextTimeStr = q?.time || lastBar?.date || '--:--:--';
+  if (timeEl && timeEl.textContent !== nextTimeStr) timeEl.textContent = nextTimeStr;
   const dec = getPriceDecimals(state.currentStockId, p ?? pc);
-  const row = (label, valHtml) => `<div class="flex items-center justify-between"><span class="text-terminal-muted">${label}</span>${valHtml}</div>`;
-  summaryEl.innerHTML = [
-    row('成交', `<span class="${cls(p)} font-bold">${fmtNum(p, dec)}</span>`),
-    row('漲跌', `<span class="${chgCls}">${chg != null ? (chg > 0 ? '▲' : (chg < 0 ? '▼' : '')) + fmtNum(chg, dec) : '-'}</span>`),
-    row('漲幅', `<span class="${chgCls}">${pct != null ? (pct > 0 ? '+' : '') + pct.toFixed(2) + '%' : '-'}</span>`),
-    row('均價', `<span class="text-amber-300">${avgP ? fmtNum(avgP, dec) : '-'}</span>`),
-    row('最高', `<span class="${cls(h)}">${fmtNum(h, dec)}</span>`),
-    row('最低', `<span class="${cls(l)}">${fmtNum(l, dec)}</span>`),
-    row('開盤', `<span class="${cls(o)}">${fmtNum(o, dec)}</span>`),
-    row('昨收', `<span class="text-slate-300">${fmtNum(pc, dec)}</span>`),
-    row('買價', `<span class="text-terminal-down">${q?.bid != null ? fmtNum(q.bid, dec) : '-'}</span>`),
-    row('賣價', `<span class="text-terminal-up">${q?.ask != null ? fmtNum(q.ask, dec) : '-'}</span>`),
-  ].join('');
+  if (summaryEl.dataset.rqsBuilt !== '1') {
+    const mkRow = (key, label) => `<div class="flex items-center justify-between"><span class="text-terminal-muted">${label}</span><span data-rqs="${key}">-</span></div>`;
+    summaryEl.innerHTML = [
+      mkRow('price', '成交'),
+      mkRow('chg', '漲跌'),
+      mkRow('pct', '漲幅'),
+      mkRow('avg', '均價'),
+      mkRow('high', '最高'),
+      mkRow('low', '最低'),
+      mkRow('open', '開盤'),
+      mkRow('prev', '昨收'),
+      mkRow('bid', '買價'),
+      mkRow('ask', '賣價'),
+    ].join('');
+    summaryEl.dataset.rqsBuilt = '1';
+  }
+  const setCell = (key, text, className) => {
+    const el = summaryEl.querySelector(`[data-rqs="${key}"]`);
+    if (!el) return;
+    if (el.textContent !== text) el.textContent = text;
+    if (el.className !== className) el.className = className;
+  };
+  setCell('price', fmtNum(p, dec), `${cls(p)} font-bold`);
+  setCell('chg', chg != null ? (chg > 0 ? '▲' : (chg < 0 ? '▼' : '')) + fmtNum(chg, dec) : '-', chgCls);
+  setCell('pct', pct != null ? (pct > 0 ? '+' : '') + pct.toFixed(2) + '%' : '-', chgCls);
+  setCell('avg', avgP ? fmtNum(avgP, dec) : '-', 'text-amber-300');
+  setCell('high', fmtNum(h, dec), cls(h));
+  setCell('low', fmtNum(l, dec), cls(l));
+  setCell('open', fmtNum(o, dec), cls(o));
+  setCell('prev', fmtNum(pc, dec), 'text-slate-300');
+  setCell('bid', q?.bid != null ? fmtNum(q.bid, dec) : '-', 'text-terminal-down');
+  setCell('ask', q?.ask != null ? fmtNum(q.ask, dec) : '-', 'text-terminal-up');
 
   let rows = state.tickTape;
   if (!rows.length && state.intradayData.length) {
@@ -3631,6 +3689,12 @@ function renderRightTickTape() {
       return { time: b.time, price: b.price, prevClose: pc, deltaVol: b.volume, totalVol: v || b.volume, side };
     });
   }
+  const tapeSig = rows.length
+    ? `${state.currentStockId}|${rows.length}|${rows[0].time}|${rows[0].price}|${rows[0].deltaVol}|${rows[0].totalVol}`
+    : `${state.currentStockId}|empty`;
+  if (state._lastRightTickTapeSig === tapeSig) return;
+  state._lastRightTickTapeSig = tapeSig;
+
   if (!rows.length) {
     listEl.innerHTML = '<div class="text-center text-terminal-muted py-4 text-[11px]">等待即時成交明細...</div>';
     return;

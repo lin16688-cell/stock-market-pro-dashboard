@@ -593,8 +593,8 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
     const prevItem = resolvedIdx > 0 ? state.klineData[resolvedIdx - 1] : null;
 
-    document.getElementById('ttDate').textContent = `${item.date} (${tfTag})${lockBadge}`;
-    document.getElementById('ttBody').innerHTML = `
+    const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
+    const nextTtBody = `
       <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, dec)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, dec)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, dec)}</span></div>
@@ -603,6 +603,13 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
       ${buildFlagshipStatusHtml(item, dec)}
     `;
+    const ttDateEl = document.getElementById('ttDate');
+    const ttBodyEl = document.getElementById('ttBody');
+    if (ttDateEl && ttDateEl.textContent !== nextTtDate) ttDateEl.textContent = nextTtDate;
+    if (ttBodyEl && state._lastTooltipBodyHtml !== nextTtBody) {
+      state._lastTooltipBodyHtml = nextTtBody;
+      ttBodyEl.innerHTML = nextTtBody;
+    }
   } else {
     const prevBase = item.prevClose || item.price || 1;
     const chg = item.price - prevBase;

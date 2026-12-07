@@ -231,10 +231,10 @@
 
         <!-- 右側雙列區：上排商品/週期/日期/開高低收量漲跌；下排分段週期鈕＋圖表操作按鈕 -->
         <div data-layout-item="ct-right-col" data-layout-grip-only="true" class="flex-1 min-w-0 flex flex-col justify-between gap-1">
-          <!-- 第一列 -->
-          <div data-layout-zone="chartRow1" data-layout-axis="x" class="relative flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
+          <!-- 第一列 (單行鎖定避免即時價量字寬變動造成換行高度跳動與畫布閃爍) -->
+          <div data-layout-zone="chartRow1" data-layout-axis="x" class="relative flex flex-nowrap items-center justify-between gap-x-1.5 text-[11px] font-mono tabular-nums min-w-0">
             <span data-layout-grip="ct-right-col" title="按住左鍵拖曳對調「日期框」與「右側工具列」左右位置" class="layout-card-grip px-1 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
-            <div id="xqBarReadout" data-layout-item="ct-readout" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight tracking-tight min-w-0">
+            <div id="xqBarReadout" data-layout-item="ct-readout" class="flex flex-nowrap items-center gap-x-1.5 leading-tight tracking-tight min-w-0 flex-1 whitespace-nowrap overflow-hidden">
               <span class="text-slate-400">載入K線資訊中...</span>
             </div>
             <span id="chartTitleBadge" data-layout-item="ct-badge" class="text-[10px] font-medium text-slate-400 flex items-center gap-1 whitespace-nowrap shrink-0">
@@ -400,14 +400,14 @@
         <canvas id="financialCanvas" style="touch-action: pan-y pinch-zoom;" class="block w-full h-full"></canvas>
         
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
-        <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14]/94 backdrop-blur-md border border-terminal-border rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[205px] sm:min-w-[245px] max-w-[295px] sm:max-w-[355px] max-h-[calc(100%-16px)] overflow-hidden">
+        <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14]/96 border border-terminal-border rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[205px] sm:min-w-[245px] max-w-[295px] sm:max-w-[355px] max-h-[calc(100%-16px)] overflow-hidden">
           <div id="ttDate" class="text-slate-200 font-bold border-b border-terminal-border pb-1 mb-1">2026/11/24</div>
           <div id="ttBody" class="space-y-0.5 tabular-nums"></div>
         </div>
       </div>
 
       <!-- 底部時間軸縮放/平移控制列 -->
-      <div id="scrollControlBar" class="sticky bottom-0 z-30 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#111520]/95 backdrop-blur-md border-t border-terminal-border rounded-b-xl shadow-[0_-4px_16px_rgba(0,0,0,0.45)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 text-xs text-terminal-muted">
+      <div id="scrollControlBar" class="sticky bottom-0 z-30 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#111520]/98 border-t border-terminal-border rounded-b-xl shadow-[0_-4px_16px_rgba(0,0,0,0.45)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4 text-xs text-terminal-muted">
         <span class="whitespace-nowrap text-[11px]">時間軸捲動 / 縮放：</span>
         <input id="timeSlider" type="range" min="0" max="100" value="100" class="w-full max-w-md" title="拖曳檢視歷史區間" />
         <div class="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
@@ -1021,12 +1021,12 @@
 
   <script src="./assets/js/01-state.js?v=20261207o"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261207j"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261207n"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261207m"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261207p"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261207q"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261207q"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261207q"></script>
   <script src="./assets/js/06-indicators.js?v=20261207j"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261207p"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261207j"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261207q"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261207q"></script>
   <script src="./assets/js/09-layout-style.js?v=20261207j"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261207j"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">

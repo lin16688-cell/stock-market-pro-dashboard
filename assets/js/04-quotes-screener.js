@@ -2107,14 +2107,26 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
     if (resp.ok) {
       const data = await resp.json();
       if (data && data.ok && Array.isArray(data.groups) && data.groups.length) {
+        const prevGrp = state.xqGroups?.[state.selectedXqGroupIdx];
+        const prevCodesSig = prevGrp ? prevGrp.items.map(x => `${x.kind}:${x.code || x.label || ''}`).join(',') : '';
+        const prevGrpNamesSig = (state.xqGroups || []).map(g => `${g.name}:${g.items.filter(x => x.kind === 'item').length}`).join('|');
         state.xqGroups = data.groups;
         try { localStorage.setItem('xq_groups_cache_v1', JSON.stringify(data.groups)); } catch (_e) {}
         const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
         const defIdx = data.groups.findIndex(g => g.isDefault);
         state.selectedXqGroupIdx = savedXqIdx !== null ? Math.min(data.groups.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : (defIdx >= 0 ? defIdx : 0);
-        selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
-        selEl.value = String(state.selectedXqGroupIdx);
-        renderXqGroupList();
+        const nextGrp = state.xqGroups[state.selectedXqGroupIdx];
+        const nextCodesSig = nextGrp ? nextGrp.items.map(x => `${x.kind}:${x.code || x.label || ''}`).join(',') : '';
+        const nextGrpNamesSig = data.groups.map(g => `${g.name}:${g.items.filter(x => x.kind === 'item').length}`).join('|');
+        if (!silent || prevGrpNamesSig !== nextGrpNamesSig || selEl.options.length !== data.groups.length) {
+          selEl.innerHTML = data.groups.map((g, i) => `<option value="${i}">${g.name} (${g.items.filter(x => x.kind === 'item').length})</option>`).join('');
+          selEl.value = String(state.selectedXqGroupIdx);
+        }
+        if (silent && prevCodesSig && prevCodesSig === nextCodesSig && listEl.children.length) {
+          patchXqGroupListQuotes(null);
+        } else {
+          renderXqGroupList();
+        }
         return;
       }
     }
@@ -2197,19 +2209,19 @@ function renderXqGroupList() {
     const isCurrent = state.currentStockId === r.code;
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
     return `
-      <div data-sort-key="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+      <div data-sort-key="${r.code}" data-xq-row="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center gap-1 truncate min-w-0">
           <span class="text-slate-500 hover:text-sky-300 cursor-grab font-mono text-[10px] shrink-0" title="長按左鍵上下拖拉排序">⋮⋮</span>
           <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'}">${isCurrent ? '>>' : ''}</span>
-          ${limDot}
+          <span data-xq-cell="dot">${limDot}</span>
           <span class="font-mono font-bold text-white">${r.code}</span>
           <span class="text-slate-300 truncate">${r.name}</span>
         </div>
         <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
-          <span class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
-          <span class="${cls} w-14 text-right">${chgStr}</span>
-          <span class="${limSt ? priceCls : cls} min-w-[3.2rem] text-right">${pctStr}</span>
-          <span class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
+          <span data-xq-cell="price" class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
+          <span data-xq-cell="chg" class="${cls} w-14 text-right">${chgStr}</span>
+          <span data-xq-cell="pct" class="${limSt ? priceCls : cls} min-w-[3.2rem] text-right">${pctStr}</span>
+          <span data-xq-cell="vol" class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
         </div>
       </div>`;
   }).join('');
@@ -2221,6 +2233,72 @@ function renderXqGroupList() {
     localStorage.setItem('xq_group_orders_v1', JSON.stringify(state.xqGroupOrders));
     renderXqGroupList();
   });
+}
+
+// 原地更新 XQ 報價組合中有變動的個股數值，不拆毀重建整份 197 列 DOM，徹底消除盤中與夜盤列表頻閃
+function patchXqGroupListQuotes(changedCodes = null) {
+  const listEl = document.getElementById('xqGroupList');
+  const grp = state.xqGroups?.[state.selectedXqGroupIdx];
+  if (!listEl || !grp) return;
+  if (!listEl.querySelector('[data-xq-row]')) {
+    renderXqGroupList();
+    return;
+  }
+  const byCode = new Map();
+  grp.items.forEach(r => { if (r.kind !== 'header' && r.code) byCode.set(r.code, r); });
+  const targetCodes = changedCodes instanceof Set
+    ? Array.from(changedCodes).filter(c => byCode.has(c))
+    : Array.from(byCode.keys());
+  if (!targetCodes.length) return;
+  for (const code of targetCodes) {
+    const r = byCode.get(code);
+    if (!r) continue;
+    const rowEl = listEl.querySelector(`[data-xq-row="${CSS.escape(code)}"]`);
+    if (!rowEl) continue;
+    const liveQ = state.liveQuotesMap[code];
+    const price = liveQ?.price ?? r.price;
+    const prev = liveQ?.prevClose ?? r.prevClose;
+    const vol = liveQ?.volume ?? r.volume;
+    let chgStr = '-';
+    let pctStr = '-';
+    let cls = 'text-slate-300';
+    const limSt = getTwLimitState(price, prev, code, r.market || '');
+    if (price != null && prev > 0) {
+      const chg = price - prev;
+      const pct = (chg / prev) * 100;
+      cls = chg > 0 ? 'text-terminal-up' : (chg < 0 ? 'text-terminal-down' : 'text-slate-300');
+      const arrow = chg > 0 ? '▲' : (chg < 0 ? '▼' : '=');
+      const dec = Math.abs(chg) >= 100 ? 0 : 2;
+      chgStr = `${arrow}${chg > 0 ? '+' : ''}${fmtNum(chg, dec)}`;
+      pctStr = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+    }
+    const priceCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+    const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const pEl = rowEl.querySelector('[data-xq-cell="price"]');
+    const cEl = rowEl.querySelector('[data-xq-cell="chg"]');
+    const pctEl = rowEl.querySelector('[data-xq-cell="pct"]');
+    const vEl = rowEl.querySelector('[data-xq-cell="vol"]');
+    const dEl = rowEl.querySelector('[data-xq-cell="dot"]');
+    const nextPriceText = price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-';
+    const nextPriceCls = `${priceCls} font-semibold min-w-[3.5rem] text-right`;
+    const nextChgCls = `${cls} w-14 text-right`;
+    const nextPctCls = `${limSt ? priceCls : cls} min-w-[3.2rem] text-right`;
+    const nextVolText = vol != null ? fmtNum(vol) : '-';
+    if (pEl) {
+      if (pEl.textContent !== nextPriceText) pEl.textContent = nextPriceText;
+      if (pEl.className !== nextPriceCls) pEl.className = nextPriceCls;
+    }
+    if (cEl) {
+      if (cEl.textContent !== chgStr) cEl.textContent = chgStr;
+      if (cEl.className !== nextChgCls) cEl.className = nextChgCls;
+    }
+    if (pctEl) {
+      if (pctEl.textContent !== pctStr) pctEl.textContent = pctStr;
+      if (pctEl.className !== nextPctCls) pctEl.className = nextPctCls;
+    }
+    if (vEl && vEl.textContent !== nextVolText) vEl.textContent = nextVolText;
+    if (dEl && dEl.innerHTML !== limDot) dEl.innerHTML = limDot;
+  }
 }
 
 let _specialQuoteRefreshTimer = null;

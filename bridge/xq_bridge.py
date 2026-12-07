@@ -1414,7 +1414,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     if msg.get("type") == "dde_ok":
                         now_mono = time.monotonic()
                         last_dde_ok_ts = now_mono
-                        any_changed = False
+                        trade_changed = False
+                        book_changed = False
                         with store.lock:
                             for code, q in msg.get("quotes", {}).items():
                                 prev_q = store.quotes.get(code)
@@ -1431,22 +1432,31 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                         or prev_q.get("volume") != clean_q.get("volume")
                                         or prev_q.get("high") != clean_q.get("high")
                                         or prev_q.get("low") != clean_q.get("low")
-                                        or prev_q.get("bid") != clean_q.get("bid")
-                                        or prev_q.get("ask") != clean_q.get("ask")
+                                        or prev_q.get("open") != clean_q.get("open")
                                         or prev_q.get("date") != clean_q.get("date")
                                     ):
-                                        any_changed = True
+                                        trade_changed = True
+                                    elif (
+                                        prev_q.get("bid") != clean_q.get("bid")
+                                        or prev_q.get("ask") != clean_q.get("ask")
+                                    ):
+                                        book_changed = True
                                     store.quotes[code] = clean_q
                                     store.record_tick(code, clean_q)
                             st = msg.get("status", {})
                             for k in ("ddeConnected", "ddeService", "activeSource", "lastError"):
                                 if k in st and store.status.get(k) != st[k]:
-                                    any_changed = True
+                                    trade_changed = True
                                     store.status[k] = st[k]
                             if "updatedAt" in st:
                                 store.status["updatedAt"] = st["updatedAt"]
-                        # 僅在價量或連線狀態真正異動時立即推送；無變動時降為 2 秒心跳，避免每秒 4 次無效重繪造成頻閃
-                        if any_changed or (now_mono - last_notify_ts) >= 2.0:
+                        # 價量成交異動採 >=0.35s 節流合併；僅買賣五檔微跳採 >=1.0s；無異動降為 2.0s 心跳，消除高頻期貨刷屏頻閃
+                        elapsed = now_mono - last_notify_ts
+                        if (
+                            (trade_changed and elapsed >= 0.35)
+                            or (book_changed and elapsed >= 1.0)
+                            or elapsed >= 2.0
+                        ):
                             last_notify_ts = now_mono
                             store.notify()
                 except Exception:
