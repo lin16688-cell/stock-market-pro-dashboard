@@ -800,9 +800,17 @@ function setSmartScreenerRealtimeDir(dir) {
 }
 
 function setSmartScreenerPool(pool) {
-  state.smartScreener.pool = pool;
+  state.smartScreener.pool = pool || 'all_tw';
   saveSmartScreenerConfig();
   syncScreenerControlsUI();
+  runSmartScreener(true);
+}
+
+function setSmartScreenerExcludeEtf(checked) {
+  state.smartScreener.excludeEtf = Boolean(checked);
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  state.investReportLastResult = null;
   runSmartScreener(true);
 }
 
@@ -852,7 +860,15 @@ function syncScreenerControlsUI() {
     rtDirSel.value = sc.realtimeDir || 'buy';
   }
   const poolSel = document.getElementById('screenerPoolSelect');
-  if (poolSel) poolSel.value = sc.pool || 'xq_current';
+  if (poolSel) {
+    poolSel.value = sc.pool || 'all_tw';
+    const allOpt = poolSel.querySelector('option[value="all_tw"]');
+    if (allOpt) allOpt.textContent = sc.excludeEtf ? '全市場(上市/上櫃)' : '全市場(上市/上櫃/ETF)';
+  }
+  const exEtf1 = document.getElementById('screenerExcludeEtfChk');
+  if (exEtf1) exEtf1.checked = Boolean(sc.excludeEtf);
+  const exEtf2 = document.getElementById('investReportExcludeEtfChk');
+  if (exEtf2) exEtf2.checked = Boolean(sc.excludeEtf);
   const condBtn = document.getElementById('openScreenerCondBtn');
   if (condBtn) {
     const cnt = (sc.conditions || []).length;
@@ -1001,12 +1017,12 @@ async function runSmartScreener(forceRun = true) {
   const isReport = sc.mode === 'invest_report';
   syncScreenerControlsUI();
 
-  if ((sc.pool === 'xq_current' || isReport) && (!state.xqGroups || !state.xqGroups.length)) {
+  if ((sc.pool === 'xq_current' || sc.pool === 'all_tw' || isReport) && (!state.xqGroups || !state.xqGroups.length)) {
     await loadXqGroups(false).catch(() => {});
   }
 
   let symbols = [];
-  if (isReport) {
+  if (isReport || sc.pool === 'all_tw') {
     const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
     const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
     const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
@@ -1058,7 +1074,8 @@ async function runSmartScreener(forceRun = true) {
       realtimeDir: sc.realtimeDir || 'buy',
       timeframe: reqTf,
       mainTimeframe: state.klineTimeframe || '1D',
-      pool: sc.pool || 'xq_current',
+      pool: sc.pool || 'all_tw',
+      excludeEtf: Boolean(sc.excludeEtf),
       force: Boolean(forceRun),
       conditions: sc.conditions || [],
       matchLogic: sc.matchLogic || 'AND',
@@ -1151,9 +1168,13 @@ function renderInvestReportUI() {
   const tfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || state.klineTimeframe || '1D'] || '日K';
 
   if (statusEl) {
+    const univCnt = Number(res.universeCount || 0);
+    const exBadge = res.excludeEtf ? '<span class="px-1 py-0 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold">排除ETF</span>' : '';
+    const scopeTxt = univCnt > 0 ? `全市場 ${univCnt.toLocaleString()} 檔(深掃 ${res.scannedCount || 0})` : `掃描 ${res.scannedCount || 0} 檔`;
     statusEl.innerHTML = `
       <span class="px-1 py-0 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 font-mono font-semibold">隨主圖:${escH(tfLbl)}</span>
-      <span class="text-slate-300 font-mono">大盤基準 <b class="text-white">${escH(mr.lastDate || '-')}</b> · 掃描 <b class="text-white">${res.scannedCount || 0}</b> 檔 · 多<b class="text-rose-300">${bullList.length}</b> / 空<b class="text-emerald-300">${bearList.length}</b></span>
+      ${exBadge}
+      <span class="text-slate-300 font-mono">大盤基準 <b class="text-white">${escH(mr.lastDate || '-')}</b> · ${scopeTxt} · 多<b class="text-rose-300">${bullList.length}</b> / 空<b class="text-emerald-300">${bearList.length}</b></span>
       <span class="text-terminal-muted font-mono">(${res.elapsedMs || 0}ms · ${escH(res.updatedAt || '')})</span>
     `;
   }
@@ -1428,9 +1449,16 @@ function renderSmartScreenerList() {
     const resTfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || sc.timeframe || '1D'] || '日K';
     const tfBadgeTxt = (res.requestedTimeframe === 'follow' || sc.timeframe === 'follow') ? `跟隨:${resTfLbl}` : resTfLbl;
     const updTxt = res.updatedAt ? ` · ${res.updatedAt}` : '';
+    const univCnt = Number(res.universeCount || 0);
+    const isAllTw = (res.pool || sc.pool) === 'all_tw';
+    const exBadge = res.excludeEtf ? '<span class="px-1 py-0 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold">排除ETF</span>' : '';
+    const scanTxt = (isAllTw && univCnt > res.scannedCount)
+      ? `全市場 <b class="text-white">${univCnt.toLocaleString()}</b>(深掃<b class="text-white">${res.scannedCount}</b>)`
+      : `掃描 <b class="text-white">${res.scannedCount}</b> 檔`;
     statusEl.innerHTML = `
       <span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-semibold">${tfBadgeTxt}</span>
-      <span class="text-slate-300 font-mono">掃描 <b class="text-white">${res.scannedCount}</b> 檔 · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms${updTxt})</span>
+      ${exBadge}
+      <span class="text-slate-300 font-mono">${scanTxt} · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms${updTxt})</span>
       <span class="text-terminal-muted truncate max-w-[260px]" title="目前採計模組：${(res.activeModulesSummary || []).join('、')}">${modeTxt}${modStr ? ' · ' + modStr : ''}</span>
       ${chips}
     `;

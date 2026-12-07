@@ -573,21 +573,29 @@ const state = {
       mode: 'ai_buy',
       timeframe: '1D',
       realtimeDir: 'buy',
-      pool: 'xq_current',
+      pool: 'all_tw',
+      excludeEtf: false,
       conditions: [],
       matchLogic: 'AND',
       aiOnlyActiveModules: true,
       applyCustomWithAi: false,
       aiSensitivity: 'normal',
+      _allTwDefaultV1: true,
     };
     try {
       const s = JSON.parse(localStorage.getItem('smart_screener_cfg_v1') || 'null');
       if (s && typeof s === 'object') {
-        return {
+        const merged = {
           ...def,
           ...s,
+          excludeEtf: Boolean(s.excludeEtf),
           conditions: Array.isArray(s.conditions) ? s.conditions : [],
         };
+        if (!s._allTwDefaultV1 && (!s.pool || s.pool === 'xq_current' || s.pool === 'hot_tw')) {
+          merged.pool = 'all_tw';
+        }
+        merged._allTwDefaultV1 = true;
+        return merged;
       }
     } catch (_e) {}
     return def;

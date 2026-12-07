@@ -2288,13 +2288,183 @@ def evaluate_ai_recommendation(
     }
 
 
+def is_tw_etf(code: str, name: str = "") -> bool:
+    """Identify Taiwan listed/OTC ETFs (00xxxx) and ETNs (02xxxx)."""
+    c = str(code or "").strip().upper()
+    if not c:
+        return False
+    if c.startswith("00"):
+        return True
+    if len(c) >= 6 and c.startswith("02"):
+        return True
+    if "ETF" in str(name or "").upper():
+        return True
+    return False
+
+
+def _resolve_all_tw_market_targets(
+    live_quotes: dict[str, dict[str, Any]],
+    custom_symbols: list[dict[str, Any]],
+    exclude_etf: bool = False,
+    limit: int = 180,
+) -> tuple[list[dict[str, str]], int]:
+    """Build a balanced full-market (TWSE + TPEx + ETF) candidate pool from all ~2,418 stocks.
+
+    Combines top-volume TSE, top-volume OTC, top-volume ETFs (unless excluded),
+    full-market top gainers/losers (volume >= 300), and user's XQ/watchlist symbols
+    so every market segment is covered while keeping real-time scan latency fast.
+    """
+    dir_map = _load_directory_map()
+    universe: list[dict[str, Any]] = []
+    seen_u: set[str] = set()
+
+    for code, info in dir_map.items():
+        cu = code.upper()
+        mkt = str(info.get("market") or "tse").lower()
+        name = str(info.get("name") or code)
+        if mkt not in ("tse", "otc") or cu in {"TAIEX", "TPEX", "^TWII"} or "*" in code:
+            continue
+        etf_flag = is_tw_etf(code, name)
+        if exclude_etf and etf_flag:
+            continue
+        seen_u.add(code)
+        q = (live_quotes or {}).get(code) or {}
+        vol = float(q.get("volume") or 0.0)
+        px = float(q.get("price") or 0.0)
+        prev_c = float(q.get("prevClose") or 0.0)
+        pct = ((px - prev_c) / prev_c * 100.0) if (px > 0 and prev_c > 0) else 0.0
+        universe.append({
+            "code": code,
+            "name": name,
+            "market": mkt,
+            "isEtf": etf_flag,
+            "volume": vol,
+            "price": px,
+            "changePct": pct,
+        })
+
+    # 若離線或 directory 較小，補入 live_quotes 內既有的台股代碼
+    for code, q in (live_quotes or {}).items():
+        if code in seen_u:
+            continue
+        cu = str(code or "").upper()
+        mkt = str(q.get("market") or "").lower()
+        if mkt not in ("tse", "otc") or cu in {"TAIEX", "TPEX", "^TWII"} or "*" in code or is_global_symbol(code, mkt):
+            continue
+        name = str(q.get("name") or code)
+        etf_flag = is_tw_etf(code, name)
+        if exclude_etf and etf_flag:
+            continue
+        seen_u.add(code)
+        vol = float(q.get("volume") or 0.0)
+        px = float(q.get("price") or 0.0)
+        prev_c = float(q.get("prevClose") or 0.0)
+        pct = ((px - prev_c) / prev_c * 100.0) if (px > 0 and prev_c > 0) else 0.0
+        universe.append({
+            "code": code,
+            "name": name,
+            "market": mkt,
+            "isEtf": etf_flag,
+            "volume": vol,
+            "price": px,
+            "changePct": pct,
+        })
+
+    universe_count = len(universe)
+    if not universe:
+        fallback = [
+            s for s in _fetch_hot_tw_symbols(limit=limit)
+            if not (exclude_etf and is_tw_etf(s["code"], s.get("name", "")))
+        ]
+        return fallback[:limit], len(fallback)
+
+    out: list[dict[str, str]] = []
+    picked: set[str] = set()
+
+    def _pick(items: list[dict[str, Any]], cap: int) -> None:
+        added = 0
+        for it in items:
+            if len(out) >= limit or added >= cap:
+                break
+            c = it["code"]
+            if c in picked:
+                continue
+            picked.add(c)
+            out.append({"code": c, "name": it["name"], "market": it["market"]})
+            added += 1
+
+    tse_common = sorted((x for x in universe if x["market"] == "tse" and not x["isEtf"]), key=lambda x: x["volume"], reverse=True)
+    otc_common = sorted((x for x in universe if x["market"] == "otc" and not x["isEtf"]), key=lambda x: x["volume"], reverse=True)
+    etf_list = sorted((x for x in universe if x["isEtf"]), key=lambda x: x["volume"], reverse=True)
+    liquid_all = [x for x in universe if x["volume"] >= 300 and x["price"] > 0]
+    if len(liquid_all) < 60:
+        liquid_all = [x for x in universe if x["volume"] > 0 and x["price"] > 0]
+    top_gainers = sorted(liquid_all, key=lambda x: (x["changePct"], x["volume"]), reverse=True)
+    top_losers = sorted(liquid_all, key=lambda x: (x["changePct"], -x["volume"]))
+
+    # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF）
+    if exclude_etf:
+        _pick(tse_common, 65)
+        _pick(otc_common, 50)
+    else:
+        _pick(tse_common, 52)
+        _pick(otc_common, 42)
+        _pick(etf_list, 24)
+
+    # 2. 全市場動能領漲與重挫股（確保中小型強勢突破與弱勢破線股不遺漏）
+    _pick(top_gainers, 26)
+    _pick(top_losers, 26)
+
+    # 3. 納入使用者自訂 XQ/關注台股
+    for s in (custom_symbols or []):
+        if len(out) >= limit:
+            break
+        if not isinstance(s, dict):
+            continue
+        c = str(s.get("code") or "").strip()
+        if not c or c in picked:
+            continue
+        d_info = dir_map.get(c, {})
+        mkt = str(s.get("market") or d_info.get("market") or "tse").lower()
+        name = str(s.get("name") or d_info.get("name") or c)
+        if mkt not in ("tse", "otc") or c.upper() in {"TAIEX", "TPEX", "^TWII"} or "*" in c:
+            continue
+        if exclude_etf and is_tw_etf(c, name):
+            continue
+        picked.add(c)
+        out.append({"code": c, "name": name, "market": mkt})
+
+    # 4. 剩餘額度依全市場成交量補足（涵蓋上市/上櫃/ETF）
+    if len(out) < limit:
+        all_by_vol = sorted(universe, key=lambda x: x["volume"], reverse=True)
+        _pick(all_by_vol, limit - len(out))
+
+    return out[:limit], universe_count
+
+
 def _resolve_pool_symbols(
     pool: str,
     custom_symbols: list[dict[str, Any]],
     cache_dir: Path,
     data_dir: Path,
-) -> list[dict[str, str]]:
+    live_quotes: dict[str, dict[str, Any]] | None = None,
+    exclude_etf: bool = False,
+    all_tw_limit: int = 180,
+) -> tuple[list[dict[str, str]], int]:
     dir_map = _load_directory_map()
+    if pool == "all_tw":
+        return _resolve_all_tw_market_targets(
+            live_quotes=live_quotes or {},
+            custom_symbols=custom_symbols,
+            exclude_etf=exclude_etf,
+            limit=all_tw_limit,
+        )
+
+    def _filter_etf(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+        if not exclude_etf:
+            return rows
+        return [r for r in rows if not is_tw_etf(r.get("code", ""), r.get("name", ""))]
+
     if pool in ("xq_current", "watchlist") and custom_symbols:
         out: list[dict[str, str]] = []
         seen: set[str] = set()
@@ -2316,17 +2486,20 @@ def _resolve_pool_symbols(
                 "name": str(s_obj.get("name") or d_info.get("name") or c),
                 "market": str(s_obj.get("market") or d_info.get("market") or "tse"),
             })
-        return out[:80]
+        filtered = _filter_etf(out)[:80]
+        return filtered, len(filtered)
 
     if pool == "global_all":
         out = []
         for cat_id, cat_obj in GLOBAL_MARKET_CATEGORIES.items():
             for it in cat_obj.get("items", []):
                 out.append({"code": it["code"], "name": it["name"], "market": "global"})
-        return out
+        return out, len(out)
 
     if pool == "hot_tw":
-        return _fetch_hot_tw_symbols(limit=60)
+        raw_hot = _fetch_hot_tw_symbols(limit=120 if exclude_etf else 60)
+        filtered = _filter_etf(raw_hot)[:60]
+        return filtered, len(filtered)
 
     # cached_all (default fallback or explicit)
     out = []
@@ -2355,11 +2528,13 @@ def _resolve_pool_symbols(
                     mkt = mkt or "tse"
             if code in seen:
                 continue
+            if exclude_etf and is_tw_etf(code, name):
+                continue
             seen.add(code)
             out.append({"code": code, "name": name, "market": mkt})
             if len(out) >= 80:
-                return out
-    return out
+                return out, len(out)
+    return out, len(out)
 
 
 _INVEST_REPORT_LOCK = threading.Lock()
@@ -2915,41 +3090,23 @@ def run_investment_report(
     sub_slots = req_body.get("subSlots") or DEFAULT_SUB_SLOTS
     ai_only_active = bool(req_body.get("aiOnlyActiveModules", True))
     sensitivity = str(req_body.get("aiSensitivity") or "normal")
+    exclude_etf = bool(req_body.get("excludeEtf", False))
     custom_symbols = req_body.get("symbols") or []
 
-    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}"
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}"
     if not force_run:
         with _INVEST_REPORT_LOCK:
             hit = _INVEST_REPORT_CACHE.get(cache_key)
             if hit and (time.monotonic() - hit[0]) < _INVEST_REPORT_TTL_SEC:
                 return hit[1]
 
-    # 建立真實台股掃描池（熱門活躍股 + 使用者 XQ/關注台股，合計約 140 檔，確保盡可能產出真多方/真空方各 30 檔）
-    hot_tw = _fetch_hot_tw_symbols(limit=150)
-    dir_map = _load_directory_map()
-    stock_targets: list[dict[str, str]] = []
-    seen_codes: set[str] = set()
-
-    def _add_tw_target(c: str, nm: str, mkt: str) -> None:
-        cu = c.upper()
-        if not c or c in seen_codes:
-            return
-        if cu in {"TAIEX", "TPEX", "^TWII"} or mkt in ("idx", "fut", "global") or "*" in c or is_global_symbol(c, mkt):
-            return
-        seen_codes.add(c)
-        d_info = dir_map.get(c, {})
-        stock_targets.append({
-            "code": c,
-            "name": nm or d_info.get("name") or c,
-            "market": mkt if mkt in ("tse", "otc") else d_info.get("market", "tse"),
-        })
-
-    for s in hot_tw:
-        _add_tw_target(str(s.get("code") or "").strip(), str(s.get("name") or "").strip(), str(s.get("market") or "tse"))
-    for s in custom_symbols:
-        if isinstance(s, dict):
-            _add_tw_target(str(s.get("code") or "").strip(), str(s.get("name") or "").strip(), str(s.get("market") or "tse"))
-    stock_targets = stock_targets[:140]
+    # 以全市場（上市 / 上櫃 / ETF，可排除ETF）均衡抽樣高活躍與動能領漲領跌股
+    stock_targets, universe_count = _resolve_all_tw_market_targets(
+        live_quotes=live_quotes or {},
+        custom_symbols=custom_symbols,
+        exclude_etf=exclude_etf,
+        limit=180 if not is_minute_tf else 140,
+    )
 
     # 一次補齊 TAIEX / TPEx 與全部待掃描台股的官方即時 MIS 報價（chunk_size=20），再疊加 XQ DDE
     effective_quotes: dict[str, Any] = dict(live_quotes or {})
@@ -3141,6 +3298,9 @@ def run_investment_report(
     result = {
         "ok": True,
         "mode": "invest_report",
+        "pool": "all_tw",
+        "excludeEtf": exclude_etf,
+        "universeCount": universe_count,
         "requestedTimeframe": "follow",
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
@@ -3152,6 +3312,7 @@ def run_investment_report(
         "marketReport": market_report,
         "marketBreadth": {
             "scanned": len(evaluated),
+            "universeCount": universe_count,
             "bullishCount": bullish_cnt,
             "bearishCount": bearish_cnt,
             "neutralCount": neutral_cnt,
@@ -3194,7 +3355,8 @@ def run_smart_screener(
             dde_quotes=dde_quotes,
         )
     realtime_dir = str(req_body.get("realtimeDir") or "buy")
-    pool = str(req_body.get("pool") or "xq_current")
+    pool = str(req_body.get("pool") or "all_tw")
+    exclude_etf = bool(req_body.get("excludeEtf", False))
     req_tf = str(req_body.get("timeframe") or "1D").strip()
     main_tf = str(req_body.get("mainTimeframe") or "1D").strip()
     effective_tf = main_tf if req_tf == "follow" else req_tf
@@ -3214,7 +3376,15 @@ def run_smart_screener(
     sub_slots = req_body.get("subSlots") or DEFAULT_SUB_SLOTS
     custom_symbols = req_body.get("symbols") or []
 
-    targets = _resolve_pool_symbols(pool, custom_symbols, cache_dir, data_dir)
+    targets, universe_count = _resolve_pool_symbols(
+        pool,
+        custom_symbols,
+        cache_dir,
+        data_dir,
+        live_quotes=live_quotes,
+        exclude_etf=exclude_etf,
+        all_tw_limit=180 if not is_minute_tf else 140,
+    )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 
     # 補齊所有待掃描台股/指數的官方即時 MIS 報價（優先度：XQ DDE > 官方 MIS 即時 > OpenAPI 盤後快照），
@@ -3372,6 +3542,8 @@ def run_smart_screener(
         "mode": mode,
         "realtimeDir": realtime_dir,
         "pool": pool,
+        "excludeEtf": exclude_etf,
+        "universeCount": universe_count,
         "requestedTimeframe": req_tf,
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
