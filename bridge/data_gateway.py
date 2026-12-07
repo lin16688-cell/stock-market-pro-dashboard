@@ -151,6 +151,35 @@ def _parse_ymd_date(raw: Any) -> tuple[str, dt.date] | None:
         return None
 
 
+def _hms_to_seconds(t_str: str) -> int | None:
+    s = str(t_str or "").strip()
+    if len(s) != 8 or s[2] != ":" or s[5] != ":":
+        return None
+    try:
+        hh, mm, ss = int(s[0:2]), int(s[3:5]), int(s[6:8])
+        if 0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59:
+            return hh * 3600 + mm * 60 + ss
+    except ValueError:
+        return None
+    return None
+
+
+def _is_stale_time_regression(p_time: str, q_time: str, mkt: str, src: str) -> bool:
+    """Return True only for genuine backward timestamp jumps, allowing midnight rollover."""
+    p_sec = _hms_to_seconds(p_time)
+    q_sec = _hms_to_seconds(q_time)
+    if p_sec is None or q_sec is None or q_sec >= p_sec:
+        return False
+    # Futures/Global overnight session (15:00..23:59 -> 00:00..08:59) shares the same trading date across midnight
+    if mkt in {"fut", "global"} and p_sec >= 15 * 3600 and q_sec < 9 * 3600:
+        return False
+    # Local XQ DDE wall-clock heartbeat also rolls 23:59:59 -> 00:00:00 overnight before 09:00 spot open
+    if src == "xq_dde" and p_sec >= 22 * 3600 and q_sec < 9 * 3600:
+        return False
+    # Ignore minor <= 5s clock jitter
+    return (p_sec - q_sec) > 5
+
+
 def validate_quote(
     code: str,
     quote: dict[str, Any] | None,
@@ -266,8 +295,8 @@ def validate_quote(
             if p_src in LIVE_SOURCES and src in EOD_SOURCES and _is_market_open_tw_cash():
                 _record_rejection("quote", code, src, "eod_downgrade_blocked", f"{src} cannot overwrite {p_src}")
                 return False, "eod_downgrade_blocked", None
-            # Same-tier timestamp regression (allow small clock skew for different tiers)
-            if p_src == src and p_time and q_time and len(p_time) == 8 and len(q_time) == 8 and q_time < p_time:
+            # Same-tier timestamp regression (midnight-rollover safe for overnight futures/global & XQ wall-clock)
+            if p_src == src and _is_stale_time_regression(p_time, q_time, mkt, src):
                 _record_rejection("quote", code, src, "stale_time_regression", f"{q_time}<{p_time}")
                 return False, "stale_time_regression", None
             # Catch sudden same-day corrupt spike vs last verified tick from same source
