@@ -45,6 +45,7 @@ _SNAP_CACHE: tuple[float, dict[str, dict[str, Any]], dict[str, int]] | None = No
 
 _MIS_LOCK = threading.Lock()
 _MIS_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
+_MIS_BACKOFF_UNTIL: float = 0.0
 
 
 def parse_float(val: Any) -> float | None:
@@ -319,17 +320,22 @@ def _fetch_mis_chunk(ex_channels: list[str], timeout: float = 4.0) -> dict[str, 
 def fetch_mis_batch_quotes(
     symbols: list[tuple[str, str]],
     chunk_size: int = 20,
-    max_workers: int = 3,
+    max_workers: int = 2,
 ) -> dict[str, dict[str, Any]]:
-    """Batch-fetch real-time TWSE/TPEx/index quotes via official MIS API with TTL cache."""
+    """Batch-fetch real-time TWSE/TPEx/index quotes via official MIS API with TTL cache & rate-limit backoff."""
+    global _MIS_BACKOFF_UNTIL
     now = time.monotonic()
-    ttl = 10.0 if is_market_open_tw() else 90.0
+    market_open = is_market_open_tw()
+    ttl = 25.0 if market_open else 90.0
+    stale_ttl = 600.0
     result: dict[str, dict[str, Any]] = {}
+    stale_fallback: dict[str, dict[str, Any]] = {}
     need_channels: list[str] = []
     need_codes: list[str] = []
     seen_codes: set[str] = set()
 
     with _MIS_LOCK:
+        in_backoff = now < _MIS_BACKOFF_UNTIL
         for raw_code, mkt_hint in symbols:
             code = str(raw_code or "").strip()
             if not code or code in seen_codes:
@@ -343,6 +349,10 @@ def fetch_mis_batch_quotes(
                 if hit[1] is not None:
                     result[code] = hit[1]
                 continue
+            if hit and hit[1] is not None and (now - hit[0]) < stale_ttl:
+                stale_fallback[code] = hit[1]
+            if in_backoff:
+                continue
             need_codes.append(code)
             cu = code.upper()
             if cu in {"TAIEX", "^TWII"}:
@@ -353,36 +363,58 @@ def fetch_mis_batch_quotes(
                 need_channels.append(f"{'otc' if mkt == 'otc' else 'tse'}_{code}.tw")
 
     if not need_channels:
+        for c, q in stale_fallback.items():
+            result.setdefault(c, q)
         return result
 
     chunks = [need_channels[i : i + chunk_size] for i in range(0, len(need_channels), chunk_size)]
     fetched_all: dict[str, dict[str, Any]] = {}
     succeeded_chunks = 0
 
-    def _run_chunk(ch: list[str]) -> dict[str, dict[str, Any]]:
-        res = _fetch_mis_chunk(ch, timeout=6.5)
-        if not res and len(ch) > 10:
+    def _run_chunk(ch: list[str], allow_split: bool = False) -> dict[str, dict[str, Any]]:
+        res = _fetch_mis_chunk(ch, timeout=5.5)
+        if not res and allow_split and len(ch) > 10:
+            time.sleep(0.15)
             mid = len(ch) // 2
-            res.update(_fetch_mis_chunk(ch[:mid], timeout=6.5))
-            res.update(_fetch_mis_chunk(ch[mid:], timeout=6.5))
+            res.update(_fetch_mis_chunk(ch[:mid], timeout=5.5))
+            time.sleep(0.15)
+            res.update(_fetch_mis_chunk(ch[mid:], timeout=5.5))
         return res
 
     if len(chunks) == 1:
-        r0 = _run_chunk(chunks[0])
+        r0 = _run_chunk(chunks[0], allow_split=True)
         if r0:
             succeeded_chunks += 1
             fetched_all.update(r0)
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(chunks))) as pool:
-            futs = [pool.submit(_run_chunk, ch) for ch in chunks]
-            for fut in concurrent.futures.as_completed(futs):
-                try:
-                    rc = fut.result() or {}
-                    if rc:
-                        succeeded_chunks += 1
-                        fetched_all.update(rc)
-                except Exception:
-                    pass
+        # 節制併發上限，避免觸發證交所 MIS 連線限流（Remote end closed connection）
+        eff_workers = max(1, min(int(max_workers or 2), 2, len(chunks)))
+        consecutive_fails = 0
+        # 若為多批次查詢，先測試第一批；若首批即遭斷線則立即退避，避免連續撞牆延長封鎖時間
+        first_res = _run_chunk(chunks[0], allow_split=False)
+        if first_res:
+            succeeded_chunks += 1
+            fetched_all.update(first_res)
+            rest_chunks = chunks[1:]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=eff_workers) as pool:
+                futs = [pool.submit(_run_chunk, ch, False) for ch in rest_chunks]
+                for fut in concurrent.futures.as_completed(futs):
+                    try:
+                        rc = fut.result() or {}
+                        if rc:
+                            succeeded_chunks += 1
+                            fetched_all.update(rc)
+                            consecutive_fails = 0
+                        else:
+                            consecutive_fails += 1
+                    except Exception:
+                        consecutive_fails += 1
+        else:
+            consecutive_fails = len(chunks)
+
+        if succeeded_chunks == 0 and consecutive_fails >= 1:
+            with _MIS_LOCK:
+                _MIS_BACKOFF_UNTIL = time.monotonic() + 45.0
 
     ts = time.monotonic()
     with _MIS_LOCK:
@@ -390,12 +422,15 @@ def fetch_mis_batch_quotes(
             _MIS_CACHE.clear()
         for c, q in fetched_all.items():
             _MIS_CACHE[c] = (ts, q)
-        # 僅在所有批次皆成功回應時才對缺值快取 None，避免單批逾時污染快取
+        # 僅在所有批次皆成功回應時才對缺值快取 None，避免單批逾時或限流污染快取
         if succeeded_chunks == len(chunks):
             for c in need_codes:
                 if c not in fetched_all:
                     _MIS_CACHE[c] = (ts, None)
     result.update(fetched_all)
+    for c, q in stale_fallback.items():
+        if c not in result:
+            result[c] = q
     return result
 
 

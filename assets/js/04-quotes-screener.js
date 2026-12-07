@@ -2218,15 +2218,15 @@ async function loadSpecialQuotes(forceRefresh = false, silent = false) {
   if (!_specialQuoteRefreshTimer) {
     _specialQuoteRefreshTimer = setInterval(() => {
       if (state.instCardMode === 'special' && document.visibilityState === 'visible') {
-        loadSpecialQuotes(true, true);
+        loadSpecialQuotes(false, true);
       }
-    }, 15000);
+    }, 45000);
   }
-  if (state.specialQuotesData && !forceRefresh) {
+  if (state.specialQuotesData && !forceRefresh && !silent) {
     renderSpecialQuotesBody();
-    // 盤中切回台股特別報價時，背景立即刷新一次即時排行
+    // 盤中切回台股特別報價時，背景以伺服器快取週期刷新即時排行（不強制穿透 MIS 限流）
     if (state.bridgeStatus?.marketOpen) {
-      loadSpecialQuotes(true, true);
+      loadSpecialQuotes(false, true);
     }
     return;
   }
@@ -2241,6 +2241,10 @@ async function loadSpecialQuotes(forceRefresh = false, silent = false) {
     if (resp.ok) {
       const data = await resp.json();
       if (data && data.ok) {
+        // 避免盤中偶發降級覆蓋已顯示的即時報價
+        if (state.specialQuotesData?.isRealtime && !data.isRealtime && state.bridgeStatus?.marketOpen) {
+          return;
+        }
         state.specialQuotesData = data;
         renderSpecialQuotesBody();
         return;

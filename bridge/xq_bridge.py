@@ -1995,7 +1995,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from fetch_twse_data import fetch_special_market_quotes
 
                 now_ts = time.monotonic()
-                ttl_sec = 15.0 if is_market_open_tw() else 300.0
+                market_open = is_market_open_tw()
+                ttl_sec = 45.0 if market_open else 300.0
                 cache = getattr(BridgeHandler, "_special_quotes_cache", None)
                 if cache and not force and (now_ts - cache[0]) < ttl_sec:
                     self._send_json(cache[1])
@@ -2007,7 +2008,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     dde_quotes=dde_snap,
                     force_base=False,
                 )
-                BridgeHandler._special_quotes_cache = (now_ts, out)
+                # 盤中若上游暫時異常降級為非即時，絕不用舊收盤覆蓋既有當日即時快取（10 分鐘內有效）
+                today_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+                if (
+                    market_open
+                    and not out.get("isRealtime")
+                    and cache
+                    and cache[1].get("isRealtime")
+                    and cache[1].get("quoteDate") == today_tw
+                    and (now_ts - cache[0]) < 600.0
+                ):
+                    self._send_json(cache[1])
+                    return
+
+                if out.get("ok"):
+                    BridgeHandler._special_quotes_cache = (now_ts, out)
                 self._send_json(out)
             except Exception as err:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(err), "byVol": [], "byGain": [], "byLoss": []})

@@ -1744,12 +1744,82 @@ def _load_special_base_items(force_base: bool = False) -> tuple[list[dict[str, A
     return items, chip_date
 
 
+def _fetch_single_yahoo_tw_live(code: str, market: str, tw_date: str) -> dict[str, Any] | None:
+    """Fetch a single Taiwan stock's live intraday quote from Yahoo Finance v8 (today-dated only)."""
+    sfx = "TWO" if market == "otc" else "TW"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(f'{code}.{sfx}')}?range=1d&interval=5m"
+    try:
+        payload = http_get_json(url, timeout=5)
+        res = (payload.get("chart", {}).get("result") or [None])[0]
+        if not res:
+            return None
+        meta = res.get("meta") or {}
+        price = parse_num(meta.get("regularMarketPrice"))
+        if price is None or price <= 0:
+            return None
+        reg_ts = meta.get("regularMarketTime")
+        if not reg_ts:
+            return None
+        tz_tw = dt.timezone(dt.timedelta(hours=8))
+        dt_tw = dt.datetime.fromtimestamp(int(reg_ts), tz_tw)
+        q_date = dt_tw.strftime("%Y/%m/%d")
+        if q_date < tw_date:
+            return None
+        prev_c = parse_num(meta.get("chartPreviousClose")) or parse_num(meta.get("previousClose")) or price
+        hi = parse_num(meta.get("regularMarketDayHigh")) or price
+        lo = parse_num(meta.get("regularMarketDayLow")) or price
+        vol_shares = parse_num(meta.get("regularMarketVolume"))
+        vol_lots = int(round(vol_shares / 1000.0)) if (vol_shares is not None and vol_shares >= 0) else None
+        quote = (res.get("indicators", {}).get("quote") or [{}])[0]
+        opens = [float(x) for x in (quote.get("open") or []) if x is not None and float(x) > 0]
+        op = opens[0] if opens else prev_c
+        return {
+            "code": code,
+            "price": round(float(price), 2),
+            "prevClose": round(float(prev_c), 2),
+            "open": round(float(op), 2),
+            "high": round(float(max(hi, op, price)), 2),
+            "low": round(float(min(lo, op, price)), 2),
+            "volume": vol_lots,
+            "date": q_date,
+            "time": dt_tw.strftime("%H:%M:%S"),
+            "source": "yahoo_live",
+        }
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fetch_yahoo_tw_live_quotes(
+    pairs: list[tuple[str, str]],
+    tw_date: str,
+    max_workers: int = 12,
+) -> dict[str, dict[str, Any]]:
+    """Parallel Yahoo Finance v8 intraday fallback when TWSE MIS rate-limits or drops connections."""
+    if not pairs:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(pairs))) as pool:
+        futs = {
+            pool.submit(_fetch_single_yahoo_tw_live, code, mkt, tw_date): code
+            for code, mkt in pairs
+        }
+        for fut in concurrent.futures.as_completed(futs):
+            code = futs[fut]
+            try:
+                q = fut.result()
+                if q:
+                    out[code] = q
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
 def fetch_special_market_quotes(
     mis_batch_fetcher: Any = None,
     dde_quotes: dict[str, dict[str, Any]] | None = None,
     force_base: bool = False,
 ) -> dict[str, Any]:
-    """Fetch real full-market TWSE + TPEx rankings with LIVE intraday MIS + XQ DDE overlay."""
+    """Fetch real full-market TWSE + TPEx rankings with LIVE intraday MIS + Yahoo + XQ DDE overlay."""
     items, chip_date = _load_special_base_items(force_base=force_base)
     by_code = {x["code"]: x for x in items}
 
@@ -1757,56 +1827,80 @@ def fetch_special_market_quotes(
     now_tw = dt.datetime.now(tz_tw)
     tw_date = now_tw.strftime("%Y/%m/%d")
     hhmm = now_tw.hour * 100 + now_tw.minute
-    # 週一至週五 09:00 ~ 14:30（盤中與盤後 OpenAPI 尚未更新前）即時覆寫官方 MIS + XQ DDE
+    # 週一至週五 09:00 ~ 14:35（盤中與盤後 OpenAPI 尚未更新前）即時覆寫官方 MIS / Yahoo / XQ DDE
     need_live_overlay = (now_tw.weekday() < 5) and (900 <= hhmm <= 1435) and (chip_date < tw_date)
 
     live_updated_count = 0
     latest_quote_time = ""
+    source_counts = {"mis": 0, "yahoo": 0, "dde": 0}
 
-    if need_live_overlay and (callable(mis_batch_fetcher) or dde_quotes):
-        # 挑出最活躍上市/上櫃/動能/籌碼/財務代表股約 220 檔一次查官方即時 MIS
-        mis_pairs: list[tuple[str, str]] = []
+    if need_live_overlay:
+        # 挑出最活躍上市/上櫃/動能/籌碼/財務代表股約 120 檔（僅 6 批 MIS，大幅降低觸發證交所限流機率）
+        live_pairs: list[tuple[str, str]] = []
         seen_p: set[str] = set()
 
         def _add_rows(rows: list[dict[str, Any]], cap: int) -> None:
             cnt = 0
             for it in rows:
-                if cnt >= cap:
+                if cnt >= cap or len(live_pairs) >= 120:
                     break
                 c = it["code"]
                 if c in seen_p:
                     continue
                 seen_p.add(c)
-                mis_pairs.append((c, it["market"]))
+                live_pairs.append((c, it["market"]))
                 cnt += 1
 
         tse_items = sorted((x for x in items if x["market"] == "tse"), key=lambda x: x["volume"], reverse=True)
         otc_items = sorted((x for x in items if x["market"] == "otc"), key=lambda x: x["volume"], reverse=True)
         active_base = [x for x in items if x["volume"] >= 100]
-        _add_rows(tse_items, 85)
-        _add_rows(otc_items, 55)
-        _add_rows(sorted(active_base, key=lambda x: x["changePct"], reverse=True), 22)
-        _add_rows(sorted(active_base, key=lambda x: x["changePct"]), 22)
-        _add_rows(sorted((x for x in items if x["foreign"] > 0), key=lambda x: x["foreign"], reverse=True), 15)
-        _add_rows(sorted((x for x in items if x["trust"] > 0), key=lambda x: x["trust"], reverse=True), 15)
-        _add_rows(sorted((x for x in items if x["instTotal"] > 0), key=lambda x: x["instTotal"], reverse=True), 15)
-        _add_rows(sorted((x for x in items if x["marginChange"] > 0), key=lambda x: x["marginChange"], reverse=True), 12)
-        _add_rows(sorted((x for x in items if x["shortRatio"] is not None), key=lambda x: x["shortRatio"], reverse=True), 12)
-        _add_rows(sorted((x for x in active_base if x["yield"] and x["yield"] > 0), key=lambda x: x["yield"], reverse=True), 12)
-        _add_rows(sorted((x for x in active_base if x["pe"] and 0 < x["pe"] < 120), key=lambda x: x["pe"]), 12)
-        _add_rows(sorted((x for x in active_base if x["pb"] and x["pb"] > 0), key=lambda x: x["pb"]), 12)
+        _add_rows(tse_items, 50)
+        _add_rows(otc_items, 35)
+        _add_rows(sorted(active_base, key=lambda x: x["changePct"], reverse=True), 12)
+        _add_rows(sorted(active_base, key=lambda x: x["changePct"]), 12)
+        _add_rows(sorted((x for x in items if x["foreign"] > 0), key=lambda x: x["foreign"], reverse=True), 6)
+        _add_rows(sorted((x for x in items if x["trust"] > 0), key=lambda x: x["trust"], reverse=True), 5)
 
         live_map: dict[str, dict[str, Any]] = {}
-        if callable(mis_batch_fetcher) and mis_pairs:
+        # Priority 2: Official TWSE/TPEx MIS (chunk_size=20, max_workers=2)
+        if callable(mis_batch_fetcher) and live_pairs:
             try:
-                fetched = mis_batch_fetcher(mis_pairs[:240]) or {}
-                live_map.update(fetched)
+                try:
+                    fetched = mis_batch_fetcher(live_pairs, chunk_size=20, max_workers=2) or {}
+                except TypeError:
+                    fetched = mis_batch_fetcher(live_pairs) or {}
+                for c, q in fetched.items():
+                    if isinstance(q, dict) and q.get("price") is not None:
+                        q_copy = dict(q)
+                        q_copy.setdefault("source", "twse_mis")
+                        live_map[c] = q_copy
             except Exception:  # noqa: BLE001
                 pass
+
+        # Priority 1: Local XQ DDE live tick stream (highest priority)
         if dde_quotes:
             for c, q in dde_quotes.items():
                 if c in by_code and isinstance(q, dict) and q.get("price") is not None:
-                    live_map[c] = q
+                    q_copy = dict(q)
+                    q_copy["source"] = "xq_dde"
+                    live_map[c] = q_copy
+
+        # Check how many today-dated live quotes succeeded so far
+        valid_today_codes: set[str] = set()
+        for c, q in live_map.items():
+            q_px = parse_num(q.get("price"))
+            q_date = str(q.get("date") or "")[:10]
+            if q_px is not None and q_px > 0 and (not q_date or q_date >= tw_date):
+                valid_today_codes.add(c)
+
+        # Priority 3: Automatic Yahoo Finance v8 intraday fallback when MIS is rate-limited / insufficient
+        if len(valid_today_codes) < 50 and live_pairs:
+            missing_pairs = [(c, m) for c, m in live_pairs if c not in valid_today_codes][:90]
+            if missing_pairs:
+                yf_quotes = _fetch_yahoo_tw_live_quotes(missing_pairs, tw_date, max_workers=12)
+                for c, q in yf_quotes.items():
+                    if c not in valid_today_codes:
+                        live_map[c] = q
 
         for c, q in live_map.items():
             it = by_code.get(c)
@@ -1845,6 +1939,15 @@ def fetch_special_market_quotes(
             it["lowerShadowPct"] = round(lower_shadow_pct, 2)
             it["isLive"] = True
             live_updated_count += 1
+
+            q_src = str(q.get("source") or "")
+            if q_src == "xq_dde":
+                source_counts["dde"] += 1
+            elif q_src == "yahoo_live":
+                source_counts["yahoo"] += 1
+            else:
+                source_counts["mis"] += 1
+
             qt = str(q.get("time") or "")[:8]
             if qt and qt > latest_quote_time:
                 latest_quote_time = qt
@@ -1864,8 +1967,8 @@ def fetch_special_market_quotes(
             "metricLabel": label_fn(x),
         } for x in ranked]
 
-    is_realtime = live_updated_count >= 20
-    # 盤中即時行情與技術面排行嚴格只取今日即時 MIS/DDE 標的，避免昨日盤後大量覆蓋今日盤中量
+    is_realtime = live_updated_count >= 15
+    # 盤中即時行情與技術面排行嚴格只取今日即時標的，避免昨日盤後大量覆蓋今日盤中量
     price_pool = [x for x in items if x.get("isLive") and x["volume"] > 0] if is_realtime else items
     active_price = [x for x in price_pool if x["volume"] >= (50 if is_realtime else 100)]
     if len(active_price) < 20:
@@ -1873,8 +1976,16 @@ def fetch_special_market_quotes(
     active_all = [x for x in items if x["volume"] >= 100]
 
     now_hms = latest_quote_time or now_tw.strftime("%H:%M:%S")
+    live_src_parts: list[str] = []
+    if source_counts["mis"] > 0:
+        live_src_parts.append("MIS")
+    if source_counts["yahoo"] > 0:
+        live_src_parts.append("Yahoo")
+    if source_counts["dde"] > 0:
+        live_src_parts.append("XQ")
+    live_src_name = "＋".join(live_src_parts) if live_src_parts else "即時"
     src_text = (
-        f"● 即時 MIS＋XQ 行情 ({tw_date} {now_hms} · {live_updated_count}檔即時 / 籌碼日:{chip_date or '-'})"
+        f"● 即時 {live_src_name} 行情 ({tw_date} {now_hms} · {live_updated_count}檔即時 / 籌碼日:{chip_date or '-'})"
         if is_realtime
         else f"TWSE+TPEx 上市櫃全市場公開資料 (籌碼日:{chip_date or '-'})"
     )
