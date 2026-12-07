@@ -896,7 +896,28 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
 function applyLiveQuote(quote) {
   if (!quote || quote.code !== state.currentStockId || state.isLoadingStock) return;
   if (!state.stockMeta || state.stockMeta.code !== quote.code) return;
+  const prevQ = state.liveQuote;
+  const marketFieldsChanged = !(
+    prevQ &&
+    prevQ.code === quote.code &&
+    prevQ.price === quote.price &&
+    prevQ.open === quote.open &&
+    prevQ.high === quote.high &&
+    prevQ.low === quote.low &&
+    prevQ.prevClose === quote.prevClose &&
+    prevQ.volume === quote.volume &&
+    prevQ.bid === quote.bid &&
+    prevQ.ask === quote.ask &&
+    prevQ.date === quote.date
+  );
   state.liveQuote = quote;
+  if (!marketFieldsChanged) {
+    // 價量完全未異動（例如現貨盤後心跳）：僅更新時間文字，絕不觸發全圖重繪與 DOM 重建
+    updateDataSourceBadge();
+    const timeEl = document.getElementById('rightTapeTime');
+    if (timeEl && quote.time) timeEl.textContent = quote.time;
+    return;
+  }
 
   // 0. 記錄真實成交明細 (Tick Tape) 與內外盤累計
   let tickDeltaVol = 0;
@@ -1078,9 +1099,24 @@ function handleBridgeSnapshotPayload(payload) {
     rehydrateSettingsIfNewer();
   }
   if (payload.quotes) {
-    Object.assign(state.liveQuotesMap, payload.quotes);
-    if (state.instCardMode === 'xq_groups') renderXqGroupList();
-    else if (state.instCardMode === 'screener' && state.screenerLastResult) renderSmartScreenerList();
+    let anyQuoteChanged = false;
+    for (const [k, nextQ] of Object.entries(payload.quotes)) {
+      const prevQ = state.liveQuotesMap[k];
+      if (
+        !prevQ ||
+        prevQ.price !== nextQ?.price ||
+        prevQ.volume !== nextQ?.volume ||
+        prevQ.prevClose !== nextQ?.prevClose ||
+        prevQ.date !== nextQ?.date
+      ) {
+        anyQuoteChanged = true;
+      }
+      state.liveQuotesMap[k] = nextQ;
+    }
+    if (anyQuoteChanged) {
+      if (state.instCardMode === 'xq_groups') renderXqGroupList();
+      else if (state.instCardMode === 'screener' && state.screenerLastResult) renderSmartScreenerList();
+    }
   }
   const q = payload.quotes ? payload.quotes[state.currentStockId] : null;
   if (q && state.stockMeta && state.stockMeta.code === state.currentStockId && !state.isLoadingStock) {

@@ -1389,6 +1389,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 
         def _reader_loop() -> None:
             nonlocal worker, last_dde_ok_ts
+            last_notify_ts = 0.0
             while not stop_event.is_set():
                 try:
                     with worker_lock:
@@ -1411,7 +1412,9 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                         continue
                     msg = json.loads(line)
                     if msg.get("type") == "dde_ok":
-                        last_dde_ok_ts = time.monotonic()
+                        now_mono = time.monotonic()
+                        last_dde_ok_ts = now_mono
+                        any_changed = False
                         with store.lock:
                             for code, q in msg.get("quotes", {}).items():
                                 prev_q = store.quotes.get(code)
@@ -1422,13 +1425,30 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                     prev_valid=prev_q,
                                 )
                                 if ok_q and clean_q is not None:
+                                    if (
+                                        not prev_q
+                                        or prev_q.get("price") != clean_q.get("price")
+                                        or prev_q.get("volume") != clean_q.get("volume")
+                                        or prev_q.get("high") != clean_q.get("high")
+                                        or prev_q.get("low") != clean_q.get("low")
+                                        or prev_q.get("bid") != clean_q.get("bid")
+                                        or prev_q.get("ask") != clean_q.get("ask")
+                                        or prev_q.get("date") != clean_q.get("date")
+                                    ):
+                                        any_changed = True
                                     store.quotes[code] = clean_q
                                     store.record_tick(code, clean_q)
                             st = msg.get("status", {})
-                            for k in ("ddeConnected", "ddeService", "activeSource", "lastError", "updatedAt"):
-                                if k in st:
+                            for k in ("ddeConnected", "ddeService", "activeSource", "lastError"):
+                                if k in st and store.status.get(k) != st[k]:
+                                    any_changed = True
                                     store.status[k] = st[k]
-                        store.notify()
+                            if "updatedAt" in st:
+                                store.status["updatedAt"] = st["updatedAt"]
+                        # 僅在價量或連線狀態真正異動時立即推送；無變動時降為 2 秒心跳，避免每秒 4 次無效重繪造成頻閃
+                        if any_changed or (now_mono - last_notify_ts) >= 2.0:
+                            last_notify_ts = now_mono
+                            store.notify()
                 except Exception:
                     stop_event.wait(0.5)
 

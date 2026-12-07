@@ -171,14 +171,21 @@ function updateHeaderAndSidePanels() {
   }
   document.getElementById('hdrPE').textContent = peText;
   document.getElementById('hdrYield').textContent = yieldText;
-  if (typeof applyHeaderFreeCoords === 'function' && state.headerFreeCoords) applyHeaderFreeCoords();
   if (state.instCardMode !== 'institutional') {
     renderRightIntradayChart();
     renderRightTickTape();
   }
 
-  // --- 渲染三大法人並列摘要卡片 ---
+  // --- 靜態法人／融資券／三率卡片：僅在切換個股或資料變動時重建 DOM，避免盤中每秒反覆重寫 innerHTML 造成閃爍 ---
   const recent20Inst = state.inst40Data.slice(-20);
+  const lastInst = recent20Inst[recent20Inst.length - 1];
+  const staticCardSig = `${cfg.code || ''}|${state.instCardMode}|${recent20Inst.length}|${lastInst?.date || ''}|${lastInst?.total ?? ''}|${cfg.marginBalance ?? ''}|${cfg.shortBalance ?? ''}|${cfg.quarters?.length || 0}`;
+  if (state._lastStaticSideCardSig === staticCardSig) {
+    return;
+  }
+  state._lastStaticSideCardSig = staticCardSig;
+
+  // --- 渲染三大法人並列摘要卡片 ---
   const cumBadge = document.getElementById('instCumTotalBadge');
   const hideCumBadge = state.instCardMode !== 'institutional';
   if (recent20Inst.length) {
@@ -305,10 +312,15 @@ function initCanvas(canvas, boxEl = canvas) {
   const dpr = window.devicePixelRatio || 1;
   const rect = boxEl.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
+  const targetW = Math.max(1, Math.round(rect.width * dpr));
+  const targetH = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
   const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
   return { ctx, W: rect.width, H: rect.height };
 }
 
