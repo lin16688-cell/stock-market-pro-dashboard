@@ -1369,9 +1369,9 @@ def compute_flagship_flags(
 
     return {
         "st_bull": cur_s["stTrend"] == 1,
-        "st_flip_buy": cur_s["stSigUp"] or prev_s["stSigUp"],
+        "st_flip_buy": (cur_s["stSigUp"] or prev_s["stSigUp"]) and cur_s["stTrend"] == 1,
         "st_bear": cur_s["stTrend"] == -1,
-        "st_flip_sell": cur_s["stSigDn"] or prev_s["stSigDn"],
+        "st_flip_sell": (cur_s["stSigDn"] or prev_s["stSigDn"]) and cur_s["stTrend"] == -1,
         "kdj_double_break": cur_s["isDoubleBreak"] or prev_s["isDoubleBreak"],
         "kdj_above_target": cur_s["targetPrice"] > 0 and cur_s["close"] > cur_s["targetPrice"],
         "kdj_below_target": cur_s["targetPrice"] > 0 and cur_s["close"] <= cur_s["targetPrice"],
@@ -1384,11 +1384,11 @@ def compute_flagship_flags(
         "wma_cond_bear": cur_s["condBear"],
         "wma_dist_bear": cur_s["distBear"],
         "river_bull": cur_s["isBullReso"],
-        "river_buy_sig": cur_s["finalEntry"] or prev_s["finalEntry"],
+        "river_buy_sig": (cur_s["finalEntry"] or prev_s["finalEntry"]) and not cur_s["isBearReso"],
         "river_dw_reso": cur_s["resoType"] in ("dw", "dwm"),
         "river_dwm_reso": cur_s["resoType"] == "dwm",
         "river_bear": cur_s["isBearReso"],
-        "river_sell_sig": cur_s["finalExit"] or prev_s["finalExit"],
+        "river_sell_sig": (cur_s["finalExit"] or prev_s["finalExit"]) and not cur_s["isBullReso"],
         "trend_1_strong_bull": cur_s["trendCode"] == 1,
         "trend_2_pullback": cur_s["trendCode"] == 2,
         "trend_3_bull_rev": cur_s["trendCode"] == 3,
@@ -1640,8 +1640,8 @@ def compute_best_auto_ma_flags(
     flags = {
         "bestma_above": above,
         "bestma_below": below,
-        "bestma_cross_up": cross_up,
-        "bestma_cross_dn": cross_dn,
+        "bestma_cross_up": cross_up and above,
+        "bestma_cross_dn": cross_dn and below,
         "bestma_plateau_bull": (plateau_status == 1) and above,
     }
     meta = {
@@ -1777,9 +1777,9 @@ def _eval_single_sub_type(
             }
         return {
             "macd_bull": d0 > e0 and o0 > 0,
-            "macd_golden": (d1 <= e1 and d0 > e0) or (d2 <= e2 and d1 > e1),
+            "macd_golden": ((d1 <= e1 and d0 > e0) or (d2 <= e2 and d1 > e1)) and d0 > e0,
             "macd_bear": d0 < e0 and o0 < 0,
-            "macd_death": (d1 >= e1 and d0 < e0) or (d2 >= e2 and d1 < e1),
+            "macd_death": ((d1 >= e1 and d0 < e0) or (d2 >= e2 and d1 < e1)) and d0 < e0,
         }
 
     if sub_type == "rsi":
@@ -1890,10 +1890,10 @@ def _eval_single_sub_type(
             }
         return {
             "tower_red": cur_t["trend"] == 1,
-            "tower_flip_red": cur_t["flipRed"] or prev_t["flipRed"],
-            "tower_best_buy": cur_t["bestBuy"] or prev_t["bestBuy"],
+            "tower_flip_red": (cur_t["flipRed"] or prev_t["flipRed"]) and cur_t["trend"] == 1,
+            "tower_best_buy": (cur_t["bestBuy"] or prev_t["bestBuy"]) and cur_t["trend"] == 1 and (not cur_t["takeProfit"]),
             "tower_green": cur_t["trend"] == -1,
-            "tower_flip_green": cur_t["flipGreen"] or prev_t["flipGreen"],
+            "tower_flip_green": (cur_t["flipGreen"] or prev_t["flipGreen"]) and cur_t["trend"] == -1,
             "tower_take_profit": cur_t["takeProfit"],
         }
 
@@ -2142,6 +2142,9 @@ def evaluate_ai_recommendation(
     flags: dict[str, bool],
     active_mods: set[str],
     sensitivity: str = "normal",
+    change_pct: float | None = None,
+    candle_bearish: bool = False,
+    candle_bullish: bool = False,
 ) -> dict[str, Any]:
     raw_score = 0.0
     max_weight = 0.0
@@ -2170,11 +2173,11 @@ def evaluate_ai_recommendation(
     _add("trend", 10.0, flags.get("trend_1_strong_bull", False) or flags.get("trend_6_bear_to_bull", False), flags.get("trend_4_strong_bear", False) or flags.get("trend_3_bull_rev", False), "強多區塊" if flags.get("trend_1_strong_bull") else "空轉多區塊", "強空區塊" if flags.get("trend_4_strong_bear") else "多反轉區塊")
     _add("atr", 12.0, flags.get("atr_bull", False), flags.get("atr_bear", False), "ATR軌道多方", "ATR軌道空方")
     _add(
-        "bestma", 14.0,
+        "bestma", 18.0,
         flags.get("bestma_above", False) or flags.get("bestma_cross_up", False),
         flags.get("bestma_below", False) or flags.get("bestma_cross_dn", False),
         "剛上穿最佳MA" if flags.get("bestma_cross_up") else ("高原最佳MA↑" if flags.get("bestma_plateau_bull") else "站上最佳MA↑"),
-        "剛跌破最佳MA" if flags.get("bestma_cross_dn") else "破最佳MA",
+        "剛跌破最佳MA" if flags.get("bestma_cross_dn") else "低於最佳MA",
         flags.get("bestma_cross_up", False) or flags.get("bestma_plateau_bull", False),
         flags.get("bestma_cross_dn", False),
     )
@@ -2194,9 +2197,37 @@ def evaluate_ai_recommendation(
             bull_tags.append("RSI偏多")
         else:
             raw_score -= 6.0
-    _add("tower", 16.0, flags.get("tower_best_buy", False) or flags.get("tower_red", False), flags.get("tower_take_profit", False) or flags.get("tower_green", False), "寶塔★最佳買點" if flags.get("tower_best_buy") else ("寶塔翻紅" if flags.get("tower_flip_red") else "寶塔紅磚"), "寶塔停利清倉" if flags.get("tower_take_profit") else ("寶塔翻綠" if flags.get("tower_flip_green") else "寶塔綠磚"), flags.get("tower_best_buy", False) or flags.get("tower_flip_red", False), flags.get("tower_take_profit", False) or flags.get("tower_flip_green", False))
+    _add("tower", 16.0, flags.get("tower_red", False) and not flags.get("tower_take_profit", False), flags.get("tower_take_profit", False) or flags.get("tower_green", False), "寶塔★最佳買點" if flags.get("tower_best_buy") else ("寶塔翻紅" if flags.get("tower_flip_red") else "寶塔紅磚"), "寶塔停利清倉" if flags.get("tower_take_profit") else ("寶塔翻綠" if flags.get("tower_flip_green") else "寶塔綠磚"), flags.get("tower_best_buy", False) or flags.get("tower_flip_red", False), flags.get("tower_take_profit", False) or flags.get("tower_flip_green", False))
     _add("bbp_rsi", 14.0, flags.get("bbp_entry_buy", False) or flags.get("bbp_common_buy", False) or flags.get("bbp_sync_bull", False), flags.get("bbp_exit_sell", False), "BBP多頭進場" if flags.get("bbp_entry_buy") else "BBP多頭共振", "BBP空頭進場", flags.get("bbp_entry_buy", False), flags.get("bbp_exit_sell", False))
     _add("rs_macd", 14.0, flags.get("rsmacd_super_buy", False) or flags.get("rsmacd_bull", False), flags.get("rsmacd_bear", False), "RS-MACD強突破" if flags.get("rsmacd_super_buy") else "RS-MACD多方", "RS-MACD空方", flags.get("rsmacd_super_buy", False), False)
+
+    # 即時價量動能與極端漲跌風控調整（避免跌停/重挫仍因落後指標被判為買進）
+    risk_cap_max: int | None = None
+    risk_floor_min: int | None = None
+    if change_pct is not None:
+        if change_pct <= -8.5:
+            raw_score -= max_weight * 0.65
+            bear_tags.insert(0, f"跌停重挫({change_pct:.1f}%)")
+            risk_cap_max = -35
+        elif change_pct <= -4.5:
+            raw_score -= max_weight * 0.40
+            bear_tags.insert(0, f"單日重挫({change_pct:.1f}%)")
+            risk_cap_max = -12
+        elif change_pct <= -2.5 and candle_bearish:
+            raw_score -= max_weight * 0.18
+            bear_tags.insert(0, f"黑K下殺({change_pct:.1f}%)")
+            risk_cap_max = 10
+        elif change_pct >= 8.5:
+            raw_score += max_weight * 0.65
+            bull_tags.insert(0, f"強勢漲停(+{change_pct:.1f}%)")
+            risk_floor_min = 35
+        elif change_pct >= 4.5:
+            raw_score += max_weight * 0.40
+            bull_tags.insert(0, f"強勢急漲(+{change_pct:.1f}%)")
+            risk_floor_min = 12
+        elif change_pct >= 2.5 and candle_bullish:
+            raw_score += max_weight * 0.15
+            bull_tags.insert(0, f"紅K轉強(+{change_pct:.1f}%)")
 
     score = int(round(max(-100.0, min(100.0, (raw_score / max(1.0, max_weight)) * 100.0))))
     thresholds = {
@@ -2205,6 +2236,25 @@ def evaluate_ai_recommendation(
         "loose": (16, 38),
     }.get(sensitivity, (26, 52))
     buy_th, strong_th = thresholds
+
+    # 強制風控閘門：
+    # 1) 跌停/重挫嚴禁買進；漲停/急漲嚴禁賣出
+    if risk_cap_max is not None:
+        score = min(score, risk_cap_max)
+    if risk_floor_min is not None:
+        score = max(score, risk_floor_min)
+
+    # 2) 自動最佳均線已啟用時：股價低於最佳均線絕不給「建議買進/強力買進」；收跌且低於最佳均線不可給正分
+    if "bestma" in active_mods:
+        if flags.get("bestma_below", False):
+            if change_pct is not None and change_pct < 0:
+                score = min(score, 0)
+            else:
+                score = min(score, buy_th - 4)
+            if "低於最佳MA" not in bear_tags and "剛跌破最佳MA" not in bear_tags:
+                bear_tags.insert(0, "低於最佳MA")
+        elif flags.get("bestma_above", False) and (change_pct is not None and change_pct > 0):
+            score = max(score, -(buy_th - 4))
 
     if score >= strong_th:
         action, label = "strong_buy", "強力買進"
@@ -2389,7 +2439,6 @@ def analyze_market_index_detail(
     flags.update(compute_subcharts_flags(short_bars, sub_slots, detail_out=sub_detail))
 
     all_mods, _ = _get_active_modules(flagship_cfg, ma_configs, sub_slots, only_active=False)
-    ai = evaluate_ai_recommendation(flags, all_mods, sensitivity=sensitivity)
 
     last = bars[-1]
     lq = live_quote or {}
@@ -2413,6 +2462,15 @@ def analyze_market_index_detail(
         prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else c_val))
     chg = c_val - prev_c
     chg_pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
+
+    ai = evaluate_ai_recommendation(
+        flags,
+        all_mods,
+        sensitivity=sensitivity,
+        change_pct=chg_pct,
+        candle_bearish=(c_val < o_val),
+        candle_bullish=(c_val > o_val),
+    )
 
     closes = [float(b["close"]) for b in short_bars]
     n_s = len(closes)
@@ -2866,8 +2924,8 @@ def run_investment_report(
             if hit and (time.monotonic() - hit[0]) < _INVEST_REPORT_TTL_SEC:
                 return hit[1]
 
-    # 建立真實台股掃描池（熱門活躍股 + 使用者 XQ/關注台股，合計約 100 檔，確保能產出不重複多空各 30 檔）
-    hot_tw = _fetch_hot_tw_symbols(limit=110)
+    # 建立真實台股掃描池（熱門活躍股 + 使用者 XQ/關注台股，合計約 140 檔，確保盡可能產出真多方/真空方各 30 檔）
+    hot_tw = _fetch_hot_tw_symbols(limit=150)
     dir_map = _load_directory_map()
     stock_targets: list[dict[str, str]] = []
     seen_codes: set[str] = set()
@@ -2891,7 +2949,7 @@ def run_investment_report(
     for s in custom_symbols:
         if isinstance(s, dict):
             _add_tw_target(str(s.get("code") or "").strip(), str(s.get("name") or "").strip(), str(s.get("market") or "tse"))
-    stock_targets = stock_targets[:100]
+    stock_targets = stock_targets[:140]
 
     # 一次補齊 TAIEX / TPEx 與全部待掃描台股的官方即時 MIS 報價（chunk_size=20），再疊加 XQ DDE
     effective_quotes: dict[str, Any] = dict(live_quotes or {})
@@ -2988,10 +3046,10 @@ def run_investment_report(
         flags.update(compute_ma_flags(short_bars, ma_configs))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
-        ai = evaluate_ai_recommendation(flags, active_mods, sensitivity=sensitivity)
         last = bars[-1]
         lq = effective_quotes.get(code) or {}
         price = float(last["close"])
+        open_p = float(last["open"])
         prev_c = 0.0
         if is_minute_tf:
             if lq.get("prevClose") and float(lq["prevClose"]) > 0:
@@ -3006,6 +3064,15 @@ def run_investment_report(
             prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
         chg = price - prev_c
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
+
+        ai = evaluate_ai_recommendation(
+            flags,
+            active_mods,
+            sensitivity=sensitivity,
+            change_pct=pct,
+            candle_bearish=(price < open_p),
+            candle_bullish=(price > open_p),
+        )
 
         if chg > 0:
             up_cnt += 1
@@ -3039,19 +3106,33 @@ def run_investment_report(
             "bullTags": ai["bullTags"],
             "bearTags": ai["bearTags"],
             "bestMaPeriod": bma_meta.get("bestMaPeriod"),
+            "belowBestMa": bool(flags.get("bestma_below", False)),
         })
 
+    # 嚴格多空分流：多方清單僅收錄 AI 正分且未重挫、未跌破最佳均線之真多方股（最多 30 檔），絕不硬塞跌停或破線股
+    bull_candidates = [
+        x for x in evaluated
+        if x["aiScore"] > 0
+        and x["changePct"] > -3.5
+        and not (need_bestma and x["belowBestMa"])
+    ]
     bull_sorted = sorted(
-        evaluated,
-        key=lambda x: (-x["aiScore"], -len(x["bullTags"]), -x["changePct"], -x["volume"]),
+        bull_candidates,
+        key=lambda x: (-x["aiScore"], -x["changePct"], -len(x["bullTags"]), -x["volume"]),
     )
     bull_top30 = bull_sorted[:30]
     bull_codes = {x["code"] for x in bull_top30}
 
-    bear_candidates = [x for x in evaluated if x["code"] not in bull_codes]
+    # 空方清單僅收錄 AI 負分且未急漲之真弱勢/空方股（最多 30 檔），與多方完全不重複
+    bear_candidates = [
+        x for x in evaluated
+        if x["code"] not in bull_codes
+        and x["aiScore"] < 0
+        and x["changePct"] < 3.5
+    ]
     bear_sorted = sorted(
         bear_candidates,
-        key=lambda x: (x["aiScore"], -len(x["bearTags"]), x["changePct"], -x["volume"]),
+        key=lambda x: (x["aiScore"], x["changePct"], -len(x["bearTags"]), -x["volume"]),
     )
     bear_top30 = bear_sorted[:30]
 
@@ -3201,7 +3282,33 @@ def run_smart_screener(
         else:
             cond_ok = True
 
-        ai = evaluate_ai_recommendation(flags, active_mods, sensitivity=sensitivity)
+        last = bars[-1]
+        lq = effective_quotes.get(code) or {}
+        price = float(last["close"])
+        open_p = float(last["open"])
+        prev_c = 0.0
+        if is_minute_tf:
+            if lq.get("prevClose") and float(lq["prevClose"]) > 0:
+                prev_c = float(lq["prevClose"])
+            else:
+                last_day = str(last["date"])[:10]
+                for b_prev in reversed(bars[:-1]):
+                    if str(b_prev["date"])[:10] != last_day:
+                        prev_c = float(b_prev["close"])
+                        break
+        if prev_c <= 0:
+            prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
+        chg = price - prev_c
+        pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
+
+        ai = evaluate_ai_recommendation(
+            flags,
+            active_mods,
+            sensitivity=sensitivity,
+            change_pct=pct,
+            candle_bearish=(price < open_p),
+            candle_bullish=(price > open_p),
+        )
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):
                 continue
@@ -3227,24 +3334,6 @@ def run_smart_screener(
         else:
             if conditions and not cond_ok:
                 continue
-
-        last = bars[-1]
-        lq = effective_quotes.get(code) or {}
-        price = float(last["close"])
-        prev_c = 0.0
-        if is_minute_tf:
-            if lq.get("prevClose") and float(lq["prevClose"]) > 0:
-                prev_c = float(lq["prevClose"])
-            else:
-                last_day = str(last["date"])[:10]
-                for b_prev in reversed(bars[:-1]):
-                    if str(b_prev["date"])[:10] != last_day:
-                        prev_c = float(b_prev["close"])
-                        break
-        if prev_c <= 0:
-            prev_c = float(last.get("prevClose") or (bars[-2]["close"] if len(bars) >= 2 else price))
-        chg = price - prev_c
-        pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
         matched_items.append({
             "code": code,

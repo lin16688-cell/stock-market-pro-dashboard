@@ -1366,13 +1366,13 @@ function renderInvestReportUI() {
       </div>
     </div>
 
-    <!-- 5. AI 篩選：多方 30 檔 -->
+    <!-- 5. AI 篩選：多方精選（最多 30 檔，嚴格剔除重挫/跌停與低於最佳均線股） -->
     <div id="investReportBullSec" class="bg-terminal-bg/90 border border-rose-500/40 rounded-lg overflow-hidden">
-      <div class="flex items-center justify-between px-2.5 py-1.5 bg-rose-500/15 border-b border-rose-500/30">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-rose-500/15 border-b border-rose-500/30">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-rose-400"></span>
           <span class="font-bold text-xs text-rose-200">AI 篩選 · 多方 ${bullList.length} 檔</span>
-          <span class="text-[10px] font-mono text-rose-300/90">(正分 ${br.bullPickPositiveCount ?? bullList.length} 檔)</span>
+          <span class="text-[10px] font-mono text-rose-300/90">(上限30 · 剔除重挫/破最佳MA)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
@@ -1381,13 +1381,13 @@ function renderInvestReportUI() {
       </div>
     </div>
 
-    <!-- 6. AI 篩選：空方 30 檔 -->
+    <!-- 6. AI 篩選：空方精選（最多 30 檔，嚴格剔除急漲/漲停股） -->
     <div id="investReportBearSec" class="bg-terminal-bg/90 border border-emerald-500/40 rounded-lg overflow-hidden">
-      <div class="flex items-center justify-between px-2.5 py-1.5 bg-emerald-500/15 border-b border-emerald-500/30">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-emerald-500/15 border-b border-emerald-500/30">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
           <span class="font-bold text-xs text-emerald-200">AI 篩選 · 空方 ${bearList.length} 檔</span>
-          <span class="text-[10px] font-mono text-emerald-300/90">(負分 ${br.bearPickNegativeCount ?? bearList.length} 檔)</span>
+          <span class="text-[10px] font-mono text-emerald-300/90">(上限30 · 弱勢/破線空方)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
