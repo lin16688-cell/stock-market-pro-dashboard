@@ -2209,16 +2209,35 @@ function renderXqGroupList() {
   });
 }
 
-async function loadSpecialQuotes(forceRefresh = false) {
+let _specialQuoteRefreshTimer = null;
+let _specialQuoteFetchInFlight = false;
+
+async function loadSpecialQuotes(forceRefresh = false, silent = false) {
   const listEl = document.getElementById('specialQuoteList');
   if (!listEl) return;
+  if (!_specialQuoteRefreshTimer) {
+    _specialQuoteRefreshTimer = setInterval(() => {
+      if (state.instCardMode === 'special' && document.visibilityState === 'visible') {
+        loadSpecialQuotes(true, true);
+      }
+    }, 15000);
+  }
   if (state.specialQuotesData && !forceRefresh) {
     renderSpecialQuotesBody();
+    // 盤中切回台股特別報價時，背景立即刷新一次即時排行
+    if (state.bridgeStatus?.marketOpen) {
+      loadSpecialQuotes(true, true);
+    }
     return;
   }
-  listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">載入台股真實特別報價中...</div>';
+  if (_specialQuoteFetchInFlight) return;
+  _specialQuoteFetchInFlight = true;
+  if (!silent && !state.specialQuotesData) {
+    listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">載入台股即時特別報價中...</div>';
+  }
   try {
-    const resp = await fetch(`${state.bridgeUrl}/api/special_quotes`, { cache: 'no-store' });
+    const qStr = forceRefresh ? '?force=1' : '';
+    const resp = await fetch(`${state.bridgeUrl}/api/special_quotes${qStr}`, { cache: 'no-store' });
     if (resp.ok) {
       const data = await resp.json();
       if (data && data.ok) {
@@ -2227,7 +2246,11 @@ async function loadSpecialQuotes(forceRefresh = false) {
         return;
       }
     }
-  } catch (_e) {}
+  } catch (_e) {
+  } finally {
+    _specialQuoteFetchInFlight = false;
+  }
+  if (silent && state.specialQuotesData) return;
   // XQ 主機未開機時：以靜態預載清單建置離線特別報價排行
   const baseList = (state.stocksIndexList || []).filter(s => s.close != null && s.prevClose > 0).map(s => {
     const chg = s.close - s.prevClose;
@@ -2260,23 +2283,39 @@ function renderSpecialQuotesBody() {
   const srcEl = document.getElementById('specialQuoteSourceBar');
   const data = state.specialQuotesData;
   if (!listEl || !data) return;
-  if (srcEl) srcEl.textContent = data.source || '';
+  if (srcEl) {
+    srcEl.textContent = data.source || '';
+    srcEl.className = data.isRealtime
+      ? 'text-[9.5px] font-mono text-emerald-300 mb-1 truncate shrink-0'
+      : 'text-[9px] text-terminal-muted mb-1 truncate shrink-0';
+  }
   const rows = data[state.specialQuoteTab] || [];
   if (!rows.length) {
     listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無符合此條件之排行資料</div>';
     return;
   }
+  const prevScrollTop = listEl.scrollTop;
+  const isVolTab = state.specialQuoteTab === 'byVol' || state.specialQuoteTab === 'byGain' || state.specialQuoteTab === 'byLoss';
   listEl.innerHTML = rows.map(r => {
-    const isUp = r.change >= 0;
+    const liveQ = state.liveQuotesMap[r.code];
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const dispPrice = hasFreshLiveQ ? Number(liveQ.price) : Number(r.price);
+    const prevC = (hasFreshLiveQ && liveQ.prevClose > 0)
+      ? Number(liveQ.prevClose)
+      : (r.prevClose > 0 ? Number(r.prevClose) : ((r.price != null && r.change != null) ? (Number(r.price) - Number(r.change)) : 0));
+    const dispChg = (prevC > 0 && Number.isFinite(dispPrice)) ? (dispPrice - prevC) : Number(r.change || 0);
+    const dispPct = (prevC > 0 && Number.isFinite(dispPrice)) ? ((dispChg / prevC) * 100) : Number(r.changePct || 0);
+    const dispVol = (hasFreshLiveQ && liveQ.volume > 0) ? Math.round(Number(liveQ.volume)) : Number(r.volume || 0);
+    const isUp = dispChg >= 0;
     const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
-    const prevC = (r.price != null && r.change != null) ? (r.price - r.change) : 0;
-    const limSt = getTwLimitState(r.price, prevC, r.code, r.market || 'tse');
+    const limSt = getTwLimitState(dispPrice, prevC, r.code, r.market || 'tse');
     const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
     const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
-    const metricText = r.metricLabel || `${fmtNum(r.volume)}張`;
+    const metricText = isVolTab ? `${fmtNum(dispVol)}張` : (r.metricLabel || `${fmtNum(dispVol)}張`);
+    const isCurrent = state.currentStockId === r.code;
     return `
-      <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 hover:bg-slate-800/70 rounded cursor-pointer tabular-nums">
+      <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center gap-1.5 truncate">
           ${limDot}
           <span class="font-mono font-bold text-white">${r.code}</span>
@@ -2284,9 +2323,10 @@ function renderSpecialQuotesBody() {
         </div>
         <div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
           <span class="text-sky-300">${metricText}</span>
-          <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${fmtNum(r.price, 2)}</span>
-          <span class="${limSt ? pCls : cls} min-w-[3.5rem] text-right">${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%</span>
+          <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${fmtNum(dispPrice, 2)}</span>
+          <span class="${limSt ? pCls : cls} min-w-[3.5rem] text-right">${dispPct >= 0 ? '+' : ''}${dispPct.toFixed(2)}%</span>
         </div>
       </div>`;
   }).join('');
+  listEl.scrollTop = prevScrollTop;
 }

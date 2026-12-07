@@ -1570,8 +1570,19 @@ def fetch_global_quotes(category: str | None = None) -> dict[str, Any]:
     }
 
 
-def fetch_special_market_quotes() -> dict[str, Any]:
-    """Fetch real full-market TWSE + TPEx rankings across price/technical/fundamental/chip dimensions."""
+_SPECIAL_BASE_LOCK = threading.Lock()
+_SPECIAL_BASE_CACHE: tuple[float, list[dict[str, Any]], str] | None = None
+_SPECIAL_BASE_TTL_SEC = 600.0
+
+
+def _load_special_base_items(force_base: bool = False) -> tuple[list[dict[str, Any]], str]:
+    """Load cached EOD/valuation/chip base table for all TWSE + TPEx stocks (600s TTL)."""
+    global _SPECIAL_BASE_CACHE
+    now_mono = time.monotonic()
+    with _SPECIAL_BASE_LOCK:
+        if _SPECIAL_BASE_CACHE and not force_base and (now_mono - _SPECIAL_BASE_CACHE[0]) < _SPECIAL_BASE_TTL_SEC:
+            return [dict(x) for x in _SPECIAL_BASE_CACHE[1]], _SPECIAL_BASE_CACHE[2]
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         f_day = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 10)
         f_tpex = pool.submit(http_get_json, "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", 10)
@@ -1666,6 +1677,7 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "name": name,
             "market": "tse",
             "price": round(close_p, 2),
+            "prevClose": round(prev_p, 2),
             "change": round(chg or 0.0, 2),
             "changePct": round(chg_pct, 2),
             "volume": vol_lots,
@@ -1680,6 +1692,7 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "instTotal": t86.get("total", 0),
             "marginChange": mg.get("marginChange", 0),
             "shortRatio": round(short_ratio, 2) if short_ratio is not None else None,
+            "isLive": False,
         })
 
     for r in tpex_rows:
@@ -1708,6 +1721,7 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "name": name,
             "market": "otc",
             "price": round(close_p, 2),
+            "prevClose": round(prev_p, 2),
             "change": round(chg or 0.0, 2),
             "changePct": round(chg_pct, 2),
             "volume": vol_lots,
@@ -1722,7 +1736,118 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "instTotal": 0,
             "marginChange": 0,
             "shortRatio": None,
+            "isLive": False,
         })
+
+    with _SPECIAL_BASE_LOCK:
+        _SPECIAL_BASE_CACHE = (now_mono, [dict(x) for x in items], chip_date)
+    return items, chip_date
+
+
+def fetch_special_market_quotes(
+    mis_batch_fetcher: Any = None,
+    dde_quotes: dict[str, dict[str, Any]] | None = None,
+    force_base: bool = False,
+) -> dict[str, Any]:
+    """Fetch real full-market TWSE + TPEx rankings with LIVE intraday MIS + XQ DDE overlay."""
+    items, chip_date = _load_special_base_items(force_base=force_base)
+    by_code = {x["code"]: x for x in items}
+
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_tw = dt.datetime.now(tz_tw)
+    tw_date = now_tw.strftime("%Y/%m/%d")
+    hhmm = now_tw.hour * 100 + now_tw.minute
+    # 週一至週五 09:00 ~ 14:30（盤中與盤後 OpenAPI 尚未更新前）即時覆寫官方 MIS + XQ DDE
+    need_live_overlay = (now_tw.weekday() < 5) and (900 <= hhmm <= 1435) and (chip_date < tw_date)
+
+    live_updated_count = 0
+    latest_quote_time = ""
+
+    if need_live_overlay and (callable(mis_batch_fetcher) or dde_quotes):
+        # 挑出最活躍上市/上櫃/動能/籌碼/財務代表股約 220 檔一次查官方即時 MIS
+        mis_pairs: list[tuple[str, str]] = []
+        seen_p: set[str] = set()
+
+        def _add_rows(rows: list[dict[str, Any]], cap: int) -> None:
+            cnt = 0
+            for it in rows:
+                if cnt >= cap:
+                    break
+                c = it["code"]
+                if c in seen_p:
+                    continue
+                seen_p.add(c)
+                mis_pairs.append((c, it["market"]))
+                cnt += 1
+
+        tse_items = sorted((x for x in items if x["market"] == "tse"), key=lambda x: x["volume"], reverse=True)
+        otc_items = sorted((x for x in items if x["market"] == "otc"), key=lambda x: x["volume"], reverse=True)
+        active_base = [x for x in items if x["volume"] >= 100]
+        _add_rows(tse_items, 85)
+        _add_rows(otc_items, 55)
+        _add_rows(sorted(active_base, key=lambda x: x["changePct"], reverse=True), 22)
+        _add_rows(sorted(active_base, key=lambda x: x["changePct"]), 22)
+        _add_rows(sorted((x for x in items if x["foreign"] > 0), key=lambda x: x["foreign"], reverse=True), 15)
+        _add_rows(sorted((x for x in items if x["trust"] > 0), key=lambda x: x["trust"], reverse=True), 15)
+        _add_rows(sorted((x for x in items if x["instTotal"] > 0), key=lambda x: x["instTotal"], reverse=True), 15)
+        _add_rows(sorted((x for x in items if x["marginChange"] > 0), key=lambda x: x["marginChange"], reverse=True), 12)
+        _add_rows(sorted((x for x in items if x["shortRatio"] is not None), key=lambda x: x["shortRatio"], reverse=True), 12)
+        _add_rows(sorted((x for x in active_base if x["yield"] and x["yield"] > 0), key=lambda x: x["yield"], reverse=True), 12)
+        _add_rows(sorted((x for x in active_base if x["pe"] and 0 < x["pe"] < 120), key=lambda x: x["pe"]), 12)
+        _add_rows(sorted((x for x in active_base if x["pb"] and x["pb"] > 0), key=lambda x: x["pb"]), 12)
+
+        live_map: dict[str, dict[str, Any]] = {}
+        if callable(mis_batch_fetcher) and mis_pairs:
+            try:
+                fetched = mis_batch_fetcher(mis_pairs[:240]) or {}
+                live_map.update(fetched)
+            except Exception:  # noqa: BLE001
+                pass
+        if dde_quotes:
+            for c, q in dde_quotes.items():
+                if c in by_code and isinstance(q, dict) and q.get("price") is not None:
+                    live_map[c] = q
+
+        for c, q in live_map.items():
+            it = by_code.get(c)
+            if not it:
+                continue
+            q_px = parse_num(q.get("price"))
+            if q_px is None or q_px <= 0:
+                continue
+            q_date = str(q.get("date") or "")[:10]
+            if q_date and q_date < tw_date:
+                continue
+            q_prev = parse_num(q.get("prevClose"))
+            if not q_prev or q_prev <= 0:
+                q_prev = float(it.get("price") or q_px)
+            q_open = parse_num(q.get("open"))
+            q_high = parse_num(q.get("high"))
+            q_low = parse_num(q.get("low"))
+            q_vol = parse_num(q.get("volume"))
+            op = q_open if (q_open and q_open > 0) else q_prev
+            hi = max(q_high if (q_high and q_high > 0) else q_px, op, q_px)
+            lo = min(q_low if (q_low and q_low > 0) else q_px, op, q_px)
+            chg = q_px - q_prev
+            chg_pct = (chg / q_prev * 100.0) if q_prev > 0 else 0.0
+            amp_pct = ((hi - lo) / q_prev * 100.0) if q_prev > 0 else 0.0
+            bull_body_pct = ((q_px - op) / op * 100.0) if op > 0 else 0.0
+            lower_shadow_pct = ((min(op, q_px) - lo) / q_px * 100.0) if q_px > 0 else 0.0
+
+            it["price"] = round(q_px, 2)
+            it["prevClose"] = round(q_prev, 2)
+            it["change"] = round(chg, 2)
+            it["changePct"] = round(chg_pct, 2)
+            if q_vol is not None and q_vol >= 0:
+                it["volume"] = int(round(q_vol))
+            it["ampPct"] = round(amp_pct, 2)
+            it["bullBodyPct"] = round(bull_body_pct, 2)
+            it["lowerShadowPct"] = round(lower_shadow_pct, 2)
+            it["isLive"] = True
+            live_updated_count += 1
+            qt = str(q.get("time") or "")[:8]
+            if qt and qt > latest_quote_time:
+                latest_quote_time = qt
 
     def top_list(filtered: list[dict[str, Any]], key_fn: Any, reverse: bool, label_fn: Any) -> list[dict[str, Any]]:
         ranked = sorted(filtered, key=key_fn, reverse=reverse)[:20]
@@ -1731,27 +1856,46 @@ def fetch_special_market_quotes() -> dict[str, Any]:
             "name": x["name"],
             "market": x["market"],
             "price": x["price"],
+            "prevClose": x.get("prevClose"),
             "change": x["change"],
             "changePct": x["changePct"],
             "volume": x["volume"],
+            "isLive": bool(x.get("isLive")),
             "metricLabel": label_fn(x),
         } for x in ranked]
 
-    active = [x for x in items if x["volume"] >= 100]
+    is_realtime = live_updated_count >= 20
+    # 盤中即時行情與技術面排行嚴格只取今日即時 MIS/DDE 標的，避免昨日盤後大量覆蓋今日盤中量
+    price_pool = [x for x in items if x.get("isLive") and x["volume"] > 0] if is_realtime else items
+    active_price = [x for x in price_pool if x["volume"] >= (50 if is_realtime else 100)]
+    if len(active_price) < 20:
+        active_price = price_pool
+    active_all = [x for x in items if x["volume"] >= 100]
+
+    now_hms = latest_quote_time or now_tw.strftime("%H:%M:%S")
+    src_text = (
+        f"● 即時 MIS＋XQ 行情 ({tw_date} {now_hms} · {live_updated_count}檔即時 / 籌碼日:{chip_date or '-'})"
+        if is_realtime
+        else f"TWSE+TPEx 上市櫃全市場公開資料 (籌碼日:{chip_date or '-'})"
+    )
+
     return {
         "ok": True,
-        "source": f"TWSE+TPEx 上市櫃全市場公開資料 (籌碼日:{chip_date or '-'})",
-        "byVol": top_list(items, lambda x: x["volume"], True, lambda x: f"{x['volume']:,}張"),
-        "byGain": top_list(active, lambda x: x["changePct"], True, lambda x: f"{x['volume']:,}張"),
-        "byLoss": top_list(active, lambda x: x["changePct"], False, lambda x: f"{x['volume']:,}張"),
+        "isRealtime": is_realtime,
+        "quoteDate": tw_date if is_realtime else chip_date,
+        "updatedAt": now_hms,
+        "source": src_text,
+        "byVol": top_list(price_pool, lambda x: x["volume"], True, lambda x: f"{x['volume']:,}張"),
+        "byGain": top_list(active_price, lambda x: x["changePct"], True, lambda x: f"{x['volume']:,}張"),
+        "byLoss": top_list(active_price, lambda x: x["changePct"], False, lambda x: f"{x['volume']:,}張"),
         # 技術面
-        "byStrongBull": top_list([x for x in active if x["bullBodyPct"] > 0], lambda x: x["bullBodyPct"], True, lambda x: f"實體+{x['bullBodyPct']:.1f}%"),
-        "byAmplitude": top_list(active, lambda x: x["ampPct"], True, lambda x: f"震幅{x['ampPct']:.1f}%"),
-        "byLowerShadow": top_list([x for x in active if x["lowerShadowPct"] > 0.5], lambda x: x["lowerShadowPct"], True, lambda x: f"下影{x['lowerShadowPct']:.1f}%"),
+        "byStrongBull": top_list([x for x in active_price if x["bullBodyPct"] > 0], lambda x: x["bullBodyPct"], True, lambda x: f"實體+{x['bullBodyPct']:.1f}%"),
+        "byAmplitude": top_list(active_price, lambda x: x["ampPct"], True, lambda x: f"震幅{x['ampPct']:.1f}%"),
+        "byLowerShadow": top_list([x for x in active_price if x["lowerShadowPct"] > 0.5], lambda x: x["lowerShadowPct"], True, lambda x: f"下影{x['lowerShadowPct']:.1f}%"),
         # 財務面
-        "byYield": top_list([x for x in active if x["yield"] is not None and x["yield"] > 0], lambda x: x["yield"], True, lambda x: f"殖利{x['yield']:.2f}%"),
-        "byLowPE": top_list([x for x in active if x["pe"] is not None and 0 < x["pe"] < 120], lambda x: x["pe"], False, lambda x: f"PE {x['pe']:.1f}x"),
-        "byLowPB": top_list([x for x in active if x["pb"] is not None and x["pb"] > 0], lambda x: x["pb"], False, lambda x: f"PB {x['pb']:.2f}x"),
+        "byYield": top_list([x for x in active_all if x["yield"] is not None and x["yield"] > 0], lambda x: x["yield"], True, lambda x: f"殖利{x['yield']:.2f}%"),
+        "byLowPE": top_list([x for x in active_all if x["pe"] is not None and 0 < x["pe"] < 120], lambda x: x["pe"], False, lambda x: f"PE {x['pe']:.1f}x"),
+        "byLowPB": top_list([x for x in active_all if x["pb"] is not None and x["pb"] > 0], lambda x: x["pb"], False, lambda x: f"PB {x['pb']:.2f}x"),
         # 籌碼面
         "byForeignBuy": top_list([x for x in items if x["foreign"] > 0], lambda x: x["foreign"], True, lambda x: f"外資+{x['foreign']:,}"),
         "byTrustBuy": top_list([x for x in items if x["trust"] > 0], lambda x: x["trust"], True, lambda x: f"投信+{x['trust']:,}"),

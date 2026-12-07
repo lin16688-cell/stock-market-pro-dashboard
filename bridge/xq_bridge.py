@@ -42,6 +42,7 @@ from market_data_service import (  # noqa: E402
     fetch_mis_batch_quotes,
     get_snapshot_stats,
     get_unified_quotes_for_symbols,
+    is_market_open_tw,
     load_market_directory,
     resolve_symbol_market,
 )
@@ -1987,17 +1988,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/special_quotes":
+            qs = urllib.parse.parse_qs(parsed.query)
+            force = qs.get("force", ["0"])[0].strip() == "1"
             try:
                 sys.path.insert(0, str(ROOT_DIR / "scripts"))
                 from fetch_twse_data import fetch_special_market_quotes
 
                 now_ts = time.monotonic()
+                ttl_sec = 15.0 if is_market_open_tw() else 300.0
                 cache = getattr(BridgeHandler, "_special_quotes_cache", None)
-                if cache and (now_ts - cache[0]) < 600:
+                if cache and not force and (now_ts - cache[0]) < ttl_sec:
                     self._send_json(cache[1])
                     return
 
-                out = fetch_special_market_quotes()
+                dde_snap = self.store.snapshot().get("quotes", {})
+                out = fetch_special_market_quotes(
+                    mis_batch_fetcher=fetch_mis_batch_quotes,
+                    dde_quotes=dde_snap,
+                    force_base=False,
+                )
                 BridgeHandler._special_quotes_cache = (now_ts, out)
                 self._send_json(out)
             except Exception as err:  # noqa: BLE001
