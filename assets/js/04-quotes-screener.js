@@ -1078,8 +1078,9 @@ function renderSmartScreenerList() {
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
     const isGlobal = r.market === 'global';
     const liveQ = isGlobal ? state.globalQuotesMap[r.code] : state.liveQuotesMap[r.code];
-    const dispPrice = (liveQ && liveQ.price != null) ? liveQ.price : r.price;
-    const dispPrev = (liveQ && liveQ.prevClose > 0)
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (isGlobal || liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const dispPrice = hasFreshLiveQ ? liveQ.price : r.price;
+    const dispPrev = (hasFreshLiveQ && liveQ.prevClose > 0)
       ? liveQ.prevClose
       : ((r.prevClose > 0)
         ? r.prevClose

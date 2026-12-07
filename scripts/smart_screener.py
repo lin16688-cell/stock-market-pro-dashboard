@@ -741,10 +741,11 @@ def _apply_live_minute_overlay(
                 out.append(nb)
 
     if live_quote:
+        q_src = str(live_quote.get("source") or "")
         price = live_quote.get("price")
         q_date = str(live_quote.get("date") or "")[:10]
         q_time = str(live_quote.get("time") or "")[:5]
-        if price is not None and float(price) > 0 and q_date and ":" in q_time:
+        if q_src not in ("twse_day_all", "tpex_quotes") and price is not None and float(price) > 0 and q_date and ":" in q_time:
             try:
                 hh_i, mm_i = int(q_time.split(":", 1)[0]), int(q_time.split(":", 1)[1])
                 p_f = float(price)
@@ -752,21 +753,41 @@ def _apply_live_minute_overlay(
                     slot = ((hh_i * 60 + mm_i) // m_step) * m_step
                     bh, bm = divmod(slot, 60)
                     key = f"{q_date} {bh:02d}:{bm:02d}"
+                    o_f = float(live_quote.get("open") or 0)
+                    h_f = float(live_quote.get("high") or 0)
+                    l_f = float(live_quote.get("low") or 0)
+                    v_f = float(live_quote.get("volume") or 0)
                     if key in by_date:
                         ex = by_date[key]
                         ex["high"] = max(ex["high"], p_f)
                         ex["low"] = min(ex["low"], p_f)
                         ex["close"] = p_f
-                    elif key > out[-1]["date"] and abs(p_f - out[-1]["close"]) > 1e-9:
-                        out.append({
-                            "date": key,
-                            "open": p_f,
-                            "high": p_f,
-                            "low": p_f,
-                            "close": p_f,
-                            "volume": 0.0,
-                            "prevClose": out[-1]["close"],
-                        })
+                    elif key > out[-1]["date"]:
+                        is_new_day = q_date > out[-1]["date"][:10]
+                        if is_new_day:
+                            bar_o = o_f if o_f > 0 else p_f
+                            bar_h = max(h_f, bar_o, p_f) if h_f > 0 else max(bar_o, p_f)
+                            bar_l = min(l_f, bar_o, p_f) if l_f > 0 else min(bar_o, p_f)
+                            out.append({
+                                "date": key,
+                                "open": bar_o,
+                                "high": bar_h,
+                                "low": bar_l,
+                                "close": p_f,
+                                "volume": v_f,
+                                "prevClose": float(live_quote.get("prevClose") or out[-1]["close"]),
+                            })
+                        else:
+                            prev_c = out[-1]["close"]
+                            out.append({
+                                "date": key,
+                                "open": prev_c,
+                                "high": max(prev_c, p_f),
+                                "low": min(prev_c, p_f),
+                                "close": p_f,
+                                "volume": 0.0,
+                                "prevClose": prev_c,
+                            })
             except Exception:
                 pass
 
@@ -2174,6 +2195,8 @@ def run_smart_screener(
     data_dir: Path,
     taifex_intraday_fetcher: Any = None,
     intraday_ticks_getter: Any = None,
+    mis_batch_fetcher: Any = None,
+    dde_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     mode = str(req_body.get("mode") or "ai_buy")
@@ -2201,12 +2224,31 @@ def run_smart_screener(
     targets = _resolve_pool_symbols(pool, custom_symbols, cache_dir, data_dir)
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 
+    # 補齊所有待掃描台股/指數的官方即時 MIS 報價（優先度：XQ DDE > 官方 MIS 即時 > OpenAPI 盤後快照），
+    # 避免非 DDE 訂閱股在盤中套用到前一交易日收盤價
+    effective_quotes: dict[str, Any] = dict(live_quotes or {})
+    if callable(mis_batch_fetcher) and targets:
+        try:
+            mis_pairs = [
+                (t["code"], t["market"])
+                for t in targets
+                if t["market"] not in ("global", "fut") and not is_global_symbol(t["code"], t["market"])
+            ]
+            if mis_pairs:
+                mis_live = mis_batch_fetcher(mis_pairs) or {}
+                if mis_live:
+                    effective_quotes.update(mis_live)
+        except Exception:  # noqa: BLE001
+            pass
+    if dde_quotes:
+        effective_quotes.update(dde_quotes)
+
     bars_by_code: dict[str, list[dict[str, Any]]] = {}
 
     def _load_one(sym: dict[str, str]) -> tuple[str, list[dict[str, Any]]]:
         c = sym["code"]
         m = sym["market"]
-        lq = live_quotes.get(c)
+        lq = effective_quotes.get(c)
         if is_minute_tf:
             ticks = intraday_ticks_getter(c) if callable(intraday_ticks_getter) else None
             return c, load_symbol_minute_bars(
@@ -2275,7 +2317,7 @@ def run_smart_screener(
                 continue
 
         last = bars[-1]
-        lq = live_quotes.get(code) or {}
+        lq = effective_quotes.get(code) or {}
         price = float(last["close"])
         prev_c = 0.0
         if is_minute_tf:

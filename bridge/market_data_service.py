@@ -318,8 +318,8 @@ def _fetch_mis_chunk(ex_channels: list[str], timeout: float = 4.0) -> dict[str, 
 
 def fetch_mis_batch_quotes(
     symbols: list[tuple[str, str]],
-    chunk_size: int = 55,
-    max_workers: int = 4,
+    chunk_size: int = 20,
+    max_workers: int = 3,
 ) -> dict[str, dict[str, Any]]:
     """Batch-fetch real-time TWSE/TPEx/index quotes via official MIS API with TTL cache."""
     now = time.monotonic()
@@ -357,14 +357,30 @@ def fetch_mis_batch_quotes(
 
     chunks = [need_channels[i : i + chunk_size] for i in range(0, len(need_channels), chunk_size)]
     fetched_all: dict[str, dict[str, Any]] = {}
+    succeeded_chunks = 0
+
+    def _run_chunk(ch: list[str]) -> dict[str, dict[str, Any]]:
+        res = _fetch_mis_chunk(ch, timeout=6.5)
+        if not res and len(ch) > 10:
+            mid = len(ch) // 2
+            res.update(_fetch_mis_chunk(ch[:mid], timeout=6.5))
+            res.update(_fetch_mis_chunk(ch[mid:], timeout=6.5))
+        return res
+
     if len(chunks) == 1:
-        fetched_all.update(_fetch_mis_chunk(chunks[0]))
+        r0 = _run_chunk(chunks[0])
+        if r0:
+            succeeded_chunks += 1
+            fetched_all.update(r0)
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(chunks))) as pool:
-            futs = [pool.submit(_fetch_mis_chunk, ch) for ch in chunks]
+            futs = [pool.submit(_run_chunk, ch) for ch in chunks]
             for fut in concurrent.futures.as_completed(futs):
                 try:
-                    fetched_all.update(fut.result() or {})
+                    rc = fut.result() or {}
+                    if rc:
+                        succeeded_chunks += 1
+                        fetched_all.update(rc)
                 except Exception:
                     pass
 
@@ -374,9 +390,11 @@ def fetch_mis_batch_quotes(
             _MIS_CACHE.clear()
         for c, q in fetched_all.items():
             _MIS_CACHE[c] = (ts, q)
-        for c in need_codes:
-            if c not in fetched_all:
-                _MIS_CACHE[c] = (ts, None)
+        # 僅在所有批次皆成功回應時才對缺值快取 None，避免單批逾時污染快取
+        if succeeded_chunks == len(chunks):
+            for c in need_codes:
+                if c not in fetched_all:
+                    _MIS_CACHE[c] = (ts, None)
     result.update(fetched_all)
     return result
 
