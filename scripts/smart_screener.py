@@ -529,7 +529,7 @@ def load_symbol_daily_bars(
                 obj = json.loads(fp.read_text(encoding="utf-8"))
                 kd = obj.get("klineData") or []
                 h_ver = str((obj.get("meta") or {}).get("historyVersion") or "")
-                ver_ok = is_glob or is_fut or is_idx or (h_ver == "max_adj_v2")
+                ver_ok = is_glob or is_fut or is_idx or (h_ver in ("max_adj_v2", "max_adj_v3"))
                 if kd:
                     norm_kd = _normalize_bars(kd, drop_zero_vol_flat=drop_flat)
                     if ver_ok and (str(kd[-1].get("date", "")) >= expected_date or is_glob or is_fut):

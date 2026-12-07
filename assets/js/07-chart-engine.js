@@ -1463,6 +1463,207 @@ function renderMainFinancialChart() {
       }
     }
 
+    // --- Layer 5.8: 除權 / 除息 / 減資 / 分割小框標註（可自由拖曳移動、雙擊還原，並以虛線連至該 K 棒高點） ---
+    const corpEvents = Array.isArray(state.corporateEvents) ? state.corporateEvents : [];
+    if (corpEvents.length && data.length) {
+      const curTf = state.klineTimeframe || '1D';
+      const isMinTf = curTf.endsWith('m');
+      const visFirstDate = String(data[0].date || '').slice(0, 10);
+      const visLastDate = String(data[data.length - 1].date || '').slice(0, 10);
+      const customPosMap = (state.flagshipCfg?.levelTagPos && typeof state.flagshipCfg.levelTagPos === 'object' && !Array.isArray(state.flagshipCfg.levelTagPos))
+        ? state.flagshipCfg.levelTagPos
+        : {};
+      const hasCustomPos = (k) => {
+        const p = customPosMap[k];
+        return Boolean(p && Number.isFinite(Number(p.rx)) && Number.isFinite(Number(p.ry)));
+      };
+
+      const matchedCorpTags = [];
+      corpEvents.forEach((ev) => {
+        if (!ev || !ev.label) return;
+        const targetDate = String(ev.barDate || ev.date || '').slice(0, 10);
+        if (!targetDate) return;
+        let barIdx = -1;
+        if (curTf === '1D') {
+          if (targetDate < visFirstDate || targetDate > visLastDate) return;
+          barIdx = data.findIndex(d => String(d.date || '').slice(0, 10) === targetDate);
+          if (barIdx < 0) {
+            barIdx = data.findIndex(d => String(d.date || '').slice(0, 10) >= targetDate);
+          }
+        } else if (curTf === '1W') {
+          if (targetDate < visFirstDate && targetDate.slice(0, 7) !== visFirstDate.slice(0, 7)) return;
+          if (targetDate > visLastDate) return;
+          barIdx = data.findIndex(d => String(d.date || '').slice(0, 10) >= targetDate);
+        } else if (curTf === '1M') {
+          const ym = targetDate.slice(0, 7);
+          barIdx = data.findIndex(d => String(d.date || '').slice(0, 7) === ym);
+        } else if (isMinTf) {
+          // 分K模式：若該事件日位於可視區間內，自動錨定在該日最高價那根分K高點
+          let bestH = -Infinity;
+          for (let i = 0; i < data.length; i++) {
+            if (String(data[i].date || '').slice(0, 10) === targetDate && data[i].high > bestH) {
+              bestH = data[i].high;
+              barIdx = i;
+            }
+          }
+        }
+        if (barIdx < 0 || barIdx >= data.length) return;
+        const bar = data[barIdx];
+        const anchorX = getX(barIdx);
+        const anchorY = Math.max(mainTop + 2, Math.min(mainTop + pricePlotH - 2, getMainY(bar.high)));
+        const evCol = ev.type === 'capital_reduction'
+          ? '#e879f9'
+          : (ev.type === 'split'
+            ? '#c084fc'
+            : ((ev.type === 'ex_both' || ev.type === 'ex_right') ? '#fb923c' : '#38bdf8'));
+        const evKey = `corpEv_${state.currentStockId}_${ev.date}`;
+        const dateShort = targetDate.slice(5);
+        matchedCorpTags.push({
+          key: evKey,
+          text: `${dateShort} ${ev.label}`,
+          color: evCol,
+          anchorX,
+          anchorY,
+        });
+      });
+
+      if (matchedCorpTags.length) {
+        // 最多顯示可視區間內最近 12 筆，避免全覽多年時過密遮擋畫面
+        const visibleCorpTags = matchedCorpTags.length > 12 ? matchedCorpTags.slice(-12) : matchedCorpTags;
+        ctx.save();
+        ctx.font = 'bold 9.5px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+
+        const occupied = (state.flagshipLevelTagRects || []).map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h }));
+        const overlapsAny = (x, y, w, h) => occupied.some(o => (
+          x < o.x + o.w + 4 && x + w + 4 > o.x && y < o.y + o.h + 3 && y + h + 3 > o.y
+        ));
+
+        const placedCorp = [];
+        visibleCorpTags.forEach((ev) => {
+          const tw = ctx.measureText(ev.text).width;
+          const bw = Math.ceil(tw + 10);
+          const bh = 16;
+          const minX = padLeft + 2;
+          const maxX = Math.max(minX, padLeft + plotW - bw - 2);
+          const minY = mainTop + 2;
+          const maxY = Math.max(minY, mainTop + pricePlotH - bh - 2);
+          let bx, by;
+          if (hasCustomPos(ev.key)) {
+            const p = customPosMap[ev.key];
+            const rx = Math.max(0, Math.min(1, Number(p.rx)));
+            const ry = Math.max(0, Math.min(1, Number(p.ry)));
+            bx = minX + rx * (maxX - minX);
+            by = minY + ry * (maxY - minY);
+          } else {
+            bx = Math.max(minX, Math.min(maxX, ev.anchorX - bw / 2));
+            by = Math.max(minY, Math.min(maxY, ev.anchorY - bh - 18));
+            // 簡易避讓：若與其他標籤框重疊，先往上/往側邊錯開，避免疊字
+            const tries = [
+              [0, 0],
+              [0, -(bh + 5)],
+              [-(bw * 0.65), -8],
+              [bw * 0.65, -8],
+              [0, -(bh * 2 + 10)],
+              [0, bh + 28],
+            ];
+            for (const [ox, oy] of tries) {
+              const cx = Math.max(minX, Math.min(maxX, bx + ox));
+              const cy = Math.max(minY, Math.min(maxY, by + oy));
+              if (!overlapsAny(cx, cy, bw, bh)) {
+                bx = cx;
+                by = cy;
+                break;
+              }
+            }
+          }
+          occupied.push({ x: bx, y: by, w: bw, h: bh });
+          placedCorp.push({
+            ev,
+            bx,
+            by,
+            bw,
+            bh,
+            isActive: state.activeFlagshipTagKey === ev.key,
+            isHover: state.hoveredFlagshipTagKey === ev.key,
+          });
+        });
+
+        // 活動拖曳中的小框排到最後繪製以置頂
+        placedCorp.sort((a, b) => (a.isActive ? 1 : (b.isActive ? -1 : 0)));
+
+        // Pass 1: 虛線導引（從小框最近外緣連到該 K 棒高點 + 高點圓形錨點）
+        placedCorp.forEach(({ ev, bx, by, bw, bh, isActive, isHover }) => {
+          const ax = Math.max(padLeft + 1, Math.min(padLeft + plotW - 1, ev.anchorX));
+          const ay = ev.anchorY;
+          const cx = bx + bw / 2;
+          const cy = by + bh / 2;
+          const dx = ax - cx;
+          const dy = ay - cy;
+          const insideBox = ax >= bx && ax <= bx + bw && ay >= by && ay <= by + bh;
+
+          ctx.save();
+          if (!insideBox && Math.hypot(dx, dy) > 2) {
+            const sx = Math.abs(dx) > 1e-6 ? (bw / 2) / Math.abs(dx) : Infinity;
+            const sy = Math.abs(dy) > 1e-6 ? (bh / 2) / Math.abs(dy) : Infinity;
+            const s = Math.min(sx, sy);
+            const ex = cx + dx * s;
+            const ey = cy + dy * s;
+            ctx.globalAlpha = isActive ? 0.98 : (isHover ? 0.92 : 0.8);
+            ctx.strokeStyle = ev.color;
+            ctx.lineWidth = isActive ? 1.7 : (isHover ? 1.4 : 1.15);
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ax, ay);
+            ctx.stroke();
+          }
+          // K 棒高點圓形錨點
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = ev.color;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(ax, ay, isActive ? 3.4 : 2.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Pass 2: 繪製圓角說明小框（置於虛線上方，支援滑鼠/觸控拖曳與雙擊復位）
+        const drawRoundedRect = (x, y, w, h, r) => {
+          const rad = Math.min(r, w / 2, h / 2);
+          ctx.beginPath();
+          ctx.moveTo(x + rad, y);
+          ctx.lineTo(x + w - rad, y);
+          ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+          ctx.lineTo(x + w, y + h - rad);
+          ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+          ctx.lineTo(x + rad, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+          ctx.lineTo(x, y + rad);
+          ctx.quadraticCurveTo(x, y, x + rad, y);
+          ctx.closePath();
+        };
+        placedCorp.forEach(({ ev, bx, by, bw, bh, isActive, isHover }) => {
+          ctx.save();
+          ctx.fillStyle = (isActive || isHover) ? 'rgba(15, 23, 42, 0.97)' : 'rgba(11, 14, 20, 0.9)';
+          ctx.strokeStyle = ev.color;
+          ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1.15);
+          drawRoundedRect(bx, by, bw, bh, 3.5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = ev.color;
+          ctx.fillText(ev.text, bx + 5, by + bh / 2 + 0.5);
+          ctx.restore();
+          state.flagshipLevelTagRects.push({ key: ev.key, x: bx, y: by, w: bw, h: bh, lineY: ev.anchorY });
+        });
+        ctx.restore();
+      }
+    }
+
     // 紀錄主圖座標換算資訊供十字游標與畫線工具共用（確保 0 偏移）
     const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
     state.lastMainScale = { mode: 'kline', minP, maxP, mainTop, mainH: pricePlotH, padLeft, padRight, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };

@@ -194,7 +194,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
         })();
         const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
         const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
-        const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v2' : 'max_adj_v1');
+        const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v2' : 'max_adj_v3');
         if (!payload || !payload.klineData || payload.meta?.historyVersion !== expectedHistVer || isStaticStale) {
           const bp = await tryFetchBridge();
           if (bp) payload = bp;
@@ -259,11 +259,13 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
 
   if (!payload || !payload.klineData) {
     state.stockMeta = { code: stockId, name, sector: '無資料', enName: '請確認本機 Bridge 已啟動', pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
+    state.corporateEvents = [];
     updateDataSourceBadge();
     return;
   }
 
   state.stockMeta = payload.meta;
+  state.corporateEvents = Array.isArray(payload.corporateEvents) ? payload.corporateEvents : [];
   const rawBarsIn = Array.isArray(payload.klineData) ? payload.klineData : [];
   const shouldDropZeroVolFlat = !isIdx && !isGlobal && !isFut;
   const cleanedBars = shouldDropZeroVolFlat

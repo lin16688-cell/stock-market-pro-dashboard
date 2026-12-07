@@ -680,8 +680,105 @@ def _cum_split_after(splits: list[tuple[str, float]], bar_date_str: str) -> floa
     return mult
 
 
-def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
-    """Fetch full multi-year real daily OHLCV with XQ-aligned unadjusted raw & backward-adjusted prices."""
+def _fmt_event_num(val: float, max_dec: int = 2) -> str:
+    s = f"{val:.{max_dec}f}".rstrip("0").rstrip(".")
+    return s or "0"
+
+
+def _extract_corporate_events(
+    result: dict[str, Any],
+    bars: list[dict[str, Any]],
+    splits: list[tuple[str, float]],
+    tz: dt.timezone,
+) -> list[dict[str, Any]]:
+    """Build XQ-aligned corporate action events (除權/除息/減資/分割) mapped to trading bar dates."""
+    if not bars:
+        return []
+    bar_dates = [str(b["date"]) for b in bars]
+
+    def _find_bar_date(ev_date: str) -> str | None:
+        # Map event date (including capital-reduction suspension dates) to first trading bar >= ev_date
+        for bd in bar_dates:
+            if bd >= ev_date:
+                return bd
+        return None
+
+    events_by_date: dict[str, dict[str, Any]] = {}
+    for sp_d, factor in splits:
+        rec = events_by_date.setdefault(sp_d, {"date": sp_d, "splitFactor": None, "cashDiv": 0.0})
+        rec["splitFactor"] = factor
+
+    divs_map = (result.get("events") or {}).get("dividends") or {}
+    for ev in divs_map.values():
+        if not isinstance(ev, dict):
+            continue
+        ts = ev.get("date")
+        amt = parse_num(ev.get("amount"))
+        if ts is None or amt is None or amt <= 0:
+            continue
+        d_str = dt.datetime.fromtimestamp(int(ts), tz).strftime("%Y/%m/%d")
+        # Yahoo dividends are split-adjusted by splits strictly AFTER the dividend date
+        cum_gt = _cum_split_after(splits, d_str) if splits else 1.0
+        raw_div = round(float(amt) * cum_gt, 2)
+        if raw_div <= 0:
+            continue
+        rec = events_by_date.setdefault(d_str, {"date": d_str, "splitFactor": None, "cashDiv": 0.0})
+        rec["cashDiv"] = round(rec["cashDiv"] + raw_div, 2)
+
+    out: list[dict[str, Any]] = []
+    for ev_date in sorted(events_by_date.keys()):
+        b_date = _find_bar_date(ev_date)
+        if not b_date:
+            continue
+        rec = events_by_date[ev_date]
+        factor = rec["splitFactor"]
+        cash_div = float(rec["cashDiv"] or 0.0)
+        ev_type = "ex_div"
+        label = ""
+        stock_div: float | None = None
+        reduction_pct: float | None = None
+
+        if factor is not None and factor < 0.999:
+            ev_type = "capital_reduction"
+            reduction_pct = round((1.0 - factor) * 100.0, 1)
+            if cash_div > 0:
+                label = f"減資{_fmt_event_num(reduction_pct, 1)}%·退{_fmt_event_num(cash_div, 2)}"
+            else:
+                label = f"減資{_fmt_event_num(reduction_pct, 1)}%"
+        elif factor is not None and factor >= 1.5:
+            ev_type = "split"
+            near_int = round(factor)
+            ratio_txt = f"1拆{near_int}" if abs(factor - near_int) < 0.02 else f"{_fmt_event_num(factor, 2)}x"
+            label = f"分割 {ratio_txt}" + (f"·息{_fmt_event_num(cash_div, 2)}" if cash_div > 0 else "")
+        elif factor is not None and factor > 1.001:
+            stock_div = round((factor - 1.0) * 10.0, 2)
+            if cash_div > 0:
+                ev_type = "ex_both"
+                label = f"權{_fmt_event_num(stock_div, 2)}·息{_fmt_event_num(cash_div, 2)}"
+            else:
+                ev_type = "ex_right"
+                label = f"除權 {_fmt_event_num(stock_div, 2)}元"
+        elif cash_div > 0:
+            ev_type = "ex_div"
+            label = f"除息 {_fmt_event_num(cash_div, 2)}元"
+        else:
+            continue
+
+        out.append({
+            "date": ev_date,
+            "barDate": b_date,
+            "type": ev_type,
+            "label": label,
+            "cashDiv": cash_div if cash_div > 0 else None,
+            "stockDiv": stock_div,
+            "splitFactor": round(factor, 6) if factor is not None else None,
+            "reductionPct": reduction_pct,
+        })
+    return out
+
+
+def fetch_yahoo_kline_with_events(code: str, market: str = "tse") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Fetch full multi-year real daily OHLCV + XQ-aligned corporate events (除權/除息/減資/分割)."""
     is_glob = is_global_symbol(code, market)
     if is_glob:
         candidates = [code]
@@ -709,7 +806,7 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
         except Exception:  # noqa: BLE001
             continue
     if not result:
-        return []
+        return [], []
     timestamps = result.get("timestamp") or []
     quote = (result.get("indicators", {}).get("quote") or [{}])[0]
     adjcloses = ((result.get("indicators", {}).get("adjclose") or [{}])[0]).get("adjclose") or []
@@ -768,6 +865,13 @@ def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
     for i, bar in enumerate(bars):
         bar["prevClose"] = bars[i - 1]["close"] if i > 0 else bar["open"]
         bar["adjPrevClose"] = bars[i - 1]["adjClose"] if i > 0 else bar["adjOpen"]
+    corp_events = [] if (is_glob or is_idx_sym) else _extract_corporate_events(result, bars, splits, tz_tw)
+    return bars, corp_events
+
+
+def fetch_yahoo_kline(code: str, market: str = "tse") -> list[dict[str, Any]]:
+    """Fetch full multi-year real daily OHLCV with XQ-aligned unadjusted raw & backward-adjusted prices."""
+    bars, _events = fetch_yahoo_kline_with_events(code, market)
     return bars
 
 
@@ -1254,7 +1358,7 @@ def fetch_single_stock(
                 "opMargin": [],
                 "netMargin": [],
                 "source": "TWSE / TPEx / FinMind 真實指數資料",
-                "historyVersion": "max_adj_v2",
+                "historyVersion": "max_adj_v3",
                 "updatedAt": now_iso,
             },
             "klineData": bars,
@@ -1310,12 +1414,12 @@ def fetch_single_stock(
     target_codes = {code}
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        f_bars = pool.submit(fetch_yahoo_kline, code, market)
+        f_bars = pool.submit(fetch_yahoo_kline_with_events, code, market)
         f_inst = pool.submit(fetch_finmind_inst40, code)
         f_marg = pool.submit(fetch_finmind_margin20, code)
         f_val = pool.submit(fetch_valuation_cached, code, market)
         f_mops = pool.submit(fetch_quarterly_margins, target_codes, market)
-        bars = f_bars.result()
+        bars, corp_events = f_bars.result()
         inst40 = f_inst.result()
         margin20 = f_marg.result()
         val_info = f_val.result()
@@ -1344,10 +1448,11 @@ def fetch_single_stock(
             "shortChange": latest_m.get("shortChange", 0),
             **q_info,
             "source": "Yahoo / FinMind / MOPS 真實資料",
-            "historyVersion": "max_adj_v2",
+            "historyVersion": "max_adj_v3",
             "updatedAt": now_iso,
         },
         "klineData": bars,
+        "corporateEvents": corp_events,
         "inst40Data": inst40,
         "margin20Data": margin20,
     }
