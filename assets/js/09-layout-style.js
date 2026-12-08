@@ -939,6 +939,52 @@ function captureDefaultWidgetLayoutOrders() {
   });
 }
 
+function updateMainChartFullscreenUI() {
+  const active = Boolean(state.mainChartFullscreen);
+  document.body.classList.toggle('main-chart-fullscreen', active);
+  const btn = document.getElementById('mainChartFullscreenBtn');
+  const icon = document.getElementById('mainChartFsIcon');
+  const label = document.getElementById('mainChartFsLabel');
+  if (btn) {
+    btn.className = active
+      ? 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-400/75 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-semibold text-amber-200 transition-colors cursor-pointer whitespace-nowrap select-none active:scale-[0.97]'
+      : 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/45 bg-[#0b0e14] hover:bg-slate-800 hover:border-sky-400 text-[11px] font-medium text-sky-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none active:scale-[0.97]';
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.title = active
+      ? '恢復原始預設畫面（原框 · 快捷鍵 Esc）'
+      : '主圖卡片以全畫面顯示（全框）';
+  }
+  if (icon) {
+    icon.innerHTML = active
+      ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"></path>'
+      : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 9V4h5m11 5V4h-5M4 15v5h5m11-5v5h-5"></path>';
+  }
+  if (label) {
+    label.textContent = active ? '原框' : '全框';
+  }
+}
+
+function toggleMainChartFullscreen(forceState) {
+  const next = (typeof forceState === 'boolean') ? forceState : !state.mainChartFullscreen;
+  if (next === Boolean(state.mainChartFullscreen)) return;
+  if (next && state.layoutEditMode && typeof toggleLayoutEditMode === 'function') {
+    toggleLayoutEditMode(false);
+  }
+  state.mainChartFullscreen = next;
+  updateMainChartFullscreenUI();
+  if (typeof updateHeaderAndSidePanels === 'function') {
+    updateHeaderAndSidePanels();
+  }
+  requestAnimationFrame(() => {
+    if (next) {
+      if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+    } else {
+      if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+    }
+  });
+}
+
 function updateLayoutLockUI() {
   const isEdit = Boolean(state.layoutEditMode);
   document.body.classList.toggle('layout-edit-mode', isEdit);

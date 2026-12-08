@@ -695,6 +695,10 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (state.mainChartFullscreen && typeof toggleMainChartFullscreen === 'function') {
+        toggleMainChartFullscreen(false);
+        return;
+      }
       if (state.layoutEditMode && typeof toggleLayoutEditMode === 'function') {
         toggleLayoutEditMode(false);
       }

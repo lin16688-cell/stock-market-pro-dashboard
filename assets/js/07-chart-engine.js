@@ -42,6 +42,7 @@ function updateHeaderAndSidePanels() {
   const hdrLimitBadge = document.getElementById('hdrLimitBadge');
   const hdrChange = document.getElementById('hdrChange');
   const hdrChangePct = document.getElementById('hdrChangePct');
+  const fsStockBadge = document.getElementById('mainChartFsStockBadge');
   const codeU = String(state.currentStockId || '').toUpperCase();
   const isIdx = (cfg.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
   const isGlobal = !isIdx && ((cfg.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[state.currentStockId] || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
@@ -49,6 +50,18 @@ function updateHeaderAndSidePanels() {
   const dec = isGlobal ? getPriceDecimals(state.currentStockId, curPrice ?? curPrevClose) : 1;
   const curMarketHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
   const curLimitSt = getTwLimitState(curPrice, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
+
+  if (fsStockBadge) {
+    const fsName = cfg.name && cfg.name !== cfg.code ? ` ${cfg.name}` : '';
+    const fsPriceText = curPrice !== null ? fmtNum(curPrice, dec) : '-';
+    const fsChg = (curPrice !== null && curPrevClose) ? (curPrice - curPrevClose) : null;
+    const fsColorCls = fsChg === null ? 'text-slate-200' : (fsChg > 0 ? 'text-terminal-up' : (fsChg < 0 ? 'text-terminal-down' : 'text-slate-200'));
+    const nextFsHtml = `<span class="text-white font-bold">${cfg.code || state.currentStockId}${fsName}</span><span class="${fsColorCls} font-bold ml-1.5">${fsPriceText}</span>`;
+    if (fsStockBadge._lastHtml !== nextFsHtml) {
+      fsStockBadge._lastHtml = nextFsHtml;
+      fsStockBadge.innerHTML = nextFsHtml;
+    }
+  }
 
   if (curPrice !== null && curPrevClose) {
     const change = curPrice - curPrevClose;
@@ -1003,7 +1016,7 @@ function renderMainFinancialChart() {
         const by = hasHudPos ? (minHY + Math.max(0, Math.min(1, Number(customHud.ry))) * (maxHY - minHY)) : defaultY;
         const hudActive = state.activeFlagshipTagKey === 'bestMaHud';
         const hudHover = state.hoveredFlagshipTagKey === 'bestMaHud';
-        ctx.fillStyle = (hudActive || hudHover) ? 'rgba(15, 23, 42, 0.94)' : 'rgba(11, 14, 20, 0.78)';
+        ctx.fillStyle = (hudActive || hudHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.93)';
         ctx.strokeStyle = hudActive ? '#fbbf24' : 'rgba(251, 191, 36, 0.45)';
         ctx.lineWidth = hudActive ? 1.8 : 1;
         ctx.fillRect(bx, by, boxW, boxH);
@@ -1341,7 +1354,7 @@ function renderMainFinancialChart() {
           const hudActive = state.activeFlagshipTagKey === 'mtfHud';
           const hudHover = state.hoveredFlagshipTagKey === 'mtfHud';
 
-          ctx.fillStyle = (hudActive || hudHover) ? 'rgba(15, 23, 42, 0.94)' : 'rgba(11, 14, 20, 0.78)';
+          ctx.fillStyle = (hudActive || hudHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.93)';
           ctx.strokeStyle = hudActive ? '#38bdf8' : 'rgba(34, 211, 238, 0.45)';
           ctx.lineWidth = hudActive ? 1.8 : 1;
           ctx.fillRect(bx, by, boxW, boxH);
@@ -1462,7 +1475,7 @@ function renderMainFinancialChart() {
 
         // Pass 3: 繪製提示窗口本體（置於虛線上方避免遮字）
         placedTags.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
-          ctx.fillStyle = (isActive || isHover) ? 'rgba(15, 23, 42, 0.96)' : 'rgba(11, 14, 20, 0.86)';
+          ctx.fillStyle = (isActive || isHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.94)';
           ctx.strokeStyle = t.color;
           ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
           ctx.fillRect(pillX, pillY, pillW, pillH);
@@ -2764,7 +2777,7 @@ function getOrCreateBestMaFloatingBadge() {
           legendEl.classList.add('hidden');
         }
       }
-      el.className = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/96 border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
+      el.className = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
     }
     dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
   });
@@ -2848,7 +2861,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     if (el.parentElement !== document.body) {
       document.body.appendChild(el);
     }
-    const fixedCls = 'fixed z-[65] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14]/96 border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
+    const fixedCls = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
     if (el.className !== fixedCls) el.className = fixedCls;
     const posSig = `fixed|${pos.rx}|${pos.ry}|${window.innerWidth}|${window.innerHeight}`;
     if (el._lastPosSig !== posSig) {

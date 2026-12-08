@@ -419,3 +419,51 @@ input[type=range]::-webkit-slider-runnable-track {
   box-shadow: 0 0 7px var(--limit-down-color, #00c853);
   flex-shrink: 0;
 }
+
+/* ==================== 十字游標資料框不透明高對比底色（防與K線重疊看不清） ==================== */
+#crosshairTooltip {
+  background-color: #0b0e14 !important;
+  border-color: rgba(71, 85, 105, 0.9) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(15, 23, 42, 0.9) !important;
+}
+#scrollControlBar {
+  background-color: #111520 !important;
+}
+#bestMaFloatingBadge.fixed {
+  background-color: #0b0e14 !important;
+  z-index: 90 !important;
+}
+
+/* ==================== 主圖卡片 全框（全畫面）／原框 切換模式 ==================== */
+body.main-chart-fullscreen {
+  overflow: hidden !important;
+}
+body.main-chart-fullscreen #leftChartSection {
+  position: fixed !important;
+  inset: 4px !important;
+  left: 4px !important;
+  top: 4px !important;
+  right: 4px !important;
+  bottom: 4px !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  z-index: 85 !important;
+  border-radius: 10px !important;
+}
+body.main-chart-fullscreen #leftChartSection #chartContainer {
+  height: auto !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+}
+body.main-chart-fullscreen #leftChartSection .free-resize-edge,
+body.main-chart-fullscreen #leftChartSection .free-resize-corner {
+  display: none !important;
+}
+#mainChartFsStockBadge {
+  display: none;
+}
+body.main-chart-fullscreen #mainChartFsStockBadge {
+  display: inline-flex;
+}
