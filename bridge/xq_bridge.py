@@ -419,12 +419,15 @@ class LiveQuoteStore:
         now_hhmm = quote.get("time", "")[:5] or dt.datetime.now().strftime("%H:%M")
         q_date = str(quote.get("date") or "")
         is_fut = "*" in code or code.upper().startswith("FITX")
+        is_fut_full = _is_fut_full_session(code) if is_fut else False
         if not is_fut and not ("09:00" <= now_hhmm <= "13:31"):
             return
-        if is_fut and not ("08:40" <= now_hhmm <= "13:50" or now_hhmm >= "15:00" or now_hhmm <= "05:05"):
+        if is_fut and is_fut_full and not ("08:40" <= now_hhmm <= "13:50" or now_hhmm >= "15:00" or now_hhmm <= "05:05"):
+            return
+        if is_fut and not is_fut_full and not ("08:40" <= now_hhmm <= "13:50"):
             return
 
-        sess_kind = ("day" if "08:40" <= now_hhmm <= "13:50" else "night") if is_fut else "day"
+        sess_kind = ("day" if "08:40" <= now_hhmm <= "13:50" else "night") if (is_fut and is_fut_full) else "day"
         prev_sess = self.intraday_session.get(code)
         prev_date = self.intraday_date.get(code)
         session_switched = False
@@ -534,12 +537,31 @@ def request_first_float(dde_client: Win32DDEClient, prefix: str, fields: list[st
     return None
 
 
-def _last_trading_date_str(is_fut: bool = False) -> str:
+def _is_fut_full_session(code: str) -> bool:
+    """Return True for full-session futures (e.g. FITXN*1 台指期近全, includes 15:00-05:00 night session)."""
+    cu = str(code or "").strip().upper()
+    return "FITXN" in cu or "FIMTXN" in cu or "TXN" in cu or cu.endswith("N*1") or cu.endswith("N1")
+
+
+def _fut_minute_slot(tot: int, m_step: int) -> int:
+    """Align TAIFEX/XQ futures minute bars to session open:
+    - Morning session (08:45-13:45, 525..825): anchored at 08:45 (525); folds 13:45 close print into 13:44.
+    - Night session (15:00-23:59 & 00:00-05:00): 900 and 0 already divide evenly; folds 05:00 into 04:59.
+    """
+    if 525 <= tot <= 825:
+        eff = min(tot, 824)
+        return 525 + ((eff - 525) // m_step) * m_step
+    if tot == 300:
+        return (299 // m_step) * m_step
+    return (tot // m_step) * m_step
+
+
+def _last_trading_date_str(is_fut: bool = False, include_night: bool = True) -> str:
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     d = now.date()
     hhmm = now.hour * 100 + now.minute
-    if is_fut:
+    if is_fut and include_night:
         if d.weekday() == 5:
             d += dt.timedelta(days=2)
         elif d.weekday() == 6:
@@ -554,8 +576,8 @@ def _last_trading_date_str(is_fut: bool = False) -> str:
         d -= dt.timedelta(days=1)
     elif d.weekday() == 6:
         d -= dt.timedelta(days=2)
-    elif hhmm < 900:
-        # 尚未開盤前（現貨 <09:00），報價仍屬前一交易日，避免凌晨提前多出一根未開盤 K 棒
+    elif hhmm < (845 if is_fut else 900):
+        # 尚未開盤前（日盤期貨 <08:45 / 現貨 <09:00），報價仍屬前一交易日
         d -= dt.timedelta(days=1)
         while d.weekday() >= 5:
             d -= dt.timedelta(days=1)
@@ -752,6 +774,7 @@ def fetch_taifex_intraday_kline(
     interval_min: int = 5,
     spot_symbol: str | None = None,
     today_only: bool = False,
+    include_night: bool = True,
 ) -> list[dict[str, Any]]:
     """Fetch official TAIFEX 1-minute OHLCV bars (multi-day ZIP history + live day/night session)."""
     tz_tw = dt.timezone(dt.timedelta(hours=8))
@@ -759,7 +782,7 @@ def fetch_taifex_intraday_kline(
     hhmm_now = now.hour * 100 + now.minute
     headers = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
     cash_trade_date_str = _last_trading_date_str(is_fut=False)
-    fut_trade_date_str = _last_trading_date_str(is_fut=True)
+    fut_trade_date_str = _last_trading_date_str(is_fut=True, include_night=include_night)
     fut_trade_date_obj = dt.datetime.strptime(fut_trade_date_str, "%Y/%m/%d").date()
     prev_fut_date_obj = dt.datetime.strptime(_prev_weekday_str(fut_trade_date_obj), "%Y/%m/%d").date()
     m_step = max(1, int(interval_min or 5))
@@ -817,10 +840,13 @@ def fetch_taifex_intraday_kline(
     raw_1m: dict[str, dict[str, Any]] = {}
     if not today_only:
         for hb in fetch_taifex_historical_1m(days_back=45):
+            if not include_night and hb.get("s") != "day":
+                continue
             raw_1m[hb["d"]] = hb
 
     # 先套用夜盤(1)再套用日盤(0)，並嚴格採用 TAIFEX 官方 CDate 與「結束分→起始分(-1m)」對齊 XQ
-    for mkt_type in ("1", "0"):
+    mkt_types = ("1", "0") if include_night else ("0",)
+    for mkt_type in mkt_types:
         sym_id = None
         quote_cdate_raw = ""
         try:
@@ -857,7 +883,17 @@ def fetch_taifex_intraday_kline(
         if mkt_type == "1":
             if cdate_obj is None:
                 cdate_obj = now.date() if hhmm_now >= 1430 else prev_fut_date_obj
-            if cdate_obj == now.date() and hhmm_now < 600:
+            if cdate_obj == now.date() and hhmm_now < 1430:
+                # 凌晨 00:00-05:00 或上午盤期間 (06:00-14:29)，TAIFEX 夜盤 API 仍回傳剛結束的昨晚夜盤，
+                # 其 CDate 可能為今日（週一上午則回溯至週五夜盤起日），不可誤標為今日下午尚未開盤的夜盤
+                if cdate_obj.weekday() == 0:
+                    night_start_obj = cdate_obj - dt.timedelta(days=3)
+                    night_next_obj = cdate_obj - dt.timedelta(days=2)
+                else:
+                    night_start_obj = cdate_obj - dt.timedelta(days=1)
+                    night_next_obj = cdate_obj
+            elif cdate_obj.weekday() == 5:
+                # 週五夜盤延續至週六凌晨 05:00，若 CDate 為週六則起日為週五
                 night_start_obj = cdate_obj - dt.timedelta(days=1)
                 night_next_obj = cdate_obj
             else:
@@ -918,7 +954,7 @@ def fetch_taifex_intraday_kline(
         date_part, hm_part = b["d"].split(" ", 1)
         hh, mm = int(hm_part[:2]), int(hm_part[3:5])
         tot = hh * 60 + mm
-        slot = (tot // m_step) * m_step
+        slot = _fut_minute_slot(tot, m_step)
         bh, bm = divmod(slot, 60)
         bkey = f"{date_part} {bh:02d}:{bm:02d}"
         cur = agg_buckets.get(bkey)
@@ -964,7 +1000,8 @@ def _poll_dde_once(
 
     fetched_any = False
     cash_trade_date = _last_trading_date_str(is_fut=False)
-    fut_trade_date = _last_trading_date_str(is_fut=True)
+    fut_full_trade_date = _last_trading_date_str(is_fut=True, include_night=True)
+    fut_day_trade_date = _last_trading_date_str(is_fut=True, include_night=False)
     all_stocks = store.get_stocks()
     dde_eligible = [s for s in all_stocks if s.get("market") != "global"]
     if focus_only:
@@ -1007,7 +1044,7 @@ def _poll_dde_once(
             continue
         fetched_any = True
         is_fut_item = mkt == "fut" or "*" in code or code.upper().startswith("FITX")
-        q_date = fut_trade_date if is_fut_item else cash_trade_date
+        q_date = (fut_full_trade_date if _is_fut_full_session(code) else fut_day_trade_date) if is_fut_item else cash_trade_date
         with store.lock:
             prev_q = store.quotes.get(code)
             same_day_prev = dict(prev_q) if (prev_q and prev_q.get("date") == q_date) else None
@@ -1181,7 +1218,8 @@ def _merge_today_live_bar(
         return payload
 
     is_fut = market == "fut" or "*" in code or cu.startswith("FITX")
-    trade_date = _last_trading_date_str(is_fut=is_fut)
+    is_fut_full = _is_fut_full_session(code) if is_fut else False
+    trade_date = _last_trading_date_str(is_fut=is_fut, include_night=is_fut_full)
     with store.lock:
         raw_q = store.quotes.get(code)
         store_q = dict(raw_q) if raw_q else None
@@ -1244,6 +1282,10 @@ def _merge_today_live_bar(
         last["adjLow"] = last["low"]
         last["adjClose"] = last["close"]
         last["volume"] = max(int(last.get("volume") or 0), vol)
+        if is_fut and q.get("prevClose") is not None and float(q.get("prevClose") or 0) > 0:
+            pc_live = round(float(q["prevClose"]), 2)
+            last["prevClose"] = pc_live
+            last["adjPrevClose"] = pc_live
         if q.get("amount") is not None:
             last["amount"] = q.get("amount")
         new_kd[-1] = last
@@ -1259,7 +1301,69 @@ def _merge_today_live_bar(
         )
         if same_ohlcv:
             return payload
-        prev_c = round(float(q.get("prevClose") or last.get("close") or c), 2)
+        # 若期貨下午盤已開盤（q_date 為次一營業日 T+1），但 FinMind 尚未發布剛收盤之 T 日線，
+        # 以 TAIFEX 官方 1 分 K 補齊 T 日完整日棒，避免跨盤日中間漏掉一根日 K
+        if is_fut:
+            prev_wd = _prev_weekday_str(q_dt)
+            if last_date < prev_wd:
+                try:
+                    t_day_obj = dt.datetime.strptime(prev_wd, "%Y/%m/%d").date()
+                    prev_night_start_str = (
+                        (t_day_obj - dt.timedelta(days=3)).strftime("%Y/%m/%d")
+                        if t_day_obj.weekday() == 0
+                        else (t_day_obj - dt.timedelta(days=1)).strftime("%Y/%m/%d")
+                    )
+                    prev_night_next_str = (
+                        (t_day_obj - dt.timedelta(days=2)).strftime("%Y/%m/%d")
+                        if t_day_obj.weekday() == 0
+                        else prev_wd
+                    )
+                    intra_1m = fetch_taifex_intraday_kline(interval_min=1, today_only=False, include_night=is_fut_full)
+                    t_bars: list[dict[str, Any]] = []
+                    for mb in intra_1m:
+                        md = str(mb.get("date") or "")
+                        if len(md) < 16:
+                            continue
+                        d_p, hm_p = md[:10], md[11:16]
+                        if d_p == prev_wd and "08:45" <= hm_p <= "13:45":
+                            t_bars.append(mb)
+                        elif is_fut_full and (
+                            (d_p == prev_night_start_str and hm_p >= "15:00")
+                            or (d_p == prev_night_next_str and hm_p <= "05:00")
+                        ):
+                            t_bars.append(mb)
+                    if t_bars:
+                        t_o = round(float(t_bars[0]["open"]), 2)
+                        t_h = round(max(float(x["high"]) for x in t_bars), 2)
+                        t_l = round(min(float(x["low"]) for x in t_bars), 2)
+                        t_c = round(float(t_bars[-1]["close"]), 2)
+                        t_v = sum(int(x.get("volume") or 0) for x in t_bars)
+                        t_pc = round(float(last.get("settlement") or last.get("close") or t_o), 2)
+                        t_settle = round(float(q.get("prevClose") or t_c), 2)
+                        new_kd.append(
+                            {
+                                "date": prev_wd,
+                                "shortDate": prev_wd[5:],
+                                "open": t_o,
+                                "high": t_h,
+                                "low": t_l,
+                                "close": t_c,
+                                "adjOpen": t_o,
+                                "adjHigh": t_h,
+                                "adjLow": t_l,
+                                "adjClose": t_c,
+                                "settlement": t_settle,
+                                "volume": t_v,
+                                "amount": 0,
+                                "prevClose": t_pc,
+                                "adjPrevClose": t_pc,
+                            }
+                        )
+                        last = new_kd[-1]
+                        last_date = prev_wd
+                except Exception:
+                    pass
+        prev_c = round(float(q.get("prevClose") or last.get("settlement") or last.get("close") or c), 2)
         ro, rh, rl, rc = round(o, 2), round(h, 2), round(l, 2), round(c, 2)
         amt = q.get("amount")
         if amt is None:
@@ -1860,8 +1964,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from fetch_twse_data import fetch_yahoo_intraday_kline
 
                 is_fut = "*" in code or market == "fut" or code.upper().startswith("FITX")
+                is_fut_full = _is_fut_full_session(code) if is_fut else False
                 if is_fut:
-                    bars = fetch_taifex_intraday_kline(interval_min=interval_min, today_only=today_only)
+                    bars = fetch_taifex_intraday_kline(
+                        interval_min=interval_min,
+                        today_only=today_only,
+                        include_night=is_fut_full,
+                    )
                 else:
                     spot_sym = "TXF-S" if code.upper() in {"TAIEX", "^TWII"} else ("GTF-S" if code.upper() in {"TPEX", "^TWOII"} else None)
                     try:
@@ -1885,7 +1994,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     tz_tw = dt.timezone(dt.timedelta(hours=8))
                     now_tw = dt.datetime.now(tz_tw)
                     hhmm_now = now_tw.hour * 100 + now_tw.minute
-                    trade_date = _last_trading_date_str(is_fut=is_fut)
+                    trade_date = _last_trading_date_str(is_fut=is_fut, include_night=is_fut_full)
                     trade_date_obj = dt.datetime.strptime(trade_date, "%Y/%m/%d").date()
                     prev_trade_date_obj = dt.datetime.strptime(_prev_weekday_str(trade_date_obj), "%Y/%m/%d").date()
                     prev_trade_date = prev_trade_date_obj.strftime("%Y/%m/%d")
@@ -1899,12 +2008,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         hh_i, mm_i = int(hhmm.split(":", 1)[0]), int(hhmm.split(":", 1)[1])
                         tot = hh_i * 60 + mm_i
                         if is_fut:
-                            if not ((8 * 60 + 45 <= tot <= 13 * 60 + 45) or tot >= 15 * 60 or tot <= 5 * 60):
-                                continue
+                            if is_fut_full:
+                                if not ((8 * 60 + 45 <= tot <= 13 * 60 + 45) or tot >= 15 * 60 or tot <= 5 * 60):
+                                    continue
+                            else:
+                                if not (8 * 60 + 45 <= tot <= 13 * 60 + 45):
+                                    continue
                         else:
                             if not (9 * 60 <= tot <= 13 * 60 + 35):
                                 continue
-                        slot = (tot // m_step) * m_step
+                        slot = _fut_minute_slot(tot, m_step) if is_fut else ((tot // m_step) * m_step)
                         bh, bm = divmod(slot, 60)
                         raw_d = str(t.get("rawDate") or "").strip()[:10]
                         if len(raw_d) == 10 and "/" in raw_d:
@@ -1912,7 +2025,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         elif is_fut and hh_i >= 15:
                             tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now >= 1430 else prev_trade_date
                         elif is_fut and hh_i < 6:
-                            tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now < 600 else prev_night_next_date
+                            tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now < 1430 else prev_night_next_date
                         else:
                             tick_date = trade_date
                         key = f"{tick_date} {bh:02d}:{bm:02d}"
@@ -2183,7 +2296,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             is_global = market == "global" or (cu not in {"TAIEX", "TPEX", "^TWII"} and (cu.startswith("^") or "=" in cu or "-USD" in cu))
             is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
             expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
-            expected_hist_ver = "global_v1" if is_global else ("max_fut_v2" if is_fut else "max_adj_v3")
+            expected_hist_ver = "global_v1" if is_global else ("max_fut_v3" if is_fut else "max_adj_v3")
             mem_key = (code, expected_hist_ver, expected_date)
             with BridgeHandler._resp_cache_lock:
                 mem_hit = BridgeHandler._hist_payload_cache.get(mem_key)

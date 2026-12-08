@@ -194,7 +194,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
         })();
         const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
         const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
-        const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v2' : 'max_adj_v3');
+        const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v3' : 'max_adj_v3');
         if (!payload || !payload.klineData || payload.meta?.historyVersion !== expectedHistVer || isStaticStale) {
           const bp = await tryFetchBridge();
           if (bp) payload = bp;
@@ -271,12 +271,18 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   const cleanedBars = shouldDropZeroVolFlat
     ? rawBarsIn.filter(b => !(Number(b?.volume || 0) <= 0 && b.open === b.high && b.high === b.low && b.low === b.close))
     : rawBarsIn;
-  state.rawDailyKlineData = cleanedBars.map((b, idx) => ({
-    ...b,
-    prevClose: idx > 0 ? cleanedBars[idx - 1].close : (b.prevClose ?? b.open),
-    adjPrevClose: idx > 0 ? (cleanedBars[idx - 1].adjClose ?? cleanedBars[idx - 1].close) : (b.adjPrevClose ?? b.adjOpen ?? b.open),
-    maValues: [null, null, null, null],
-  }));
+  state.rawDailyKlineData = cleanedBars.map((b, idx) => {
+    const prevFallback = idx > 0 ? cleanedBars[idx - 1].close : (b.prevClose ?? b.open);
+    const adjPrevFallback = idx > 0 ? (cleanedBars[idx - 1].adjClose ?? cleanedBars[idx - 1].close) : (b.adjPrevClose ?? b.adjOpen ?? b.open);
+    const futPrevClose = (isFut && Number(b.prevClose) > 0) ? Number(b.prevClose) : prevFallback;
+    const futAdjPrevClose = (isFut && Number(b.adjPrevClose || b.prevClose) > 0) ? Number(b.adjPrevClose || b.prevClose) : adjPrevFallback;
+    return {
+      ...b,
+      prevClose: futPrevClose,
+      adjPrevClose: futAdjPrevClose,
+      maValues: [null, null, null, null],
+    };
+  });
   state.inst40Data = payload.inst40Data || [];
   state.margin20Data = payload.margin20Data || [];
   const latestGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];
@@ -463,11 +469,25 @@ function aggregateDailyToMonthly(daily) {
   return groups;
 }
 
-function getMinuteBucketKey(dateStr, timeStr, minutes) {
+function isFutFullSessionCode(code) {
+  const cu = String(code || '').trim().toUpperCase();
+  return cu.includes('FITXN') || cu.includes('FIMTXN') || cu.includes('TXN') || cu.endsWith('N*1') || cu.endsWith('N1');
+}
+
+function getMinuteBucketKey(dateStr, timeStr, minutes, isFut = false) {
   const mStep = Math.max(1, Number(minutes) || 5);
   const parts = String(timeStr || '09:00').split(':');
   const totalMin = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
-  const slotMin = Math.floor(totalMin / mStep) * mStep;
+  let slotMin;
+  if (isFut && totalMin >= 525 && totalMin <= 825) {
+    // 期貨上午盤 (08:45-13:45) 嚴格對齊開盤 08:45 (525)，與 XQ/TAIFEX 一致，不丟失 10/30/60 分首根 K 棒
+    const eff = Math.min(totalMin, 824);
+    slotMin = 525 + Math.floor((eff - 525) / mStep) * mStep;
+  } else if (isFut && totalMin === 300) {
+    slotMin = Math.floor(299 / mStep) * mStep;
+  } else {
+    slotMin = Math.floor(totalMin / mStep) * mStep;
+  }
   const hh = String(Math.floor(slotMin / 60)).padStart(2, '0');
   const mm = String(slotMin % 60).padStart(2, '0');
   const d = dateStr || '今日';
@@ -480,6 +500,7 @@ function getMinuteBucketKey(dateStr, timeStr, minutes) {
 function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut = false) {
   if (!intraday || !intraday.length) return [];
   const mStep = Math.max(1, Number(minutes) || 5);
+  const isFutFull = isFut && isFutFullSessionCode(state.currentStockId);
   const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
   const twNowHm = (() => {
     const p = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false }).split(':');
@@ -495,8 +516,12 @@ function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut =
     if (!Number.isFinite(hh) || !Number.isFinite(mm)) continue;
     const totMin = hh * 60 + mm;
     if (isFut) {
-      // 過濾期貨盤前試撮 (08:30~08:44) 等非正式撮合時段
-      if (!((totMin >= 525 && totMin <= 825) || totMin >= 900 || totMin <= 300)) continue;
+      // 過濾期貨盤前試撮 (08:30~08:44) 等非正式撮合時段；日盤限定商品僅留上午盤
+      if (isFutFull) {
+        if (!((totMin >= 525 && totMin <= 825) || totMin >= 900 || totMin <= 300)) continue;
+      } else {
+        if (!(totMin >= 525 && totMin <= 825)) continue;
+      }
     } else if (!state.stockMeta?.sector?.includes('國際')) {
       if (!(totMin >= 540 && totMin <= 815)) continue;
     }
@@ -505,7 +530,7 @@ function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut =
     if (isFut && !hasRawDate && (totMin >= 900 && twNowHm < 1430)) continue;
     if (isFut && !hasRawDate && (totMin <= 300 && twNowHm >= 600)) continue;
     const tickDate = hasRawDate ? String(tick.rawDate).slice(0, 10) : fallbackDate;
-    const bkInfo = getMinuteBucketKey(tickDate, tick.time, mStep);
+    const bkInfo = getMinuteBucketKey(tickDate, tick.time, mStep, isFut);
     const price = tick.price ?? tick.close;
     if (!buckets.has(bkInfo.fullKey)) {
       buckets.set(bkInfo.fullKey, {
@@ -721,9 +746,11 @@ async function refreshIntradayFromBridge(stockId, market = 'tse', signal = undef
     const codeU = String(stockId || '').toUpperCase();
     const isGlobal = market === 'global' || (!!GLOBAL_QUOTES_META[stockId] || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD')) && !['TAIEX', 'TPEX', '^TWII'].includes(codeU);
     const isFut = !isGlobal && (market === 'fut' || stockId.includes('*') || codeU.startsWith('FITX'));
+    const isFutFull = isFut && isFutFullSessionCode(stockId);
     const twNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
     const twHHMM = twNow.getHours() * 100 + twNow.getMinutes();
-    const wantNight = isFut && (twHHMM >= 1450 || twHHMM < 600);
+    const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+    const wantNight = isFutFull && (twHHMM >= 1450 || twHHMM < 600);
     const validHHMM = (t) => {
       if (!t || !t.includes(':')) return false;
       if (isGlobal) return true;
@@ -742,18 +769,32 @@ async function refreshIntradayFromBridge(stockId, market = 'tse', signal = undef
     };
 
     const byTime = new Map();
-    const todayStr = state.liveQuote?.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+    const todayStr = state.liveQuote?.date || twCalDate;
     if (k1mBars.length) {
       const latestDay = String(k1mBars[k1mBars.length - 1].date).slice(0, 10);
-      if (latestDay === todayStr || !liveTicks.length || wantNight || isGlobal) {
+      const dayBarsOnly = isFut ? k1mBars.filter(b => b.session === 'day' || (!b.session && String(b.date || '').slice(11, 16) >= '08:45' && String(b.date || '').slice(11, 16) <= '13:45')) : [];
+      const latestFutDayDate = dayBarsOnly.length ? String(dayBarsOnly[dayBarsOnly.length - 1].date).slice(0, 10) : latestDay;
+      const hasLiveDayTicks = isFut && !wantNight && liveTicks.some(t => {
+        const hm = String(t?.time || '').slice(0, 5);
+        return hm >= '08:45' && hm <= '13:45';
+      });
+      if (latestDay === todayStr || !liveTicks.length || wantNight || isGlobal || (isFut && !wantNight && latestFutDayDate === todayStr)) {
         const sessionBars = k1mBars.filter(b => {
           const dStr = String(b.date || '');
           const hhmm = dStr.slice(11, 16);
           if (!validHHMM(hhmm)) return false;
           if (isGlobal) return true;
-          if (wantNight && b.session) return b.session === 'night';
-          if (isFut && !wantNight && b.session) return b.session === 'day';
-          return wantNight ? true : dStr.startsWith(latestDay);
+          if (wantNight) {
+            if (b.session && b.session !== 'night') return false;
+            if (twHHMM >= 1450 && !dStr.startsWith(twCalDate)) return false;
+            return true;
+          }
+          if (isFut) {
+            if (b.session && b.session !== 'day') return false;
+            if (hasLiveDayTicks && !dStr.startsWith(todayStr)) return false;
+            return dStr.startsWith(latestFutDayDate);
+          }
+          return dStr.startsWith(latestDay);
         });
         const decPrecision = isGlobal ? getPriceDecimals(stockId, sessionBars[0]?.close) : 2;
         const refPrevClose = state.liveQuote?.prevClose || state.klineData?.[state.klineData.length - 1]?.prevClose || sessionBars[0]?.prevClose || sessionBars[0]?.open;
@@ -880,6 +921,10 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
       rawLast.adjLow = rawLast.low;
       rawLast.adjOpen = rawLast.open;
       if (quote.volume) rawLast.volume = Math.max(rawLast.volume || 0, quote.volume);
+      if (isFutQuote && Number(quote.prevClose) > 0) {
+        rawLast.prevClose = Number(quote.prevClose);
+        rawLast.adjPrevClose = Number(quote.prevClose);
+      }
     } else if (quote.date > rawLast.date && canPushNewDailyBar) {
       const ro = quote.open || quote.price;
       const rh = quote.high || quote.price;
@@ -973,11 +1018,14 @@ function applyLiveQuote(quote) {
   const qCodeU = String(quote.code || '').toUpperCase();
   const isGlobalQuote = !!GLOBAL_QUOTES_META[quote.code] || (state.stockMeta?.sector || '').includes('國際') || (!['TAIEX', 'TPEX', '^TWII'].includes(qCodeU) && (qCodeU.startsWith('^') || qCodeU.includes('=') || qCodeU.includes('-USD')));
   const isFutQuote = !isGlobalQuote && (quote.code.includes('*') || qCodeU.startsWith('FITX') || (state.stockMeta?.sector || '').includes('期貨'));
+  const isFutFullQuote = isFutQuote && isFutFullSessionCode(quote.code);
   const qHHMM = quote.time ? String(quote.time).slice(0, 5) : '';
   const inCashSession = isGlobalQuote
     ? Boolean(qHHMM)
     : (isFutQuote
-      ? (qHHMM >= '08:45' && qHHMM <= '13:45') || qHHMM >= '15:00' || qHHMM <= '05:05'
+      ? (isFutFullQuote
+        ? ((qHHMM >= '08:45' && qHHMM <= '13:45') || qHHMM >= '15:00' || qHHMM <= '05:05')
+        : (qHHMM >= '08:45' && qHHMM <= '13:45'))
       : (qHHMM >= '09:00' && qHHMM <= '13:30'));
 
   if (quote.price !== null && quote.price > 0 && qHHMM && inCashSession) {
@@ -1016,7 +1064,7 @@ function applyLiveQuote(quote) {
 
     if (!state.klineData.length && tf.endsWith('m') && inCashSession) {
       const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
-      const bk = getMinuteBucketKey(minBarDate, quote.time, mins);
+      const bk = getMinuteBucketKey(minBarDate, quote.time, mins, isFutQuote);
       state.klineData.push({
         date: bk.fullKey,
         shortDate: bk.shortKey,
@@ -1040,7 +1088,7 @@ function applyLiveQuote(quote) {
           // 現貨收盤後 (13:30 之後) 不再產生假橫盤分 K 棒
         } else {
           const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
-          const bk = getMinuteBucketKey(minBarDate, quote.time, mins);
+          const bk = getMinuteBucketKey(minBarDate, quote.time, mins, isFutQuote);
           if (last.date === bk.fullKey) {
             last.close = quote.price;
             last.high = Math.max(last.high, quote.price);
@@ -1068,6 +1116,10 @@ function applyLiveQuote(quote) {
           last.high = Math.max(last.high, quote.high || quote.price);
           last.low = Math.min(last.low, quote.low || quote.price);
           if (quote.volume && tf === '1D') last.volume = quote.volume;
+          if (isFutQuote && tf === '1D' && Number(quote.prevClose) > 0) {
+            last.prevClose = Number(quote.prevClose);
+            last.adjPrevClose = Number(quote.prevClose);
+          }
         } else if (quote.date > last.date && canPushNewDailyBar) {
           state.klineData.push({
             date: quote.date,

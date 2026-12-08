@@ -1651,17 +1651,20 @@ function bindEvents() {
         renderRightIntradayChart();
         return;
       }
+      const curCodeU = String(state.currentStockId || '').toUpperCase();
+      const isFutIntra = curCodeU.includes('*') || curCodeU.startsWith('FITX') || (state.stockMeta?.sector || '').includes('期貨');
       const isNight = arr.some(d => {
         const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
         return hh >= 15 || hh < 6;
       });
-      const span = isNight ? 840 : 270;
+      const dayStartMin = isFutIntra ? 525 : 540;
+      const span = isNight ? 840 : (isFutIntra ? 300 : 270);
       const targetMin = (relX / plotW) * span;
       let bestIdx = 0, bestDist = Infinity;
       for (let i = 0; i < arr.length; i++) {
-        const parts = String(arr[i].time || '09:00').split(':');
+        const parts = String(arr[i].time || (isFutIntra ? '08:45' : '09:00')).split(':');
         const totalM = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
-        const m = isNight ? (totalM >= 900 ? totalM - 900 : totalM + 540) : (totalM - 540);
+        const m = isNight ? (totalM >= 900 ? totalM - 900 : totalM + 540) : (totalM - dayStartMin);
         const d = Math.abs(m - targetMin);
         if (d < bestDist) { bestDist = d; bestIdx = i; }
       }

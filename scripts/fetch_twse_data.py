@@ -1184,8 +1184,19 @@ def fetch_valuation_cached(code: str, market: str = "tse") -> dict[str, str]:
     return table.get(code, {})
 
 
-def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
-    """Fetch real Taiwan Index Futures (TX) near-month continuous daily OHLCV via FinMind."""
+def is_fut_full_session_code(code: str) -> bool:
+    """Return True for full-session futures (e.g. FITXN*1 台指期近全, includes 15:00-05:00 night session)."""
+    cu = str(code or "").strip().upper()
+    return "FITXN" in cu or "FIMTXN" in cu or "TXN" in cu or cu.endswith("N*1") or cu.endswith("N1")
+
+
+def fetch_taifex_tx_kline(days: int = 0, include_night: bool = True) -> list[dict[str, Any]]:
+    """Fetch real Taiwan Index Futures (TX) near-month continuous daily OHLCV via FinMind.
+
+    - include_night=True  (FITXN*1 台指期近全): merges after_market (15:00-05:00) + position (08:45-13:45).
+    - include_night=False (FITX*1  台指期近):   day/position session (08:45-13:45) only.
+    - prevClose uses TAIFEX official settlement_price of the previous trading day (matches XQ PreClose).
+    """
     start = "1998-07-21" if days <= 0 else (dt.date.today() - dt.timedelta(days=days)).strftime("%Y-%m-%d")
     url = (
         "https://api.finmindtrade.com/api/v4/data"
@@ -1203,6 +1214,7 @@ def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
         h_val = float(row.get("max") or 0)
         l_val = float(row.get("min") or 0)
         vol = int(row.get("volume") or 0)
+        settle = float(row.get("settlement_price") or 0)
         if c_val <= 0 or o_val <= 0 or vol <= 0:
             continue
         d_str = str(row.get("date", "")).replace("-", "/")
@@ -1213,6 +1225,7 @@ def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
             "high": h_val,
             "low": l_val,
             "close": c_val,
+            "settlement": settle,
             "volume": vol,
             "sess": sess,
         }
@@ -1221,6 +1234,7 @@ def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
             by_date_pos.setdefault(d_str, []).append(item)
 
     bars: list[dict[str, Any]] = []
+    settlements: list[float] = []
     for d_str in sorted(by_date_all.keys()):
         pos_list = by_date_pos.get(d_str) or []
         all_list = by_date_all[d_str]
@@ -1228,27 +1242,48 @@ def fetch_taifex_tx_kline(days: int = 0) -> list[dict[str, Any]]:
         ref_list = pos_list if pos_list else all_list
         near_contract = sorted(ref_list, key=lambda x: (x["contract"], -x["volume"]))[0]["contract"]
         matched = [x for x in all_list if x["contract"] == near_contract]
-        pos_row = next((x for x in matched if x["sess"] == "position"), matched[-1])
+        pos_row = next((x for x in matched if x["sess"] == "position"), None)
         aft_row = next((x for x in matched if x["sess"] == "after_market"), None)
+        if not include_night:
+            if pos_row is None:
+                continue
+            open_p = pos_row["open"]
+            high_p = pos_row["high"]
+            low_p = pos_row["low"]
+            close_p = pos_row["close"]
+            total_v = pos_row["volume"]
+            settle_p = pos_row["settlement"] if pos_row["settlement"] > 0 else close_p
+        else:
+            eff_pos = pos_row or matched[-1]
+            open_p = aft_row["open"] if aft_row else eff_pos["open"]
+            high_p = max(x["high"] for x in matched)
+            low_p = min(x["low"] for x in matched)
+            close_p = eff_pos["close"]
+            total_v = sum(x["volume"] for x in matched)
+            settle_p = eff_pos["settlement"] if eff_pos["settlement"] > 0 else close_p
 
-        open_p = aft_row["open"] if aft_row else pos_row["open"]
-        high_p = max(x["high"] for x in matched)
-        low_p = min(x["low"] for x in matched)
-        close_p = pos_row["close"]
-        total_v = sum(x["volume"] for x in matched)
+        ro, rh, rl, rc = round(open_p, 2), round(high_p, 2), round(low_p, 2), round(close_p, 2)
         bars.append({
             "date": d_str,
             "shortDate": d_str[5:],
-            "open": round(open_p, 2),
-            "high": round(high_p, 2),
-            "low": round(low_p, 2),
-            "close": round(close_p, 2),
+            "open": ro,
+            "high": rh,
+            "low": rl,
+            "close": rc,
+            "adjOpen": ro,
+            "adjHigh": rh,
+            "adjLow": rl,
+            "adjClose": rc,
+            "settlement": round(settle_p, 2),
             "volume": total_v,
             "amount": 0,
         })
+        settlements.append(round(settle_p, 2))
 
     for i, b in enumerate(bars):
-        b["prevClose"] = bars[i - 1]["close"] if i > 0 else b["open"]
+        prev_ref = settlements[i - 1] if (i > 0 and settlements[i - 1] > 0) else (bars[i - 1]["close"] if i > 0 else b["open"])
+        b["prevClose"] = prev_ref
+        b["adjPrevClose"] = prev_ref
     return bars
 
 
@@ -1374,15 +1409,17 @@ def fetch_single_stock(
         return payload
 
     if market == "fut" or "*" in code or code.upper().startswith("FITX"):
-        bars = fetch_taifex_tx_kline()
+        include_night = is_fut_full_session_code(code)
+        default_fut_name = "台指期近全" if include_night else "台指期近(日盤)"
+        bars = fetch_taifex_tx_kline(include_night=include_night)
         now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
         payload = {
             "meta": {
                 "code": code,
-                "name": name or "台指期近全",
+                "name": name or default_fut_name,
                 "market": "fut",
                 "sector": "期貨 · TAIFEX",
-                "enName": f"{code} · {name or '台指期近全'}",
+                "enName": f"{code} · {name or default_fut_name}",
                 "pe": "-",
                 "yieldRate": "-",
                 "pb": "-",
@@ -1396,7 +1433,7 @@ def fetch_single_stock(
                 "opMargin": [],
                 "netMargin": [],
                 "source": "TAIFEX / FinMind 真實期貨資料",
-                "historyVersion": "max_fut_v2",
+                "historyVersion": "max_fut_v3",
                 "updatedAt": now_iso,
             },
             "klineData": bars,

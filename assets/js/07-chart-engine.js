@@ -3435,20 +3435,22 @@ function renderRightIntradayChart() {
   const ioTop = volTop + volH + 2;
   const ioH = Math.max(18, totalH - priceH - volH - 4);
 
-  // X 軸：台股現貨/期貨採固定交易時段；國際商品依即時走勢序列等距鋪滿
+  // X 軸：台股現貨 (09:00-13:30) / 期貨日盤 (08:45-13:45) / 期貨夜盤 (15:00-05:00) / 國際商品等距鋪滿
+  const isFutChart = !isGlobalChart && (String(meta.code || '').includes('*') || mCodeU.startsWith('FITX') || (meta.sector || '').includes('期貨'));
   const isNightSession = !isGlobalChart && arr.some(d => {
     const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
     return hh >= 15 || hh < 6;
   });
-  const axisSpan = isNightSession ? 840 : 270;
+  const dayStartMin = isFutChart ? 525 : 540;
+  const axisSpan = isNightSession ? 840 : (isFutChart ? 300 : 270);
   const getTimeMin = (tStr) => {
-    const parts = String(tStr || '09:00').split(':');
+    const parts = String(tStr || (isFutChart ? '08:45' : '09:00')).split(':');
     const totalM = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
     if (isNightSession) {
       const offset = totalM >= 900 ? (totalM - 900) : (totalM + 540);
       return Math.max(0, Math.min(840, offset));
     }
-    return Math.max(0, Math.min(270, totalM - 540));
+    return Math.max(0, Math.min(axisSpan, totalM - dayStartMin));
   };
   const getXByTime = (tStr) => padL + (getTimeMin(tStr) / axisSpan) * plotW;
   const getX = (i) => isGlobalChart
@@ -3480,7 +3482,7 @@ function renderRightIntradayChart() {
   ctx.strokeRect(padL, volTop, plotW, volH);
   ctx.strokeRect(padL, ioTop, plotW, ioH);
 
-  // 垂直時間網格 (日盤 9~13:30 / 夜盤 15~05:00 / 國際商品依樣本時間分佈)
+  // 垂直時間網格 (現貨 9~13:30 / 期貨日盤 8:45~13:45 / 期貨夜盤 15~05:00 / 國際商品依樣本時間分佈)
   const timeMarks = isGlobalChart
     ? [0, 0.25, 0.5, 0.75, 1].map(r => {
         const idx = Math.min(arr.length - 1, Math.max(0, Math.round(r * (arr.length - 1))));
@@ -3494,13 +3496,19 @@ function renderRightIntradayChart() {
         { min: 540, label: '00' },
         { min: 660, label: '02' },
         { min: 840, label: '05:00' },
+      ] : (isFutChart ? [
+        { min: 0, label: '8:45' },
+        { min: 75, label: '10' },
+        { min: 135, label: '11' },
+        { min: 195, label: '12' },
+        { min: 300, label: '13:45' },
       ] : [
         { min: 0, label: '9' },
         { min: 60, label: '10' },
         { min: 120, label: '11' },
         { min: 180, label: '12' },
         { min: 270, label: '13:30' },
-      ]);
+      ]));
   ctx.font = `bold ${cPx('rightCard1', 10)}px "JetBrains Mono", monospace`;
   timeMarks.forEach((tm, idx) => {
     const tx = padL + (tm.ratio !== undefined ? tm.ratio : (tm.min / axisSpan)) * plotW;
