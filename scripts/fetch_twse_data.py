@@ -1731,17 +1731,49 @@ def fetch_global_quotes(category: str | None = None) -> dict[str, Any]:
 
 
 _SPECIAL_BASE_LOCK = threading.Lock()
-_SPECIAL_BASE_CACHE: tuple[float, list[dict[str, Any]], str] | None = None
+_SPECIAL_BASE_CACHE: tuple[float, list[dict[str, Any]], str, str] | None = None
 _SPECIAL_BASE_TTL_SEC = 600.0
 
 
-def _load_special_base_items(force_base: bool = False) -> tuple[list[dict[str, Any]], str]:
-    """Load cached EOD/valuation/chip base table for all TWSE + TPEx stocks (600s TTL)."""
+def _parse_roc_compact_date(raw: Any) -> str:
+    """Parse ROC compact date like '1151208' or '115/12/08' -> '2026/12/08'."""
+    s = re.sub(r"\D", "", str(raw or "").strip())
+    if len(s) == 7:
+        try:
+            y = int(s[:3]) + 1911
+            m = int(s[3:5])
+            d = int(s[5:7])
+            dt.date(y, m, d)
+            return f"{y:04d}/{m:02d}/{d:02d}"
+        except ValueError:
+            return ""
+    if len(s) == 8:
+        try:
+            y, m, d = int(s[:4]), int(s[4:6]), int(s[6:8])
+            dt.date(y, m, d)
+            return f"{y:04d}/{m:02d}/{d:02d}"
+        except ValueError:
+            return ""
+    return ""
+
+
+def _load_special_base_items(force_base: bool = False) -> tuple[list[dict[str, Any]], str, str]:
+    """Load cached EOD/valuation/chip base table for all TWSE + TPEx stocks.
+
+    Returns `(items, chip_date, eod_date)`.
+    """
     global _SPECIAL_BASE_CACHE
     now_mono = time.monotonic()
+    now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    tw_today = now_tw.strftime("%Y/%m/%d")
+    hhmm = now_tw.hour * 100 + now_tw.minute
     with _SPECIAL_BASE_LOCK:
-        if _SPECIAL_BASE_CACHE and not force_base and (now_mono - _SPECIAL_BASE_CACHE[0]) < _SPECIAL_BASE_TTL_SEC:
-            return [dict(x) for x in _SPECIAL_BASE_CACHE[1]], _SPECIAL_BASE_CACHE[2]
+        if _SPECIAL_BASE_CACHE and not force_base:
+            cached_ts, cached_items, cached_chip, cached_eod = _SPECIAL_BASE_CACHE
+            # 盤後 14:00~17:30 若官方尚未公布當日收盤/籌碼，縮短基底快取至 180 秒以盡快切換至官方當日完整收盤
+            eff_ttl = 180.0 if (now_tw.weekday() < 5 and 1400 <= hhmm <= 1730 and (cached_eod < tw_today or cached_chip < tw_today)) else _SPECIAL_BASE_TTL_SEC
+            if (now_mono - cached_ts) < eff_ttl:
+                return [dict(x) for x in cached_items], cached_chip, cached_eod
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         f_day = pool.submit(http_get_json, "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 10)
@@ -1899,9 +1931,20 @@ def _load_special_base_items(force_base: bool = False) -> tuple[list[dict[str, A
             "isLive": False,
         })
 
+    eod_dates = [
+        _parse_roc_compact_date(r.get("Date"))
+        for r in (day_rows[:5] if isinstance(day_rows, list) else [])
+    ]
+    eod_dates.extend(
+        _parse_roc_compact_date(r.get("Date"))
+        for r in (tpex_rows[:5] if isinstance(tpex_rows, list) else [])
+    )
+    eod_dates = [d for d in eod_dates if d]
+    eod_date = max(eod_dates) if eod_dates else chip_date
+
     with _SPECIAL_BASE_LOCK:
-        _SPECIAL_BASE_CACHE = (now_mono, [dict(x) for x in items], chip_date)
-    return items, chip_date
+        _SPECIAL_BASE_CACHE = (now_mono, [dict(x) for x in items], chip_date, eod_date)
+    return items, chip_date, eod_date
 
 
 def _fetch_single_yahoo_tw_live(code: str, market: str, tw_date: str) -> dict[str, Any] | None:
@@ -1980,15 +2023,15 @@ def fetch_special_market_quotes(
     force_base: bool = False,
 ) -> dict[str, Any]:
     """Fetch real full-market TWSE + TPEx rankings with LIVE intraday MIS + Yahoo + XQ DDE overlay."""
-    items, chip_date = _load_special_base_items(force_base=force_base)
+    items, chip_date, eod_date = _load_special_base_items(force_base=force_base)
     by_code = {x["code"]: x for x in items}
 
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now_tw = dt.datetime.now(tz_tw)
     tw_date = now_tw.strftime("%Y/%m/%d")
     hhmm = now_tw.hour * 100 + now_tw.minute
-    # 週一至週五 09:00 ~ 14:35（盤中與盤後 OpenAPI 尚未更新前）即時覆寫官方 MIS / Yahoo / XQ DDE
-    need_live_overlay = (now_tw.weekday() < 5) and (900 <= hhmm <= 1435) and (chip_date < tw_date)
+    # 週一至週五 09:00 起，只要官方 OpenAPI (STOCK_DAY_ALL) 尚未更新至今日，即持續以 P1(XQ) -> P2(MIS) -> P3(Yahoo) 覆寫當日行情（不再於 14:35 提前退回昨日）
+    need_live_overlay = (now_tw.weekday() < 5) and (hhmm >= 900) and (eod_date < tw_date)
 
     live_updated_count = 0
     latest_quote_time = ""
@@ -2156,16 +2199,17 @@ def fetch_special_market_quotes(
     if source_counts["dde"] > 0:
         live_src_parts.append("XQ")
     live_src_name = "＋".join(live_src_parts) if live_src_parts else "即時"
-    src_text = (
-        f"● 即時 {live_src_name} 行情 ({tw_date} {now_hms} · {live_updated_count}檔即時 / 籌碼日:{chip_date or '-'})"
-        if is_realtime
-        else f"TWSE+TPEx 上市櫃全市場公開資料 (籌碼日:{chip_date or '-'})"
-    )
+    in_cash_session = (now_tw.weekday() < 5) and (900 <= hhmm <= 1335)
+    if is_realtime:
+        phase_lbl = "即時" if in_cash_session else "當日收盤"
+        src_text = f"● {phase_lbl} {live_src_name} 行情 ({tw_date} {now_hms} · {live_updated_count}檔 / 籌碼日:{chip_date or '-'})"
+    else:
+        src_text = f"TWSE+TPEx 上市櫃全市場公開資料 (行情日:{eod_date or '-'} / 籌碼日:{chip_date or '-'})"
 
     return {
         "ok": True,
         "isRealtime": is_realtime,
-        "quoteDate": tw_date if is_realtime else chip_date,
+        "quoteDate": tw_date if is_realtime else (eod_date or chip_date),
         "updatedAt": now_hms,
         "source": src_text,
         "byVol": top_list(price_pool, lambda x: x["volume"], True, lambda x: f"{x['volume']:,}張"),

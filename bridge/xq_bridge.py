@@ -2136,14 +2136,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     dde_quotes=dde_snap,
                     force_base=False,
                 )
-                # 盤中若上游暫時異常降級為非即時，絕不用舊收盤覆蓋既有當日即時快取（10 分鐘內有效）
+                # 當日已有即時/當日收盤快取時，若上游暫時異常降級為舊交易日資料，絕不覆蓋退回昨日（10 分鐘內保護）
                 today_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
                 if (
-                    market_open
-                    and not out.get("isRealtime")
+                    str(out.get("quoteDate") or "") < today_tw
                     and cache
-                    and cache[1].get("isRealtime")
-                    and cache[1].get("quoteDate") == today_tw
+                    and str(cache[1].get("quoteDate") or "") >= today_tw
                     and (now_ts - cache[0]) < 600.0
                 ):
                     self._send_json(cache[1])
