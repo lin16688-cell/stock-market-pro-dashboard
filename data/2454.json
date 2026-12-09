@@ -5,9 +5,9 @@
     "market": "tse",
     "sector": "上市 · 半導體",
     "enName": "MediaTek · 聯發科技",
-    "pe": "60.7x",
-    "yieldRate": "1.42%",
-    "pb": "12.95x",
+    "pe": "58.0x",
+    "yieldRate": "1.48%",
+    "pb": "12.37x",
     "marginLimit": 401230,
     "marginBalance": 10927,
     "marginChange": 225,
@@ -54,7 +54,7 @@
       16.78
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-08T21:47:54+08:00"
+    "updatedAt": "2026-12-09T18:18:15+08:00"
   },
   "klineData": [
     {
@@ -4159,17 +4159,20 @@
       "volume": 8641,
       "amount": 32635913065,
       "prevClose": 3725.0
+    },
+    {
+      "date": "2026/12/09",
+      "shortDate": "12/09",
+      "open": 3750.0,
+      "high": 3790.0,
+      "low": 3605.0,
+      "close": 3605.0,
+      "volume": 8147,
+      "amount": 29967839445,
+      "prevClose": 3775.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "10/12",
-      "fullDate": "2026/10/12",
-      "foreign": -2107,
-      "trust": 16,
-      "dealer": 136,
-      "total": -1955
-    },
     {
       "date": "10/13",
       "fullDate": "2026/10/13",
@@ -4481,6 +4484,14 @@
       "trust": 62,
       "dealer": 110,
       "total": -371
+    },
+    {
+      "date": "12/09",
+      "fullDate": "2026/12/09",
+      "foreign": -1253,
+      "trust": -703,
+      "dealer": -20,
+      "total": -1976
     }
   ],
   "margin20Data": [
