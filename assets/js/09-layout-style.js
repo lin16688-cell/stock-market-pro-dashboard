@@ -1122,6 +1122,9 @@ function updateLayoutLockUI() {
   }
   if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '版面鎖定';
   if (banner) banner.classList.toggle('hidden', !isEdit);
+  if (typeof refreshBestMaBadgeLayout === 'function') {
+    refreshBestMaBadgeLayout();
+  }
 }
 
 function cleanupActiveWidgetDrag() {

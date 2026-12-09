@@ -2734,6 +2734,12 @@ function getOrCreateBestMaFloatingBadge() {
     }
   };
 
+  const isBestMaPositionLocked = () => {
+    const pos = state.flagshipCfg?.bestMaBadgePos;
+    const hasPinnedPos = Boolean(pos && Number.isFinite(Number(pos.rx)) && Number.isFinite(Number(pos.ry)));
+    return hasPinnedPos && !state.layoutEditMode;
+  };
+
   const applyFixedCoords = (leftPx, topPx) => {
     const rect = el.getBoundingClientRect();
     const bw = Math.max(80, rect.width || 160);
@@ -2749,6 +2755,8 @@ function getOrCreateBestMaFloatingBadge() {
     return {
       rx: maxX > minX ? (clampedX - minX) / (maxX - minX) : 0,
       ry: maxY > minY ? (clampedY - minY) / (maxY - minY) : 0,
+      px: Math.round(clampedX),
+      py: Math.round(clampedY),
     };
   };
 
@@ -2758,6 +2766,27 @@ function getOrCreateBestMaFloatingBadge() {
     if (e.pointerType === 'touch' && !e.isPrimary) return;
     e.stopPropagation();
     clearHoldTimer();
+    if (isBestMaPositionLocked()) {
+      // 手動固定位置後，於「版面鎖定」狀態下完全鎖定不允許移動
+      const lockedPointerId = e.pointerId;
+      dragState = {
+        pointerId: lockedPointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lockedHintOnly: true,
+        armed: false,
+        moved: false,
+        holdTimer: setTimeout(() => {
+          if (!dragState || dragState.pointerId !== lockedPointerId) return;
+          dragState.holdTimer = null;
+          if (typeof showResizeHud === 'function') {
+            showResizeHud('「自動 最佳均線」已隨版面鎖定 · 請先點右上「版面鎖定」解鎖後搬移');
+            if (typeof hideResizeHud === 'function') hideResizeHud(1500);
+          }
+        }, LONG_PRESS_MS),
+      };
+      return;
+    }
     const rect = el.getBoundingClientRect();
     const pointerId = e.pointerId;
     dragState = {
@@ -2799,6 +2828,13 @@ function getOrCreateBestMaFloatingBadge() {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
     const dx = e.clientX - dragState.startX;
     const dy = e.clientY - dragState.startY;
+    if (dragState.lockedHintOnly) {
+      if (Math.hypot(dx, dy) > 8) {
+        clearHoldTimer();
+        dragState = null;
+      }
+      return;
+    }
     if (!dragState.armed) {
       // 尚未達到長壓時間就大幅滑動，視為一般移動／捲動並取消長壓
       if (Math.hypot(dx, dy) > 8) {
@@ -2818,6 +2854,10 @@ function getOrCreateBestMaFloatingBadge() {
   const endDrag = (e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
     clearHoldTimer();
+    if (dragState.lockedHintOnly) {
+      dragState = null;
+      return;
+    }
     const wasArmed = dragState.armed;
     const wasMoved = dragState.moved;
     const norm = dragState.lastNorm;
@@ -2830,13 +2870,19 @@ function getOrCreateBestMaFloatingBadge() {
       state.flagshipCfg.bestMaBadgePos = {
         rx: Number(norm.rx.toFixed(4)),
         ry: Number(norm.ry.toFixed(4)),
+        px: norm.px,
+        py: norm.py,
         savedW: window.innerWidth,
+        savedH: window.innerHeight,
       };
       localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       if (typeof scheduleSyncSettingsToBridge === 'function') {
         scheduleSyncSettingsToBridge(false);
       }
       refreshBestMaBadgeLayout();
+      if (!state.layoutEditMode && typeof showActionToast === 'function') {
+        showActionToast('已固定「自動 最佳均線」位置並隨版面鎖定（解鎖版面後可再次搬移）');
+      }
     } else if (wasArmed && !wasMoved) {
       // 長壓但未搬移：還原回原本所屬容器與樣式
       refreshBestMaBadgeLayout();
@@ -2855,6 +2901,12 @@ function getOrCreateBestMaFloatingBadge() {
     el._isDragging = false;
     el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
     if (typeof hideResizeHud === 'function') hideResizeHud(0);
+    if (isBestMaPositionLocked()) {
+      if (typeof showActionToast === 'function') {
+        showActionToast('「自動 最佳均線」已隨版面鎖定，請先點右上「版面鎖定」解鎖後再調整');
+      }
+      return;
+    }
     if (!state.flagshipCfg.bestMaBadgePos) return;
     state.flagshipCfg.bestMaBadgePos = null;
     localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
@@ -2898,7 +2950,11 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const fCfg = state.flagshipCfg || {};
   const col = fCfg.colBestMa || '#fbbf24';
   const arrowBadge = bm.above ? ' ↑' : '';
-  const nextHtml = `<span class="opacity-60 text-[10px] leading-none">⋮⋮</span><span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
+  const pos = fCfg.bestMaBadgePos;
+  const useFloating = shouldFloatBestMaBadge(pos);
+  const isLockedPinned = useFloating && !state.layoutEditMode;
+  const gripHtml = isLockedPinned ? '' : '<span class="opacity-60 text-[10px] leading-none">⋮⋮</span>';
+  const nextHtml = `${gripHtml}<span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
   if (el.style.color !== col) el.style.color = col;
   if (el._lastHtml !== nextHtml) {
     el._lastHtml = nextHtml;
@@ -2906,15 +2962,18 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   }
   if (el._isDragging) return;
 
-  const pos = fCfg.bestMaBadgePos;
-  const useFloating = shouldFloatBestMaBadge(pos);
   if (useFloating) {
     if (el.parentElement !== document.body) {
       document.body.appendChild(el);
     }
-    const fixedCls = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/50 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-300';
+    const fixedCls = isLockedPinned
+      ? 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/45 shadow-lg text-[11px] font-mono tabular-nums select-none cursor-default'
+      : 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-300/85 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-200 ring-1 ring-amber-400/35';
     if (el.className !== fixedCls) el.className = fixedCls;
-    const posSig = `fixed|${pos.rx}|${pos.ry}|${window.innerWidth}|${window.innerHeight}`;
+    el.title = isLockedPinned
+      ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可長壓搬移或雙擊還原'
+      : '版面已解鎖：滑鼠左鍵長壓約 0.3 秒即可搬移位置 · 雙擊還原預設位置';
+    const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}`;
     if (el._lastPosSig !== posSig) {
       el._lastPosSig = posSig;
       const rect = el.getBoundingClientRect();
@@ -2923,20 +2982,29 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       const minX = 6, minY = 6;
       const maxX = Math.max(minX, window.innerWidth - bw - 6);
       const maxY = Math.max(minY, window.innerHeight - bh - 6);
-      let tx = Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
-      let ty = Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
-      // 桌機不同解析度防重疊檢查：若浮動位置會壓住頂部選單重要按鈕或報價數值，自動微調至安全空白區
-      const hdrEl = document.querySelector('header');
-      if (hdrEl) {
-        const hr = hdrEl.getBoundingClientRect();
-        if (ty < hr.bottom + 2 && ty + bh > hr.top) {
-          const hitOverlap = Array.from(hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn')).some(node => {
-            if (node.offsetParent === null) return false;
-            const nr = node.getBoundingClientRect();
-            return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
-          });
-          if (hitOverlap) {
-            ty = Math.min(maxY, Math.round(hr.bottom + 6));
+      const sameViewport = Number.isFinite(Number(pos.px)) && Number.isFinite(Number(pos.py))
+        && Math.abs(window.innerWidth - Number(pos.savedW || 0)) <= 2
+        && Math.abs(window.innerHeight - Number(pos.savedH || 0)) <= 2;
+      let tx = sameViewport
+        ? Math.max(minX, Math.min(maxX, Math.round(Number(pos.px))))
+        : Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
+      let ty = sameViewport
+        ? Math.max(minY, Math.min(maxY, Math.round(Number(pos.py))))
+        : Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
+      // 桌機不同解析度防重疊檢查：若螢幕尺寸改變且浮動位置會壓住頂部選單按鈕或報價數值，自動微調至安全空白區
+      if (!sameViewport) {
+        const hdrEl = document.querySelector('header');
+        if (hdrEl) {
+          const hr = hdrEl.getBoundingClientRect();
+          if (ty < hr.bottom + 2 && ty + bh > hr.top) {
+            const hitOverlap = Array.from(hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn')).some(node => {
+              if (node.offsetParent === null) return false;
+              const nr = node.getBoundingClientRect();
+              return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
+            });
+            if (hitOverlap) {
+              ty = Math.min(maxY, Math.round(hr.bottom + 6));
+            }
           }
         }
       }
@@ -2949,6 +3017,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     if (el.style.top) el.style.top = '';
     const dockedCls = 'inline-flex items-center gap-1 px-1.5 py-0.2 rounded hover:bg-slate-800/80 border border-transparent hover:border-amber-400/40 select-none cursor-grab transition-colors';
     if (el.className !== dockedCls) el.className = dockedCls;
+    el.title = '滑鼠左鍵長壓約 0.3 秒即可拖曳固定位置（固定後將隨版面鎖定）';
     if (legendEl && el.parentElement !== legendEl) {
       legendEl.appendChild(el);
     }
