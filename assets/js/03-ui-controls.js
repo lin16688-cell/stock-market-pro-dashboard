@@ -55,17 +55,32 @@ function updateDataSourceBadge() {
     setDot('w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0');
     setTxt('text-emerald-400 font-medium', `XQ 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `P1:XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo → P4:收盤/快取 · 點擊設定 Bridge）`);
+  } else if (bs && (bs.activeSource === 'cnyes_live' || bs.activeSource === 'cnyes_global')) {
+    setDot('w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0');
+    setTxt('text-cyan-300 font-medium', `鉅亨即時${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `${bs.lastError || `P2:鉅亨網／期交所即時串流 · ${modeTag}`}${gwTag}`;
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+  } else if (bs && bs.activeSource === 'taifex') {
+    setDot('w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0');
+    setTxt('text-sky-300 font-medium', `期交所即時${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `${bs.lastError || `P2:期交所 TAIFEX 即時串流 · ${modeTag}`}${gwTag}`;
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
   } else if (bs && bs.activeSource === 'twse_mis') {
     setDot('w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0');
     setTxt('text-sky-400 font-medium', `MIS 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P2:TWSE MIS 官方即時備援 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
-  } else if (bs && bs.activeSource === 'yahoo_live') {
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+  } else if (bs && (bs.activeSource === 'yahoo_live' || bs.activeSource === 'yahoo_global')) {
     setDot('w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0');
     setTxt('text-indigo-300 font-medium', `Yahoo 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P3:Yahoo v8 即時備援 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+  } else if (bs && bs.activeSource === 'cnyes_browser') {
+    setDot('w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0');
+    setTxt('text-teal-300 font-medium', `鉅亨直連${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `${bs.lastError || '本機 Bridge 暫離線，瀏覽器已自動直連鉅亨網即時報價'}`;
+    setDetail(fullMsg, `${fullMsg}（待本機 Bridge / XQ 上線後將自動回升至 P1:XQ）`);
   } else if (bs && bs.updatedAt) {
     setDot('w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0');
     setTxt('text-amber-300 font-medium', 'Bridge 待連線');

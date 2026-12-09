@@ -81,8 +81,9 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   const gInfo = GLOBAL_QUOTES_META[stockId] || state.globalQuotesMap[stockId] || null;
   const codeU = String(stockId || '').toUpperCase();
   const isIdx = marketHint === 'idx' || info.market === 'idx' || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
-  const isGlobal = !isIdx && (marketHint === 'global' || info.market === 'global' || !!gInfo || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
-  const isFut = !isIdx && !isGlobal && (marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || codeU.startsWith('FITX'));
+  const isFut = !isIdx && (marketHint === 'fut' || info.market === 'fut' || stockId.includes('*') || codeU.startsWith('FITX'));
+  const isUsAlpha = !isIdx && !isFut && /^[A-Z]{1,5}(\.[A-Z])?$/.test(codeU);
+  const isGlobal = !isIdx && !isFut && (marketHint === 'global' || info.market === 'global' || !!gInfo || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD') || isUsAlpha);
   const market = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : (marketHint || info.market || 'tse')));
   const defaultName = isIdx ? (codeU === 'TPEX' ? '櫃買指數(上櫃)' : '加權指數(上市)') : (isGlobal ? (gInfo?.name || stockId) : (isFut ? '台指期近全' : stockId));
   const name = nameHint || info.name || gInfo?.name || defaultName;
@@ -1211,13 +1212,117 @@ function handleBridgeSnapshotPayload(payload) {
   }
 }
 
-async function pollBridgeQuotesOnce(timeoutMs = 3500) {
+function mapStockIdToCnyesSymbol(stockId) {
+  const s = String(stockId || '').trim();
+  const cu = s.toUpperCase();
+  if (!s) return null;
+  if (cu === 'TAIEX' || cu === '^TWII') return 'TWS:TSE01:INDEX';
+  if (cu === 'TPEX' || cu === '^TWOII') return 'TWS:OTC01:INDEX';
+  if (cu.includes('FITXN') || cu.endsWith('N*1')) return 'TWF:TXF:FUTURES';
+  if (typeof GLOBAL_QUOTES_META === 'object' && GLOBAL_QUOTES_META[s]?.cnyes) return GLOBAL_QUOTES_META[s].cnyes;
+  if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(cu)) return `USS:${cu}:STOCK`;
+  if (/^[0-9A-Za-z]{4,6}$/.test(s) && !cu.startsWith('FITX')) return `TWS:${s}:STOCK`;
+  return null;
+}
+
+let _directCnyesInFlight = false;
+async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
+  if (_directCnyesInFlight || !stockId) return false;
+  const csym = mapStockIdToCnyesSymbol(stockId);
+  if (!csym) return false;
+  _directCnyesInFlight = true;
+  try {
+    const reqSyms = Array.from(new Set([csym, 'TWS:TSE01:INDEX', 'TWS:OTC01:INDEX', 'TWF:TXF:FUTURES']));
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 4500);
+    const resp = await fetch(`https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${reqSyms.join(',')}`, {
+      signal: ctrl.signal,
+      cache: 'no-store',
+    });
+    clearTimeout(tid);
+    if (!resp.ok) return false;
+    const json = await resp.json();
+    const items = Array.isArray(json?.data) ? json.data : [];
+    if (!items.length) return false;
+    const nowTw = new Date(Date.now() + 8 * 3600000);
+    const hhmmNow = nowTw.getUTCHours() * 100 + nowTw.getUTCMinutes();
+    const twDateStr = nowTw.toISOString().slice(0, 10).replace(/-/g, '/');
+    const futDateStr = (() => {
+      const d = new Date(Date.now() + 8 * 3600000);
+      if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 2);
+      else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+      else if (hhmmNow >= 1500) {
+        d.setUTCDate(d.getUTCDate() + 1);
+        while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+      }
+      return d.toISOString().slice(0, 10).replace(/-/g, '/');
+    })();
+    const revMap = new Map([
+      ['TWS:TSE01:INDEX', 'TAIEX'],
+      ['TWS:OTC01:INDEX', 'TPEx'],
+      ['TWF:TXF:FUTURES', 'FITXN*1'],
+      [csym, stockId],
+    ]);
+    let matchedCur = false;
+    for (const it of items) {
+      const symKey = String(it['0'] || '');
+      const code = revMap.get(symKey);
+      if (!code || it['6'] == null || Number(it['6']) <= 0) continue;
+      const px = Number(it['6']);
+      const prev = Number(it['21'] ?? px);
+      const op = Number(it['19'] ?? px);
+      const hi = Math.max(Number(it['12'] ?? px), op, px);
+      const lo = Math.min(Number(it['13'] ?? px), op, px);
+      const vol = Math.round(Number(it['200013'] ?? it['800001'] ?? 0));
+      const ts = Number(it['200007'] || 0);
+      const dtObj = ts > 1e9 ? new Date(ts * 1000) : new Date();
+      const tStr = dtObj.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false });
+      const dStr = code === 'FITXN*1' ? futDateStr : dtObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+      const qObj = {
+        code,
+        name: String(it['200009'] || code),
+        price: px,
+        open: op,
+        high: hi,
+        low: lo,
+        prevClose: prev,
+        volume: vol,
+        time: tStr,
+        date: dStr || twDateStr,
+        source: 'cnyes_browser',
+      };
+      state.liveQuotesMap[code] = qObj;
+      if (code === state.currentStockId) matchedCur = true;
+    }
+    if (!state.bridgeStatus?.ddeConnected && (!state.bridgeStatus?.updatedAt || (Date.now() - _lastBridgeMsgTs > 8000))) {
+      state.bridgeStatus = {
+        ...(state.bridgeStatus || {}),
+        activeSource: 'cnyes_browser',
+        marketOpen: true,
+        lastError: '本機 Bridge 暫離線，瀏覽器已自動直連鉅亨網即時報價（持續背景偵測 XQ/Bridge 回連）',
+      };
+    }
+    if (matchedCur && state.stockMeta?.code === state.currentStockId && !state.isLoadingStock) {
+      applyLiveQuote(state.liveQuotesMap[state.currentStockId]);
+    } else {
+      updateDataSourceBadge();
+    }
+    return matchedCur;
+  } catch (_e) {
+    return false;
+  } finally {
+    _directCnyesInFlight = false;
+  }
+}
+
+async function pollBridgeQuotesOnce(timeoutMs = 3500, ensureLive = false) {
   if (!state.bridgeUrl || _bridgePollInFlight) return false;
   _bridgePollInFlight = true;
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const resp = await fetch(`${state.bridgeUrl}/api/quotes`, { signal: ctrl.signal, cache: 'no-store' });
+    const qUrl = `${state.bridgeUrl}/api/quotes${ensureLive ? '?ensure_live=1' : ''}`;
+    const resp = await fetch(qUrl, { signal: ctrl.signal, cache: 'no-store' });
     if (resp.ok) {
       const payload = await resp.json();
       handleBridgeSnapshotPayload(payload);
@@ -1237,9 +1342,10 @@ function scheduleRemoteBridgePoll() {
   const intervalMs = state.bridgeStatus?.marketOpen ? 2000 : 6000;
   _bridgePollTimer = setTimeout(async () => {
     if (!document.hidden) {
-      const ok = await pollBridgeQuotesOnce(4000);
+      const ok = await pollBridgeQuotesOnce(4000, _remotePollFailCount > 0);
       if (!ok) {
         _remotePollFailCount++;
+        await pollDirectCnyesQuoteFallback(state.currentStockId);
         if (_remotePollFailCount >= 2 && typeof refreshRemoteTunnelUrlIfChanged === 'function') {
           await refreshRemoteTunnelUrlIfChanged(false);
         }
@@ -1260,10 +1366,12 @@ function connectLiveBridge() {
   if (inp) inp.value = state.bridgeUrl;
   _lastBridgeMsgTs = Date.now();
 
-  pollBridgeQuotesOnce(3500);
+  pollBridgeQuotesOnce(3500, true).then((ok) => {
+    if (!ok) pollDirectCnyesQuoteFallback(state.currentStockId);
+  });
 
   if (isRemoteBridgeUrl(state.bridgeUrl)) {
-    // 遠端 Cloudflare Tunnel 環境中 SSE 易被緩衝阻斷，直接使用穩定 HTTP 輪詢 /api/quotes
+    // 遠端 Cloudflare Tunnel 環境中 SSE 易被緩衝阻斷，直接使用穩定 HTTP 輪詢 /api/quotes（斷線自動直連鉅亨網備援）
     scheduleRemoteBridgePoll();
     return;
   }
@@ -1276,25 +1384,27 @@ function connectLiveBridge() {
       } catch (_e) {}
     };
     bridgeEventSource.onerror = () => {
-      if (Date.now() - _lastBridgeMsgTs > 8000) {
-        state.bridgeStatus = { activeSource: 'none', lastError: '本機 XQ Bridge 重連中...' };
-        updateDataSourceBadge();
+      if (Date.now() - _lastBridgeMsgTs > 6000) {
+        pollDirectCnyesQuoteFallback(state.currentStockId);
       }
     };
   } catch (_e) {
-    state.bridgeStatus = { activeSource: 'none', lastError: '無法建立本機 SSE 連線' };
-    updateDataSourceBadge();
+    pollDirectCnyesQuoteFallback(state.currentStockId);
   }
 
   if (!_bridgeWatchdogTimer) {
-    _bridgeWatchdogTimer = setInterval(() => {
+    _bridgeWatchdogTimer = setInterval(async () => {
       if (isRemoteBridgeUrl(state.bridgeUrl)) return;
       const dead = !bridgeEventSource || bridgeEventSource.readyState === EventSource.CLOSED;
       const elapsed = Date.now() - _lastBridgeMsgTs;
-      if (elapsed > 6000) {
-        pollBridgeQuotesOnce(2500);
+      if (elapsed > 5000) {
+        const ok = await pollBridgeQuotesOnce(2500, true);
+        if (!ok) {
+          await pollDirectCnyesQuoteFallback(state.currentStockId);
+        }
       }
-      if (dead || elapsed > 15000) {
+      if (dead || elapsed > 12000) {
+        if (typeof resolveSmartBridgeUrl === 'function') await resolveSmartBridgeUrl();
         connectLiveBridge();
       }
     }, 5000);

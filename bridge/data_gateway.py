@@ -22,6 +22,7 @@ import concurrent.futures
 import datetime as dt
 import json
 import math
+import re
 import ssl
 import threading
 import time
@@ -43,8 +44,10 @@ HTTP_HEADERS = {
 
 SOURCE_TIERS: dict[str, tuple[int, str]] = {
     "xq_dde": (1, "P1:XQ"),
-    "twse_mis": (2, "P2:官方MIS"),
+    "cnyes_live": (2, "P2:鉅亨即時"),
+    "cnyes_global": (2, "P2:鉅亨國際"),
     "taifex": (2, "P2:期交所"),
+    "twse_mis": (2, "P2:官方MIS"),
     "yahoo_live": (3, "P3:Yahoo即時"),
     "yahoo_global": (3, "P3:Yahoo國際"),
     "yahoo_kline": (3, "P3:Yahoo"),
@@ -54,7 +57,7 @@ SOURCE_TIERS: dict[str, tuple[int, str]] = {
 }
 
 EOD_SOURCES = {"twse_day_all", "tpex_quotes", "local_cache"}
-LIVE_SOURCES = {"xq_dde", "twse_mis", "taifex", "yahoo_live", "yahoo_global"}
+LIVE_SOURCES = {"xq_dde", "cnyes_live", "cnyes_global", "taifex", "twse_mis", "yahoo_live", "yahoo_global"}
 
 _AUDIT_LOCK = threading.Lock()
 _ACCEPTED_BY_SOURCE: dict[str, int] = {}
@@ -65,6 +68,23 @@ _LAST_VALID_QUOTES: dict[str, tuple[float, dict[str, Any]]] = {}
 
 _YF_LIVE_LOCK = threading.Lock()
 _YF_LIVE_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+_CNYES_LIVE_LOCK = threading.Lock()
+_CNYES_LIVE_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+_TAIFEX_LIVE_LOCK = threading.Lock()
+_TAIFEX_LIVE_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+CNYES_GLOBAL_INDEX_MAP: dict[str, str] = {
+    "^DJI": "GI:DJI:INDEX",
+    "^IXIC": "GI:IXIC:INDEX",
+    "^NDX": "GI:NDX:INDEX",
+    "^GSPC": "GI:INX:INDEX",
+    "^SOX": "GI:SOX:INDEX",
+    "^N225": "GI:NKY:INDEX",
+    "^KS11": "GI:KOSPI:INDEX",
+    "^HSI": "GI:HSI:INDEX",
+}
 
 
 def _now_tw() -> dt.datetime:
@@ -100,15 +120,18 @@ def _to_finite_float(val: Any) -> float | None:
 def _classify_market(code: str, market_hint: str = "") -> str:
     cu = str(code or "").strip().upper()
     mh = str(market_hint or "").strip().lower()
-    if mh == "global" or (
-        cu not in {"TAIEX", "TPEX", "^TWII", "^TWOII"}
-        and (cu.startswith("^") or "=" in cu or "-USD" in cu or cu.endswith("USDT"))
-    ):
-        return "global"
     if mh == "fut" or "*" in cu or cu.startswith("FITX"):
         return "fut"
     if mh == "idx" or cu in {"TAIEX", "TPEX", "^TWII", "^TWOII"}:
         return "idx"
+    if mh == "global" or (
+        cu.startswith("^")
+        or "=" in cu
+        or "-USD" in cu
+        or cu.endswith("USDT")
+        or bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu))
+    ):
+        return "global"
     if mh == "otc":
         return "otc"
     return "tse"
@@ -559,6 +582,254 @@ def fetch_yahoo_live_batch(
     return out
 
 
+def _fut_trading_date_tw(include_night: bool = True) -> str:
+    now = _now_tw()
+    d = now.date()
+    hhmm = now.hour * 100 + now.minute
+    if include_night:
+        if d.weekday() == 5:
+            d += dt.timedelta(days=2)
+        elif d.weekday() == 6:
+            d += dt.timedelta(days=1)
+        elif hhmm >= 1500:
+            d += dt.timedelta(days=1)
+            while d.weekday() >= 5:
+                d += dt.timedelta(days=1)
+        return d.strftime("%Y/%m/%d")
+    if d.weekday() == 5:
+        d -= dt.timedelta(days=1)
+    elif d.weekday() == 6:
+        d -= dt.timedelta(days=2)
+    elif hhmm < 845:
+        d -= dt.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= dt.timedelta(days=1)
+    return d.strftime("%Y/%m/%d")
+
+
+def _to_cnyes_symbol(code: str, market: str = "") -> str | None:
+    c = str(code or "").strip()
+    cu = c.upper()
+    if not c:
+        return None
+    if cu in {"TAIEX", "^TWII"}:
+        return "TWS:TSE01:INDEX"
+    if cu in {"TPEX", "^TWOII"}:
+        return "TWS:OTC01:INDEX"
+    if cu in CNYES_GLOBAL_INDEX_MAP:
+        return CNYES_GLOBAL_INDEX_MAP[cu]
+    if "*" in cu or cu.startswith("FITX") or market == "fut":
+        # TWF:TXF:FUTURES follows active day/night TAIFEX front-month contract
+        if "FITXN" in cu or "TXN" in cu or cu.endswith("N*1"):
+            return "TWF:TXF:FUTURES"
+        return None
+    mkt = _classify_market(c, market)
+    if mkt == "global":
+        if re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu):
+            return f"USS:{cu}:STOCK"
+        return None
+    if re.fullmatch(r"[0-9A-Za-z]{4,6}", c):
+        return f"TWS:{c}:STOCK"
+    return None
+
+
+def fetch_cnyes_live_batch(
+    pairs: list[tuple[str, str]],
+    ttl_sec: float = 4.0,
+) -> dict[str, dict[str, Any]]:
+    """P2 cnyes (鉅亨網) real-time batch fetcher covering TW stocks/indices, TXF futures, global indices, and US stocks."""
+    if not pairs:
+        return {}
+    now = time.monotonic()
+    out: dict[str, dict[str, Any]] = {}
+    sym_to_req: dict[str, tuple[str, str]] = {}
+    with _CNYES_LIVE_LOCK:
+        for raw_c, mkt in pairs:
+            c = str(raw_c or "").strip()
+            if not c:
+                continue
+            hit = _CNYES_LIVE_CACHE.get(c)
+            if hit and (now - hit[0]) < ttl_sec:
+                if hit[1] is not None:
+                    out[c] = dict(hit[1])
+                continue
+            csym = _to_cnyes_symbol(c, mkt)
+            if csym and csym not in sym_to_req:
+                sym_to_req[csym] = (c, _classify_market(c, mkt))
+
+    if not sym_to_req:
+        return out
+
+    headers = {**HTTP_HEADERS, "Accept": "application/json", "Referer": "https://www.cnyes.com/"}
+    csyms = list(sym_to_req.keys())
+    fetched: dict[str, dict[str, Any] | None] = {c: None for (c, _m) in sym_to_req.values()}
+    chunk_size = 40
+    for start in range(0, len(csyms), chunk_size):
+        chunk = csyms[start:start + chunk_size]
+        url = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/" + urllib.parse.quote(",".join(chunk), safe=":,")
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, context=SSL_CTX, timeout=6) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            items = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                csym = str(it.get("0") or "").strip()
+                mapped = sym_to_req.get(csym)
+                if not mapped:
+                    continue
+                code, mkt = mapped
+                price = _to_finite_float(it.get("6"))
+                if price is None or price <= 0:
+                    continue
+                prev_c = _to_finite_float(it.get("21")) or price
+                op = _to_finite_float(it.get("19")) or price
+                hi = _to_finite_float(it.get("12")) or max(op, price)
+                lo = _to_finite_float(it.get("13")) or min(op, price)
+                vol_raw = _to_finite_float(it.get("200013")) or _to_finite_float(it.get("800001")) or 0.0
+                ts_raw = _to_finite_float(it.get("200007"))
+                if ts_raw and ts_raw > 1_000_000_000:
+                    dt_tw = dt.datetime.fromtimestamp(int(ts_raw), TZ_TW)
+                    t_str = dt_tw.strftime("%H:%M:%S")
+                    if mkt == "fut":
+                        d_str = _fut_trading_date_tw(include_night=True)
+                    else:
+                        d_str = dt_tw.strftime("%Y/%m/%d")
+                else:
+                    now_tw = _now_tw()
+                    t_str = now_tw.strftime("%H:%M:%S")
+                    d_str = _fut_trading_date_tw(include_night=True) if mkt == "fut" else now_tw.strftime("%Y/%m/%d")
+                src_name = "cnyes_global" if mkt == "global" else "cnyes_live"
+                fetched[code] = {
+                    "code": code,
+                    "name": str(it.get("200009") or code),
+                    "market": mkt,
+                    "price": price,
+                    "open": op,
+                    "high": max(hi, op, price),
+                    "low": min(lo, op, price),
+                    "prevClose": prev_c,
+                    "volume": int(round(vol_raw)),
+                    "time": t_str,
+                    "date": d_str,
+                    "source": src_name,
+                }
+        except Exception:  # noqa: BLE001
+            continue
+
+    ts = time.monotonic()
+    with _CNYES_LIVE_LOCK:
+        if len(_CNYES_LIVE_CACHE) > 2500:
+            _CNYES_LIVE_CACHE.clear()
+        for c, q in fetched.items():
+            _CNYES_LIVE_CACHE[c] = (ts, q)
+            if q is not None:
+                out[c] = dict(q)
+    return out
+
+
+def fetch_taifex_live_futures(codes: list[str], ttl_sec: float = 2.0) -> dict[str, dict[str, Any]]:
+    """P2 TAIFEX official real-time futures quotes (supports both 08:45-13:45 day & 15:00-05:00 night sessions)."""
+    if not codes:
+        return {}
+    now_mono = time.monotonic()
+    now_tw = _now_tw()
+    hhmm = now_tw.hour * 100 + now_tw.minute
+    want_night_now = hhmm >= 1455 or hhmm <= 510
+
+    out: dict[str, dict[str, Any]] = {}
+    need_mt: set[str] = set()
+    code_mt_map: dict[str, tuple[str, bool]] = {}
+    with _TAIFEX_LIVE_LOCK:
+        for raw_c in codes:
+            c = str(raw_c or "").strip()
+            if not c:
+                continue
+            cu = c.upper()
+            is_full = ("FITXN" in cu) or ("TXN" in cu) or cu.endswith("N*1")
+            mt = "1" if (is_full and want_night_now) else "0"
+            code_mt_map[c] = (mt, is_full)
+            hit = _TAIFEX_LIVE_CACHE.get(f"{c}:{mt}")
+            if hit and (now_mono - hit[0]) < ttl_sec:
+                if hit[1] is not None:
+                    out[c] = dict(hit[1])
+                continue
+            need_mt.add(mt)
+
+    if not need_mt:
+        return out
+
+    mt_quotes: dict[str, dict[str, Any]] = {}
+    headers = {**HTTP_HEADERS, "Content-Type": "application/json", "Referer": "https://mis.taifex.com.tw/"}
+    for mt in need_mt:
+        try:
+            body = json.dumps({
+                "MarketType": mt,
+                "SymbolType": "F",
+                "KindID": "1",
+                "CID": "TXF",
+                "ExpireMonth": "",
+                "RowSize": "全部",
+            }).encode("utf-8")
+            req = urllib.request.Request("https://mis.taifex.com.tw/futures/api/getQuoteList", data=body, headers=headers)
+            with urllib.request.urlopen(req, context=SSL_CTX, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for item in data.get("RtData", {}).get("QuoteList", []):
+                sid = str(item.get("SymbolID") or "")
+                if not sid or sid.endswith(("-P", "-S")):
+                    continue
+                px = _to_finite_float(item.get("CLastPrice"))
+                if px is None or px <= 0:
+                    continue
+                op = _to_finite_float(item.get("COpenPrice")) or px
+                hi = _to_finite_float(item.get("CHighPrice")) or max(op, px)
+                lo = _to_finite_float(item.get("CLowPrice")) or min(op, px)
+                ref = _to_finite_float(item.get("CRefPrice")) or op
+                vol = _to_finite_float(item.get("CTotalVolume")) or 0.0
+                bid = _to_finite_float(item.get("CBestBidPrice"))
+                ask = _to_finite_float(item.get("CBestAskPrice"))
+                ct = str(item.get("CTime") or "").zfill(6)
+                t_str = f"{ct[:2]}:{ct[2:4]}:{ct[4:6]}" if len(ct) >= 6 and ct[:6].isdigit() else now_tw.strftime("%H:%M:%S")
+                mt_quotes[mt] = {
+                    "price": px,
+                    "open": op,
+                    "high": max(hi, op, px),
+                    "low": min(lo, op, px),
+                    "prevClose": ref,
+                    "volume": int(round(vol)),
+                    "bid": bid,
+                    "ask": ask,
+                    "time": t_str,
+                    "source": "taifex",
+                }
+                break
+        except Exception:  # noqa: BLE001
+            continue
+
+    ts = time.monotonic()
+    with _TAIFEX_LIVE_LOCK:
+        for c, (mt, is_full) in code_mt_map.items():
+            if c in out:
+                continue
+            raw_q = mt_quotes.get(mt)
+            if raw_q:
+                q_obj = {
+                    **raw_q,
+                    "code": c,
+                    "name": "台指期近全" if is_full else "台指期近(日盤)",
+                    "market": "fut",
+                    "date": _fut_trading_date_tw(include_night=is_full),
+                }
+                _TAIFEX_LIVE_CACHE[f"{c}:{mt}"] = (ts, q_obj)
+                out[c] = dict(q_obj)
+            else:
+                _TAIFEX_LIVE_CACHE[f"{c}:{mt}"] = (ts, None)
+    return out
+
+
 def ingest_live_quote(
     code: str,
     quote: dict[str, Any] | None,
@@ -645,14 +916,18 @@ def resolve_quote(
 def resolve_quotes_batch(
     symbols: list[tuple[str, str]],
     dde_quotes: dict[str, dict[str, Any]] | None = None,
+    cnyes_quotes: dict[str, dict[str, Any]] | None = None,
+    taifex_quotes: dict[str, dict[str, Any]] | None = None,
     mis_quotes: dict[str, dict[str, Any]] | None = None,
     yahoo_quotes: dict[str, dict[str, Any]] | None = None,
     snap_quotes: dict[str, dict[str, Any]] | None = None,
     local_quotes: dict[str, dict[str, Any]] | None = None,
     require_today: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """Resolve and validate quotes for a symbol list in strict P1->P2->P3->P4 order."""
+    """Resolve and validate quotes for a symbol list in strict P1->P2->P3->P4->P5 order."""
     dde = dde_quotes or {}
+    cnyes = cnyes_quotes or {}
+    taifex = taifex_quotes or {}
     mis = mis_quotes or {}
     yf = yahoo_quotes or {}
     snap = snap_quotes or {}
@@ -670,6 +945,14 @@ def resolve_quotes_batch(
             q1 = dict(dde[c])
             q1.setdefault("source", "xq_dde")
             cands.append(q1)
+        if c in taifex and isinstance(taifex[c], dict):
+            qt = dict(taifex[c])
+            qt.setdefault("source", "taifex")
+            cands.append(qt)
+        if c in cnyes and isinstance(cnyes[c], dict):
+            qc = dict(cnyes[c])
+            qc.setdefault("source", "cnyes_live")
+            cands.append(qc)
         if c in mis and isinstance(mis[c], dict):
             q2 = dict(mis[c])
             q2.setdefault("source", "twse_mis")
@@ -713,9 +996,10 @@ def get_data_health_report(
         "activePrimarySource": active_source,
         "priorityOrder": [
             "P1: XQ DDE (在線第一優先)",
-            "P2: 證交所/櫃買/期交所官方即時與收盤",
+            "P2: 鉅亨網 cnyes / 期交所 TAIFEX / 證交所官方 MIS 即時",
             "P3: Yahoo Finance v8 即時備援",
-            "P4: 本機最近有效快取",
+            "P4: 證交所/櫃買官方收盤快照",
+            "P5: 本機最近有效快取",
         ],
         "acceptedTotal": accepted_total,
         "acceptedBySource": accepted,

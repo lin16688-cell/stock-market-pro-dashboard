@@ -18,6 +18,7 @@ from ctypes import wintypes
 import datetime as dt
 import io
 import json
+import re
 import ssl
 import subprocess
 import sys
@@ -38,6 +39,8 @@ SSL_CTX = ssl._create_unverified_context()
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data_gateway import (  # noqa: E402
+    fetch_cnyes_live_batch,
+    fetch_taifex_live_futures,
     fetch_yahoo_live_batch,
     get_data_health_report,
     ingest_live_quote,
@@ -273,15 +276,26 @@ class LiveQuoteStore:
         dde_topic: str,
         enable_mis_fallback: bool,
     ) -> None:
-        self.stocks = stocks
+        # 啟動預設即預訂台指期近全與加權/櫃買指數，確保開盤期間一打開網頁就有即時串流
+        base_stocks = list(stocks)
+        existing_codes = {s["code"] for s in base_stocks}
+        for core_s in (
+            {"code": "FITXN*1", "name": "台指期近全", "market": "fut"},
+            {"code": "TAIEX", "name": "加權指數", "market": "idx"},
+            {"code": "TPEx", "name": "櫃買指數", "market": "idx"},
+        ):
+            if core_s["code"] not in existing_codes:
+                base_stocks.append(core_s)
+                existing_codes.add(core_s["code"])
+        self.stocks = base_stocks
         self.dde_services = dde_services
         self.dde_topic = dde_topic
         self.enable_mis_fallback = enable_mis_fallback
 
         self.lock = threading.Lock()
-        self.focus_code: str = stocks[0]["code"] if stocks else "2330"
+        self.focus_code: str = base_stocks[0]["code"] if base_stocks else "2330"
         self.quotes: dict[str, dict[str, Any]] = {}
-        self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in stocks}
+        self.intraday: dict[str, list[dict[str, Any]]] = {s["code"]: [] for s in base_stocks}
         self.intraday_date: dict[str, str] = {}
         self.intraday_session: dict[str, str] = {}
         self.cum_pv: dict[str, float] = {}
@@ -1127,37 +1141,77 @@ def _poll_dde_once(
     return False, False
 
 
-def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
+def _poll_mis_once(store: LiveQuoteStore, now_iso: str, only_missing_codes: set[str] | None = None) -> None:
+    """Multi-tier automatic live fallback (P2 cnyes / TAIFEX / Official MIS -> P3 Yahoo v8).
+
+    Covers Taiwan equities, indices, TAIFEX day/night futures (FITXN*1 / FITX*1), AND global/US symbols
+    so quotes NEVER freeze when XQ DDE is offline or does not carry a symbol.
+    """
     try:
         all_stocks = store.get_stocks()
         focus = store.focus_code
         ordered_stocks = [s for s in all_stocks if s["code"] == focus] + [
             s for s in all_stocks if s["code"] != focus
         ]
-        symbols = [
-            (s["code"], s.get("market", "tse"))
-            for s in ordered_stocks
-            if s.get("market") not in {"global", "fut"} and "*" not in s["code"]
-        ]
-        if not symbols:
+        if only_missing_codes is not None:
+            ordered_stocks = [s for s in ordered_stocks if s["code"] in only_missing_codes]
+        if not ordered_stocks:
             return
-        # P2: Official TWSE/TPEx MIS
-        fetched_mis = fetch_mis_batch_quotes(symbols)
-        # P3: Yahoo v8 live fallback when XQ is offline AND MIS missed/rate-limited symbols during market open
+
+        tw_symbols: list[tuple[str, str]] = []
+        fut_codes: list[str] = []
+        global_symbols: list[tuple[str, str]] = []
+        for s in ordered_stocks:
+            code = s["code"]
+            mkt = resolve_symbol_market(code, s.get("market", ""))
+            if mkt == "fut":
+                fut_codes.append(code)
+            elif mkt == "global":
+                global_symbols.append((code, "global"))
+            else:
+                tw_symbols.append((code, mkt))
+
+        # P2 Futures: Official TAIFEX real-time (day + night) + cnyes TWF:TXF:FUTURES backup
+        fetched_taifex = fetch_taifex_live_futures(fut_codes) if fut_codes else {}
+        cnyes_req: list[tuple[str, str]] = list(global_symbols)
+        for fc in fut_codes:
+            if fc not in fetched_taifex:
+                cnyes_req.append((fc, "fut"))
+        cnyes_req.extend(tw_symbols[:20])
+
+        # P2 cnyes (鉅亨網): fast single-batch live quotes for global indices, US stocks, TW stocks/indices, TXF
+        fetched_cnyes = fetch_cnyes_live_batch(cnyes_req, ttl_sec=3.0) if cnyes_req else {}
+
+        # P2 Official TWSE/TPEx MIS for TW stocks/indices
+        fetched_mis = fetch_mis_batch_quotes(tw_symbols) if tw_symbols else {}
+
+        # P3 Yahoo v8 live fallback for any symbols still missing or stale
         fetched_yf: dict[str, dict[str, Any]] = {}
+        tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+        missing_yf: list[tuple[str, str]] = []
+        for c, m in global_symbols:
+            if c not in fetched_cnyes:
+                missing_yf.append((c, m))
         if _is_market_open_tw():
-            tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
-            missing_yf = [
-                (c, m) for c, m in symbols
-                if c not in fetched_mis or str(fetched_mis[c].get("date") or "") < tw_today
-            ][:20]
-            if missing_yf:
-                fetched_yf = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=6)
+            for c, m in tw_symbols:
+                has_fresh_cnyes = c in fetched_cnyes and str(fetched_cnyes[c].get("date") or "") >= tw_today
+                has_fresh_mis = c in fetched_mis and str(fetched_mis[c].get("date") or "") >= tw_today
+                if not has_fresh_cnyes and not has_fresh_mis:
+                    missing_yf.append((c, m))
+        if missing_yf:
+            fetched_yf = fetch_yahoo_live_batch(missing_yf[:20], require_today_date=None, max_workers=6)
 
         updated = False
         used_sources: set[str] = set()
-        for code, mkt in symbols:
-            cands = [fetched_mis.get(code), fetched_yf.get(code)]
+        for s in ordered_stocks:
+            code = s["code"]
+            mkt = resolve_symbol_market(code, s.get("market", ""))
+            if mkt == "fut":
+                cands = [fetched_taifex.get(code), fetched_cnyes.get(code)]
+            elif mkt == "global":
+                cands = [fetched_cnyes.get(code), fetched_yf.get(code)]
+            else:
+                cands = [fetched_cnyes.get(code), fetched_mis.get(code), fetched_yf.get(code)]
             if not any(cands):
                 continue
             with store.lock:
@@ -1167,16 +1221,22 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
                 with store.lock:
                     store.quotes[code] = verified
                     store.record_tick(code, verified)
-                used_sources.add(str(verified.get("source") or "twse_mis"))
+                used_sources.add(str(verified.get("source") or "cnyes_live"))
                 updated = True
 
-        if updated:
-            active_src = "twse_mis" if "twse_mis" in used_sources else "yahoo_live"
-            err_msg = (
-                "尚未偵測到 XQ DDE (XQLite|Quote)，目前使用 TWSE/TPEx MIS 官方即時備援"
-                if active_src == "twse_mis"
-                else "尚未偵測到 XQ DDE 且 MIS 暫時限流，目前使用 Yahoo 即時備援"
-            )
+        if updated and only_missing_codes is None:
+            if "cnyes_live" in used_sources or "cnyes_global" in used_sources:
+                active_src = "cnyes_live"
+                err_msg = "未偵測到 XQ DDE，已自動切換 P2 鉅亨網／期交所／官方MIS 即時串流"
+            elif "taifex" in used_sources:
+                active_src = "taifex"
+                err_msg = "未偵測到 XQ DDE，已自動切換 P2 期交所 TAIFEX 即時報價"
+            elif "twse_mis" in used_sources:
+                active_src = "twse_mis"
+                err_msg = "未偵測到 XQ DDE，已自動切換 P2 TWSE/TPEx 官方MIS 即時報價"
+            else:
+                active_src = "yahoo_live"
+                err_msg = "未偵測到 XQ DDE，已自動切換 P3 Yahoo Finance 即時備援"
             with store.lock:
                 store.status.update(
                     {
@@ -1186,11 +1246,14 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str) -> None:
                     }
                 )
             store.notify()
+        elif updated:
+            store.notify()
     except Exception as err:  # noqa: BLE001
-        with store.lock:
-            store.status["activeSource"] = "none"
-            store.status["lastError"] = f"XQ DDE 未連線；備援來源讀取失敗: {err}"
-            store.status["updatedAt"] = now_iso
+        if only_missing_codes is None:
+            with store.lock:
+                store.status["activeSource"] = "none"
+                store.status["lastError"] = f"XQ DDE 未連線；備援來源讀取失敗: {err}"
+                store.status["updatedAt"] = now_iso
 
 
 def _fetch_single_mis_quote(code: str, market: str = "tse") -> dict[str, Any] | None:
@@ -1212,7 +1275,8 @@ def _merge_today_live_bar(
     cu = str(code or "").strip().upper()
     is_global = market == "global" or (
         cu not in {"TAIEX", "TPEX", "^TWII"}
-        and (cu.startswith("^") or "=" in cu or "-USD" in cu)
+        and not ("*" in cu or cu.startswith("FITX"))
+        and (cu.startswith("^") or "=" in cu or "-USD" in cu or bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu)))
     )
     if is_global:
         return payload
@@ -1225,10 +1289,20 @@ def _merge_today_live_bar(
         store_q = dict(raw_q) if raw_q else None
 
     cands: list[dict[str, Any] | None] = [store_q]
-    if (store_q is None or str(store_q.get("date") or "") < trade_date) and not is_fut and str(kd[-1].get("date", "")) < trade_date:
+    if is_fut and (store_q is None or store_q.get("source") == "local_cache" or str(store_q.get("date") or "") < trade_date):
+        tfx_res = fetch_taifex_live_futures([code])
+        if code in tfx_res:
+            cands.append(tfx_res[code])
+        cny_res = fetch_cnyes_live_batch([(code, "fut")])
+        if code in cny_res:
+            cands.append(cny_res[code])
+    elif (store_q is None or str(store_q.get("date") or "") < trade_date) and not is_fut and str(kd[-1].get("date", "")) < trade_date:
         tz_tw = dt.timezone(dt.timedelta(hours=8))
         now_tw = dt.datetime.now(tz_tw)
         if now_tw.weekday() < 5 and (now_tw.hour * 100 + now_tw.minute) >= 900:
+            cny_res = fetch_cnyes_live_batch([(code, market)])
+            if code in cny_res:
+                cands.append(cny_res[code])
             fetched_q = _fetch_single_mis_quote(code, market)
             if fetched_q is not None:
                 cands.append(fetched_q)
@@ -1608,10 +1682,32 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 with store.lock:
                     store.status["ddeConnected"] = False
                     store.status["ddeService"] = None
-                mis_interval = 1.5 if is_open else 10.0
+                # 自癒機制：斷線超過 45 秒時定期重建 DDEML worker，確保使用者事後開啟或重啟 XQ 時可自動偵測回連 P1
+                now_m = time.monotonic()
+                if not hasattr(store, "_last_worker_recycle_ts"):
+                    store._last_worker_recycle_ts = now_m
+                if (now_m - store._last_worker_recycle_ts) >= 45.0:
+                    store._last_worker_recycle_ts = now_m
+                    with worker_lock:
+                        if worker and worker.poll() is None:
+                            try:
+                                worker.kill()
+                            except Exception:
+                                pass
+                            worker = None
+                mis_interval = 2.0 if is_open else 10.0
                 if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= mis_interval):
                     last_mis_ts = time.monotonic()
                     _poll_mis_once(store, now_iso)
+            else:
+                # 即使 P1 XQ 在線，若當前焦點商品為國際/美股或 XQ 尚未回報（例如某些冷門股），仍自動補查 P2/P3 不漏接
+                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= 5.0):
+                    with store.lock:
+                        focus_q = store.quotes.get(cur_focus)
+                        focus_mkt = resolve_symbol_market(cur_focus)
+                    if focus_mkt == "global" or focus_q is None or focus_q.get("source") == "local_cache":
+                        last_mis_ts = time.monotonic()
+                        _poll_mis_once(store, now_iso, only_missing_codes={cur_focus})
 
             if store.focus_event.wait(timeout=0.5):
                 store.focus_event.clear()
@@ -1877,6 +1973,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path in {"/api/status", "/api/quotes"}:
+            qs_st = urllib.parse.parse_qs(parsed.query)
+            ensure_live = qs_st.get("ensure_live", ["0"])[0].strip() == "1"
+            if ensure_live and self.store.enable_mis_fallback:
+                with self.store.lock:
+                    need_probe = (
+                        not self.store.status.get("ddeConnected")
+                        and (
+                            not self.store.quotes
+                            or self.store.focus_code not in self.store.quotes
+                            or self.store.quotes.get(self.store.focus_code, {}).get("source") == "local_cache"
+                            or "FITXN*1" not in self.store.quotes
+                            or self.store.quotes.get("FITXN*1", {}).get("source") == "local_cache"
+                        )
+                    )
+                if need_probe:
+                    now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
+                    _poll_mis_once(self.store, now_iso)
             snap = self.store.snapshot()
             snap["status"]["marketSnapshot"] = get_snapshot_stats()
             gw_rep = get_data_health_report(
@@ -2293,7 +2406,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             data_file = ROOT_DIR / "data" / f"{safe_code}.json"
             cache_file = ON_DEMAND_CACHE_DIR / f"{safe_code}.json"
             cu = code.upper()
-            is_global = market == "global" or (cu not in {"TAIEX", "TPEX", "^TWII"} and (cu.startswith("^") or "=" in cu or "-USD" in cu))
+            is_global = market == "global" or (
+                cu not in {"TAIEX", "TPEX", "^TWII"}
+                and not ("*" in cu or cu.startswith("FITX"))
+                and (cu.startswith("^") or "=" in cu or "-USD" in cu or bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu)))
+            )
             is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
             expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
             expected_hist_ver = "global_v1" if is_global else ("max_fut_v3" if is_fut else "max_adj_v3")
@@ -2364,11 +2481,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         )
                         if clean_kd:
                             payload["klineData"] = clean_kd
-                    if data_file.exists() and payload.get("klineData"):
-                        try:
-                            data_file.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                        except Exception:
-                            pass
                     if payload.get("klineData"):
                         with BridgeHandler._resp_cache_lock:
                             if len(BridgeHandler._hist_payload_cache) >= 32:

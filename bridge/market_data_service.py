@@ -16,6 +16,7 @@ from __future__ import annotations
 import concurrent.futures
 import datetime as dt
 import json
+import re
 import ssl
 import sys
 import threading
@@ -28,6 +29,8 @@ from typing import Any
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data_gateway import (  # noqa: E402
+    fetch_cnyes_live_batch,
+    fetch_taifex_live_futures,
     fetch_yahoo_live_batch,
     resolve_quotes_batch,
 )
@@ -145,10 +148,10 @@ def resolve_symbol_market(code: str, market_hint: str = "") -> str:
     mh = str(market_hint or "").strip().lower()
     if mh == "idx" or cu in {"TAIEX", "TPEX", "^TWII", "^TWOII"}:
         return "idx"
-    if mh == "global" or cu.startswith("^") or "=" in cu or "-USD" in cu:
-        return "global"
     if mh == "fut" or "*" in c or cu.startswith("FITX"):
         return "fut"
+    if mh == "global" or cu.startswith("^") or "=" in cu or "-USD" in cu or bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu)):
+        return "global"
     dir_entry = load_market_directory().get(c)
     if dir_entry and dir_entry.get("market") in {"tse", "otc"}:
         return dir_entry["market"]
@@ -483,20 +486,36 @@ def get_unified_quotes_for_symbols(
     mis_priority_codes: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Resolve freshest verified quotes across all tiers via Data Gateway:
-    P1 XQ DDE -> P2 Official MIS -> P3 Yahoo v8 live -> P4 Official EOD -> P5 Local Cache.
+    P1 XQ DDE -> P2 TAIFEX/cnyes/Official MIS -> P3 Yahoo v8 live -> P4 Official EOD -> P5 Local Cache.
     """
     live = live_dde_quotes or {}
     snap_map, _stats = fetch_full_market_snapshot()
+    taifex_map: dict[str, dict[str, Any]] = {}
+    cnyes_map: dict[str, dict[str, Any]] = {}
     mis_map: dict[str, dict[str, Any]] = {}
     yahoo_map: dict[str, dict[str, Any]] = {}
 
     if include_mis_batch:
-        # Query P2 MIS for symbols not already live from P1 XQ DDE.
+        # P2 Futures: TAIFEX official real-time (day + night) + cnyes fallback when XQ is offline
+        fut_codes = [
+            c for c, m in symbols
+            if m == "fut" and not (c in live and live[c].get("source") == "xq_dde")
+        ]
+        if fut_codes:
+            taifex_map = fetch_taifex_live_futures(fut_codes)
+
+        # Query P2 cnyes / MIS for non-XQ symbols (priority group + indices + futures missed by TAIFEX)
         mis_targets: list[tuple[str, str]] = []
+        cnyes_targets: list[tuple[str, str]] = []
         for c, m in symbols:
             if c in live and live[c].get("source") == "xq_dde":
                 continue
-            if m in {"global", "fut"}:
+            if m == "fut":
+                if c not in taifex_map:
+                    cnyes_targets.append((c, m))
+                continue
+            if m == "global":
+                cnyes_targets.append((c, m))
                 continue
             if mis_priority_codes is not None:
                 if c in mis_priority_codes or m == "idx":
@@ -505,19 +524,27 @@ def get_unified_quotes_for_symbols(
                 mis_targets.append((c, m))
         if mis_targets:
             mis_map = fetch_mis_batch_quotes(mis_targets[:280])
-            # P3 Yahoo live fallback during market hours for priority symbols missed by MIS
-            if is_market_open_tw():
-                tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
-                missing_yf = [
-                    (c, m) for c, m in mis_targets
-                    if c not in mis_map or str(mis_map[c].get("date") or "") < tw_today
-                ][:40]
-                if missing_yf:
-                    yahoo_map = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=8)
+            # P2 cnyes fast batch for any priority symbols missed by MIS (or whenever market is open)
+            cnyes_needed = [
+                (c, m) for c, m in mis_targets
+                if c not in mis_map
+            ][:80]
+            cnyes_targets.extend(cnyes_needed)
+        if cnyes_targets:
+            cnyes_map = fetch_cnyes_live_batch(cnyes_targets[:100])
+        if mis_targets and is_market_open_tw():
+            tw_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+            missing_yf = [
+                (c, m) for c, m in mis_targets
+                if (c not in mis_map or str(mis_map[c].get("date") or "") < tw_today)
+                and (c not in cnyes_map or str(cnyes_map[c].get("date") or "") < tw_today)
+            ][:40]
+            if missing_yf:
+                yahoo_map = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=8)
 
     local_map: dict[str, dict[str, Any]] = {}
     for code, mkt in symbols:
-        if mkt in {"fut", "idx"} and code not in live and code not in mis_map and code not in snap_map:
+        if mkt in {"fut", "idx"} and code not in live and code not in taifex_map and code not in cnyes_map and code not in mis_map and code not in snap_map:
             lq = _read_local_last_bar_quote(code)
             if lq:
                 local_map[code] = lq
@@ -525,6 +552,8 @@ def get_unified_quotes_for_symbols(
     return resolve_quotes_batch(
         symbols=symbols,
         dde_quotes=live,
+        taifex_quotes=taifex_map,
+        cnyes_quotes=cnyes_map,
         mis_quotes=mis_map,
         yahoo_quotes=yahoo_map,
         snap_quotes=snap_map,

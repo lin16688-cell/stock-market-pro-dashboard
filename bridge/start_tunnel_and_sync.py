@@ -70,11 +70,18 @@ def sync_tunnel_url(url: str) -> None:
         elif _remote_tunnel_url(flags) == url:
             return
 
-        # 避免開機當下網路尚未就緒或遠端有新提交導致 push 靜默失敗：先 pull --rebase 再重試 push
+        # 避免開機當下網路尚未就緒或遠端有新提交導致 push 靜默失敗；
+        # 嚴禁因 data/*.json 暫存衝突留下 <<<<<<< 損毀檔：先清理非 tunnel_url 的 data 髒改，失敗則立刻 abort rebase
         for attempt, delay_sec in enumerate([0, 5, 10, 20, 30, 30], start=1):
             if delay_sec:
                 time.sleep(delay_sec)
+            _run_git(["rebase", "--abort"], flags)
+            _run_git(["checkout", "--", "data/2330.json", "data/2317.json", "data/2454.json", "data/TAIEX.json", "data/TPEx.json", "data/FITXN_1.json", "data/mops_cache.json"], flags)
             pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", "main"], flags)
+            if pull_res.returncode != 0:
+                _run_git(["rebase", "--abort"], flags)
+                _log_sync(f"pull rebase conflict aborted attempt={attempt} err={(pull_res.stderr or '').strip()[:180]}")
+                continue
             push_res = _run_git(["push", "origin", "main"], flags)
             if push_res.returncode == 0:
                 _log_sync(f"push OK attempt={attempt} url={url}")

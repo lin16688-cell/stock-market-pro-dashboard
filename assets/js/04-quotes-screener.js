@@ -280,13 +280,28 @@ async function switchInstCardMode(mode) {
 }
 
 const GLOBAL_QUOTES_META = {
-  '^DJI': { name: '道瓊指數', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^IXIC': { name: 'NASDAQ', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^GSPC': { name: 'S&P500', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^SOX': { name: '費城半導體', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^N225': { name: '日股 (日經225)', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^KS11': { name: '韓股 (KOSPI)', category: 'global_stocks', unit: '點', decimals: 2 },
-  '^HSI': { name: '港股 (恆生指數)', category: 'global_stocks', unit: '點', decimals: 2 },
+  '^DJI': { name: '道瓊指數', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:DJI:INDEX' },
+  '^IXIC': { name: 'NASDAQ', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:IXIC:INDEX' },
+  '^NDX': { name: 'NASDAQ100', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:NDX:INDEX' },
+  '^GSPC': { name: 'S&P 500', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:INX:INDEX' },
+  '^SOX': { name: '費城半導體', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:SOX:INDEX' },
+  '^N225': { name: '日經225指數', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:NKY:INDEX' },
+  '^KS11': { name: '南韓綜合指數', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:KOSPI:INDEX' },
+  '^HSI': { name: '恆生指數', category: 'global_stocks', unit: '點', decimals: 2, cnyes: 'GI:HSI:INDEX' },
+  'YM=F': { name: '小道瓊期 (YM=F)', category: 'global_us_futures', unit: '點', decimals: 1 },
+  'NQ=F': { name: '小那斯達克期 (NQ=F)', category: 'global_us_futures', unit: '點', decimals: 2 },
+  'ES=F': { name: '小S&P500期 (ES=F)', category: 'global_us_futures', unit: '點', decimals: 2 },
+  'RTY=F': { name: '小羅素2000期 (RTY=F)', category: 'global_us_futures', unit: '點', decimals: 2 },
+  'TSM': { name: '台積電ADR', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:TSM:STOCK' },
+  'NVDA': { name: '輝達', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:NVDA:STOCK' },
+  'AAPL': { name: '蘋果', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:AAPL:STOCK' },
+  'MSFT': { name: '微軟', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:MSFT:STOCK' },
+  'TSLA': { name: '特斯拉', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:TSLA:STOCK' },
+  'AMD': { name: '超微半導體', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:AMD:STOCK' },
+  'AVGO': { name: '博通', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:AVGO:STOCK' },
+  'META': { name: 'Meta平台', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:META:STOCK' },
+  'GOOGL': { name: 'Alphabet(A)', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:GOOGL:STOCK' },
+  'AMZN': { name: '亞馬遜', category: 'global_us_stocks', unit: 'USD', decimals: 2, cnyes: 'USS:AMZN:STOCK' },
   'BZ=F': { name: '倫敦原油期 (Brent)', category: 'global_energy', unit: 'USD', decimals: 2 },
   'CL=F': { name: '道瓊原油期 (WTI)', category: 'global_energy', unit: 'USD', decimals: 2 },
   'GC=F': { name: '現貨黃金/期 (GC=F)', category: 'global_energy', unit: 'USD', decimals: 2 },
@@ -305,7 +320,9 @@ const GLOBAL_QUOTES_META = {
 };
 
 const GLOBAL_CATEGORIES_DEF = {
-  global_stocks: ['^DJI', '^IXIC', '^GSPC', '^SOX', '^N225', '^KS11', '^HSI'],
+  global_stocks: ['^DJI', '^IXIC', '^NDX', '^GSPC', '^SOX', '^N225', '^KS11', '^HSI'],
+  global_us_futures: ['YM=F', 'NQ=F', 'ES=F', 'RTY=F'],
+  global_us_stocks: ['TSM', 'NVDA', 'AAPL', 'MSFT', 'TSLA', 'AMD', 'AVGO', 'META', 'GOOGL', 'AMZN'],
   global_energy: ['BZ=F', 'CL=F', 'GC=F', 'SI=F'],
   global_agri: ['ZS=F', 'ZW=F', 'ZC=F', 'CT=F'],
   global_crypto: ['BTC-USD', 'ETH-USD', 'BNB-USD', 'XRP-USD'],
@@ -473,20 +490,60 @@ async function loadGlobalQuotes(cat = state.globalQuoteCategory || 'global_stock
               prevClose: it.prevClose ?? it.price,
               volume: it.volume || 0,
               time: it.time || '',
-              source: 'yahoo_global',
+              source: it.source || 'cnyes_global',
             };
           }
         });
         if (srcEl) {
           const tStr = data.categories[catKey].items.find(x => x.time)?.time || '';
-          srcEl.textContent = `長按拖拉調整順序 · 點擊商品切換主圖${tStr ? ' · 更新 ' + tStr : ''}`;
+          const sLbl = data.source || '鉅亨網為主/Yahoo備援';
+          srcEl.textContent = `${sLbl} · 點擊切換主圖${tStr ? ' · 更新 ' + tStr : ''}`;
         }
         renderGlobalQuoteList();
         if (GLOBAL_QUOTES_META[state.currentStockId]) updateHeaderAndSidePanels();
       }
     }
   } catch (_e) {
-    if (srcEl) srcEl.textContent = '未連本機 Bridge（請確認 Bridge 已啟動）· 長按拖拉仍可使用';
+    // Bridge 暫離線時，對支援鉅亨網 CORS 的分類（國際股市指數／熱門美股）直接由瀏覽器拉取即時行情，絕不中斷
+    const codesInCat = GLOBAL_CATEGORIES_DEF[catKey] || [];
+    const cnyesPairs = codesInCat.map(c => ({ code: c, meta: GLOBAL_QUOTES_META[c] })).filter(x => x.meta?.cnyes);
+    if (cnyesPairs.length) {
+      try {
+        const cResp = await fetch(`https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${cnyesPairs.map(x => x.meta.cnyes).join(',')}`, { cache: 'no-store' });
+        if (cResp.ok) {
+          const cJson = await cResp.json();
+          const byCsym = new Map((cJson?.data || []).map(it => [String(it['0'] || ''), it]));
+          const directItems = cnyesPairs.map(({ code, meta }) => {
+            const it = byCsym.get(meta.cnyes);
+            if (!it || it['6'] == null) return { code, name: meta.name, market: 'global', unit: meta.unit, decimals: meta.decimals, price: null };
+            const px = Number(it['6']);
+            const prev = Number(it['21'] ?? px);
+            const chg = it['11'] != null ? Number(it['11']) : (px - prev);
+            const pct = it['56'] != null ? Number(it['56']) : (prev > 0 ? (chg / prev) * 100 : 0);
+            const ts = Number(it['200007'] || 0);
+            const tStr = ts > 1e9 ? new Date(ts * 1000).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+            const rec = {
+              code, name: String(it['200009'] || meta.name), category: catKey, market: 'global',
+              unit: meta.unit, decimals: meta.decimals,
+              price: Number(px.toFixed(meta.decimals)), prevClose: Number(prev.toFixed(meta.decimals)),
+              change: Number(chg.toFixed(meta.decimals)), changePct: Number(pct.toFixed(2)),
+              open: it['19'] != null ? Number(it['19']) : px, high: it['12'] != null ? Number(it['12']) : px,
+              low: it['13'] != null ? Number(it['13']) : px, volume: Number(it['200013'] || 0),
+              time: tStr, source: 'cnyes_browser',
+            };
+            state.globalQuotesMap[code] = rec;
+            return rec;
+          });
+          state.globalQuotesData = state.globalQuotesData || {};
+          state.globalQuotesData[catKey] = { label: catKey, items: directItems };
+          if (srcEl) srcEl.textContent = '瀏覽器直連 · 鉅亨網即時行情（Bridge 重連中）';
+          renderGlobalQuoteList();
+          if (GLOBAL_QUOTES_META[state.currentStockId]) updateHeaderAndSidePanels();
+          return;
+        }
+      } catch (_ce) {}
+    }
+    if (srcEl) srcEl.textContent = 'Bridge 重連中 · 長按拖拉仍可使用';
   }
 
   if (!_globalRefreshTimer) {

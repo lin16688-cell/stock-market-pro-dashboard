@@ -634,9 +634,11 @@ def is_global_symbol(code: str, market: str = "") -> bool:
     c = str(code or "").strip().upper()
     if market == "global":
         return True
-    if c in {"TAIEX", "TPEX", "^TWII"}:
+    if c in {"TAIEX", "TPEX", "^TWII"} or "*" in c or c.startswith("FITX"):
         return False
-    return c.startswith("^") or "=" in c or "-USD" in c
+    if c.startswith("^") or "=" in c or "-USD" in c:
+        return True
+    return bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", c))
 
 
 def _round_price(val: float, is_global: bool = False) -> float:
@@ -1631,21 +1633,57 @@ def main() -> None:
     print("Done.")
 
 
+CNYES_GLOBAL_SYMBOL_MAP: dict[str, str] = {
+    "^DJI": "GI:DJI:INDEX",
+    "^IXIC": "GI:IXIC:INDEX",
+    "^NDX": "GI:NDX:INDEX",
+    "^GSPC": "GI:INX:INDEX",
+    "^SOX": "GI:SOX:INDEX",
+    "^N225": "GI:NKY:INDEX",
+    "^KS11": "GI:KOSPI:INDEX",
+    "^HSI": "GI:HSI:INDEX",
+}
+
 GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
     "global_stocks": {
-        "label": "1. 國際股市報價 (美股優先)",
+        "label": "1. 國際股市指數 (鉅亨網為主/Yahoo備援)",
         "items": [
             {"code": "^DJI", "name": "道瓊指數", "unit": "點", "decimals": 2},
             {"code": "^IXIC", "name": "NASDAQ", "unit": "點", "decimals": 2},
-            {"code": "^GSPC", "name": "S&P500", "unit": "點", "decimals": 2},
+            {"code": "^NDX", "name": "NASDAQ100", "unit": "點", "decimals": 2},
+            {"code": "^GSPC", "name": "S&P 500", "unit": "點", "decimals": 2},
             {"code": "^SOX", "name": "費城半導體", "unit": "點", "decimals": 2},
-            {"code": "^N225", "name": "日股 (日經225)", "unit": "點", "decimals": 2},
-            {"code": "^KS11", "name": "韓股 (KOSPI)", "unit": "點", "decimals": 2},
-            {"code": "^HSI", "name": "港股 (恆生指數)", "unit": "點", "decimals": 2},
+            {"code": "^N225", "name": "日經225指數", "unit": "點", "decimals": 2},
+            {"code": "^KS11", "name": "南韓綜合指數", "unit": "點", "decimals": 2},
+            {"code": "^HSI", "name": "恆生指數", "unit": "點", "decimals": 2},
+        ],
+    },
+    "global_us_futures": {
+        "label": "2. 美股期指 (小道/小那/小SP/小羅素)",
+        "items": [
+            {"code": "YM=F", "name": "小道瓊期 (YM=F)", "unit": "點", "decimals": 1},
+            {"code": "NQ=F", "name": "小那斯達克期 (NQ=F)", "unit": "點", "decimals": 2},
+            {"code": "ES=F", "name": "小S&P500期 (ES=F)", "unit": "點", "decimals": 2},
+            {"code": "RTY=F", "name": "小羅素2000期 (RTY=F)", "unit": "點", "decimals": 2},
+        ],
+    },
+    "global_us_stocks": {
+        "label": "3. 熱門美股 (鉅亨網即時/Yahoo備援)",
+        "items": [
+            {"code": "TSM", "name": "台積電ADR", "unit": "USD", "decimals": 2},
+            {"code": "NVDA", "name": "輝達", "unit": "USD", "decimals": 2},
+            {"code": "AAPL", "name": "蘋果", "unit": "USD", "decimals": 2},
+            {"code": "MSFT", "name": "微軟", "unit": "USD", "decimals": 2},
+            {"code": "TSLA", "name": "特斯拉", "unit": "USD", "decimals": 2},
+            {"code": "AMD", "name": "超微半導體", "unit": "USD", "decimals": 2},
+            {"code": "AVGO", "name": "博通", "unit": "USD", "decimals": 2},
+            {"code": "META", "name": "Meta平台", "unit": "USD", "decimals": 2},
+            {"code": "GOOGL", "name": "Alphabet(A)", "unit": "USD", "decimals": 2},
+            {"code": "AMZN", "name": "亞馬遜", "unit": "USD", "decimals": 2},
         ],
     },
     "global_energy": {
-        "label": "2. 國際油價能源/貴金屬",
+        "label": "4. 國際油價能源/貴金屬",
         "items": [
             {"code": "BZ=F", "name": "倫敦原油期 (Brent)", "unit": "USD", "decimals": 2},
             {"code": "CL=F", "name": "道瓊原油期 (WTI)", "unit": "USD", "decimals": 2},
@@ -1654,7 +1692,7 @@ GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
         ],
     },
     "global_agri": {
-        "label": "3. 國際農產品",
+        "label": "5. 國際農產品",
         "items": [
             {"code": "ZS=F", "name": "道瓊黃豆", "unit": "USX", "decimals": 2},
             {"code": "ZW=F", "name": "道瓊小麥", "unit": "USX", "decimals": 2},
@@ -1663,7 +1701,7 @@ GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
         ],
     },
     "global_crypto": {
-        "label": "4. 數位貨幣",
+        "label": "6. 數位貨幣",
         "items": [
             {"code": "BTC-USD", "name": "比特幣 BTC", "unit": "USD", "decimals": 2},
             {"code": "ETH-USD", "name": "以太幣 ETH", "unit": "USD", "decimals": 2},
@@ -1672,7 +1710,7 @@ GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
         ],
     },
     "global_rates": {
-        "label": "5. 公債殖利率 / VIX",
+        "label": "7. 公債殖利率 / VIX",
         "items": [
             {"code": "^VIX", "name": "VIX恐慌指數", "unit": "點", "decimals": 2},
             {"code": "^TNX", "name": "美國10年公債殖利率", "unit": "%", "decimals": 3},
@@ -1680,6 +1718,81 @@ GLOBAL_MARKET_CATEGORIES: dict[str, dict[str, Any]] = {
         ],
     },
 }
+
+
+def _to_cnyes_global_sym(code: str) -> str | None:
+    cu = str(code or "").strip().upper()
+    if cu in CNYES_GLOBAL_SYMBOL_MAP:
+        return CNYES_GLOBAL_SYMBOL_MAP[cu]
+    if re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu):
+        return f"USS:{cu}:STOCK"
+    return None
+
+
+def _fetch_cnyes_global_quotes_batch(specs: list[tuple[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """Fetch international indices & US stocks from cnyes (鉅亨網) in one fast batch request."""
+    csym_map: dict[str, tuple[str, dict[str, Any]]] = {}
+    for ck, spec in specs:
+        csym = _to_cnyes_global_sym(spec["code"])
+        if csym:
+            csym_map[csym] = (ck, spec)
+    if not csym_map:
+        return {}
+    url = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/" + urllib.parse.quote(",".join(csym_map.keys()), safe=":,")
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        req = urllib.request.Request(url, headers={**HEADERS, "Accept": "application/json", "Referer": "https://www.cnyes.com/"})
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=6) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        for it in (payload.get("data") if isinstance(payload, dict) else []) or []:
+            if not isinstance(it, dict):
+                continue
+            csym = str(it.get("0") or "").strip()
+            mapped = csym_map.get(csym)
+            if not mapped:
+                continue
+            cat_key, spec = mapped
+            sym = spec["code"]
+            dec = int(spec.get("decimals", 2))
+            price = parse_num(it.get("6"))
+            if price is None or price <= 0:
+                continue
+            prev_c = parse_num(it.get("21"))
+            op = parse_num(it.get("19"))
+            hi = parse_num(it.get("12"))
+            lo = parse_num(it.get("13"))
+            vol = parse_num(it.get("200013")) or parse_num(it.get("800001"))
+            chg = parse_num(it.get("11"))
+            pct = parse_num(it.get("56"))
+            if chg is None and prev_c and prev_c > 0:
+                chg = price - prev_c
+            if pct is None and prev_c and prev_c > 0 and chg is not None:
+                pct = (chg / prev_c) * 100.0
+            ts_raw = parse_num(it.get("200007"))
+            time_str = dt.datetime.fromtimestamp(int(ts_raw), tz_tw).strftime("%m/%d %H:%M") if (ts_raw and ts_raw > 1_000_000_000) else None
+            cn_name = str(it.get("200009") or "").strip() or spec["name"]
+            out[sym] = {
+                "code": sym,
+                "name": cn_name,
+                "category": cat_key,
+                "market": "global",
+                "unit": spec.get("unit", ""),
+                "decimals": dec,
+                "price": round(float(price), dec),
+                "prevClose": round(float(prev_c), dec) if prev_c is not None else None,
+                "change": round(float(chg), dec) if chg is not None else None,
+                "changePct": round(float(pct), 2) if pct is not None else None,
+                "open": round(float(op), dec) if op is not None else None,
+                "high": round(float(hi), dec) if hi is not None else None,
+                "low": round(float(lo), dec) if lo is not None else None,
+                "volume": int(round(float(vol))) if vol is not None else None,
+                "time": time_str,
+                "source": "cnyes_global",
+            }
+    except Exception:  # noqa: BLE001
+        return {}
+    return out
 
 
 def _fetch_single_global_quote(spec: dict[str, Any], cat_key: str) -> dict[str, Any]:
@@ -1702,6 +1815,7 @@ def _fetch_single_global_quote(spec: dict[str, Any], cat_key: str) -> dict[str, 
         "open": None,
         "volume": None,
         "time": None,
+        "source": "yahoo_global",
     }
     try:
         payload = http_get_json(url, timeout=8)
@@ -1742,27 +1856,52 @@ def _fetch_single_global_quote(spec: dict[str, Any], cat_key: str) -> dict[str, 
 
 
 def fetch_global_quotes(category: str | None = None) -> dict[str, Any]:
-    """Fetch real-time international market quotes from Yahoo Finance across 5 categories."""
+    """Fetch real-time international quotes: cnyes (鉅亨網) primary for global indices & US stocks, Yahoo Finance fallback."""
     cat_keys = [category] if (category and category in GLOBAL_MARKET_CATEGORIES) else list(GLOBAL_MARKET_CATEGORIES.keys())
-    tasks: list[tuple[str, dict[str, Any]]] = []
+    all_specs: list[tuple[str, dict[str, Any]]] = []
     for ck in cat_keys:
         for spec in GLOBAL_MARKET_CATEGORIES[ck]["items"]:
-            tasks.append((ck, spec))
+            all_specs.append((ck, spec))
+
+    # P2 Primary: 鉅亨網 cnyes 批次即時（美股與國際股市指數跳動即時、中文名對齊鉅亨網）
+    cnyes_map = _fetch_cnyes_global_quotes_batch(all_specs)
+
+    # P3 Fallback: 鉅亨網未涵蓋（美股期指/油金/農產品/加密貨幣/公債）或漏接者自動補查 Yahoo Finance
+    missing_specs = [(ck, spec) for ck, spec in all_specs if spec["code"] not in cnyes_map]
+    yahoo_map: dict[str, dict[str, Any]] = {}
+    if missing_specs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futs = [(spec["code"], pool.submit(_fetch_single_global_quote, spec, ck)) for ck, spec in missing_specs]
+            for code_k, fut in futs:
+                yahoo_map[code_k] = fut.result()
 
     results_by_cat: dict[str, list[dict[str, Any]]] = {ck: [] for ck in cat_keys}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [(ck, pool.submit(_fetch_single_global_quote, spec, ck)) for ck, spec in tasks]
-        for ck, fut in futs:
-            results_by_cat[ck].append(fut.result())
+    used_cnyes = 0
+    used_yahoo = 0
+    for ck, spec in all_specs:
+        code_k = spec["code"]
+        if code_k in cnyes_map:
+            results_by_cat[ck].append(cnyes_map[code_k])
+            used_cnyes += 1
+        elif code_k in yahoo_map:
+            results_by_cat[ck].append(yahoo_map[code_k])
+            if yahoo_map[code_k].get("price") is not None:
+                used_yahoo += 1
 
     now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
     categories_out = {
         ck: {"label": GLOBAL_MARKET_CATEGORIES[ck]["label"], "items": results_by_cat[ck]}
         for ck in cat_keys
     }
+    if used_cnyes > 0 and used_yahoo > 0:
+        src_label = f"鉅亨網即時 ({used_cnyes}) + Yahoo備援 ({used_yahoo})"
+    elif used_cnyes > 0:
+        src_label = "鉅亨網 cnyes 即時國際行情"
+    else:
+        src_label = "Yahoo Finance 即時國際行情 (備援)"
     return {
         "ok": True,
-        "source": "Yahoo Finance 即時國際行情",
+        "source": src_label,
         "updatedAt": now_iso,
         "categories": categories_out,
     }

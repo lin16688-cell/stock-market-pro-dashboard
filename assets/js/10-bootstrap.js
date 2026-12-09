@@ -1,7 +1,7 @@
 /* Module: 10-bootstrap.js — Smart bridge URL resolution, UI view state persistence, lifecycle listeners, and bootstrap */
 
 async function resolveSmartBridgeUrl() {
-  // 若為本機環境或直接透過 :8765 / trycloudflare 通道開啟，直接沿用目前設定
+  // 1. 若直接透過 :8765 或非 github.io HTTPS 通道開啟，直接使用同源 Bridge
   if (window.location.port === '8765' || (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))) {
     state.bridgeUrl = window.location.origin;
     return;
@@ -14,28 +14,43 @@ async function resolveSmartBridgeUrl() {
     }
   } catch (_e) {}
 
-  // 若目前設定為本機 127.0.0.1 或自訂區域網路 Bridge，先快速探測；連得上就直接保留，不覆蓋使用者設定
-  if (state.bridgeUrl && !state.bridgeUrl.includes('trycloudflare.com')) {
-    let savedOk = false;
+  const probeStatus = async (baseUrl, timeoutMs = 1500) => {
     try {
       const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), state.bridgeUrl.includes('127.0.0.1') || state.bridgeUrl.includes('localhost') ? 450 : 750);
-      const r = await fetch(`${state.bridgeUrl}/api/status`, { signal: ctrl.signal, cache: 'no-store' });
+      const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+      const r = await fetch(`${baseUrl}/api/status`, { signal: ctrl.signal, cache: 'no-store' });
       clearTimeout(tid);
-      savedOk = r.ok;
-    } catch (_e) {}
-    if (savedOk) return;
+      return r.ok;
+    } catch (_e) {
+      return false;
+    }
+  };
+
+  // 2. 優先自動偵測本機 Bridge (127.0.0.1:8765)，即使先前存過舊 trycloudflare 網址也一律先測本機，避免本機看盤誤連過期通道
+  const localUrl = 'http://127.0.0.1:8765';
+  if (await probeStatus(localUrl, 1500)) {
+    state.bridgeUrl = localUrl;
+    const inp = document.getElementById('bridgeUrlInput');
+    if (inp) inp.value = localUrl;
+    return;
   }
 
-  // 從 GitHub Pages 同源讀取電腦端自動同步的 Cloudflare HTTPS 通道網址
+  // 3. 若使用者自訂區域網路 Bridge，次優先探測
+  if (state.bridgeUrl && state.bridgeUrl !== localUrl && !state.bridgeUrl.includes('trycloudflare.com')) {
+    if (await probeStatus(state.bridgeUrl, 1500)) return;
+  }
+
+  // 4. 遠端／手機端自動讀取最新 Cloudflare HTTPS 通道網址並驗證連通
   try {
     const tResp = await fetch(`./data/tunnel_url.json?t=${Date.now()}`, { cache: 'no-store' });
     if (tResp.ok) {
       const tData = await tResp.json();
       if (tData && typeof tData.url === 'string' && tData.url.startsWith('https://')) {
-        state.bridgeUrl = tData.url.replace(/\/+$/, '');
+        const nextUrl = tData.url.replace(/\/+$/, '');
+        state.bridgeUrl = nextUrl;
         const inp = document.getElementById('bridgeUrlInput');
-        if (inp) inp.value = state.bridgeUrl;
+        if (inp) inp.value = nextUrl;
+        await probeStatus(nextUrl, 2500);
       }
     }
   } catch (_e) {}
@@ -184,7 +199,10 @@ document.addEventListener('visibilitychange', async () => {
 
 window.onload = async function() {
   await resolveSmartBridgeUrl();
-  await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(3500)]);
+  const [, initialQuoteOk] = await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]);
+  if (!initialQuoteOk && typeof pollDirectCnyesQuoteFallback === 'function') {
+    pollDirectCnyesQuoteFallback(state.currentStockId);
+  }
   applyLimitLampTheme();
   applyAllWidgetLayoutOrders();
   updateLayoutLockUI();
