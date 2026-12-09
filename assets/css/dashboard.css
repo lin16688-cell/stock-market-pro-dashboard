@@ -429,9 +429,123 @@ input[type=range]::-webkit-slider-runnable-track {
 #scrollControlBar {
   background-color: #111520 !important;
 }
+#bestMaFloatingBadge {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease, box-shadow 150ms ease;
+}
+#bestMaFloatingBadge.best-ma-pressing {
+  transform: scale(0.97);
+  border-color: rgba(251, 191, 36, 0.85) !important;
+}
+#bestMaFloatingBadge.best-ma-armed {
+  transform: scale(1.03);
+  border-color: #fde047 !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 0 2px rgba(251, 191, 36, 0.5) !important;
+}
 #bestMaFloatingBadge.fixed {
   background-color: #0b0e14 !important;
   z-index: 90 !important;
+}
+
+/* ==================== 跨裝置自適應防重疊排版 (桌機 / 平板 / 手機) ==================== */
+body[data-device-layout="mobile"] [data-fs-card],
+body[data-device-layout="tablet-portrait"] [data-fs-card] {
+  --fs: 1 !important;
+}
+@media (max-width: 1023px) {
+  #freeCardStage {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  [data-free-card] {
+    position: relative !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+  #leftChartSection {
+    min-height: 500px !important;
+  }
+  #leftChartSection #chartContainer {
+    min-height: 410px !important;
+  }
+  #rightCard0 {
+    min-height: 320px !important;
+    max-height: 520px !important;
+    overflow: hidden !important;
+  }
+  #rightCard1 {
+    min-height: 260px !important;
+    max-height: 380px !important;
+  }
+  #rightCard2 {
+    min-height: 240px !important;
+    max-height: 380px !important;
+  }
+  #headerMetricsCard {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+@media (max-width: 767px) {
+  #headerLayoutZone {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+  #headerMetricsCard {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px 10px !important;
+  }
+  #headerMetricsCard > [data-layout-item] {
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+  #headerMetricsCard .hm-val {
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* 平板直向：主圖全寬置頂，下方三張資訊卡以不重疊雙欄自動排列 */
+  #freeCardStage {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    align-items: stretch !important;
+  }
+  #leftChartSection {
+    grid-column: 1 / -1 !important;
+    min-height: 540px !important;
+  }
+  #rightCard0 {
+    grid-column: 1 / -1 !important;
+    min-height: 300px !important;
+    max-height: 540px !important;
+    overflow: hidden !important;
+  }
+  #rightCard1,
+  #rightCard2 {
+    min-height: 260px !important;
+    max-height: 420px !important;
+  }
+}
+@media (max-width: 1279px) {
+  #headerLayoutZone {
+    position: static !important;
+    height: auto !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+  }
+  #headerLayoutZone > [data-layout-item] {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+  }
 }
 
 /* ==================== 主圖卡片 全框（全畫面）／原框 切換模式 ==================== */

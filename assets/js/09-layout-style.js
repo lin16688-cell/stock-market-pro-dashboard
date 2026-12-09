@@ -6,12 +6,77 @@ const DEFAULT_FREE_CARD_RECTS = {
   rightCard1: { x: 67.1, y: 34.4, w: 32.9, h: 32.4, z: 3 },
   rightCard2: { x: 67.1, y: 67.6, w: 32.9, h: 32.4, z: 4 },
 };
+const TABLET_LANDSCAPE_CARD_RECTS = {
+  leftChartSection: { x: 0, y: 0, w: 61.6, h: 100, z: 1 },
+  rightCard0: { x: 62.4, y: 0, w: 37.6, h: 34.0, z: 2 },
+  rightCard1: { x: 62.4, y: 34.8, w: 37.6, h: 32.2, z: 3 },
+  rightCard2: { x: 62.4, y: 67.8, w: 37.6, h: 32.2, z: 4 },
+};
 const FREE_CARD_NAMES = {
   leftChartSection: '主圖卡片',
   rightCard0: '報價/選股卡',
   rightCard1: '信用/走勢卡',
   rightCard2: '三率/明細卡',
 };
+
+function getDeviceLayoutProfile() {
+  const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
+  if (w < 768) return 'mobile';
+  if (w < 1024) return 'tablet-portrait';
+  if (w < 1280) return 'tablet-landscape';
+  return 'desktop';
+}
+
+function rectsHaveOverlap(rects, visibleIds = null) {
+  const ids = (visibleIds || Object.keys(rects)).filter(id => rects[id]);
+  for (let i = 0; i < ids.length; i++) {
+    const a = rects[ids[i]];
+    for (let j = i + 1; j < ids.length; j++) {
+      const b = rects[ids[j]];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ox > 0.4 && oy > 0.4) return true;
+    }
+  }
+  return false;
+}
+
+function resolveNonOverlappingFreeRects(rawRects, profile = getDeviceLayoutProfile()) {
+  const norm = normalizeFreeCardRects(rawRects);
+  if (profile === 'tablet-landscape') {
+    // 平板橫向 (1024–1279px)：確保左右雙欄比例緊湊且完全零重疊
+    const base = normalizeFreeCardRects(TABLET_LANDSCAPE_CARD_RECTS);
+    if (rectsHaveOverlap(norm) || norm.rightCard0.w < 30 || norm.leftChartSection.w > 66) {
+      return base;
+    }
+    return norm;
+  }
+  if (!rectsHaveOverlap(norm)) return norm;
+
+  // 若任兩張卡片在當前螢幕重疊，依卡片主位置判斷並自動整理為零重疊編排
+  const leftR = norm.leftChartSection;
+  const r0 = norm.rightCard0;
+  const isSwapLR = leftR.x > r0.x + 10;
+  const isGrid2x2 = leftR.h < 65 && r0.h < 65 && norm.rightCard1.h < 65 && norm.rightCard2.h < 65;
+  if (isGrid2x2) {
+    return normalizeFreeCardRects({
+      leftChartSection: { x: 0, y: 0, w: 49.6, h: 49.4, z: 1 },
+      rightCard0: { x: 50.4, y: 0, w: 49.6, h: 49.4, z: 2 },
+      rightCard1: { x: 0, y: 50.6, w: 49.6, h: 49.4, z: 3 },
+      rightCard2: { x: 50.4, y: 50.6, w: 49.6, h: 49.4, z: 4 },
+    });
+  }
+  const sideW = Math.max(26, Math.min(44, Number(r0.w) || 32.9));
+  const mainW = Number((100 - sideW - 0.6).toFixed(2));
+  const mainX = isSwapLR ? Number((sideW + 0.6).toFixed(2)) : 0;
+  const sideX = isSwapLR ? 0 : Number((mainW + 0.6).toFixed(2));
+  return normalizeFreeCardRects({
+    leftChartSection: { x: mainX, y: 0, w: mainW, h: 100, z: 1 },
+    rightCard0: { x: sideX, y: 0, w: sideW, h: 33.6, z: 2 },
+    rightCard1: { x: sideX, y: 34.4, w: sideW, h: 32.4, z: 3 },
+    rightCard2: { x: sideX, y: 67.6, w: sideW, h: 32.4, z: 4 },
+  });
+}
 
 let _resizeHudTimer = null;
 function showResizeHud(text) {
@@ -109,9 +174,17 @@ function applyFreeCardRects() {
       freeCardRects: normalizeFreeCardRects(null),
     };
   }
+  const profile = getDeviceLayoutProfile();
+  if (document.body) {
+    document.body.dataset.deviceLayout = profile;
+  }
   state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
-  const rects = state.layoutRatios.freeCardRects;
+  const isActivelyDragging = Boolean(_activeFreeOp && _activeFreeOp.started);
+  const rects = isActivelyDragging
+    ? state.layoutRatios.freeCardRects
+    : resolveNonOverlappingFreeRects(state.layoutRatios.freeCardRects, profile);
   const isDesktopFree = window.innerWidth >= 1024;
+  const isFullDesktop = profile === 'desktop';
   const customSizes = state.layoutRatios.customCardSizes || {};
 
   Object.keys(rects).forEach(cardId => {
@@ -124,8 +197,8 @@ function applyFreeCardRects() {
     card.style.setProperty('--ch', String(r.h));
     card.style.setProperty('--cz', String(r.z));
     if (!isDesktopFree) {
-      const customH = Number(customSizes?.[cardId]?.heightPx);
-      card.style.height = (Number.isFinite(customH) && customH >= 150) ? `${Math.round(customH)}px` : '';
+      // 手機／平板直向依設備螢幕條件自動給定合適高度，避免卡片壓縮或彼此重疊
+      card.style.height = '';
     } else {
       card.style.height = '';
     }
@@ -139,8 +212,9 @@ function applyFreeCardRects() {
   const hmCard = document.getElementById('headerMetricsCard');
   if (hmCard) {
     const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
-    if (Number.isFinite(hmWidth) && hmWidth >= 360) {
-      const wp = Math.max(360, Math.min(1600, Math.round(hmWidth)));
+    if (isFullDesktop && Number.isFinite(hmWidth) && hmWidth >= 360) {
+      const zoneW = document.getElementById('headerLayoutZone')?.clientWidth || window.innerWidth - 140;
+      const wp = Math.max(360, Math.min(Math.max(360, zoneW - 12), 1600, Math.round(hmWidth)));
       hmCard.style.minWidth = `${wp}px`;
       hmCard.style.width = `${wp}px`;
       hmCard.classList.add('sm:justify-between');
@@ -149,6 +223,9 @@ function applyFreeCardRects() {
       hmCard.style.width = '';
       hmCard.classList.remove('sm:justify-between');
     }
+  }
+  if (typeof refreshBestMaBadgeLayout === 'function') {
+    refreshBestMaBadgeLayout();
   }
 }
 
@@ -851,7 +928,7 @@ function captureHeaderFreeCoordsFromDOM() {
   const zoneEl = document.getElementById('headerLayoutZone');
   if (!zoneEl) return null;
   const zr = zoneEl.getBoundingClientRect();
-  const map = {};
+  const map = { _savedZoneW: Math.round(zr.width || zoneEl.clientWidth || 1280) };
   Array.from(zoneEl.children)
     .filter(el => el.matches('[data-layout-item]'))
     .forEach((el, idx) => {
@@ -892,7 +969,8 @@ function applyHeaderFreeCoords() {
   if (!zoneEl) return;
   const items = Array.from(zoneEl.children).filter(el => el.matches('[data-layout-item]'));
   const coords = state.headerFreeCoords;
-  if (window.innerWidth < 1024 || !coords || typeof coords !== 'object' || !Object.keys(coords).length) {
+  const profile = getDeviceLayoutProfile();
+  const clearFreeMode = () => {
     zoneEl.classList.remove('header-free-mode');
     zoneEl.style.height = '';
     items.forEach(el => {
@@ -900,13 +978,24 @@ function applyHeaderFreeCoords() {
       el.style.top = '';
       el.style.zIndex = '';
     });
+  };
+  const validItemKeys = coords && typeof coords === 'object'
+    ? Object.keys(coords).filter(k => !k.startsWith('_') && coords[k] && typeof coords[k] === 'object')
+    : [];
+  // 手機／平板螢幕一律採用自動流式換行排版，確保所有頂部卡片永不重疊
+  if (profile !== 'desktop' || !validItemKeys.length) {
+    clearFreeMode();
     return;
   }
 
   zoneEl.classList.add('header-free-mode');
   const zoneW = zoneEl.clientWidth || zoneEl.getBoundingClientRect().width;
+  const isActivelyDraggingHdr = Boolean(_activeWidgetDrag && _activeWidgetDrag.isFreeHeader && _activeWidgetDrag.started);
+
+  // 若目前螢幕寬度小於存檔時寬度過多，且非正在拖曳中，先驗證套用座標是否會造成任意兩個頂部元件重疊
   let maxBottom = 40;
-  let nextZ = Math.max(1, ...Object.values(coords).map(c => Number(c?.z || 1))) + 1;
+  let nextZ = Math.max(1, ...validItemKeys.map(k => Number(coords[k]?.z || 1))) + 1;
+  const placedBoxes = [];
 
   items.forEach(el => {
     const id = el.dataset.layoutItem;
@@ -916,14 +1005,41 @@ function applyHeaderFreeCoords() {
       pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
       coords[id] = pos;
     }
-    const maxX = Math.max(0, Math.round(zoneW - el.offsetWidth));
+    const w = el.offsetWidth || 0;
+    const h = el.offsetHeight || 0;
+    const maxX = Math.max(0, Math.round(zoneW - w));
     const x = Math.max(0, Math.min(maxX, Math.round(Number(pos.x))));
     const y = Math.max(0, Math.min(320, Math.round(Number(pos.y))));
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     el.style.zIndex = String(Math.max(1, Math.round(Number(pos.z) || 1)));
-    maxBottom = Math.max(maxBottom, y + el.offsetHeight);
+    if (w > 4 && h > 4 && el.offsetParent !== null) {
+      placedBoxes.push({ id, x, y, r: x + w, b: y + h });
+    }
+    maxBottom = Math.max(maxBottom, y + h);
   });
+
+  // 防重疊自動偵測：非拖曳狀態下，若任意兩個頂部元件出現重疊（如不同寬度螢幕開啟），自動改為流式換行排版確保零重疊
+  if (!isActivelyDraggingHdr && placedBoxes.length >= 2) {
+    let hasCollision = false;
+    for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
+      const a = placedBoxes[i];
+      for (let j = i + 1; j < placedBoxes.length; j++) {
+        const b = placedBoxes[j];
+        const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+        const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+        if (ox > 4 && oy > 4) {
+          hasCollision = true;
+          break;
+        }
+      }
+    }
+    if (hasCollision) {
+      clearFreeMode();
+      return;
+    }
+  }
+
   zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
 }
 
@@ -1296,6 +1412,8 @@ function initWidgetLayoutDragSystem() {
     cleanupActiveWidgetDrag();
     if (isFreeHeader) {
       if (started && state.headerFreeCoords) {
+        const zEl = document.getElementById('headerLayoutZone');
+        if (zEl) state.headerFreeCoords._savedZoneW = Math.round(zEl.clientWidth || zEl.getBoundingClientRect().width || 1280);
         localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
         requestAnimationFrame(() => renderAllCharts());
       }
@@ -1328,7 +1446,10 @@ function initWidgetLayoutDragSystem() {
 
   window.addEventListener('pointerup', finishWidgetDrag);
   window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
-  window.addEventListener('resize', () => applyHeaderFreeCoords());
+  window.addEventListener('resize', () => {
+    applyFreeCardRects();
+    applyHeaderFreeCoords();
+  });
 }
 
 

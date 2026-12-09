@@ -2721,10 +2721,18 @@ function getOrCreateBestMaFloatingBadge() {
   _bestMaFloatingBadgeEl = el;
   el.id = 'bestMaFloatingBadge';
   el.setAttribute('data-layout-exempt', 'true');
-  el.style.touchAction = 'none';
-  el.title = '按住左鍵拖曳可自由移動至畫面任意位置（不限主圖K線內）· 雙擊還原預設位置';
+  el.style.touchAction = 'manipulation';
+  el.title = '滑鼠左鍵長壓約 0.3 秒後即可搬移位置 · 雙擊還原預設位置';
 
+  const LONG_PRESS_MS = 280;
   let dragState = null;
+
+  const clearHoldTimer = () => {
+    if (dragState && dragState.holdTimer) {
+      clearTimeout(dragState.holdTimer);
+      dragState.holdTimer = null;
+    }
+  };
 
   const applyFixedCoords = (leftPx, topPx) => {
     const rect = el.getBoundingClientRect();
@@ -2745,31 +2753,33 @@ function getOrCreateBestMaFloatingBadge() {
   };
 
   el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
+    // 僅允許滑鼠左鍵（或單指觸控）長壓搬移
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' && !e.isPrimary) return;
     e.stopPropagation();
+    clearHoldTimer();
     const rect = el.getBoundingClientRect();
+    const pointerId = e.pointerId;
     dragState = {
-      pointerId: e.pointerId,
+      pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origLeft: rect.left,
       origTop: rect.top,
+      armed: false,
       moved: false,
       lastNorm: null,
+      holdTimer: null,
     };
-    try { el.setPointerCapture(e.pointerId); } catch (_err) {}
-    el.classList.add('cursor-grabbing');
-  });
-
-  el.addEventListener('pointermove', (e) => {
-    if (!dragState || e.pointerId !== dragState.pointerId) return;
-    const dx = e.clientX - dragState.startX;
-    const dy = e.clientY - dragState.startY;
-    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
-    if (!dragState.moved) {
-      dragState.moved = true;
+    el.classList.add('best-ma-pressing');
+    dragState.holdTimer = setTimeout(() => {
+      if (!dragState || dragState.pointerId !== pointerId) return;
+      dragState.holdTimer = null;
+      dragState.armed = true;
       el._isDragging = true;
+      el.classList.remove('best-ma-pressing');
+      el.classList.add('best-ma-armed', 'cursor-grabbing');
+      try { el.setPointerCapture(pointerId); } catch (_err) {}
       if (el.parentElement !== document.body) {
         const legendEl = document.getElementById('mainLegend');
         document.body.appendChild(el);
@@ -2777,65 +2787,106 @@ function getOrCreateBestMaFloatingBadge() {
           legendEl.classList.add('hidden');
         }
       }
-      el.className = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/55 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grabbing';
+      el.className = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-300 shadow-2xl text-[11px] font-mono tabular-nums select-none cursor-grabbing best-ma-armed';
+      applyFixedCoords(dragState.origLeft, dragState.origTop);
+      if (typeof showResizeHud === 'function') {
+        showResizeHud('已長壓解鎖：拖曳搬移「自動 最佳均線」');
+      }
+    }, LONG_PRESS_MS);
+  });
+
+  const onPointerMove = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.armed) {
+      // 尚未達到長壓時間就大幅滑動，視為一般移動／捲動並取消長壓
+      if (Math.hypot(dx, dy) > 8) {
+        clearHoldTimer();
+        el.classList.remove('best-ma-pressing');
+        dragState = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    if (!dragState.moved && Math.hypot(dx, dy) >= 2) {
+      dragState.moved = true;
     }
     dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
-  });
+  };
 
   const endDrag = (e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
+    clearHoldTimer();
+    const wasArmed = dragState.armed;
     const wasMoved = dragState.moved;
     const norm = dragState.lastNorm;
     dragState = null;
     el._isDragging = false;
     try { el.releasePointerCapture(e.pointerId); } catch (_err) {}
-    el.classList.remove('cursor-grabbing');
-    el.classList.add('cursor-grab');
-    if (wasMoved && norm) {
+    el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
+    if (typeof hideResizeHud === 'function' && wasArmed) hideResizeHud(450);
+    if (wasArmed && wasMoved && norm) {
       state.flagshipCfg.bestMaBadgePos = {
         rx: Number(norm.rx.toFixed(4)),
         ry: Number(norm.ry.toFixed(4)),
+        savedW: window.innerWidth,
       };
       localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       if (typeof scheduleSyncSettingsToBridge === 'function') {
         scheduleSyncSettingsToBridge(false);
       }
+      refreshBestMaBadgeLayout();
+    } else if (wasArmed && !wasMoved) {
+      // 長壓但未搬移：還原回原本所屬容器與樣式
+      refreshBestMaBadgeLayout();
     }
   };
 
-  el.addEventListener('pointerup', endDrag);
-  el.addEventListener('pointercancel', endDrag);
+  window.addEventListener('pointermove', onPointerMove, { passive: false });
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
 
   el.addEventListener('dblclick', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    clearHoldTimer();
+    dragState = null;
+    el._isDragging = false;
+    el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
+    if (typeof hideResizeHud === 'function') hideResizeHud(0);
     if (!state.flagshipCfg.bestMaBadgePos) return;
     state.flagshipCfg.bestMaBadgePos = null;
     localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
     if (typeof scheduleSyncSettingsToBridge === 'function') {
       scheduleSyncSettingsToBridge(false);
     }
-    const lastBar = state.klineData?.[state.klineData.length - 1];
-    if (lastBar) updateMainLegend(lastBar);
+    refreshBestMaBadgeLayout();
     if (typeof showActionToast === 'function') {
       showActionToast('已將「自動 最佳均線」還原至預設位置');
     }
   });
 
   window.addEventListener('resize', () => {
-    const pos = state.flagshipCfg?.bestMaBadgePos;
-    if (!pos || el.classList.contains('hidden') || el.parentElement !== document.body) return;
-    const rect = el.getBoundingClientRect();
-    const bw = Math.max(80, rect.width || 160);
-    const bh = Math.max(20, rect.height || 24);
-    const minX = 6, minY = 6;
-    const maxX = Math.max(minX, window.innerWidth - bw - 6);
-    const maxY = Math.max(minY, window.innerHeight - bh - 6);
-    el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
-    el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+    refreshBestMaBadgeLayout();
   });
 
   return el;
+}
+
+function refreshBestMaBadgeLayout() {
+  const el = _bestMaFloatingBadgeEl || document.getElementById('bestMaFloatingBadge');
+  if (!el || el._isDragging) return;
+  el._lastPosSig = '';
+  const lastBar = state.klineData?.[state.klineData.length - 1];
+  if (lastBar) updateMainLegend(lastBar);
+}
+
+function shouldFloatBestMaBadge(pos) {
+  if (!pos || !Number.isFinite(Number(pos.rx)) || !Number.isFinite(Number(pos.ry))) return false;
+  // 手機／平板螢幕自動回歸圖例流式排版，防止浮動卡片壓住頂部選單或K線工具列
+  const profile = (typeof getDeviceLayoutProfile === 'function') ? getDeviceLayoutProfile() : (window.innerWidth >= 1280 ? 'desktop' : 'compact');
+  return profile === 'desktop';
 }
 
 function syncBestMaFloatingBadge(bm, dec, legendEl) {
@@ -2856,8 +2907,8 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   if (el._isDragging) return;
 
   const pos = fCfg.bestMaBadgePos;
-  const hasCustomPos = Boolean(pos && Number.isFinite(Number(pos.rx)) && Number.isFinite(Number(pos.ry)));
-  if (hasCustomPos) {
+  const useFloating = shouldFloatBestMaBadge(pos);
+  if (useFloating) {
     if (el.parentElement !== document.body) {
       document.body.appendChild(el);
     }
@@ -2872,8 +2923,25 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       const minX = 6, minY = 6;
       const maxX = Math.max(minX, window.innerWidth - bw - 6);
       const maxY = Math.max(minY, window.innerHeight - bh - 6);
-      el.style.left = `${Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX))}px`;
-      el.style.top = `${Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY))}px`;
+      let tx = Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
+      let ty = Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
+      // 桌機不同解析度防重疊檢查：若浮動位置會壓住頂部選單重要按鈕或報價數值，自動微調至安全空白區
+      const hdrEl = document.querySelector('header');
+      if (hdrEl) {
+        const hr = hdrEl.getBoundingClientRect();
+        if (ty < hr.bottom + 2 && ty + bh > hr.top) {
+          const hitOverlap = Array.from(hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn')).some(node => {
+            if (node.offsetParent === null) return false;
+            const nr = node.getBoundingClientRect();
+            return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
+          });
+          if (hitOverlap) {
+            ty = Math.min(maxY, Math.round(hr.bottom + 6));
+          }
+        }
+      }
+      el.style.left = `${tx}px`;
+      el.style.top = `${ty}px`;
     }
   } else {
     el._lastPosSig = 'docked';
@@ -2973,11 +3041,7 @@ function updateMainLegend(item) {
         fCfg?.enableSystem && fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false
         && item.flagship?.bestMa && Number.isFinite(item.flagship.bestMa.val)
       );
-      const hasCustomPos = Boolean(
-        fCfg?.bestMaBadgePos
-        && Number.isFinite(Number(fCfg.bestMaBadgePos.rx))
-        && Number.isFinite(Number(fCfg.bestMaBadgePos.ry))
-      );
+      const hasCustomPos = shouldFloatBestMaBadge(fCfg?.bestMaBadgePos);
       const maSpans = maSpansList.join('');
       const dockBestMaInLegend = showBestMaBadge && !hasCustomPos;
       if (maSpans || dockBestMaInLegend) {

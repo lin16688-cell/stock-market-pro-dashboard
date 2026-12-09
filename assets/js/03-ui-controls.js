@@ -567,19 +567,37 @@ function saveAsNewDefaultPreset() {
   try {
     visibleBarsMap = JSON.parse(localStorage.getItem('last_visible_bars_by_tf_v1') || '{}') || {};
   } catch (_e) {}
+  // 儲存「新設定預設值」時自動整理卡片為零重疊幾何，並標記跨裝置自適應模式
+  const cleanLayoutRatios = JSON.parse(JSON.stringify(state.layoutRatios || {}));
+  if (typeof resolveNonOverlappingFreeRects === 'function') {
+    cleanLayoutRatios.freeCardRects = resolveNonOverlappingFreeRects(cleanLayoutRatios.freeCardRects, 'desktop');
+  }
   const preset = {
     savedAt: Date.now(),
+    autoAdaptiveLayout: true,
     maConfigs: JSON.parse(JSON.stringify(state.maConfigs)),
     subSlots: JSON.parse(JSON.stringify(state.subSlots)),
     flagshipCfg: JSON.parse(JSON.stringify(state.flagshipCfg)),
     tfConfigs: JSON.parse(JSON.stringify(state.tfConfigs)),
-    layoutRatios: JSON.parse(JSON.stringify(state.layoutRatios)),
+    layoutRatios: cleanLayoutRatios,
+    widgetLayoutOrders: JSON.parse(JSON.stringify(state.widgetLayoutOrders || {})),
+    cardFontScales: JSON.parse(JSON.stringify(state.cardFontScales || {})),
+    headerFreeCoords: state.headerFreeCoords ? JSON.parse(JSON.stringify(state.headerFreeCoords)) : null,
+    elementStyles: JSON.parse(JSON.stringify(state.elementStyles || {})),
     priceAdjustMode: state.priceAdjustMode || 'raw',
     visibleBarsMap,
   };
   localStorage.setItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+  // 立即套用當前裝置之防重疊排版並同步至 Bridge，確保桌機／平板／手機開啟皆自動依螢幕自適應且不重疊
+  state.layoutRatios = cleanLayoutRatios;
+  localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
+  if (typeof applyAllCardFontScales === 'function') applyAllCardFontScales();
+  if (typeof applyLayoutRatios === 'function') applyLayoutRatios();
+  if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+  if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(true);
+  requestAnimationFrame(() => { if (typeof renderAllCharts === 'function') renderAllCharts(); });
   updateResetPresetMenuUI();
-  showActionToast('★ 已將目前指標與版面存為預設參數！之後按「恢復預設參數」即套用此設定');
+  showActionToast('★ 已儲存新設定預設值！系統將依桌機／平板／手機螢幕自動編排且保持卡片零重疊');
 }
 
 function resetAllIndicatorParams(forceFactory = false) {
@@ -600,8 +618,31 @@ function resetAllIndicatorParams(forceFactory = false) {
         state.tfConfigs[k] = { ...DEFAULT_TF_CONFIGS[k], ...(customPreset.tfConfigs[k] || {}) };
       });
     }
-    if (customPreset.layoutRatios && typeof customPreset.layoutRatios.leftPct === 'number') {
+    if (customPreset.layoutRatios && typeof customPreset.layoutRatios === 'object') {
       state.layoutRatios = JSON.parse(JSON.stringify(customPreset.layoutRatios));
+      if (typeof resolveNonOverlappingFreeRects === 'function') {
+        state.layoutRatios.freeCardRects = resolveNonOverlappingFreeRects(state.layoutRatios.freeCardRects);
+      }
+    }
+    if (customPreset.widgetLayoutOrders && typeof customPreset.widgetLayoutOrders === 'object') {
+      state.widgetLayoutOrders = JSON.parse(JSON.stringify(customPreset.widgetLayoutOrders));
+      localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
+      if (typeof applyAllWidgetLayoutOrders === 'function') applyAllWidgetLayoutOrders();
+    }
+    if (customPreset.cardFontScales && typeof customPreset.cardFontScales === 'object') {
+      state.cardFontScales = JSON.parse(JSON.stringify(customPreset.cardFontScales));
+      localStorage.setItem('dashboard_card_font_scales_v1', JSON.stringify(state.cardFontScales));
+      if (typeof applyAllCardFontScales === 'function') applyAllCardFontScales();
+    }
+    if (customPreset.headerFreeCoords !== undefined) {
+      state.headerFreeCoords = customPreset.headerFreeCoords ? JSON.parse(JSON.stringify(customPreset.headerFreeCoords)) : null;
+      if (state.headerFreeCoords) localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
+      else localStorage.removeItem('dashboard_header_free_pos_v1');
+    }
+    if (customPreset.elementStyles && typeof customPreset.elementStyles === 'object') {
+      state.elementStyles = JSON.parse(JSON.stringify(customPreset.elementStyles));
+      localStorage.setItem('dashboard_element_styles_v1', JSON.stringify(state.elementStyles));
+      if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
     }
     if (customPreset.priceAdjustMode) {
       state.priceAdjustMode = customPreset.priceAdjustMode;
@@ -610,7 +651,7 @@ function resetAllIndicatorParams(forceFactory = false) {
     if (customPreset.visibleBarsMap && typeof customPreset.visibleBarsMap === 'object') {
       localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(customPreset.visibleBarsMap));
     }
-    showActionToast('已套用您設定的預設參數');
+    showActionToast('已套用您的預設參數並依目前設備自動防重疊編排');
   } else {
     if (forceFactory) {
       localStorage.removeItem('custom_default_indicator_preset_v1');
@@ -622,6 +663,8 @@ function resetAllIndicatorParams(forceFactory = false) {
     state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
     state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
     state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+    state.headerFreeCoords = null;
+    localStorage.removeItem('dashboard_header_free_pos_v1');
     showActionToast(forceFactory ? '已還原出廠最初預設參數' : '已恢復預設參數');
   }
   localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
@@ -631,6 +674,7 @@ function resetAllIndicatorParams(forceFactory = false) {
   localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
 
   applyLayoutRatios();
+  if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
   renderMAControlsUI();
   renderSubSlotsUI();
   renderTimeframeConfigUI();

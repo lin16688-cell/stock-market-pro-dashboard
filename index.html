@@ -34,7 +34,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261208a" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261209d" />
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
@@ -118,7 +118,7 @@
           </div>
 
           <!-- 8. 開盤/最高/最低/收盤/成交量/漲跌/昨收盤/成交值/本益比/殖利率 + 字型縮放 + 圖框寬度調整 -->
-          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="relative grid grid-cols-5 sm:flex sm:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap">
+          <div id="headerMetricsCard" data-fs-card="headerMetricsCard" data-layout-item="hdr-metrics" data-layout-grip-only="true" data-layout-zone="headerMetrics" data-layout-axis="x" class="relative grid grid-cols-3 sm:flex sm:flex-wrap xl:flex-nowrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 bg-terminal-bg/75 px-2.5 py-1.5 rounded-lg border border-terminal-border/80 tabular-nums shrink-0 whitespace-nowrap max-w-full">
             <span data-layout-grip="hdr-metrics" title="按住左鍵自由拖曳整張報價卡片至任意位置" class="layout-card-grip px-1 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 text-[10px] font-mono shrink-0">⋮⋮</span>
             <div data-layout-item="hm-open">
               <div class="hm-label text-terminal-muted">開盤</div>
@@ -160,7 +160,7 @@
               <div class="hm-label text-terminal-muted">殖利率</div>
               <div id="hdrYield" class="hm-val font-mono font-semibold text-emerald-400 mt-0.5">1.58%</div>
             </div>
-            <div data-layout-exempt="true" class="col-span-5 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
+            <div data-layout-exempt="true" class="col-span-3 sm:col-span-1 flex items-center justify-end gap-1 sm:border-l sm:border-terminal-border/70 sm:pl-2">
               <span class="hm-width-overlay layout-edit-only inline-flex items-center rounded border border-sky-500/70 bg-[#0b0e14]/95 overflow-hidden shrink-0 select-none" title="調整報價卡片圖框寬度">
                 <button type="button" onclick="adjustHeaderMetricsWidth(-60)" class="px-1.5 py-0.5 text-sky-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮窄卡片圖框">框－</button>
                 <button type="button" onclick="adjustHeaderMetricsWidth(60)" class="px-1.5 py-0.5 text-sky-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white transition-colors" title="拉寬卡片圖框">框＋</button>
@@ -1028,13 +1028,13 @@
 
   <script src="./assets/js/01-state.js?v=20261207o"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261207j"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261209a"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261209d"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261209a"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261209a"></script>
   <script src="./assets/js/06-indicators.js?v=20261207j"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261208b"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261209d"></script>
   <script src="./assets/js/08-chart-events.js?v=20261208b"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261208a"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261209d"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261209a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
