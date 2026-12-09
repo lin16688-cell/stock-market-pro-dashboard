@@ -179,7 +179,7 @@ function applyFreeCardRects() {
     document.body.dataset.deviceLayout = profile;
   }
   state.layoutRatios.freeCardRects = normalizeFreeCardRects(state.layoutRatios.freeCardRects);
-  const isActivelyDragging = Boolean(_activeFreeOp && _activeFreeOp.started);
+  const isActivelyDragging = Boolean(_activeFreeOp && _activeFreeOp.started) || Boolean(state.layoutEditMode);
   const rects = isActivelyDragging
     ? state.layoutRatios.freeCardRects
     : resolveNonOverlappingFreeRects(state.layoutRatios.freeCardRects, profile);
@@ -1019,8 +1019,8 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 防重疊自動偵測：非拖曳狀態下，若任意兩個頂部元件出現重疊（如不同寬度螢幕開啟），自動改為流式換行排版確保零重疊
-  if (!isActivelyDraggingHdr && placedBoxes.length >= 2) {
+  // 防重疊自動偵測：非編輯且非拖曳狀態下，若任意兩個頂部元件出現重疊（如不同寬度螢幕開啟），自動改為流式換行排版確保零重疊
+  if (!state.layoutEditMode && !isActivelyDraggingHdr && placedBoxes.length >= 2) {
     let hasCollision = false;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
@@ -1041,6 +1041,7 @@ function applyHeaderFreeCoords() {
   }
 
   zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
+  if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
 }
 
 function captureDefaultWidgetLayoutOrders() {
@@ -1122,9 +1123,227 @@ function updateLayoutLockUI() {
   }
   if (lockLabel) lockLabel.textContent = isEdit ? '完成鎖定' : '版面鎖定';
   if (banner) banner.classList.toggle('hidden', !isEdit);
+  if (typeof applyLayoutLockBtnPos === 'function') {
+    applyLayoutLockBtnPos();
+  }
   if (typeof refreshBestMaBadgeLayout === 'function') {
     refreshBestMaBadgeLayout();
   }
+}
+
+const LOCK_BTN_POS_KEY = 'dashboard_lock_btn_pos_v1';
+let _lockBtnDragInited = false;
+let _suppressLockBtnClickUntil = 0;
+
+function loadLayoutLockBtnPos() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCK_BTN_POS_KEY) || 'null');
+    if (raw && typeof raw === 'object' && Number.isFinite(Number(raw.rx)) && Number.isFinite(Number(raw.ry))) {
+      return raw;
+    }
+  } catch (_e) {}
+  return null;
+}
+
+function saveLayoutLockBtnPos(pos) {
+  if (pos) localStorage.setItem(LOCK_BTN_POS_KEY, JSON.stringify(pos));
+  else localStorage.removeItem(LOCK_BTN_POS_KEY);
+  if (typeof scheduleSyncSettingsToBridge === 'function') {
+    scheduleSyncSettingsToBridge(false);
+  }
+}
+
+function applyLayoutLockBtnPos() {
+  const btn = document.getElementById('layoutEditToggleBtn');
+  const home = document.getElementById('layoutLockBtnHome');
+  if (!btn) return;
+  const pos = loadLayoutLockBtnPos();
+  const useFloating = Boolean(pos && window.innerWidth >= 1024);
+  if (useFloating) {
+    if (btn.parentElement !== document.body) {
+      document.body.appendChild(btn);
+    }
+    btn.classList.add('fixed', 'z-[95]', 'shadow-xl');
+    const rect = btn.getBoundingClientRect();
+    const bw = Math.max(84, rect.width || 96);
+    const bh = Math.max(24, rect.height || 28);
+    const minX = 6, minY = 6;
+    const maxX = Math.max(minX, window.innerWidth - bw - 6);
+    const maxY = Math.max(minY, window.innerHeight - bh - 6);
+    const sameViewport = Number.isFinite(Number(pos.px)) && Number.isFinite(Number(pos.py))
+      && Math.abs(window.innerWidth - Number(pos.savedW || 0)) <= 2
+      && Math.abs(window.innerHeight - Number(pos.savedH || 0)) <= 2;
+    const tx = sameViewport
+      ? Math.max(minX, Math.min(maxX, Math.round(Number(pos.px))))
+      : Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
+    const ty = sameViewport
+      ? Math.max(minY, Math.min(maxY, Math.round(Number(pos.py))))
+      : Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
+    btn.style.left = `${tx}px`;
+    btn.style.top = `${ty}px`;
+    btn.title = state.layoutEditMode
+      ? '點擊鎖定版面 · 按住左鍵拖曳可自由移動此按鈕 · 雙擊還原右上預設位置'
+      : '點擊解鎖版面 · 左鍵長壓約 0.3 秒可自由移動此按鈕 · 雙擊還原右上預設位置';
+  } else {
+    btn.classList.remove('fixed', 'z-[95]', 'shadow-xl');
+    btn.style.left = '';
+    btn.style.top = '';
+    if (home && btn.parentElement !== home) {
+      home.appendChild(btn);
+    }
+    btn.title = state.layoutEditMode
+      ? '點擊鎖定版面 · 按住左鍵拖曳可自由移動此按鈕'
+      : '點擊解鎖版面（自由移動卡片與選單） · 左鍵長壓約 0.3 秒可自由移動此按鈕';
+  }
+}
+
+function initLayoutLockBtnDrag() {
+  if (_lockBtnDragInited) return;
+  const btn = document.getElementById('layoutEditToggleBtn');
+  if (!btn) return;
+  _lockBtnDragInited = true;
+
+  const LONG_PRESS_MS = 240;
+  let drag = null;
+  btn.style.touchAction = 'manipulation';
+
+  const clearHold = () => {
+    if (drag && drag.holdTimer) {
+      clearTimeout(drag.holdTimer);
+      drag.holdTimer = null;
+    }
+  };
+
+  const placeAt = (leftPx, topPx) => {
+    const rect = btn.getBoundingClientRect();
+    const bw = Math.max(84, rect.width || 96);
+    const bh = Math.max(24, rect.height || 28);
+    const minX = 6, minY = 6;
+    const maxX = Math.max(minX, window.innerWidth - bw - 6);
+    const maxY = Math.max(minY, window.innerHeight - bh - 6);
+    const cx = Math.max(minX, Math.min(maxX, leftPx));
+    const cy = Math.max(minY, Math.min(maxY, topPx));
+    btn.style.left = `${Math.round(cx)}px`;
+    btn.style.top = `${Math.round(cy)}px`;
+    return {
+      rx: maxX > minX ? (cx - minX) / (maxX - minX) : 0,
+      ry: maxY > minY ? (cy - minY) / (maxY - minY) : 0,
+      px: Math.round(cx),
+      py: Math.round(cy),
+      savedW: window.innerWidth,
+      savedH: window.innerHeight,
+    };
+  };
+
+  const armDrag = () => {
+    if (!drag || drag.armed) return;
+    clearHold();
+    drag.armed = true;
+    try { btn.setPointerCapture(drag.pointerId); } catch (_err) {}
+    if (btn.parentElement !== document.body) {
+      document.body.appendChild(btn);
+    }
+    btn.classList.remove('scale-95');
+    btn.classList.add('fixed', 'z-[95]', 'shadow-xl', 'ring-2', 'ring-amber-400/75', 'cursor-grabbing');
+    placeAt(drag.origLeft, drag.origTop);
+    if (typeof showResizeHud === 'function') {
+      showResizeHud('拖曳自由移動「版面鎖定」按鈕 · 放開固定位置');
+    }
+  };
+
+  btn.addEventListener('click', (e) => {
+    if (Date.now() < _suppressLockBtnClickUntil) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' && !e.isPrimary) return;
+    if (window.innerWidth < 1024) return;
+    clearHold();
+    const rect = btn.getBoundingClientRect();
+    const pointerId = e.pointerId;
+    btn.classList.add('scale-95');
+    drag = {
+      pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      immediateOnMove: Boolean(state.layoutEditMode),
+      armed: false,
+      moved: false,
+      lastNorm: null,
+      holdTimer: null,
+    };
+    drag.holdTimer = setTimeout(() => {
+      if (!drag || drag.pointerId !== pointerId) return;
+      armDrag();
+    }, LONG_PRESS_MS);
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.armed) {
+      if (drag.immediateOnMove && Math.hypot(dx, dy) >= 6) {
+        armDrag();
+      } else if (Math.hypot(dx, dy) > 8) {
+        clearHold();
+        btn.classList.remove('scale-95');
+        drag = null;
+        return;
+      } else {
+        return;
+      }
+    }
+    e.preventDefault();
+    if (!drag.moved && Math.hypot(dx, dy) >= 2) drag.moved = true;
+    drag.lastNorm = placeAt(drag.origLeft + dx, drag.origTop + dy);
+  }, { passive: false });
+
+  const endLockDrag = (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    clearHold();
+    const wasArmed = drag.armed;
+    const wasMoved = drag.moved;
+    const norm = drag.lastNorm;
+    const pid = drag.pointerId;
+    drag = null;
+    try { btn.releasePointerCapture(pid); } catch (_err) {}
+    btn.classList.remove('scale-95', 'ring-2', 'ring-amber-400/75', 'cursor-grabbing');
+    if (wasArmed && typeof hideResizeHud === 'function') hideResizeHud(450);
+    if (wasArmed) {
+      // 剛長壓或拖曳放開時抑制 click，避免誤切換鎖定狀態
+      _suppressLockBtnClickUntil = Date.now() + 260;
+    }
+    if (wasArmed && wasMoved && norm) {
+      saveLayoutLockBtnPos(norm);
+      applyLayoutLockBtnPos();
+    } else if (wasArmed && !wasMoved) {
+      applyLayoutLockBtnPos();
+    }
+  };
+
+  window.addEventListener('pointerup', endLockDrag);
+  window.addEventListener('pointercancel', endLockDrag);
+
+  btn.addEventListener('dblclick', (e) => {
+    if (!loadLayoutLockBtnPos()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    _suppressLockBtnClickUntil = Date.now() + 260;
+    saveLayoutLockBtnPos(null);
+    applyLayoutLockBtnPos();
+    if (typeof showActionToast === 'function') {
+      showActionToast('已將「版面鎖定」按鈕還原至右上預設位置');
+    }
+  });
+
+  applyLayoutLockBtnPos();
 }
 
 function cleanupActiveWidgetDrag() {
@@ -1231,6 +1450,8 @@ function resetWidgetLayoutOrders() {
   localStorage.setItem('dashboard_widget_layout_v1', '{}');
   state.headerFreeCoords = null;
   localStorage.removeItem('dashboard_header_free_pos_v1');
+  if (typeof saveLayoutLockBtnPos === 'function') saveLayoutLockBtnPos(null);
+  if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
   if (state.bridgeUrl) scheduleSyncSettingsToBridge(false);
   applyHeaderFreeCoords();
   document.querySelectorAll('[data-layout-zone]').forEach(zoneEl => {
@@ -1251,6 +1472,7 @@ function resetWidgetLayoutOrders() {
 function initWidgetLayoutDragSystem() {
   if (_widgetDragSystemInited) return;
   _widgetDragSystemInited = true;
+  initLayoutLockBtnDrag();
 
   // 編輯模式開啟時攔截非豁免元件的誤觸 click，鎖定後完全放行
   document.addEventListener('click', (e) => {
@@ -1286,7 +1508,7 @@ function initWidgetLayoutDragSystem() {
     e.stopPropagation();
 
     const rect = itemEl.getBoundingClientRect();
-    const isFreeHeader = zoneEl.dataset.layoutZone === 'headerMain' && window.innerWidth >= 1024;
+    const isFreeHeader = zoneEl.dataset.layoutZone === 'headerMain' && getDeviceLayoutProfile() === 'desktop';
     _activeWidgetDrag = {
       pointerId: e.pointerId,
       zoneEl,

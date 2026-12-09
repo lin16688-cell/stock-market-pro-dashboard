@@ -29,6 +29,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'dashboard_card_font_scales_v1',
   'dashboard_widget_layout_v1',
   'dashboard_header_free_pos_v1',
+  'dashboard_lock_btn_pos_v1',
   'dashboard_element_styles_v1',
 ]);
 const DESKTOP_LAYOUT_ONLY_KEYS = new Set([
@@ -36,6 +37,7 @@ const DESKTOP_LAYOUT_ONLY_KEYS = new Set([
   'dashboard_card_font_scales_v1',
   'dashboard_widget_layout_v1',
   'dashboard_header_free_pos_v1',
+  'dashboard_lock_btn_pos_v1',
   'dashboard_element_styles_v1',
 ]);
 let _settingsHydrated = false;

@@ -583,6 +583,7 @@ function saveAsNewDefaultPreset() {
     widgetLayoutOrders: JSON.parse(JSON.stringify(state.widgetLayoutOrders || {})),
     cardFontScales: JSON.parse(JSON.stringify(state.cardFontScales || {})),
     headerFreeCoords: state.headerFreeCoords ? JSON.parse(JSON.stringify(state.headerFreeCoords)) : null,
+    lockBtnPos: typeof loadLayoutLockBtnPos === 'function' ? loadLayoutLockBtnPos() : null,
     elementStyles: JSON.parse(JSON.stringify(state.elementStyles || {})),
     priceAdjustMode: state.priceAdjustMode || 'raw',
     visibleBarsMap,
@@ -639,6 +640,11 @@ function resetAllIndicatorParams(forceFactory = false) {
       if (state.headerFreeCoords) localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
       else localStorage.removeItem('dashboard_header_free_pos_v1');
     }
+    if (customPreset.lockBtnPos !== undefined) {
+      if (customPreset.lockBtnPos) localStorage.setItem('dashboard_lock_btn_pos_v1', JSON.stringify(customPreset.lockBtnPos));
+      else localStorage.removeItem('dashboard_lock_btn_pos_v1');
+      if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+    }
     if (customPreset.elementStyles && typeof customPreset.elementStyles === 'object') {
       state.elementStyles = JSON.parse(JSON.stringify(customPreset.elementStyles));
       localStorage.setItem('dashboard_element_styles_v1', JSON.stringify(state.elementStyles));
@@ -665,6 +671,8 @@ function resetAllIndicatorParams(forceFactory = false) {
     state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
     state.headerFreeCoords = null;
     localStorage.removeItem('dashboard_header_free_pos_v1');
+    localStorage.removeItem('dashboard_lock_btn_pos_v1');
+    if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
     showActionToast(forceFactory ? '已還原出廠最初預設參數' : '已恢復預設參數');
   }
   localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));

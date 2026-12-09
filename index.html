@@ -34,14 +34,14 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261209e" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261209g" />
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
   <header class="bg-terminal-panel border-b border-terminal-border px-3 py-1 lg:px-3.5 z-30 shadow-lg shrink-0">
     <div class="max-w-[1920px] mx-auto flex flex-col gap-1">
-      <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2.5 gap-y-1.5">
+      <div class="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
 
         <!-- 可自由調整位置之頂部主工具列區 -->
         <div id="headerLayoutZone" data-fs-card="headerBar" data-layout-zone="headerMain" data-layout-axis="x" class="flex-1 min-w-0 flex flex-wrap items-center justify-center xl:justify-start gap-x-2.5 gap-y-1.5">
@@ -176,7 +176,7 @@
         </div>
 
         <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
-        <div data-layout-exempt="true" class="flex items-center shrink-0 ml-auto self-start mt-0.5">
+        <div id="layoutLockBtnHome" data-layout-exempt="true" class="flex items-center shrink-0 ml-auto self-start mt-0.5">
           <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
@@ -1027,14 +1027,14 @@
   </div>
 
   <script src="./assets/js/01-state.js?v=20261207o"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261207j"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261209e"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261209g"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261209g"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261209a"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261209a"></script>
   <script src="./assets/js/06-indicators.js?v=20261207j"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261209e"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261209g"></script>
   <script src="./assets/js/08-chart-events.js?v=20261208b"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261209e"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261209g"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261209a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
