@@ -285,8 +285,8 @@
             <span id="crosshairStatusBadge" data-layout-item="ct-crosshair" onclick="toggleCrosshair()" class="cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 select-none whitespace-nowrap" title="在 K 線圖上左鍵連點兩下也可切換十字游標">
               十字:開
             </span>
-            <button id="toggleDrawToolbarBtn" data-layout-item="ct-draw" onclick="toggleDrawToolbar()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all whitespace-nowrap" title="自行畫線與圖形標記工具 (直線/橫線/斜線/圓圈/方形/紅↑/綠↓)">
-              <span>✎畫線</span>
+            <button id="toggleDrawToolbarBtn" data-layout-item="ct-draw" onclick="toggleDrawToolbar()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-emerald-300 border border-emerald-500/40 transition-all whitespace-nowrap" title="XQ 繪圖與標記工具 (斜線/射線/延伸/通道/黃金分割/區間測距/文字/箭頭標記)">
+              <span>✎繪圖</span>
               <span id="drawToolbarArrow" class="text-[9px]">▼</span>
             </button>
             <button id="toggleFlagshipBtn" data-layout-item="ct-flagship" onclick="toggleFlagshipDrawer()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-amber-300 border border-amber-500/40 transition-all whitespace-nowrap" title="XQ 全方位動能共振＋雙河流＋ATR軌道主圖系統設定">
@@ -353,45 +353,65 @@
       <!-- 可摺疊式「主圖旗艦指標系統 (全方位動能共振 + 雙均線河流圖 + ATR軌道 + 趨勢區塊)」設定抽屜 -->
       <div id="flagshipDrawer" class="hidden bg-[#0c1018] border-b border-amber-500/30 px-3 py-2 text-xs shrink-0 max-h-[44vh] overflow-y-auto"></div>
 
-      <!-- 可摺疊式「自行畫線與圖形標記工具列」 -->
-      <div id="drawToolbarDrawer" class="hidden bg-[#0e141f] border-b border-emerald-500/30 px-3 py-1.5 text-xs shrink-0 flex flex-wrap items-center justify-between gap-2">
+      <!-- 可摺疊式「XQ 專業繪圖與圖形標記工具列」 -->
+      <div id="drawToolbarDrawer" class="hidden bg-[#0e141f] border-b border-emerald-500/30 px-3 py-1.5 text-xs shrink-0 flex flex-col gap-1.5">
         <div class="flex flex-wrap items-center gap-1" id="drawToolButtons">
-          <button type="button" data-tool="pointer" onclick="setDrawTool('pointer')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium">指標</button>
-          <button type="button" data-tool="vline" onclick="setDrawTool('vline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">直線│</button>
-          <button type="button" data-tool="hline" onclick="setDrawTool('hline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">橫線─</button>
-          <button type="button" data-tool="trendline" onclick="setDrawTool('trendline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">斜線╱</button>
+          <button type="button" data-tool="pointer" onclick="setDrawTool('pointer')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium" title="指標選取（已畫線／標記需左鍵長壓 3 秒才可移動或調整大小）">✛指標</button>
+          <span class="text-slate-700 mx-0.5 select-none">|</span>
+          <button type="button" data-tool="vline" onclick="setDrawTool('vline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="垂直線">直線│</button>
+          <button type="button" data-tool="hline" onclick="setDrawTool('hline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="水平價位線">橫線─</button>
+          <button type="button" data-tool="trendline" onclick="setDrawTool('trendline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="兩點趨勢斜線">斜線╱</button>
+          <button type="button" data-tool="ray" onclick="setDrawTool('ray')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="XQ 單向延伸射線">射線↗</button>
+          <button type="button" data-tool="extline" onclick="setDrawTool('extline')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="XQ 雙向延長線">延長線⤢</button>
+          <span class="text-slate-700 mx-0.5 select-none">|</span>
+          <button type="button" data-tool="channel" onclick="setDrawTool('channel')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-sky-300 border border-terminal-border hover:text-white" title="XQ 平行通道線（依序點定底線2點＋通道寬度第3點）">平行通道⫽</button>
+          <button type="button" data-tool="fib" onclick="setDrawTool('fib')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-amber-300 border border-terminal-border hover:text-white" title="XQ 黃金分割回撤 (0% / 23.6% / 38.2% / 50% / 61.8% / 78.6% / 100%)">黃金分割</button>
+          <button type="button" data-tool="range_box" onclick="setDrawTool('range_box')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-cyan-300 border border-terminal-border hover:text-white" title="XQ 區間測距（顯示波段漲跌幅%、價差與K棒數）">區間測距⇅</button>
+          <button type="button" data-tool="text" onclick="setDrawTool('text')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-200 border border-terminal-border hover:text-white" title="XQ 文字備註標記（點擊圖面輸入註記文字）">文字A</button>
+          <span class="text-slate-700 mx-0.5 select-none">|</span>
           <button type="button" data-tool="circle" onclick="setDrawTool('circle')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">圓圈○</button>
-          <button type="button" data-tool="square" onclick="setDrawTool('square')" title="可自由拖曳成任意長方形或正方形" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white">方形□</button>
+          <button type="button" data-tool="square" onclick="setDrawTool('square')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-slate-300 border border-terminal-border hover:text-white" title="可自由拖曳成任意長方形或正方形">方形□</button>
           <button type="button" data-tool="arrow_up" onclick="setDrawTool('arrow_up')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-red-400 border border-terminal-border hover:text-red-300 font-bold">↑箭頭</button>
           <button type="button" data-tool="arrow_down" onclick="setDrawTool('arrow_down')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-emerald-400 border border-terminal-border hover:text-emerald-300 font-bold">↓箭頭</button>
+          <button type="button" data-tool="star" onclick="setDrawTool('star')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-yellow-300 border border-terminal-border hover:text-yellow-200 font-bold" title="XQ 轉折星號標記">★星標</button>
+          <button type="button" data-tool="check" onclick="setDrawTool('check')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-sky-300 border border-terminal-border hover:text-sky-200 font-bold" title="XQ 確認打勾標記">✔確認</button>
+          <span class="text-slate-700 mx-0.5 select-none">|</span>
           <button type="button" data-tool="eraser" onclick="setDrawTool('eraser')" class="draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg text-amber-300 border border-terminal-border hover:text-amber-200">橡皮擦</button>
         </div>
-        <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
-          <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
-            <span>顏色</span>
-            <input id="drawColorInput" type="color" value="#facc15" oninput="updateDrawStyle()" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" />
-          </label>
-          <label class="flex items-center gap-1 text-slate-300">
-            <span>線粗</span>
-            <input id="drawWidthInput" type="number" min="1" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
-          </label>
-          <label class="flex items-center gap-1 text-slate-300">
-            <span>線型</span>
-            <select id="drawDashInput" onchange="updateDrawStyle()" title="切換實線、虛線、點線或點劃線" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[11px] text-white cursor-pointer focus:border-terminal-accent focus:outline-none">
-              <option value="solid">實線</option>
-              <option value="dashed">虛線</option>
-              <option value="dotted">點線</option>
-              <option value="dashdot">點劃線</option>
-            </select>
-          </label>
-          <label class="flex items-center gap-1 text-slate-300">
-            <span>大小</span>
-            <input id="drawSizeInput" type="number" min="8" step="2" value="18" oninput="updateDrawStyle()" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
-          </label>
-          <span id="drawHintText" class="text-[10px] text-amber-300 hidden sm:inline"></span>
-          <button type="button" onclick="duplicateSelectedDrawing()" title="複製目前選取的線條或圖形 (Ctrl+D)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30">複製</button>
-          <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
-          <button type="button" onclick="clearCurrentDrawings()" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30">清除本圖</button>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="flex items-center gap-1 text-slate-300 cursor-pointer">
+              <span>顏色</span>
+              <input id="drawColorInput" type="color" value="#facc15" oninput="updateDrawStyle()" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" />
+            </label>
+            <label class="flex items-center gap-1 text-slate-300">
+              <span>線粗</span>
+              <input id="drawWidthInput" type="number" min="1" step="1" value="2" oninput="updateDrawStyle()" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            </label>
+            <label class="flex items-center gap-1 text-slate-300">
+              <span>線型</span>
+              <select id="drawDashInput" onchange="updateDrawStyle()" title="切換實線、虛線、點線或點劃線" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[11px] text-white cursor-pointer focus:border-terminal-accent focus:outline-none">
+                <option value="solid">實線</option>
+                <option value="dashed">虛線</option>
+                <option value="dotted">點線</option>
+                <option value="dashdot">點劃線</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1 text-slate-300">
+              <span>大小</span>
+              <input id="drawSizeInput" type="number" min="8" step="2" value="18" oninput="updateDrawStyle()" class="w-14 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white" />
+            </label>
+            <div id="drawTextWrap" class="hidden flex items-center gap-1 font-sans">
+              <span class="text-slate-300">文字</span>
+              <input id="drawTextInput" type="text" maxlength="40" value="關鍵觀察" placeholder="輸入註記文字" oninput="applySelectedDrawingText(this.value)" class="w-32 bg-terminal-bg border border-amber-400/50 rounded px-1.5 py-0.5 text-[11px] text-white focus:border-terminal-accent focus:outline-none" />
+            </div>
+            <span id="drawHintText" class="text-[10px] font-sans text-amber-300 hidden md:inline"></span>
+          </div>
+          <div class="flex items-center gap-1.5 font-sans">
+            <button type="button" onclick="duplicateSelectedDrawing()" title="複製目前選取的線條或圖形 (Ctrl+D)" class="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30">複製</button>
+            <button type="button" onclick="undoLastDrawing()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">復原</button>
+            <button type="button" onclick="clearCurrentDrawings()" class="px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30">清除本圖</button>
+          </div>
         </div>
       </div>
 
@@ -404,6 +424,13 @@
       <div id="chartContainer" class="desktop-viewport-lock relative w-full h-[460px] sm:h-[540px] lg:h-[560px] select-none cursor-crosshair bg-terminal-panel">
         <canvas id="financialCanvas" style="touch-action: pan-y pinch-zoom;" class="block w-full h-full"></canvas>
         
+        <!-- 浮動文字註記即時編輯框 -->
+        <div id="drawTextPopover" class="hidden absolute z-30 bg-[#0b0e14]/95 border border-amber-400/80 rounded-lg p-2 shadow-2xl flex items-center gap-1.5 text-xs">
+          <input id="drawTextPopoverInput" type="text" maxlength="40" placeholder="輸入註記文字後按 Enter" class="w-40 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white text-[11px] focus:border-sky-400 focus:outline-none" />
+          <button type="button" id="drawTextPopoverOk" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px]">確定</button>
+          <button type="button" id="drawTextPopoverCancel" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]">取消</button>
+        </div>
+
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
         <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14] border border-slate-600/90 rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[225px] sm:min-w-[285px] max-w-[330px] sm:max-w-[395px] max-h-[calc(100%-12px)] overflow-y-auto">
           <div id="ttDate" class="text-slate-200 font-bold border-b border-terminal-border pb-1 mb-1">2026/11/24</div>
@@ -1028,13 +1055,13 @@
 
   <script src="./assets/js/01-state.js?v=20261207o"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261209g"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261209g"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261210e"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261209a"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261209a"></script>
   <script src="./assets/js/06-indicators.js?v=20261207j"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261210b"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261210d"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261209g"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261210f"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261210e"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261210e"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261209a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">

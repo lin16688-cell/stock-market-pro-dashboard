@@ -1702,6 +1702,14 @@ function renderMainFinancialChart() {
       const relIdx = fullIdx - startIdxMain;
       return getX(relIdx);
     };
+    const drawPriceDec = (() => {
+      const codeU = String(state.currentStockId || '').toUpperCase();
+      const secStr = String(state.stockMeta?.sector || '');
+      const isIdx = secStr.includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
+      const isGlobal = !isIdx && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || secStr.includes('國際') || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
+      const refP = data[data.length - 1]?.close;
+      return isGlobal ? getPriceDecimals(state.currentStockId, refP) : (isIdx ? 2 : 1);
+    })();
     const renderDrawingItem = (item, isPreview = false) => {
       ctx.save();
       const isEraserHover = !isPreview && state.drawTool === 'eraser' && item.id === state.hoveredDrawingId;
@@ -1730,6 +1738,10 @@ function renderMainFinancialChart() {
         sqMinX = Math.min(x1, x2); sqMaxX = Math.max(x1, x2);
         sqMinY = Math.min(y1, y2); sqMaxY = Math.max(y1, y2);
       }
+      const x2p = item.price2 !== undefined ? resolveDrawX(item.date2, item.idx2) : x1;
+      const y2p = item.price2 !== undefined ? getMainY(item.price2) : y1;
+      let textBoxBounds = null;
+
       if (item.type === 'vline') {
         ctx.beginPath(); ctx.moveTo(x1, mainTop); ctx.lineTo(x1, usableH); ctx.stroke();
       } else if (item.type === 'hline') {
@@ -1740,14 +1752,151 @@ function renderMainFinancialChart() {
         ctx.textAlign = 'left';
         ctx.fillText(fmtNum(item.price1, 1), padLeft + plotW + 5, y1 + 3);
       } else if (item.type === 'trendline') {
-        const x2 = resolveDrawX(item.date2, item.idx2);
-        const y2 = getMainY(item.price2);
         if (item.extendBoth) {
-          const ext = getExtendedTrendCoords(x1, y1, x2, y2, padLeft, padLeft + plotW, mainTop, mainTop + mainH);
+          const ext = getExtendedTrendCoords(x1, y1, x2p, y2p, padLeft, padLeft + plotW, mainTop, mainTop + pricePlotH);
           ctx.beginPath(); ctx.moveTo(ext.ex1, ext.ey1); ctx.lineTo(ext.ex2, ext.ey2); ctx.stroke();
         } else {
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2p, y2p); ctx.stroke();
         }
+      } else if (item.type === 'ray') {
+        const rayEnd = getRayEndCoords(x1, y1, x2p, y2p, padLeft, padLeft + plotW, mainTop, mainTop + pricePlotH);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(rayEnd.ex, rayEnd.ey); ctx.stroke();
+      } else if (item.type === 'extline') {
+        const ext = getExtendedTrendCoords(x1, y1, x2p, y2p, padLeft, padLeft + plotW, mainTop, mainTop + pricePlotH);
+        ctx.beginPath(); ctx.moveTo(ext.ex1, ext.ey1); ctx.lineTo(ext.ex2, ext.ey2); ctx.stroke();
+      } else if (item.type === 'channel') {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2p, y2p); ctx.stroke();
+        if (item.price3 !== undefined) {
+          const i1 = dateToFullIdx.has(item.date1) ? dateToFullIdx.get(item.date1) : (item.idx1 ?? 0);
+          const i2 = dateToFullIdx.has(item.date2) ? dateToFullIdx.get(item.date2) : (item.idx2 ?? i1);
+          const i3 = dateToFullIdx.has(item.date3) ? dateToFullIdx.get(item.date3) : (item.idx3 ?? i2);
+          const dIdx = i2 - i1;
+          const tAt3 = Math.abs(dIdx) >= 1e-6 ? (i3 - i1) / dIdx : 0;
+          const baseP3 = item.price1 + (item.price2 - item.price1) * tAt3;
+          const dPriceOff = item.price3 - baseP3;
+          const py1 = getMainY(item.price1 + dPriceOff);
+          const py2 = getMainY(item.price2 + dPriceOff);
+          ctx.save();
+          ctx.globalAlpha = isPreview ? 0.08 : 0.11;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1); ctx.lineTo(x2p, y2p); ctx.lineTo(x2p, py2); ctx.lineTo(x1, py1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          ctx.beginPath(); ctx.moveTo(x1, py1); ctx.lineTo(x2p, py2); ctx.stroke();
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = Math.max(1, ctx.lineWidth * 0.8);
+          ctx.beginPath();
+          ctx.moveTo(x1, (y1 + py1) * 0.5);
+          ctx.lineTo(x2p, (y2p + py2) * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (item.type === 'fib') {
+        const spanLeft = Math.max(padLeft + 2, Math.min(x1, x2p));
+        const rawRight = Math.max(x1, x2p);
+        const spanRight = Math.min(padLeft + plotW - 2, Math.max(spanLeft + 70, rawRight));
+        const ratios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+        const ratioColors = ['#94a3b8', '#38bdf8', '#22d3ee', '#facc15', '#fb923c', '#f472b6', '#ef4444'];
+        // 半透明波段背景
+        const topFy = Math.min(y1, y2p);
+        const botFy = Math.max(y1, y2p);
+        ctx.save();
+        ctx.globalAlpha = isPreview ? 0.05 : 0.07;
+        ctx.fillStyle = item.color || '#facc15';
+        ctx.fillRect(spanLeft, topFy, spanRight - spanLeft, Math.max(2, botFy - topFy));
+        ctx.restore();
+        // 斜向基準連接虛線
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2p, y2p); ctx.stroke();
+        ctx.restore();
+        // 黃金分割水平線與百分比價位標註
+        ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+        ctx.textBaseline = 'bottom';
+        ctx.textAlign = 'left';
+        ratios.forEach((rt, rIdx) => {
+          const lp = item.price2 + (item.price1 - item.price2) * rt;
+          const ly = getMainY(lp);
+          const lCol = ratioColors[rIdx] || (item.color || '#facc15');
+          ctx.save();
+          ctx.strokeStyle = isEraserHover ? '#ff2d55' : lCol;
+          ctx.fillStyle = isEraserHover ? '#ff2d55' : lCol;
+          ctx.lineWidth = (rt === 0.382 || rt === 0.5 || rt === 0.618) ? Math.max(1.2, ctx.lineWidth * 0.9) : 1;
+          ctx.setLineDash(rt === 0 || rt === 1 ? [] : [4, 3]);
+          ctx.beginPath(); ctx.moveTo(spanLeft, ly); ctx.lineTo(spanRight, ly); ctx.stroke();
+          ctx.fillText(`${(rt * 100).toFixed(1)}% (${fmtNum(lp, drawPriceDec)})`, spanLeft + 4, ly - 1);
+          ctx.restore();
+        });
+      } else if (item.type === 'range_box') {
+        const minRx = Math.min(x1, x2p), maxRx = Math.max(x1, x2p);
+        const minRy = Math.min(y1, y2p), maxRy = Math.max(y1, y2p);
+        const rw = Math.max(4, maxRx - minRx), rh = Math.max(4, maxRy - minRy);
+        const isUpRange = item.price2 >= item.price1;
+        const boxCol = isEraserHover ? '#ff2d55' : (item.color || (isUpRange ? '#f87171' : '#34d399'));
+        ctx.save();
+        ctx.strokeStyle = boxCol;
+        ctx.fillStyle = boxCol;
+        ctx.globalAlpha = isPreview ? 0.1 : 0.14;
+        ctx.fillRect(minRx, minRy, rw, rh);
+        ctx.globalAlpha = isPreview ? 0.7 : 0.95;
+        ctx.strokeRect(minRx, minRy, rw, rh);
+        // 垂直雙向指示虛線＋箭頭
+        const midX = (minRx + maxRx) * 0.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(midX, y1); ctx.lineTo(midX, y2p); ctx.stroke();
+        ctx.setLineDash([]);
+        const dirY = y2p <= y1 ? -1 : 1;
+        if (Math.abs(y2p - y1) >= 8) {
+          ctx.beginPath();
+          ctx.moveTo(midX, y2p);
+          ctx.lineTo(midX - 4, y2p - dirY * 7);
+          ctx.lineTo(midX + 4, y2p - dirY * 7);
+          ctx.closePath();
+          ctx.fill();
+        }
+        const dP = item.price2 - item.price1;
+        const pct = item.price1 ? (dP / item.price1) * 100 : 0;
+        const i1 = dateToFullIdx.has(item.date1) ? dateToFullIdx.get(item.date1) : (item.idx1 ?? 0);
+        const i2 = dateToFullIdx.has(item.date2) ? dateToFullIdx.get(item.date2) : (item.idx2 ?? i1);
+        const barSpan = Math.abs(i2 - i1) + 1;
+        const label = `${dP >= 0 ? '+' : ''}${fmtNum(dP, drawPriceDec)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${barSpan}K`;
+        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        const tw = Math.ceil(ctx.measureText(label).width + 12);
+        const lx = Math.max(padLeft + 2, Math.min(padLeft + plotW - tw - 2, midX - tw * 0.5));
+        const ly = Math.max(mainTop + 2, Math.min(mainTop + pricePlotH - 18, minRy - 18));
+        ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
+        ctx.fillRect(lx, ly, tw, 16);
+        ctx.strokeRect(lx, ly, tw, 16);
+        ctx.fillStyle = boxCol;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, lx + 6, ly + 8);
+        ctx.restore();
+      } else if (item.type === 'text') {
+        const txt = String(item.text || '文字註記');
+        const fontPx = Math.max(11, Math.min(34, Math.round(sz * 0.72)));
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.font = `bold ${fontPx}px "Noto Sans TC", "JetBrains Mono", sans-serif`;
+        const tw = Math.ceil(ctx.measureText(txt).width);
+        const pw = Math.max(36, tw + 14);
+        const ph = Math.max(20, Math.round(fontPx * 1.45));
+        const bx = x1 - pw * 0.5;
+        const by = y1 - ph * 0.5;
+        ctx.fillStyle = 'rgba(11, 14, 20, 0.9)';
+        ctx.fillRect(bx, by, pw, ph);
+        ctx.lineWidth = Math.max(1.2, (Number(item.lineWidth) || 2) * 0.75);
+        ctx.strokeRect(bx, by, pw, ph);
+        ctx.fillStyle = isEraserHover ? '#ff2d55' : (item.color || '#facc15');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, x1, y1 + 0.5);
+        ctx.restore();
+        textBoxBounds = { bx, by, pw, ph };
       } else if (item.type === 'circle') {
         ctx.beginPath(); ctx.arc(x1, y1, sz / 2, 0, Math.PI * 2); ctx.stroke();
       } else if (item.type === 'square') {
@@ -1778,6 +1927,34 @@ function renderMainFinancialChart() {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      } else if (item.type === 'star') {
+        const outerR = sz * 0.52;
+        const innerR = outerR * 0.44;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const r = k % 2 === 0 ? outerR : innerR;
+          const a = -Math.PI / 2 + (k * Math.PI) / 5;
+          const px = x1 + Math.cos(a) * r;
+          const py = y1 + Math.sin(a) * r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (item.type === 'check') {
+        const r = sz * 0.48;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2.2, ctx.lineWidth + 1);
+        ctx.beginPath();
+        ctx.moveTo(x1 - r * 0.72, y1 + r * 0.04);
+        ctx.lineTo(x1 - r * 0.16, y1 + r * 0.58);
+        ctx.lineTo(x1 + r * 0.76, y1 - r * 0.54);
+        ctx.stroke();
+        ctx.restore();
       }
       if (isSelected) {
         const drawHandle = (hx, hy, fill = '#38bdf8') => {
@@ -1788,11 +1965,17 @@ function renderMainFinancialChart() {
           ctx.fillRect(hx - 4, hy - 4, 8, 8);
           ctx.strokeRect(hx - 4, hy - 4, 8, 8);
         };
-        if (item.type === 'trendline') {
-          const x2 = resolveDrawX(item.date2, item.idx2);
-          const y2 = getMainY(item.price2);
+        if (item.type === 'trendline' || item.type === 'ray' || item.type === 'extline' || item.type === 'fib' || item.type === 'range_box') {
           drawHandle(x1, y1);
-          drawHandle(x2, y2);
+          drawHandle(x2p, y2p);
+        } else if (item.type === 'channel') {
+          drawHandle(x1, y1);
+          drawHandle(x2p, y2p);
+          if (item.price3 !== undefined) {
+            const x3p = resolveDrawX(item.date3, item.idx3);
+            const y3p = getMainY(item.price3);
+            drawHandle(x3p, y3p, '#facc15');
+          }
         } else if (item.type === 'vline') {
           drawHandle(x1, mainTop + mainH * 0.5);
         } else if (item.type === 'hline') {
@@ -1806,6 +1989,13 @@ function renderMainFinancialChart() {
           drawHandle(sqMaxX, sqMinY, '#facc15');
           drawHandle(sqMinX, sqMaxY, '#facc15');
           drawHandle(sqMaxX, sqMaxY, '#facc15');
+        } else if (item.type === 'text' && textBoxBounds) {
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(textBoxBounds.bx - 2, textBoxBounds.by - 2, textBoxBounds.pw + 4, textBoxBounds.ph + 4);
+          drawHandle(x1, textBoxBounds.by - 2, '#38bdf8');
+          drawHandle(textBoxBounds.bx + textBoxBounds.pw + 2, textBoxBounds.by + textBoxBounds.ph + 2, '#facc15');
         } else {
           ctx.setLineDash([3, 3]);
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
@@ -1821,9 +2011,18 @@ function renderMainFinancialChart() {
     savedList.forEach(item => renderDrawingItem(item, false));
     if (state.drawDragState && state.drawDragState.draftItem) {
       renderDrawingItem(state.drawDragState.draftItem, true);
-    } else if (state.drawTool === 'trendline' && state.drawPendingPoint && state.drawPreviewPoint) {
+    } else if (state.drawTool === 'channel' && state.drawPendingChannel && state.drawPreviewPoint) {
+      const pc = state.drawPendingChannel;
       renderDrawingItem({
-        type: 'trendline',
+        type: 'channel',
+        date1: pc.p1.date, idx1: pc.p1.idx, price1: pc.p1.price,
+        date2: pc.p2.date, idx2: pc.p2.idx, price2: pc.p2.price,
+        date3: state.drawPreviewPoint.date, idx3: state.drawPreviewPoint.idx, price3: state.drawPreviewPoint.price,
+        color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
+      }, true);
+    } else if (['trendline', 'ray', 'extline', 'channel', 'fib', 'range_box'].includes(state.drawTool) && state.drawPendingPoint && state.drawPreviewPoint) {
+      renderDrawingItem({
+        type: state.drawTool,
         date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
         date2: state.drawPreviewPoint.date, idx2: state.drawPreviewPoint.idx, price2: state.drawPreviewPoint.price,
         color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
@@ -1832,6 +2031,7 @@ function renderMainFinancialChart() {
       renderDrawingItem({
         type: state.drawTool,
         date1: state.drawPreviewPoint.date, idx1: state.drawPreviewPoint.idx, price1: state.drawPreviewPoint.price,
+        text: state.drawTool === 'text' ? (state.drawTextValue || '文字註記') : undefined,
         color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
       }, true);
     }
@@ -2715,6 +2915,36 @@ function renderMainFinancialChart() {
         : -1;
       updateCrosshairTooltipUI(activeItem, cx - padLeft, plotW, padRight, fullIdxForTt);
     }
+  }
+
+  // -------------------- 區塊 6: 左鍵長壓 3 秒解鎖進度圓環 --------------------
+  if (state.longPressHud && Number.isFinite(state.longPressHud.x) && Number.isFinite(state.longPressHud.y)) {
+    const lp = state.longPressHud;
+    const prog = Math.max(0, Math.min(1, Number(lp.progress) || 0));
+    const lx = Math.max(24, Math.min(W - 24, lp.x));
+    const ly = Math.max(24, Math.min(H - 24, lp.y));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lx, ly, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(lx, ly, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+    ctx.strokeStyle = prog >= 1 ? '#22c55e' : '#fbbf24';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.fillStyle = prog >= 1 ? '#4ade80' : '#fde047';
+    ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(prog >= 1 ? 'OK' : `${(lp.remainSec ?? (3 * (1 - prog))).toFixed(1)}s`, lx, ly + 0.5);
+    ctx.restore();
   }
 }
 

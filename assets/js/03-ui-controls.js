@@ -724,6 +724,7 @@ function toggleDrawToolbar() {
 function setDrawTool(tool) {
   state.drawTool = tool;
   state.drawPendingPoint = null;
+  state.drawPendingChannel = null;
   state.drawPreviewPoint = null;
   const fc = document.getElementById('financialCanvas');
   if (fc) fc.style.touchAction = tool !== 'pointer' ? 'none' : 'pan-y pinch-zoom';
@@ -735,29 +736,88 @@ function setDrawTool(tool) {
     state.drawColor = '#22c55e';
     const inp = document.getElementById('drawColorInput');
     if (inp) inp.value = '#22c55e';
+  } else if (tool === 'star') {
+    state.drawColor = '#facc15';
+    const inp = document.getElementById('drawColorInput');
+    if (inp) inp.value = '#facc15';
+  } else if (tool === 'check') {
+    state.drawColor = '#38bdf8';
+    const inp = document.getElementById('drawColorInput');
+    if (inp) inp.value = '#38bdf8';
+  }
+  const textWrap = document.getElementById('drawTextWrap');
+  if (textWrap) {
+    const selList = state.chartDrawings?.[getDrawingKey()] || [];
+    const selItem = selList.find(d => d.id === state.selectedDrawingId);
+    textWrap.classList.toggle('hidden', !(tool === 'text' || selItem?.type === 'text'));
   }
   document.querySelectorAll('#drawToolButtons .draw-tool-btn').forEach(btn => {
     const active = btn.dataset.tool === tool;
+    const t = btn.dataset.tool;
+    const baseCol = t === 'arrow_up' ? 'text-red-400 font-bold'
+      : (t === 'arrow_down' ? 'text-emerald-400 font-bold'
+      : (t === 'star' ? 'text-yellow-300 font-bold'
+      : (t === 'check' || t === 'channel' ? 'text-sky-300'
+      : (t === 'fib' ? 'text-amber-300'
+      : (t === 'range_box' ? 'text-cyan-300' : 'text-slate-300 hover:text-white')))));
     btn.className = active
       ? 'draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-accent text-white font-medium'
-      : `draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg border border-terminal-border ${btn.dataset.tool === 'arrow_up' ? 'text-red-400 font-bold' : (btn.dataset.tool === 'arrow_down' ? 'text-emerald-400 font-bold' : 'text-slate-300 hover:text-white')}`;
+      : `draw-tool-btn px-2 py-0.5 rounded text-[11px] bg-terminal-bg border border-terminal-border ${baseCol}`;
   });
   const hint = document.getElementById('drawHintText');
   if (hint) {
     const hints = {
-      pointer: '點選已畫好的線條/圖形即可即時預覽修改、拖曳移動或縮放；雙擊斜線可頭尾自動延伸/還原',
-      vline: '移動預覽，點擊放置直線（點既有圖形可直接修改）',
-      hline: '移動預覽，點擊放置橫線（點既有圖形可直接修改）',
-      trendline: '按住拖曳或兩點點擊畫斜線；雙擊線段可頭尾自動延伸/還原 (右鍵/Esc取消)',
-      circle: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
-      square: '按住拖曳可畫任意長方形/正方形，不限大小（點既有圖形可直接修改）',
-      arrow_up: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
-      arrow_down: '點擊放置，或按住拖曳不限大小縮放（點既有圖形可直接修改）',
-      eraser: '點選欲刪除的單一線條或圖形即可移除',
+      pointer: '點選線條／標記可改色字樣式；已完成元件需左鍵長壓 3 秒以上才可搬移或調整大小；雙擊斜線切換延伸',
+      vline: '移動預覽，點擊放置垂直線（移動既有元件需長壓左鍵 3 秒）',
+      hline: '移動預覽，點擊放置水平價位線（移動既有元件需長壓左鍵 3 秒）',
+      trendline: '按住拖曳或兩點點擊畫斜線；雙擊線段可頭尾延伸/還原 (右鍵/Esc取消)',
+      ray: '按住拖曳或兩點點擊畫單向延伸射線 (右鍵/Esc取消)',
+      extline: '按住拖曳或兩點點擊畫雙向無限延長線 (右鍵/Esc取消)',
+      channel: '步驟1：拖曳或點擊設定底線兩點 → 步驟2：移動點擊第3點設定平行通道寬度 (右鍵/Esc取消)',
+      fib: '按住拖曳或兩點點擊拉出黃金分割回撤價位 (0% ~ 100%)',
+      range_box: '按住拖曳或兩點點擊畫區間測距盒，顯示漲跌幅%、點數與K棒數',
+      text: '點擊圖面放置文字註記，輸入內容按 Enter 完成；雙擊既有文字可重新編輯',
+      circle: '點擊放置，或按住拖曳不限大小縮放',
+      square: '按住拖曳可畫任意長方形/正方形，不限大小',
+      arrow_up: '點擊放置紅↑買進標記，或按住拖曳縮放',
+      arrow_down: '點擊放置綠↓賣出標記，或按住拖曳縮放',
+      star: '點擊放置★轉折星標，或按住拖曳縮放',
+      check: '點擊放置✔確認標記，或按住拖曳縮放',
+      eraser: '點選欲刪除的單一線條或標記即可移除',
     };
     hint.textContent = hints[tool] || '';
   }
   renderMainFinancialChart();
+}
+
+function getRayEndCoords(x1, y1, x2, y2, minX, maxX, minY, maxY) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  if (Math.hypot(dx, dy) < 1e-4) return { ex: x2, ey: y2 };
+  let tMax = Infinity;
+  if (Math.abs(dx) >= 1e-6) {
+    const tx = dx > 0 ? (maxX - x1) / dx : (minX - x1) / dx;
+    if (tx > 0) tMax = Math.min(tMax, tx);
+  }
+  if (Math.abs(dy) >= 1e-6) {
+    const ty = dy > 0 ? (maxY - y1) / dy : (minY - y1) / dy;
+    if (ty > 0) tMax = Math.min(tMax, ty);
+  }
+  if (!Number.isFinite(tMax) || tMax <= 0) return { ex: x2, ey: y2 };
+  return { ex: x1 + tMax * dx, ey: y1 + tMax * dy };
+}
+
+function applySelectedDrawingText(val) {
+  const txt = String(val ?? '');
+  state.drawTextValue = txt;
+  if (!state.selectedDrawingId) return;
+  const list = state.chartDrawings[getDrawingKey()] || [];
+  const sel = list.find(d => d.id === state.selectedDrawingId && d.type === 'text');
+  if (sel) {
+    sel.text = txt.trim() || '文字註記';
+    localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+    renderMainFinancialChart();
+  }
 }
 
 function getDrawingDashPattern(dashStyle, lineWidth = 2) {
@@ -854,9 +914,15 @@ function duplicateSelectedDrawing(sourceItem = null) {
       copy.idx2 = ni2;
       copy.date2 = fullArr[ni2]?.date || copy.date2;
     }
+    if (copy.idx3 !== undefined) {
+      const ni3 = Math.min(maxIdx, Math.max(0, copy.idx3 + dir * stepIdx));
+      copy.idx3 = ni3;
+      copy.date3 = fullArr[ni3]?.date || copy.date3;
+    }
   }
   if (copy.price1 !== undefined) copy.price1 = copy.price1 + dPrice;
   if (copy.price2 !== undefined) copy.price2 = copy.price2 + dPrice;
+  if (copy.price3 !== undefined) copy.price3 = copy.price3 + dPrice;
   list.push(copy);
   state.selectedDrawingId = copy.id;
   localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));

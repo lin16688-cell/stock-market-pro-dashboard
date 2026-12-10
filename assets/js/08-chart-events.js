@@ -1095,8 +1095,9 @@ function bindEvents() {
       }
       closeStockContextMenu();
       closeScreenerCondModal();
-      if (state.drawPendingPoint || state.drawDragState) {
+      if (state.drawPendingPoint || state.drawPendingChannel || state.drawDragState) {
         state.drawPendingPoint = null;
+        state.drawPendingChannel = null;
         state.drawPreviewPoint = null;
         state.drawDragState = null;
         renderMainFinancialChart();
@@ -1336,15 +1337,150 @@ function bindEvents() {
     }
     return null;
   };
+  let pendingCanvasHold = null;
+  const LONG_PRESS_UNLOCK_MS = 3000;
+  const clearCanvasLongPressHold = (hideHud = true) => {
+    if (!pendingCanvasHold) return;
+    if (pendingCanvasHold.timer) clearTimeout(pendingCanvasHold.timer);
+    if (pendingCanvasHold.tickTimer) clearInterval(pendingCanvasHold.tickTimer);
+    pendingCanvasHold = null;
+    state.longPressHud = null;
+    if (hideHud && typeof hideResizeHud === 'function') hideResizeHud(0);
+    renderMainFinancialChart();
+  };
+  const startCanvasLongPressHold = ({ startX, startY, canvasX, canvasY, label, onArmed }) => {
+    clearCanvasLongPressHold(false);
+    const startTs = Date.now();
+    const holdObj = {
+      startX,
+      startY,
+      canvasX,
+      canvasY,
+      label,
+      armed: false,
+      timer: null,
+      tickTimer: null,
+    };
+    pendingCanvasHold = holdObj;
+    const updateProgress = () => {
+      if (pendingCanvasHold !== holdObj) return;
+      const elapsed = Date.now() - startTs;
+      const prog = Math.max(0, Math.min(1, elapsed / LONG_PRESS_UNLOCK_MS));
+      const remainSec = Math.max(0, (LONG_PRESS_UNLOCK_MS - elapsed) / 1000);
+      state.longPressHud = { x: canvasX, y: canvasY - 24, progress: prog, remainSec, label };
+      if (typeof showResizeHud === 'function') {
+        showResizeHud(`⏳ 左鍵長壓 3 秒解鎖「${label}」(還需 ${remainSec.toFixed(1)}s)`);
+      }
+      renderMainFinancialChart();
+    };
+    updateProgress();
+    holdObj.tickTimer = setInterval(updateProgress, 100);
+    holdObj.timer = setTimeout(() => {
+      if (pendingCanvasHold !== holdObj) return;
+      if (holdObj.timer) clearTimeout(holdObj.timer);
+      if (holdObj.tickTimer) clearInterval(holdObj.tickTimer);
+      holdObj.armed = true;
+      pendingCanvasHold = null;
+      state.longPressHud = null;
+      if (typeof showResizeHud === 'function') {
+        showResizeHud(`✓ 已長壓滿 3 秒：可拖曳「${label}」`);
+        if (typeof hideResizeHud === 'function') hideResizeHud(1400);
+      }
+      if (typeof onArmed === 'function') onArmed();
+    }, LONG_PRESS_UNLOCK_MS);
+  };
+
+  // 文字註記浮動輸入框
+  const drawTextPopover = document.getElementById('drawTextPopover');
+  const drawTextPopoverInput = document.getElementById('drawTextPopoverInput');
+  const drawTextPopoverOk = document.getElementById('drawTextPopoverOk');
+  const drawTextPopoverCancel = document.getElementById('drawTextPopoverCancel');
+  let _activeTextPopoverMeta = null;
+  const closeDrawTextPopover = () => {
+    if (drawTextPopover) drawTextPopover.classList.add('hidden');
+    _activeTextPopoverMeta = null;
+  };
+  const commitDrawTextPopover = () => {
+    if (!_activeTextPopoverMeta) return;
+    const txt = String(drawTextPopoverInput?.value || '').trim() || '文字註記';
+    state.drawTextValue = txt;
+    const toolTextInp = document.getElementById('drawTextInput');
+    if (toolTextInp) toolTextInp.value = txt;
+    const k = getDrawingKey();
+    if (!Array.isArray(state.chartDrawings[k])) state.chartDrawings[k] = [];
+    if (_activeTextPopoverMeta.editItemId) {
+      const target = state.chartDrawings[k].find(d => d.id === _activeTextPopoverMeta.editItemId);
+      if (target) {
+        target.text = txt;
+        state.selectedDrawingId = target.id;
+      }
+    } else if (_activeTextPopoverMeta.pt) {
+      const pt = _activeTextPopoverMeta.pt;
+      const newItem = {
+        id: Date.now(), type: 'text',
+        date1: pt.date, idx1: pt.idx, price1: pt.price,
+        text: txt,
+        color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
+      };
+      state.chartDrawings[k].push(newItem);
+      state.selectedDrawingId = newItem.id;
+    }
+    localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+    closeDrawTextPopover();
+    renderMainFinancialChart();
+  };
+  const openDrawTextPopover = ({ relX, relY, pt = null, editItem = null }) => {
+    if (!drawTextPopover || !drawTextPopoverInput) return;
+    _activeTextPopoverMeta = { pt, editItemId: editItem ? editItem.id : null };
+    const cw = mainCanvas.clientWidth || 600;
+    const ch = mainCanvas.clientHeight || 400;
+    const px = Math.max(8, Math.min(cw - 260, relX - 40));
+    const py = Math.max(8, Math.min(ch - 52, relY - 38));
+    drawTextPopover.style.left = `${Math.round(px)}px`;
+    drawTextPopover.style.top = `${Math.round(py)}px`;
+    drawTextPopover.classList.remove('hidden');
+    drawTextPopoverInput.value = editItem ? (editItem.text || '') : (state.drawTextValue || '關鍵觀察');
+    setTimeout(() => {
+      drawTextPopoverInput.focus();
+      drawTextPopoverInput.select();
+    }, 10);
+  };
+  if (drawTextPopoverOk) drawTextPopoverOk.addEventListener('click', commitDrawTextPopover);
+  if (drawTextPopoverCancel) drawTextPopoverCancel.addEventListener('click', closeDrawTextPopover);
+  if (drawTextPopoverInput) {
+    drawTextPopoverInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitDrawTextPopover(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeDrawTextPopover(); }
+    });
+  }
+
   mainCanvas.addEventListener('mousedown', (e) => {
-    if (state.hoverChartSplitter !== null) {
+    if (e.button === 0 && state.hoverChartSplitter !== null) {
       e.preventDefault();
-      state.activeChartSplitter = state.hoverChartSplitter;
-      state.hoverIndex = null;
-      tooltip.classList.add('hidden');
+      const splitterIdx = state.hoverChartSplitter;
+      const rect = mainCanvas.getBoundingClientRect();
+      startCanvasLongPressHold({
+        startX: e.clientX,
+        startY: e.clientY,
+        canvasX: e.clientX - rect.left,
+        canvasY: e.clientY - rect.top,
+        label: '調整主／副圖大小',
+        onArmed: () => {
+          state.activeChartSplitter = splitterIdx;
+          state.hoverIndex = null;
+          tooltip.classList.add('hidden');
+          mainCanvas.style.cursor = 'ns-resize';
+          renderMainFinancialChart();
+        },
+      });
     }
   });
   window.addEventListener('mousemove', (e) => {
+    if (pendingCanvasHold) {
+      if (Math.hypot(e.clientX - pendingCanvasHold.startX, e.clientY - pendingCanvasHold.startY) > 8) {
+        clearCanvasLongPressHold(true);
+      }
+    }
     if (state.activeChartSplitter === null) return;
     const meta = state.chartSplitMeta;
     const idx = state.activeChartSplitter;
@@ -1365,6 +1501,9 @@ function bindEvents() {
     renderMainFinancialChart();
   });
   window.addEventListener('mouseup', () => {
+    if (pendingCanvasHold) {
+      clearCanvasLongPressHold(true);
+    }
     if (state.activeChartSplitter !== null) {
       state.activeChartSplitter = null;
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
@@ -1429,6 +1568,12 @@ function bindEvents() {
         syncInputsToItem(hit.item);
         localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
         renderMainFinancialChart();
+        return;
+      }
+      if (hit && hit.item && hit.item.type === 'text') {
+        state.selectedDrawingId = hit.item.id;
+        syncInputsToItem(hit.item);
+        openDrawTextPopover({ relX: pt.relX, relY: pt.relY, editItem: hit.item });
         return;
       }
     }
@@ -1505,16 +1650,73 @@ function bindEvents() {
       const item = list[i];
       const x1 = toX(item.date1, item.idx1), y1 = toY(item.price1);
       const sz = Math.max(8, Number(item.size) || 18);
-      if (item.type === 'trendline') {
+      if (item.type === 'trendline' || item.type === 'ray' || item.type === 'extline') {
         const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
         if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
         if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
         let hx1 = x1, hy1 = y1, hx2 = x2, hy2 = y2;
-        if (item.extendBoth) {
+        if (item.type === 'extline' || (item.type === 'trendline' && item.extendBoth)) {
           const ext = getExtendedTrendCoords(x1, y1, x2, y2, sc.padLeft, sc.padLeft + sc.plotW, sc.mainTop, sc.mainTop + sc.mainH);
           hx1 = ext.ex1; hy1 = ext.ey1; hx2 = ext.ex2; hy2 = ext.ey2;
+        } else if (item.type === 'ray') {
+          const rayEnd = getRayEndCoords(x1, y1, x2, y2, sc.padLeft, sc.padLeft + sc.plotW, sc.mainTop, sc.mainTop + sc.mainH);
+          hx2 = rayEnd.ex; hy2 = rayEnd.ey;
         }
         if (distSeg(relX, relY, hx1, hy1, hx2, hy2) <= 8) return { item, handle: 'move' };
+      } else if (item.type === 'channel') {
+        const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
+        if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
+        if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
+        if (item.price3 !== undefined) {
+          const x3 = toX(item.date3, item.idx3), y3 = toY(item.price3);
+          if (Math.hypot(relX - x3, relY - y3) <= 9) return { item, handle: 'p3' };
+          const i1 = dateToFullIdx.has(item.date1) ? dateToFullIdx.get(item.date1) : (item.idx1 ?? 0);
+          const i2 = dateToFullIdx.has(item.date2) ? dateToFullIdx.get(item.date2) : (item.idx2 ?? i1);
+          const i3 = dateToFullIdx.has(item.date3) ? dateToFullIdx.get(item.date3) : (item.idx3 ?? i2);
+          const dIdx = i2 - i1;
+          const tAt3 = Math.abs(dIdx) >= 1e-6 ? (i3 - i1) / dIdx : 0;
+          const dPriceOff = item.price3 - (item.price1 + (item.price2 - item.price1) * tAt3);
+          const py1 = toY(item.price1 + dPriceOff), py2 = toY(item.price2 + dPriceOff);
+          if (distSeg(relX, relY, x1, py1, x2, py2) <= 8 || distSeg(relX, relY, x1, (y1 + py1) * 0.5, x2, (y2 + py2) * 0.5) <= 7) {
+            return { item, handle: 'move' };
+          }
+        }
+        if (distSeg(relX, relY, x1, y1, x2, y2) <= 8) return { item, handle: 'move' };
+      } else if (item.type === 'fib') {
+        const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
+        if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
+        if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
+        const spanLeft = Math.max(sc.padLeft + 2, Math.min(x1, x2));
+        const spanRight = Math.min(sc.padLeft + sc.plotW - 2, Math.max(spanLeft + 70, Math.max(x1, x2)));
+        if (relX >= spanLeft - 4 && relX <= spanRight + 4) {
+          const ratios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+          for (const rt of ratios) {
+            const ly = toY(item.price2 + (item.price1 - item.price2) * rt);
+            if (Math.abs(relY - ly) <= 6) return { item, handle: 'move' };
+          }
+        }
+        if (distSeg(relX, relY, x1, y1, x2, y2) <= 8) return { item, handle: 'move' };
+      } else if (item.type === 'range_box') {
+        const x2 = toX(item.date2, item.idx2), y2 = toY(item.price2);
+        if (Math.hypot(relX - x1, relY - y1) <= 9) return { item, handle: 'p1' };
+        if (Math.hypot(relX - x2, relY - y2) <= 9) return { item, handle: 'p2' };
+        const minRx = Math.min(x1, x2), maxRx = Math.max(x1, x2);
+        const minRy = Math.min(y1, y2), maxRy = Math.max(y1, y2);
+        if (relX >= minRx - 6 && relX <= maxRx + 6 && relY >= minRy - 6 && relY <= maxRy + 6) {
+          return { item, handle: 'move' };
+        }
+      } else if (item.type === 'text') {
+        const fontPx = Math.max(11, Math.min(34, Math.round(sz * 0.72)));
+        const txt = String(item.text || '文字註記');
+        const pw = Math.max(36, txt.length * fontPx * 0.92 + 16);
+        const ph = Math.max(20, Math.round(fontPx * 1.45));
+        const bx = x1 - pw * 0.5, by = y1 - ph * 0.5;
+        if (item.id === state.selectedDrawingId && Math.hypot(relX - (bx + pw + 2), relY - (by + ph + 2)) <= 9) {
+          return { item, handle: 'resize' };
+        }
+        if (relX >= bx - 6 && relX <= bx + pw + 6 && relY >= by - 6 && relY <= by + ph + 6) {
+          return { item, handle: 'move' };
+        }
       } else if (item.type === 'vline') {
         if (Math.abs(relX - x1) <= 7 && relY >= sc.mainTop) return { item, handle: 'move' };
       } else if (item.type === 'hline') {
@@ -1545,6 +1747,8 @@ function bindEvents() {
     const wInp = document.getElementById('drawWidthInput');
     const dInp = document.getElementById('drawDashInput');
     const sInp = document.getElementById('drawSizeInput');
+    const tWrap = document.getElementById('drawTextWrap');
+    const tInp = document.getElementById('drawTextInput');
     if (cInp && item.color) { cInp.value = item.color; state.drawColor = item.color; }
     if (wInp && item.lineWidth) { wInp.value = item.lineWidth; state.drawLineWidth = item.lineWidth; }
     if (dInp) {
@@ -1553,10 +1757,16 @@ function bindEvents() {
       state.drawDashStyle = ds;
     }
     if (sInp && item.size) { sInp.value = item.size; state.drawShapeSize = item.size; }
+    if (tWrap) {
+      const isText = item.type === 'text' || state.drawTool === 'text';
+      tWrap.classList.toggle('hidden', !isText);
+      if (tInp && item.type === 'text') tInp.value = item.text || '';
+    }
   };
 
   mainCanvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || state.hoverChartSplitter !== null) return;
+    closeDrawTextPopover();
     if (state.drawTool === 'pointer') {
       const tagHit = hitTestFlagshipTag(e.clientX, e.clientY);
       if (tagHit) {
@@ -1609,36 +1819,73 @@ function bindEvents() {
       }
       return;
     }
-    // 在非兩點斜線的第二點狀態下，滑鼠點擊已畫好的圖形即可直接選取、即時預覽修改與拖曳/縮放
-    const isPendingSecondLinePt = state.drawTool === 'trendline' && state.drawPendingPoint;
+
+    // 平行通道第 3 點點擊完成
+    if (state.drawTool === 'channel' && state.drawPendingChannel) {
+      const pc = state.drawPendingChannel;
+      const newChannel = {
+        id: Date.now(), type: 'channel',
+        date1: pc.p1.date, idx1: pc.p1.idx, price1: pc.p1.price,
+        date2: pc.p2.date, idx2: pc.p2.idx, price2: pc.p2.price,
+        date3: pt.date, idx3: pt.idx, price3: pt.price,
+        color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
+      };
+      state.chartDrawings[k].push(newChannel);
+      state.selectedDrawingId = newChannel.id;
+      state.drawPendingChannel = null;
+      state.drawPendingPoint = null;
+      state.drawPreviewPoint = null;
+      localStorage.setItem('chart_drawings_v1', JSON.stringify(state.chartDrawings));
+      renderMainFinancialChart();
+      return;
+    }
+
+    // 已完成的「畫線」與「標記」：單擊立刻選取，左鍵長壓滿 3 秒才可移動或調整端點大小
+    const twoPtLineTools = ['trendline', 'ray', 'extline', 'channel', 'fib', 'range_box'];
+    const isPendingSecondLinePt = twoPtLineTools.includes(state.drawTool) && Boolean(state.drawPendingPoint);
     if (!isPendingSecondLinePt) {
       const hit = hitTestDrawing(pt.relX, pt.relY);
       if (hit) {
+        e.preventDefault();
         state.selectedDrawingId = hit.item.id;
         syncInputsToItem(hit.item);
-        if (hit.item.type === 'square' && hit.handle.startsWith('sq_')) {
-          const sc = state.lastMainScale;
-          const fullArr = state.klineData || [];
-          ensureSquareDualPoints(hit.item, sc, fullArr);
-          const b = getRectBounds(hit.item, sc, fullArr);
-          const px1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_bl') ? b.maxX : b.minX;
-          const py1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_tr') ? b.maxY : b.minY;
-          const anchorIdx = Math.min(fullArr.length - 1, Math.max(0, sc.startIdx + Math.floor((px1 - sc.padLeft) / sc.stepX)));
-          const anchorPrice = sc.minP + (1 - (py1 - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
-          hit.item.idx1 = anchorIdx;
-          hit.item.date1 = fullArr[anchorIdx]?.date || hit.item.date1;
-          hit.item.price1 = anchorPrice;
-        }
-        state.drawDragState = {
-          mode: hit.handle,
-          item: hit.item,
-          startPt: pt,
-          orig: { ...hit.item },
-        };
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        startCanvasLongPressHold({
+          startX: startClientX,
+          startY: startClientY,
+          canvasX: pt.relX,
+          canvasY: pt.relY,
+          label: hit.handle === 'move' ? '移動畫線／標記位置' : '調整畫線／標記大小',
+          onArmed: () => {
+            if (hit.item.type === 'square' && hit.handle.startsWith('sq_')) {
+              const sc = state.lastMainScale;
+              const fullArr = state.klineData || [];
+              ensureSquareDualPoints(hit.item, sc, fullArr);
+              const b = getRectBounds(hit.item, sc, fullArr);
+              const px1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_bl') ? b.maxX : b.minX;
+              const py1 = (hit.handle === 'sq_tl' || hit.handle === 'sq_tr') ? b.maxY : b.minY;
+              const anchorIdx = Math.min(fullArr.length - 1, Math.max(0, sc.startIdx + Math.floor((px1 - sc.padLeft) / sc.stepX)));
+              const anchorPrice = sc.minP + (1 - (py1 - sc.mainTop) / sc.mainH) * (sc.maxP - sc.minP);
+              hit.item.idx1 = anchorIdx;
+              hit.item.date1 = fullArr[anchorIdx]?.date || hit.item.date1;
+              hit.item.price1 = anchorPrice;
+            }
+            state.drawDragState = {
+              mode: hit.handle,
+              item: hit.item,
+              startPt: pt,
+              orig: { ...hit.item },
+            };
+            mainCanvas.style.cursor = (hit.handle === 'resize' || hit.handle.startsWith('sq_')) ? 'nwse-resize' : 'grabbing';
+            renderMainFinancialChart();
+          },
+        });
         renderMainFinancialChart();
         return;
       }
     }
+
     if (state.drawTool === 'pointer') {
       const hadSel = Boolean(state.selectedDrawingId);
       if (hadSel) {
@@ -1659,21 +1906,29 @@ function bindEvents() {
       }
       return;
     }
-    if (state.drawTool === 'trendline') {
+
+    if (twoPtLineTools.includes(state.drawTool)) {
       if (!state.drawPendingPoint) {
         state.drawDragState = {
           mode: 'create_line',
           startPt: pt,
           draftItem: {
-            id: Date.now(), type: 'trendline',
+            id: Date.now(), type: state.drawTool,
             date1: pt.date, idx1: pt.idx, price1: pt.price,
             date2: pt.date, idx2: pt.idx, price2: pt.price,
             color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
           },
         };
       } else {
+        if (state.drawTool === 'channel') {
+          state.drawPendingChannel = { p1: state.drawPendingPoint, p2: pt };
+          state.drawPendingPoint = null;
+          state.drawPreviewPoint = pt;
+          renderMainFinancialChart();
+          return;
+        }
         const newItem = {
-          id: Date.now(), type: 'trendline',
+          id: Date.now(), type: state.drawTool,
           date1: state.drawPendingPoint.date, idx1: state.drawPendingPoint.idx, price1: state.drawPendingPoint.price,
           date2: pt.date, idx2: pt.idx, price2: pt.price,
           color: state.drawColor, lineWidth: state.drawLineWidth, dashStyle: state.drawDashStyle, size: state.drawShapeSize,
@@ -1687,7 +1942,13 @@ function bindEvents() {
       }
       return;
     }
-    if (['circle', 'square', 'arrow_up', 'arrow_down'].includes(state.drawTool)) {
+
+    if (state.drawTool === 'text') {
+      openDrawTextPopover({ relX: pt.relX, relY: pt.relY, pt });
+      return;
+    }
+
+    if (['circle', 'square', 'arrow_up', 'arrow_down', 'star', 'check'].includes(state.drawTool)) {
       const draft = {
         id: Date.now(), type: state.drawTool,
         date1: pt.date, idx1: pt.idx, price1: pt.price,
@@ -1720,8 +1981,9 @@ function bindEvents() {
   mainCanvas.addEventListener('contextmenu', (e) => {
     if (state.drawTool !== 'pointer') {
       e.preventDefault();
-      if (state.drawPendingPoint || state.drawDragState) {
+      if (state.drawPendingPoint || state.drawPendingChannel || state.drawDragState) {
         state.drawPendingPoint = null;
+        state.drawPendingChannel = null;
         state.drawPreviewPoint = null;
         state.drawDragState = null;
         renderMainFinancialChart();
@@ -1792,6 +2054,8 @@ function bindEvents() {
         ds.item.date1 = pt.date; ds.item.idx1 = pt.idx; ds.item.price1 = pt.price;
       } else if (ds.mode === 'p2') {
         ds.item.date2 = pt.date; ds.item.idx2 = pt.idx; ds.item.price2 = pt.price;
+      } else if (ds.mode === 'p3') {
+        ds.item.date3 = pt.date; ds.item.idx3 = pt.idx; ds.item.price3 = pt.price;
       } else if (ds.mode === 'move') {
         const dIdx = pt.idx - ds.startPt.idx;
         const dPrice = pt.price - ds.startPt.price;
@@ -1799,11 +2063,17 @@ function bindEvents() {
         ds.item.idx1 = ni1;
         ds.item.date1 = fullArr[ni1]?.date || ds.orig.date1;
         ds.item.price1 = ds.orig.price1 + dPrice;
-        if (ds.item.type === 'trendline' || (ds.item.type === 'square' && ds.orig.price2 !== undefined)) {
+        if (['trendline', 'ray', 'extline', 'channel', 'fib', 'range_box'].includes(ds.item.type) || (ds.item.type === 'square' && ds.orig.price2 !== undefined)) {
           const ni2 = clampIdx((ds.orig.idx2 ?? 0) + dIdx);
           ds.item.idx2 = ni2;
           ds.item.date2 = fullArr[ni2]?.date || ds.orig.date2;
           ds.item.price2 = ds.orig.price2 + dPrice;
+        }
+        if (ds.item.type === 'channel' && ds.orig.price3 !== undefined) {
+          const ni3 = clampIdx((ds.orig.idx3 ?? 0) + dIdx);
+          ds.item.idx3 = ni3;
+          ds.item.date3 = fullArr[ni3]?.date || ds.orig.date3;
+          ds.item.price3 = ds.orig.price3 + dPrice;
         }
       }
       renderMainFinancialChart();
@@ -1926,6 +2196,15 @@ function bindEvents() {
         renderMainFinancialChart();
         return;
       }
+      if (ds.draftItem.type === 'channel') {
+        state.drawPendingChannel = {
+          p1: ds.startPt,
+          p2: { date: ds.draftItem.date2, idx: ds.draftItem.idx2, price: ds.draftItem.price2 },
+        };
+        state.drawPreviewPoint = state.drawPendingChannel.p2;
+        renderMainFinancialChart();
+        return;
+      }
       state.chartDrawings[k].push(ds.draftItem);
       state.selectedDrawingId = ds.draftItem.id;
     }
@@ -1993,8 +2272,10 @@ function bindEvents() {
     const relY = t.clientY - rect.top;
     for (let i = 0; i < (state.chartSplitYs || []).length; i++) {
       if (Math.abs(relY - state.chartSplitYs[i]) <= 12) {
-        state.activeChartSplitter = i;
+        state.hoverChartSplitter = i;
         e.preventDefault();
+        touchStartMeta.mouseDownSent = true;
+        mainCanvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: t.clientX, clientY: t.clientY, bubbles: true }));
         return;
       }
     }

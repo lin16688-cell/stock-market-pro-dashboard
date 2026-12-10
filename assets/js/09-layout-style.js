@@ -382,9 +382,17 @@ function resetCardFramesAndFonts() {
 
 let _freeCardWorkspaceInited = false;
 let _activeFreeOp = null;
+const FREE_CARD_LONG_PRESS_MS = 3000;
+
+function clearFreeOpHoldTimers(op) {
+  if (!op) return;
+  if (op.holdTimer) { clearTimeout(op.holdTimer); op.holdTimer = null; }
+  if (op.holdTickTimer) { clearInterval(op.holdTickTimer); op.holdTickTimer = null; }
+}
 
 function cleanupActiveFreeCardOp() {
   if (!_activeFreeOp) return;
+  clearFreeOpHoldTimers(_activeFreeOp);
   if (_activeFreeOp.cardEl) _activeFreeOp.cardEl.classList.remove('free-card-active');
   document.body.classList.remove('layout-is-dragging');
   showSnapGuides(null, null);
@@ -392,20 +400,41 @@ function cleanupActiveFreeCardOp() {
   _activeFreeOp = null;
 }
 
+function startFreeCardLongPress(op, label) {
+  const startTs = Date.now();
+  const updateHud = () => {
+    if (_activeFreeOp !== op || op.armed) return;
+    const remainSec = Math.max(0, (FREE_CARD_LONG_PRESS_MS - (Date.now() - startTs)) / 1000);
+    showResizeHud(`⏳ 左鍵長壓 3 秒解鎖「${label}」(還需 ${remainSec.toFixed(1)}s)`);
+  };
+  updateHud();
+  op.holdTickTimer = setInterval(updateHud, 100);
+  op.holdTimer = setTimeout(() => {
+    if (_activeFreeOp !== op) return;
+    clearFreeOpHoldTimers(op);
+    op.armed = true;
+    op.started = true;
+    if (op.cardId) bringFreeCardToFront(op.cardId);
+    if (op.cardEl && op.mode !== 'hmResize') op.cardEl.classList.add('free-card-active');
+    document.body.classList.add('layout-is-dragging');
+    showResizeHud(`✓ 已長壓滿 3 秒：可拖曳「${label}」`);
+  }, FREE_CARD_LONG_PRESS_MS);
+}
+
 function initFreeCardWorkspace() {
   if (_freeCardWorkspaceInited) return;
   _freeCardWorkspaceInited = true;
 
-  // 自動為四張自由卡片注入 8 方向縮放邊角握把 (上/下/左/右/四角)
+  // 自動為四張自由卡片注入 8 方向縮放邊角握把 (上/下/左/右/四角，需左鍵長壓 3 秒以上解鎖)
   const dirs = [
-    ['n', 'edge', '拖曳上方邊框調整高度'],
-    ['s', 'edge', '拖曳下方邊框調整高度'],
-    ['w', 'edge', '拖曳左側邊框調整寬度'],
-    ['e', 'edge', '拖曳右側邊框調整寬度'],
-    ['nw', 'corner', '拖曳左上角調整寬與高'],
-    ['ne', 'corner', '拖曳右上角調整寬與高'],
-    ['sw', 'corner', '拖曳左下角調整寬與高'],
-    ['se', 'corner', '拖曳右下角調整寬與高'],
+    ['n', 'edge', '左鍵長壓 3 秒後拖曳上方邊框調整高度'],
+    ['s', 'edge', '左鍵長壓 3 秒後拖曳下方邊框調整高度'],
+    ['w', 'edge', '左鍵長壓 3 秒後拖曳左側邊框調整寬度'],
+    ['e', 'edge', '左鍵長壓 3 秒後拖曳右側邊框調整寬度'],
+    ['nw', 'corner', '左鍵長壓 3 秒後拖曳左上角調整寬與高'],
+    ['ne', 'corner', '左鍵長壓 3 秒後拖曳右上角調整寬與高'],
+    ['sw', 'corner', '左鍵長壓 3 秒後拖曳左下角調整寬與高'],
+    ['se', 'corner', '左鍵長壓 3 秒後拖曳右下角調整寬與高'],
   ];
   document.querySelectorAll('[data-free-card]').forEach(cardEl => {
     dirs.forEach(([dir, kind, title]) => {
@@ -493,9 +522,7 @@ function initFreeCardWorkspace() {
 
       e.preventDefault();
       e.stopPropagation();
-      bringFreeCardToFront(cardId);
-      cardEl.classList.add('free-card-active');
-      document.body.classList.add('layout-is-dragging');
+      cleanupActiveFreeCardOp();
       _activeFreeOp = {
         mode: 'resize',
         dir,
@@ -511,33 +538,42 @@ function initFreeCardWorkspace() {
         origAll,
         coupledX,
         coupledY,
-        started: true,
+        armed: false,
+        started: false,
+        holdTimer: null,
+        holdTickTimer: null,
       };
+      startFreeCardLongPress(_activeFreeOp, `調整${FREE_CARD_NAMES[cardId] || cardId}大小`);
       return;
     }
 
-    // 2) 上方報價卡寬度握把（鎖定與解鎖狀態皆可自由調整寬度）
+    // 2) 上方報價卡寬度握把（需左鍵長壓 3 秒以上解鎖）
     const hmHandle = e.target.closest('[data-card-resize="headerMetricsCard"]');
     if (hmHandle) {
       const hmCard = document.getElementById('headerMetricsCard');
       if (!hmCard) return;
       e.preventDefault();
       e.stopPropagation();
-      document.body.classList.add('layout-is-dragging');
+      cleanupActiveFreeCardOp();
       _activeFreeOp = {
         mode: 'hmResize',
         cardEl: hmCard,
         startX: e.clientX,
+        startY: e.clientY,
         startHmW: hmCard.getBoundingClientRect().width,
-        started: true,
+        armed: false,
+        started: false,
+        holdTimer: null,
+        holdTickTimer: null,
       };
+      startFreeCardLongPress(_activeFreeOp, '調整上方報價卡寬度');
       return;
     }
 
     // 鎖定狀態下禁止拖曳移動卡片位置
     if (!state.layoutEditMode) return;
 
-    // 3) 自由 2D 移動整張卡片（優先判斷 [data-free-move] 握把，其餘再套用 exempt 防誤觸過濾）
+    // 3) 自由 2D 移動整張卡片（優先判斷 [data-free-move] 握把，需左鍵長壓 3 秒以上解鎖）
     let moveCardId = null;
     const moveEl = e.target.closest('[data-free-move]');
     if (moveEl) {
@@ -561,6 +597,7 @@ function initFreeCardWorkspace() {
     const origRect = { ...state.layoutRatios.freeCardRects[moveCardId] };
     e.preventDefault();
     e.stopPropagation();
+    cleanupActiveFreeCardOp();
     _activeFreeOp = {
       mode: 'move',
       cardId: moveCardId,
@@ -572,8 +609,12 @@ function initFreeCardWorkspace() {
       stageRect: sr,
       cardRect: cardEl.getBoundingClientRect(),
       orig: origRect,
+      armed: false,
       started: false,
+      holdTimer: null,
+      holdTickTimer: null,
     };
+    startFreeCardLongPress(_activeFreeOp, `移動${FREE_CARD_NAMES[moveCardId] || moveCardId}位置`);
   }, true);
 
   window.addEventListener('pointermove', (e) => {
@@ -581,6 +622,13 @@ function initFreeCardWorkspace() {
     if (!op) return;
     const dx = e.clientX - op.startX;
     const dy = e.clientY - op.startY;
+
+    if (!op.armed) {
+      if (Math.hypot(dx, dy) > 8) {
+        cleanupActiveFreeCardOp();
+      }
+      return;
+    }
 
     if (op.mode === 'hmResize') {
       const nextW = Math.max(360, Math.min(1600, Math.round(op.startHmW + dx)));
@@ -593,7 +641,6 @@ function initFreeCardWorkspace() {
     }
 
     if (!op.started) {
-      if (Math.hypot(dx, dy) < 4) return;
       op.started = true;
       bringFreeCardToFront(op.cardId);
       op.cardEl.classList.add('free-card-active');
