@@ -910,7 +910,12 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
     Number(quote.price) === Number(rawLastForDup.close) &&
     Number(quote.volume || 0) === Number(rawLastForDup.volume || 0)
   );
-  const canPushNewDailyBar = isWeekday && marketOpenedForNewBar && !isSameOhlcvAsLast && (isGlobalQuote || Number(quote.volume || 0) > 0);
+  const qCodeUpper = String(quote.code || '').toUpperCase();
+  const isIdxQuote = !isGlobalQuote && !isFutQuote && (['TAIEX', 'TPEX', '^TWII'].includes(qCodeUpper) || String(state.stockMeta?.sector || '').includes('指數'));
+  const idxLiveAmtYuan = isIdxQuote
+    ? (Number(quote.amount) > 0 ? Math.round(Number(quote.amount)) : (Number(quote.volume) > 0 ? Math.round(Number(quote.volume) * 10000) : 0))
+    : 0;
+  const canPushNewDailyBar = isWeekday && marketOpenedForNewBar && !isSameOhlcvAsLast && (isGlobalQuote || isIdxQuote || Number(quote.volume || 0) > 0);
   if (state.rawDailyKlineData.length) {
     const rawLast = state.rawDailyKlineData[state.rawDailyKlineData.length - 1];
     if (quote.date === rawLast.date || !isWeekday) {
@@ -921,7 +926,16 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
       rawLast.adjHigh = rawLast.high;
       rawLast.adjLow = rawLast.low;
       rawLast.adjOpen = rawLast.open;
-      if (quote.volume) rawLast.volume = Math.max(rawLast.volume || 0, quote.volume);
+      if (isIdxQuote) {
+        if (idxLiveAmtYuan > 0) rawLast.amount = Math.max(Number(rawLast.amount || 0), idxLiveAmtYuan);
+      } else {
+        if (quote.volume) rawLast.volume = Math.max(rawLast.volume || 0, quote.volume);
+        if (Number(quote.amount) > 0) {
+          rawLast.amount = Math.max(Number(rawLast.amount || 0), Math.round(Number(quote.amount)));
+        } else if (!isFutQuote && !isGlobalQuote && rawLast.volume > 0 && !(rawLast.amount > 0)) {
+          rawLast.amount = Math.round(rawLast.close * rawLast.volume * 1000);
+        }
+      }
       if (isFutQuote && Number(quote.prevClose) > 0) {
         rawLast.prevClose = Number(quote.prevClose);
         rawLast.adjPrevClose = Number(quote.prevClose);
@@ -932,6 +946,10 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
       const rl = quote.low || quote.price;
       const rc = quote.price;
       const rp = quote.prevClose || rawLast.close;
+      const pushVol = isIdxQuote ? 0 : (quote.volume || 0);
+      const pushAmt = isIdxQuote
+        ? idxLiveAmtYuan
+        : (Number(quote.amount) > 0 ? Math.round(Number(quote.amount)) : ((!isFutQuote && !isGlobalQuote && pushVol > 0) ? Math.round(rc * pushVol * 1000) : 0));
       state.rawDailyKlineData.push({
         date: quote.date,
         shortDate: quote.date.slice(5),
@@ -943,7 +961,8 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
         adjHigh: rh,
         adjLow: rl,
         adjClose: rc,
-        volume: quote.volume || 0,
+        volume: pushVol,
+        amount: pushAmt,
         prevClose: rp,
         adjPrevClose: rp,
         maValues: [null, null, null, null]

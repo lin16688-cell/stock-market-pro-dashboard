@@ -1290,14 +1290,18 @@ def fetch_taifex_tx_kline(days: int = 0, include_night: bool = True) -> list[dic
 
 
 def fetch_index_kline(code: str) -> list[dict[str, Any]]:
-    """Fetch real TWSE (TAIEX) or TPEx (OTC) market index daily OHLCV."""
-    if code.upper() in {"TAIEX", "^TWII"}:
-        return fetch_yahoo_kline("^TWII")
+    """Fetch real TWSE (TAIEX) or TPEx (OTC) market index daily OHLCV + official turnover via FinMind."""
+    norm_id = "TAIEX" if code.upper() in {"TAIEX", "^TWII"} else "TPEx"
     url = (
         "https://api.finmindtrade.com/api/v4/data"
-        "?dataset=TaiwanStockPrice&data_id=TPEx&start_date=2000-01-01"
+        f"?dataset=TaiwanStockPrice&data_id={norm_id}&start_date=1999-01-01"
     )
-    payload = http_get_json(url, timeout=18)
+    try:
+        payload = http_get_json(url, timeout=22)
+    except Exception:
+        if norm_id == "TAIEX":
+            return fetch_yahoo_kline("^TWII")
+        raise
     bars: list[dict[str, Any]] = []
     for row in payload.get("data", []):
         o = row.get("open")
@@ -1319,6 +1323,8 @@ def fetch_index_kline(code: str) -> list[dict[str, Any]]:
             "volume": vol_lots,
             "amount": amt,
         })
+    if not bars and norm_id == "TAIEX":
+        return fetch_yahoo_kline("^TWII")
     for i, b in enumerate(bars):
         b["prevClose"] = bars[i - 1]["close"] if i > 0 else b["open"]
     return bars
@@ -1396,7 +1402,7 @@ def fetch_single_stock(
                 "opMargin": [],
                 "netMargin": [],
                 "source": "TWSE / TPEx / FinMind 真實指數資料",
-                "historyVersion": "max_adj_v3",
+                "historyVersion": "idx_vol_v4",
                 "updatedAt": now_iso,
             },
             "klineData": bars,

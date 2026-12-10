@@ -754,20 +754,22 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
     const pref = tfPrefix(slot);
 
     if (slot.type === 'vol') {
-      const vol = Number(item.volume || 0);
-      const refVol = (sd?.vma1 > 0 ? sd.vma1 : (prevItem?.volume > 0 ? prevItem.volume : 0));
+      const vol = (sd && Number.isFinite(sd.volPlot)) ? sd.volPlot : Number(item.volume || 0);
+      const prevVol = (pSd && Number.isFinite(pSd.volPlot)) ? pSd.volPlot : Number(prevItem?.volume || 0);
+      const refVol = (sd?.vma1 > 0 ? sd.vma1 : (prevVol > 0 ? prevVol : 0));
       const ratio = refVol > 0 ? vol / refVol : 1;
       const chg = (item.close ?? item.price ?? 0) - (item.prevClose || item.open || item.close || 0);
+      const volTitle = sd?.volIsIdxAmt ? `${pref}成交值` : `${pref}成交量`;
       if (ratio >= 1.25 && chg > 0) {
-        pushSub(`${pref}成交量`, '#f87171', `量增價漲 (${ratio.toFixed(1)}x均量)`, 'text-terminal-up font-semibold', '買盤推升，順勢偏多留意延續性', 'text-rose-200', 1);
+        pushSub(volTitle, '#f87171', `量增價漲 (${ratio.toFixed(1)}x均量)`, 'text-terminal-up font-semibold', '買盤推升，順勢偏多留意延續性', 'text-rose-200', 1);
       } else if (ratio >= 1.25 && chg < 0) {
-        pushSub(`${pref}成交量`, '#34d399', `帶量下殺 (${ratio.toFixed(1)}x均量)`, 'text-terminal-down font-semibold', '籌碼鬆動，避開急跌勿盲目接刀', 'text-emerald-200', -1);
+        pushSub(volTitle, '#34d399', `帶量下殺 (${ratio.toFixed(1)}x均量)`, 'text-terminal-down font-semibold', '籌碼鬆動，避開急跌勿盲目接刀', 'text-emerald-200', -1);
       } else if (ratio <= 0.8 && chg > 0) {
-        pushSub(`${pref}成交量`, '#fbbf24', `量縮收紅 (${ratio.toFixed(1)}x均量)`, 'text-amber-300', '追價動能不足，觀察補量表態', 'text-amber-200', 0);
+        pushSub(volTitle, '#fbbf24', `量縮收紅 (${ratio.toFixed(1)}x均量)`, 'text-amber-300', '追價動能不足，觀察補量表態', 'text-amber-200', 0);
       } else if (ratio <= 0.8 && chg <= 0) {
-        pushSub(`${pref}成交量`, '#38bdf8', `量縮整理 (${ratio.toFixed(1)}x均量)`, 'text-sky-300', '賣壓趨緩，留意支撐止穩再評估', 'text-sky-200', 0);
+        pushSub(volTitle, '#38bdf8', `量縮整理 (${ratio.toFixed(1)}x均量)`, 'text-sky-300', '賣壓趨緩，留意支撐止穩再評估', 'text-sky-200', 0);
       } else {
-        pushSub(`${pref}成交量`, '#94a3b8', `量能平穩 (${ratio.toFixed(1)}x均量)`, 'text-slate-200', '配合主圖均線與趨勢方向操作', 'text-slate-300', 0);
+        pushSub(volTitle, '#94a3b8', `量能平穩 (${ratio.toFixed(1)}x均量)`, 'text-slate-200', '配合主圖均線與趨勢方向操作', 'text-slate-300', 0);
       }
       return;
     }
@@ -963,8 +965,9 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
 
   const ttCodeU = String(state.currentStockId || '').toUpperCase();
   const ttSec = String(state.stockMeta?.sector || '');
-  const ttIsFut = ttCodeU.includes('*') || ttCodeU.startsWith('FITX') || ttSec.includes('期貨');
-  const ttIsGlobal = !ttIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || ttSec.includes('國際') || (!['TAIEX', 'TPEX', '^TWII'].includes(ttCodeU) && (ttCodeU.startsWith('^') || ttCodeU.includes('=') || ttCodeU.includes('-USD'))));
+  const ttIsIdx = ['TAIEX', 'TPEX', '^TWII'].includes(ttCodeU) || ttSec.includes('指數');
+  const ttIsFut = !ttIsIdx && (ttCodeU.includes('*') || ttCodeU.startsWith('FITX') || ttSec.includes('期貨'));
+  const ttIsGlobal = !ttIsIdx && !ttIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || ttSec.includes('國際') || ttCodeU.startsWith('^') || ttCodeU.includes('=') || ttCodeU.includes('-USD'));
   const ttUnit = ttIsFut ? ' 口' : (ttIsGlobal ? '' : ' 張');
   const lockBadge = state.crosshairLocked
     ? (state.crosshairAnchor?.pinLatest ? ' 📌追蹤最新K' : ' 📌已固定')
@@ -977,11 +980,27 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const chg = item.close - prevBase;
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.close) : 1;
+    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.close) : (ttIsIdx ? 2 : 1);
 
     let resolvedIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.klineData.indexOf(item);
     if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
     const prevItem = resolvedIdx > 0 ? state.klineData[resolvedIdx - 1] : null;
+
+    let volRowsHtml = '';
+    if (ttIsIdx) {
+      const amtYi = Number(item.amount || 0) > 0
+        ? Number(item.amount) / 100000000
+        : (['1D', '1W', '1M'].includes(tf) ? 0 : (Number(item.volume || 0) / 10000));
+      volRowsHtml = `<div class="flex justify-between gap-4"><span class="text-slate-400">成交值</span><span class="text-amber-400">${amtYi > 0 ? `${fmtNum(amtYi, 2)} 億` : '-'}</span></div>`;
+      if (Number(item.amount || 0) > 0 && Number(item.volume || 0) > 0) {
+        volRowsHtml += `<div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>`;
+      }
+    } else {
+      volRowsHtml = `<div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>`;
+      if (!ttIsFut && !ttIsGlobal && Number(item.amount || 0) > 0) {
+        volRowsHtml += `<div class="flex justify-between gap-4"><span class="text-slate-400">成交值</span><span class="text-slate-200">${fmtNum(Number(item.amount) / 100000000, 2)} 億</span></div>`;
+      }
+    }
 
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
     const nextTtBody = `
@@ -989,7 +1008,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, dec)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, dec)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
+      ${volRowsHtml}
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
       ${buildFlagshipStatusHtml(item, dec)}
       ${buildSubchartsStatusAndAdviceHtml(item, prevItem, dec)}

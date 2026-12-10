@@ -156,13 +156,33 @@ function updateHeaderAndSidePanels() {
   if (yieldWrap) yieldWrap.classList.remove('hidden');
 
   if (isIdx) {
-    // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 63,923,346 萬元 = 6,392.3 億元)
-    const idxAmtYi = q && curVol ? (curVol / 10000) : (lastBar?.amount ? lastBar.amount / 100000000 : null);
-    if (volLabelEl) {
-      volLabelEl.textContent = '成交量';
-      volLabelEl.title = '成交量';
+    // XQ DDE 指數 TotalVolume 單位為「萬元」(例: 58,251,068 萬元 = 5,825.1 億元)；官方收盤 bar.amount 單位為「元」，bar.volume 為「張」
+    const qAmtYi = q
+      ? (Number(q.amount) > 0 ? Number(q.amount) / 100000000 : (Number(q.volume) > 0 ? Number(q.volume) / 10000 : null))
+      : null;
+    const barAmtYi = (lastBar && Number(lastBar.amount) > 0) ? Number(lastBar.amount) / 100000000 : null;
+    const sameDateBar = Boolean(q && lastBar && q.date && lastBar.date && q.date === lastBar.date);
+    const idxAmtYi = sameDateBar
+      ? (Math.max(qAmtYi || 0, barAmtYi || 0) || null)
+      : (qAmtYi !== null ? qAmtYi : barAmtYi);
+    const officialVolLots = (lastBar && Number(lastBar.volume) > 0 && (!q || !q.date || sameDateBar))
+      ? Number(lastBar.volume)
+      : null;
+    if (officialVolLots !== null) {
+      if (volLabelEl) {
+        volLabelEl.textContent = '成交量';
+        volLabelEl.title = '大盤成交量 (張)';
+      }
+      document.getElementById('hdrVolume').textContent = officialVolLots >= 100000
+        ? `${fmtNum(officialVolLots / 10000, 1)}萬張`
+        : `${fmtNum(officialVolLots)}張`;
+    } else {
+      if (volLabelEl) {
+        volLabelEl.textContent = '成交值';
+        volLabelEl.title = '大盤即時成交金額 (億元)';
+      }
+      document.getElementById('hdrVolume').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
     }
-    document.getElementById('hdrVolume').textContent = q ? '-' : fmtNum(curVol);
     document.getElementById('hdrAmount').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
   } else if (isGlobal || isFut) {
     if (volLabelEl) {
@@ -2136,24 +2156,49 @@ function renderMainFinancialChart() {
 
   const drawVolSubchart = (volTop, volH, slot, sIdx) => {
     const hm = getSubHeaderMetrics(volH);
+    const vCodeU = String(state.currentStockId || state.stockMeta?.code || '').toUpperCase();
+    const vSec = String(state.stockMeta?.sector || '');
+    const vIsIdx = ['TAIEX', 'TPEX', '^TWII'].includes(vCodeU) || vSec.includes('指數');
+    const vIsFut = !vIsIdx && (vCodeU.includes('*') || vCodeU.startsWith('FITX') || vSec.includes('期貨'));
+    const vIsGlobal = !vIsIdx && !vIsFut && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || vSec.includes('國際') || vCodeU.startsWith('^') || vCodeU.includes('=') || vCodeU.includes('-USD'));
+    const vHasIdxAmt = vIsIdx && data.some(d => Number(d.amount || 0) > 0);
+    const getBarVolPlot = (d) => {
+      if (!d) return 0;
+      const sd = d.subData?.[sIdx];
+      if (sd && Number.isFinite(sd.volPlot)) return sd.volPlot;
+      if (vIsIdx) return vHasIdxAmt ? (Number(d.amount || 0) / 100000000) : (Number(d.volume || 0) / 10000);
+      return Number(d.volume || 0);
+    };
+    const fmtVolVal = (v, withUnit = false) => {
+      if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+      if (vIsIdx) {
+        const dec = v >= 100 ? 1 : 2;
+        return withUnit ? `${fmtNum(v, dec)}億` : fmtNum(v, dec);
+      }
+      const base = fmtNum(Math.max(0, Math.round(v)));
+      if (!withUnit) return base;
+      return vIsFut ? `${base}口` : (vIsGlobal ? base : `${base}張`);
+    };
+
     let maxVol = 0;
     data.forEach(d => {
       const sd = d.subData?.[sIdx] || {};
-      maxVol = Math.max(maxVol, d.volume, sd.vma1 || 0, sd.vma2 || 0);
+      maxVol = Math.max(maxVol, getBarVolPlot(d), sd.vma1 || 0, sd.vma2 || 0);
     });
     maxVol = maxVol * 1.15 || 1;
     const innerTop = volTop + hm.headerH + 2;
     const innerH = Math.max(12, volH - hm.headerH - 3);
     const getVolY = (v) => innerTop + innerH - (v / maxVol) * innerH;
 
-    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, fmtNum(maxVol));
+    drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, vIsIdx ? `${fmtNum(maxVol, maxVol >= 100 ? 0 : 1)}億` : fmtNum(maxVol));
     drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
-    const actVolVal = activeItem?.volume;
+    const actVolVal = getBarVolPlot(activeItem);
+    const prevVolVal = prevItem ? getBarVolPlot(prevItem) : null;
     paneScales.push({
       kind: 'sub', slotIdx: sIdx, type: 'vol',
       top: volTop, bottom: volTop + volH, innerTop, innerH,
       minVal: 0, maxVal: maxVol,
-      fmt: (v) => fmtNum(Math.max(0, Math.round(v))),
+      fmt: (v) => vIsIdx ? `${fmtNum(Math.max(0, v), v >= 100 ? 1 : 2)}億` : fmtNum(Math.max(0, Math.round(v))),
       activeVal: actVolVal,
       activeY: Number.isFinite(actVolVal) ? getVolY(actVolVal) : null,
     });
@@ -2162,7 +2207,7 @@ function renderMainFinancialChart() {
       const x = getX(i);
       const isUp = state.chartMode === 'kline' ? (d.close >= d.prevClose) : (d.price >= d.prevClose);
       ctx.fillStyle = isUp ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
-      const y = getVolY(d.volume);
+      const y = getVolY(getBarVolPlot(d));
       ctx.fillRect(x - barW / 2, y, barW, innerTop + innerH - y);
     });
 
@@ -2173,12 +2218,13 @@ function renderMainFinancialChart() {
     const prevSd = prevItem?.subData?.[sIdx] || {};
     const isUpAct = activeItem ? (state.chartMode === 'kline' ? activeItem.close >= activeItem.prevClose : activeItem.price >= activeItem.prevClose) : true;
     const volSegs = [
-      { text: `量:${fmtNum(activeItem?.volume)}張`, color: isUpAct ? '#f87171' : '#34d399', arrow: diffArrow(activeItem?.volume, prevItem?.volume) },
+      { text: `${vIsIdx ? '值' : '量'}:${fmtVolVal(actVolVal, true)}`, color: isUpAct ? '#f87171' : '#34d399', arrow: diffArrow(actVolVal, prevVolVal) },
     ];
-    if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtNum(actSd.vma1) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
-    if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtNum(actSd.vma2) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
+    if (slot.vma1Enabled) volSegs.push({ text: `VMA${slot.vma1Period}:${actSd.vma1 != null ? fmtVolVal(actSd.vma1, vIsIdx) : '-'}`, color: slot.vma1Color, arrow: diffArrow(actSd.vma1, prevSd.vma1) });
+    if (slot.vma2Enabled) volSegs.push({ text: `VMA${slot.vma2Period}:${actSd.vma2 != null ? fmtVolVal(actSd.vma2, vIsIdx) : '-'}`, color: slot.vma2Color, arrow: diffArrow(actSd.vma2, prevSd.vma2) });
     const tfTagVol = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
-    drawSubHeaderValues(ctx, padLeft + 6, volTop + hm.baselineOffset, `${tfTagVol}成交量(VOL)`, volSegs, padLeft + plotW - 4, {
+    const volTitle = vIsIdx ? `${tfTagVol}成交金額(億)` : `${tfTagVol}成交量(VOL)`;
+    drawSubHeaderValues(ctx, padLeft + 6, volTop + hm.baselineOffset, volTitle, volSegs, padLeft + plotW - 4, {
       fontPx: hm.fontPx, barLeft: padLeft + 1, barTop: volTop + 1, barW: plotW - 2, barH: hm.headerH - 1,
     });
   };
@@ -3427,9 +3473,15 @@ function updateMainLegend(item) {
     let volStr = '-';
     if (isIdx) {
       const lastBar = state.klineData[state.klineData.length - 1];
-      const isLiveLast = item === lastBar && tf === '1D' && state.liveQuote?.volume;
-      const amtYi = isLiveLast ? (state.liveQuote.volume / 10000) : (item.amount > 0 ? item.amount / 100000000 : null);
-      if (amtYi !== null && amtYi > 0) volStr = `${fmtNum(amtYi, 2)} 億`;
+      const isLiveLast = item === lastBar && tf === '1D' && state.liveQuote && (!state.liveQuote.date || state.liveQuote.date === item.date);
+      const qAmtYi = isLiveLast
+        ? (Number(state.liveQuote.amount) > 0 ? Number(state.liveQuote.amount) / 100000000 : (Number(state.liveQuote.volume) > 0 ? Number(state.liveQuote.volume) / 10000 : 0))
+        : 0;
+      const barAmtYi = Number(item.amount || 0) > 0
+        ? Number(item.amount) / 100000000
+        : (['1D', '1W', '1M'].includes(tf) ? 0 : (Number(item.volume || 0) / 10000));
+      const amtYi = Math.max(qAmtYi, barAmtYi);
+      if (amtYi > 0) volStr = `${fmtNum(amtYi, 2)} 億`;
       else if (item.volume > 0) volStr = fmtNum(item.volume);
     } else if (isGlobal) {
       volStr = item.volume > 0 ? fmtNum(item.volume) : '-';

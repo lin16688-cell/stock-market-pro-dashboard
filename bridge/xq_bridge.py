@@ -1331,9 +1331,19 @@ def _merge_today_live_bar(
     if price_f <= 0 or q_dt.weekday() >= 5:
         return payload
 
+    is_idx = market == "idx" or cu in {"TAIEX", "TPEX", "^TWII"}
     vol = int(round(float(q.get("volume") or 0)))
-    if not (vol > 0 or market == "idx" or cu in {"TAIEX", "TPEX"}):
+    if not (vol > 0 or is_idx):
         return payload
+
+    # XQ DDE 指數 (TSE.TW / OTC.TW) 的 TotalVolume 單位為「萬元」，不可寫入張數欄位 volume，應換算為元寫入 amount
+    idx_live_amt = 0
+    if is_idx:
+        raw_q_amt = q.get("amount")
+        if raw_q_amt is not None and float(raw_q_amt or 0) > 0:
+            idx_live_amt = int(round(float(raw_q_amt)))
+        elif vol > 0:
+            idx_live_amt = int(round(vol * 10000))
 
     o = float(q.get("open") or price_f)
     c = price_f
@@ -1355,13 +1365,19 @@ def _merge_today_live_bar(
         last["adjHigh"] = last["high"]
         last["adjLow"] = last["low"]
         last["adjClose"] = last["close"]
-        last["volume"] = max(int(last.get("volume") or 0), vol)
+        if is_idx:
+            if idx_live_amt > 0:
+                last["amount"] = max(int(last.get("amount") or 0), idx_live_amt)
+        else:
+            last["volume"] = max(int(last.get("volume") or 0), vol)
+            if q.get("amount") is not None and float(q.get("amount") or 0) > 0:
+                last["amount"] = max(int(last.get("amount") or 0), int(round(float(q.get("amount")))))
+            elif not int(last.get("amount") or 0) and not is_fut and last["volume"] > 0:
+                last["amount"] = int(round(last["close"] * last["volume"] * 1000))
         if is_fut and q.get("prevClose") is not None and float(q.get("prevClose") or 0) > 0:
             pc_live = round(float(q["prevClose"]), 2)
             last["prevClose"] = pc_live
             last["adjPrevClose"] = pc_live
-        if q.get("amount") is not None:
-            last["amount"] = q.get("amount")
         new_kd[-1] = last
         return {**payload, "klineData": new_kd}
 
@@ -1439,9 +1455,14 @@ def _merge_today_live_bar(
                     pass
         prev_c = round(float(q.get("prevClose") or last.get("settlement") or last.get("close") or c), 2)
         ro, rh, rl, rc = round(o, 2), round(h, 2), round(l, 2), round(c, 2)
-        amt = q.get("amount")
-        if amt is None:
-            amt = int(round(rc * vol * 1000)) if not (market == "idx" or cu in {"TAIEX", "TPEX"} or is_fut) else 0
+        if is_idx:
+            bar_vol = 0
+            amt = idx_live_amt
+        else:
+            bar_vol = vol
+            amt = q.get("amount")
+            if amt is None:
+                amt = int(round(rc * vol * 1000)) if not is_fut else 0
         new_kd.append(
             {
                 "date": q_date,
@@ -1454,7 +1475,7 @@ def _merge_today_live_bar(
                 "adjHigh": rh,
                 "adjLow": rl,
                 "adjClose": rc,
-                "volume": vol,
+                "volume": bar_vol,
                 "amount": amt,
                 "prevClose": prev_c,
                 "adjPrevClose": prev_c,
@@ -2412,8 +2433,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 and (cu.startswith("^") or "=" in cu or "-USD" in cu or bool(re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu)))
             )
             is_fut = not is_global and (market == "fut" or "*" in code or cu.startswith("FITX"))
+            is_idx = not is_global and not is_fut and (market == "idx" or cu in {"TAIEX", "TPEX", "^TWII"})
             expected_date = _prev_weekday_str(dt.date.today()) if is_global else _expected_latest_daily_date_str()
-            expected_hist_ver = "global_v1" if is_global else ("max_fut_v3" if is_fut else "max_adj_v3")
+            expected_hist_ver = "global_v1" if is_global else ("max_fut_v3" if is_fut else ("idx_vol_v4" if is_idx else "max_adj_v3"))
             mem_key = (code, expected_hist_ver, expected_date)
             with BridgeHandler._resp_cache_lock:
                 mem_hit = BridgeHandler._hist_payload_cache.get(mem_key)

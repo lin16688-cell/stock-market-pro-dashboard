@@ -27,10 +27,29 @@ function getAdjustedDailySeries() {
 function computeSingleSubSlot(targetArr, slot, sIdx) {
   if (!targetArr || !targetArr.length) return;
   if (slot.type === 'vol') {
+    const codeU = String(state.currentStockId || state.stockMeta?.code || '').toUpperCase();
+    const isIdxSym = ['TAIEX', 'TPEX', '^TWII'].includes(codeU) || String(state.stockMeta?.sector || '').includes('指數');
+    const hasIdxAmt = isIdxSym && targetArr.some(b => Number(b.amount || 0) > 0);
+    const volSeries = targetArr.map(b => {
+      if (isIdxSym) {
+        if (hasIdxAmt) return Number(b.amount || 0) / 100000000;
+        return Number(b.volume || 0) / 10000;
+      }
+      return Number(b.volume || 0);
+    });
+    const calcArrSma = (idx, period) => {
+      const p = Math.max(1, Number(period) || 1);
+      if (idx < p - 1) return null;
+      let sum = 0;
+      for (let j = idx - p + 1; j <= idx; j++) sum += volSeries[j];
+      return sum / p;
+    };
     for (let i = 0; i < targetArr.length; i++) {
       targetArr[i].subData[sIdx] = {
-        vma1: slot.vma1Enabled ? calcSMA(targetArr, i, slot.vma1Period, 'volume') : null,
-        vma2: slot.vma2Enabled ? calcSMA(targetArr, i, slot.vma2Period, 'volume') : null,
+        volPlot: volSeries[i],
+        volIsIdxAmt: isIdxSym,
+        vma1: slot.vma1Enabled ? calcArrSma(i, slot.vma1Period) : null,
+        vma2: slot.vma2Enabled ? calcArrSma(i, slot.vma2Period) : null,
       };
     }
   } else if (slot.type === 'macd') {
