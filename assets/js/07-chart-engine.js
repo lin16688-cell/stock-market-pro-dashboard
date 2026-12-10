@@ -1902,6 +1902,7 @@ function renderMainFinancialChart() {
   })();
   const paneScales = [];
   if (state.lastMainScale) {
+    state.lastMainScale.usableH = usableH;
     const ms = state.lastMainScale;
     const actPrice = state.chartMode === 'kline' ? activeItem?.close : activeItem?.price;
     paneScales.push({
@@ -2624,7 +2625,7 @@ function renderMainFinancialChart() {
   if (state.hoverIndex !== null && state.hoverIndex < data.length) {
     const cx = getX(state.hoverIndex);
     const defaultMainY = state.chartMode === 'kline' ? getMainY(activeItem.close) : getMainY(activeItem.price);
-    const isFreeMove = !state.crosshairLocked && Number.isFinite(state.hoverY);
+    const isFreeMove = Number.isFinite(state.hoverY);
     const hoveredPane = isFreeMove
       ? (paneScales.find(p => state.hoverY >= p.top && state.hoverY <= p.bottom) || paneScales[0] || null)
       : (paneScales[0] || null);

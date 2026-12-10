@@ -952,6 +952,100 @@ function bindEvents() {
         e.preventDefault();
         duplicateSelectedDrawing(state.copiedDrawingItem);
       }
+    } else if (
+      ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
+      && !e.ctrlKey && !e.metaKey && !e.altKey
+      && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+      && !document.activeElement?.isContentEditable
+      && state.crosshairEnabled
+    ) {
+      const btCal = document.getElementById('backtestCalendarModal');
+      const condModal = document.getElementById('screenerCondModal');
+      if ((btCal && !btCal.classList.contains('hidden')) || (condModal && !condModal.classList.contains('hidden'))) return;
+      const sc = state.lastMainScale;
+      if (!sc || !sc.dataLen) return;
+      e.preventDefault();
+
+      const isKline = state.chartMode === 'kline';
+      const totalLen = isKline ? (state.klineData?.length || 0) : (state.intradayData?.length || 0);
+      if (!totalLen) return;
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const step = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1);
+        if (isKline) {
+          const curStart = sc.startIdx ?? Math.max(0, state.viewEndIndex - state.visibleCount);
+          const curRel = (state.hoverIndex !== null && state.hoverIndex < sc.dataLen) ? state.hoverIndex : (sc.dataLen - 1);
+          const curFull = curStart + curRel;
+          const nextFull = Math.max(0, Math.min(totalLen - 1, curFull + step));
+          let nextEnd = state.viewEndIndex;
+          const minEnd = Math.min(totalLen, state.visibleCount);
+          let nextStart = Math.max(0, nextEnd - state.visibleCount);
+          if (nextFull < nextStart) {
+            nextEnd = Math.max(minEnd, nextFull + state.visibleCount);
+          } else if (nextFull >= nextEnd) {
+            nextEnd = Math.min(totalLen, nextFull + 1);
+          }
+          if (nextEnd !== state.viewEndIndex) {
+            state.viewEndIndex = nextEnd;
+            localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, totalLen - nextEnd)));
+            const sliderEl = document.getElementById('timeSlider');
+            if (sliderEl && totalLen > minEnd) {
+              sliderEl.value = Math.round(((nextEnd - minEnd) / (totalLen - minEnd)) * 100);
+            }
+          }
+          nextStart = Math.max(0, state.viewEndIndex - state.visibleCount);
+          const nextRel = Math.max(0, nextFull - nextStart);
+          state.hoverIndex = nextRel;
+          const item = state.klineData[nextFull];
+          if (item) {
+            state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx: nextFull, pinLatest: nextFull === totalLen - 1 };
+            const relX = (nextRel + 0.5) * (sc.stepX || (sc.plotW / Math.max(1, sc.dataLen)));
+            updateCrosshairTooltipUI(item, relX, sc.plotW, sc.padRight, nextFull);
+          }
+        } else {
+          const curIdx = (state.hoverIndex !== null && state.hoverIndex < totalLen) ? state.hoverIndex : (totalLen - 1);
+          const nextIdx = Math.max(0, Math.min(totalLen - 1, curIdx + step));
+          state.hoverIndex = nextIdx;
+          const item = state.intradayData[nextIdx];
+          if (item) {
+            state.crosshairAnchor = { mode: 'intraday', time: item.time, idx: nextIdx, pinLatest: nextIdx === totalLen - 1 };
+            const relX = (nextIdx + 0.5) * (sc.stepX || (sc.plotW / Math.max(1, totalLen)));
+            updateCrosshairTooltipUI(item, relX, sc.plotW, sc.padRight, -1);
+          }
+        }
+        renderMainFinancialChart();
+      } else {
+        // ArrowUp / ArrowDown：垂直移動十字水平線，即時於右側數值軸顯示股價或各副圖指標數值
+        const curStart = isKline ? (sc.startIdx ?? Math.max(0, state.viewEndIndex - state.visibleCount)) : 0;
+        if (state.hoverIndex === null || state.hoverIndex >= sc.dataLen) {
+          state.hoverIndex = sc.dataLen - 1;
+        }
+        const activeFull = curStart + state.hoverIndex;
+        const item = isKline ? state.klineData[activeFull] : state.intradayData[state.hoverIndex];
+        let baseY = state.hoverY;
+        if (!Number.isFinite(baseY)) {
+          const refP = isKline ? item?.close : item?.price;
+          if (Number.isFinite(refP) && sc.maxP > sc.minP) {
+            baseY = sc.mainTop + sc.mainH - ((refP - sc.minP) / (sc.maxP - sc.minP)) * sc.mainH;
+          } else {
+            baseY = sc.mainTop + sc.mainH * 0.5;
+          }
+        }
+        const minY = sc.mainTop;
+        const maxY = Math.max(sc.mainTop + sc.mainH, sc.usableH || (sc.mainTop + sc.mainH));
+        const dy = (e.key === 'ArrowUp' ? -1 : 1) * (e.shiftKey ? 24 : 8);
+        state.hoverY = Math.max(minY, Math.min(maxY, Math.round(baseY + dy)));
+        if (item) {
+          if (isKline) {
+            state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx: activeFull, pinLatest: activeFull === totalLen - 1 };
+          } else {
+            state.crosshairAnchor = { mode: 'intraday', time: item.time, idx: state.hoverIndex, pinLatest: state.hoverIndex === totalLen - 1 };
+          }
+          const relX = (state.hoverIndex + 0.5) * (sc.stepX || (sc.plotW / Math.max(1, sc.dataLen)));
+          updateCrosshairTooltipUI(item, relX, sc.plotW, sc.padRight, isKline ? activeFull : -1);
+        }
+        renderMainFinancialChart();
+      }
     }
   });
 
