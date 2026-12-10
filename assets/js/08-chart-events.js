@@ -323,20 +323,27 @@ function buildFlagshipStatusHtml(item, dec) {
   }
 
   const rows = [];
-  const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200') => {
-    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls });
+  let bullScore = 0;
+  let bearScore = 0;
+  const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200', adviceText = '', adviceCls = 'text-slate-300', dir = 0) => {
+    if (dir > 0) bullScore += dir;
+    else if (dir < 0) bearScore += Math.abs(dir);
+    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls, adviceText, adviceCls });
   };
 
   // 模組一：SuperTrend
   if (fCfg.enableST) {
     const isUp = fl.stTrend === 1;
     const dotCol = isUp ? (fCfg.colSTUp || '#22c55e') : (fCfg.colSTDn || '#ef4444');
+    const stValStr = fmtNum(fl.stValue, dec);
     if (fCfg.stShowSignals && fl.stSigUp) {
-      pushRow('SuperTrend', fCfg.colSTSigUp || dotCol, `★翻多轉折 (${fmtNum(fl.stValue, dec)})`, 'text-terminal-up font-semibold');
+      pushRow('SuperTrend', fCfg.colSTSigUp || dotCol, `★翻多轉折 (${stValStr})`, 'text-terminal-up font-semibold', `翻多買進轉折，可沿支撐 ${stValStr} 偏多切入`, 'text-rose-200', 2);
     } else if (fCfg.stShowSignals && fl.stSigDn) {
-      pushRow('SuperTrend', fCfg.colSTSigDn || dotCol, `★翻空轉折 (${fmtNum(fl.stValue, dec)})`, 'text-terminal-down font-semibold');
+      pushRow('SuperTrend', fCfg.colSTSigDn || dotCol, `★翻空轉折 (${stValStr})`, 'text-terminal-down font-semibold', `翻空轉折出現，跌破 ${stValStr} 建議減碼或賣出`, 'text-emerald-200', -2);
+    } else if (isUp) {
+      pushRow('SuperTrend', dotCol, `多頭支撐 (${stValStr})`, 'text-rose-300', `守穩 ${stValStr} 可續抱偏多，跌破宜停利`, 'text-rose-200', 1);
     } else {
-      pushRow('SuperTrend', dotCol, `${isUp ? '多頭支撐' : '空頭壓制'} (${fmtNum(fl.stValue, dec)})`, isUp ? 'text-rose-300' : 'text-emerald-300');
+      pushRow('SuperTrend', dotCol, `空頭壓制 (${stValStr})`, 'text-emerald-300', `上檔壓力 ${stValStr}，突破翻多前保守觀望`, 'text-emerald-200', -1);
     }
   }
 
@@ -347,6 +354,10 @@ function buildFlagshipStatusHtml(item, dec) {
     const parts = [];
     let kdjDot = fCfg.colTarget || '#f59e0b';
     let kdjCls = 'text-slate-200';
+    let kdjAdv = '留意波段支撐與對標壓力突破方向';
+    let kdjAdvCls = 'text-slate-300';
+    let kdjDir = 0;
+
     if (fCfg.showDoubleBreak && fl.isDoubleBreak) {
       parts.push('▲雙重突破');
       kdjDot = fCfg.colDoubleBreak || '#fde047';
@@ -370,7 +381,34 @@ function buildFlagshipStatusHtml(item, dec) {
       if (fl.isSwingLow) parts.push('K低轉折');
       else if (fl.kLowPrice > 0) parts.push(`K低撐 ${fmtNum(fl.kLowPrice, dec)}`);
     }
-    pushRow('KDJ波段', kdjDot, parts.length ? parts.join(' · ') : '無有效壓撐', parts.length ? kdjCls : 'text-slate-400');
+
+    if (fCfg.showDoubleBreak && fl.isDoubleBreak) {
+      kdjAdv = '雙重突破買訊啟動，強勢表態可順勢買進';
+      kdjAdvCls = 'text-yellow-200';
+      kdjDir = 2;
+    } else if (fCfg.showTargetBreak !== false && fl.targetBreakPrice > 0) {
+      kdjAdv = `突破對標買點成立，守穩突破價可偏多布局`;
+      kdjAdvCls = 'text-sky-200';
+      kdjDir = 2;
+    } else if (showHighLine && fl.isSwingHigh) {
+      kdjAdv = 'K高轉折成型，留意高檔遇壓可先分批停利';
+      kdjAdvCls = 'text-amber-200';
+      kdjDir = -1;
+    } else if (showLowLine && fl.isSwingLow) {
+      kdjAdv = 'K低轉折浮現，止穩不破前低可觀察低吸';
+      kdjAdvCls = 'text-cyan-200';
+      kdjDir = 1;
+    } else if (fl.targetResistPrice > 0 && fl.kLowPrice > 0) {
+      kdjAdv = `區間觀察：過壓 ${fmtNum(fl.targetResistPrice, dec)} 轉強、破撐 ${fmtNum(fl.kLowPrice, dec)} 防守`;
+      kdjAdvCls = 'text-amber-200';
+    } else if (fl.targetResistPrice > 0) {
+      kdjAdv = `未站上對標壓 ${fmtNum(fl.targetResistPrice, dec)} 前，勿追高待帶量突破`;
+      kdjAdvCls = 'text-amber-200';
+    } else if (fl.kLowPrice > 0) {
+      kdjAdv = `以 K低撐 ${fmtNum(fl.kLowPrice, dec)} 為下檔保護，守穩偏多看待`;
+      kdjAdvCls = 'text-sky-200';
+    }
+    pushRow('KDJ波段', kdjDot, parts.length ? parts.join(' · ') : '無有效壓撐', parts.length ? kdjCls : 'text-slate-400', kdjAdv, kdjAdvCls, kdjDir);
   }
 
   // 模組三：昨收步進線（僅分線生效）
@@ -379,6 +417,9 @@ function buildFlagshipStatusHtml(item, dec) {
     let stepText = r >= 1 ? '昨收之上' : '昨收之下';
     let stepCls = r >= 1 ? 'text-rose-300' : 'text-emerald-300';
     let stepDot = fCfg.colStepPreClose || '#94a3b8';
+    let stepAdv = r >= 1 ? '維持平盤之上，日內結構相對偏多' : '處平盤之下震盪，宜觀察能否站回昨收';
+    let stepAdvCls = r >= 1 ? 'text-rose-200' : 'text-emerald-200';
+    let stepDir = r >= 1.005 ? 1 : (r <= 0.995 ? -1 : 0);
     const upSteps = [
       [fCfg.d7, '+7%'], [fCfg.d5, '+5%'], [fCfg.d3, '+3%'], [fCfg.d2, '+2%']
     ];
@@ -386,14 +427,30 @@ function buildFlagshipStatusHtml(item, dec) {
       [fCfg.dm7, '-7%'], [fCfg.dm5, '-5%'], [fCfg.dm3, '-3%'], [fCfg.dm2, '-2%']
     ];
     for (const [thr, lbl] of upSteps) {
-      if (thr > 1 && r >= thr) { stepText = `站上${lbl}階`; stepCls = 'text-terminal-up font-semibold'; stepDot = fCfg.colStepUp || '#f87171'; break; }
+      if (thr > 1 && r >= thr) {
+        stepText = `站上${lbl}階`;
+        stepCls = 'text-terminal-up font-semibold';
+        stepDot = fCfg.colStepUp || '#f87171';
+        stepAdv = `日內強勢站上 ${lbl} 階，防過熱留意高檔調節`;
+        stepAdvCls = 'text-rose-200';
+        stepDir = 1;
+        break;
+      }
     }
     if (r < 1) {
       for (const [thr, lbl] of dnSteps) {
-        if (thr > 0 && thr < 1 && r <= thr) { stepText = `跌破${lbl}階`; stepCls = 'text-terminal-down font-semibold'; stepDot = fCfg.colStepDn || '#34d399'; break; }
+        if (thr > 0 && thr < 1 && r <= thr) {
+          stepText = `跌破${lbl}階`;
+          stepCls = 'text-terminal-down font-semibold';
+          stepDot = fCfg.colStepDn || '#34d399';
+          stepAdv = `日內跌破 ${lbl} 階，短線賣壓較重勿急接刀`;
+          stepAdvCls = 'text-emerald-200';
+          stepDir = -1;
+          break;
+        }
       }
     }
-    pushRow('昨收步進', stepDot, `${stepText} (昨收 ${fmtNum(fl.stablePreClose, dec)})`, stepCls);
+    pushRow('昨收步進', stepDot, `${stepText} (昨收 ${fmtNum(fl.stablePreClose, dec)})`, stepCls, stepAdv, stepAdvCls, stepDir);
   }
 
   // 模組四：US 濾波均線
@@ -402,22 +459,38 @@ function buildFlagshipStatusHtml(item, dec) {
     const isBear = fl.usShort < fl.usMed && fl.usMed < fl.usLong;
     if (isBull) {
       const aboveShort = item.close >= fl.usShort;
-      pushRow('US均線', fCfg.colUSShort || '#38bdf8', `多頭排列 (${aboveShort ? '價在短US上' : '回測US帶'})`, 'text-rose-300');
+      pushRow(
+        'US均線',
+        fCfg.colUSShort || '#38bdf8',
+        `多頭排列 (${aboveShort ? '價在短US上' : '回測US帶'})`,
+        'text-rose-300',
+        aboveShort ? '均線多頭發散，順勢續抱偏多操作' : '回測中短US均線支撐，守穩可觀察買點',
+        'text-rose-200',
+        1
+      );
     } else if (isBear) {
       const belowShort = item.close <= fl.usShort;
-      pushRow('US均線', fCfg.colUSLong || '#c084fc', `空頭排列 (${belowShort ? '價在短US下' : '反彈US帶'})`, 'text-emerald-300');
+      pushRow(
+        'US均線',
+        fCfg.colUSLong || '#c084fc',
+        `空頭排列 (${belowShort ? '價在短US下' : '反彈US帶'})`,
+        'text-emerald-300',
+        belowShort ? '均線空頭蓋頂，宜觀望避開或保守減碼' : '反彈測試US反壓帶，過不了留意調節',
+        'text-emerald-200',
+        -1
+      );
     } else {
-      pushRow('US均線', fCfg.colUSMed || '#facc15', '均線糾結整理', 'text-slate-300');
+      pushRow('US均線', fCfg.colUSMed || '#facc15', '均線糾結整理', 'text-slate-300', '長短均線糾結，待帶量突破或跌破表態', 'text-amber-200', 0);
     }
   }
 
   // 模組五：WMA 色塊 & EMA 動態共振
   if (fCfg.enableWMAReso) {
-    if (fl.distBull) pushRow('WMA共振', fCfg.colDistBull || '#f43f5e', '★極強多頭共振', 'text-terminal-up font-semibold');
-    else if (fl.condBull) pushRow('WMA共振', fCfg.colCondBull || '#fb7185', '多方動態共振', 'text-rose-300');
-    else if (fl.distBear) pushRow('WMA共振', fCfg.colDistBear || '#10b981', '★極強空頭共振', 'text-terminal-down font-semibold');
-    else if (fl.condBear) pushRow('WMA共振', fCfg.colCondBear || '#4ade80', '空方動態共振', 'text-emerald-300');
-    else pushRow('WMA共振', '#64748b', '無共振訊號', 'text-slate-400');
+    if (fl.distBull) pushRow('WMA共振', fCfg.colDistBull || '#f43f5e', '★極強多頭共振', 'text-terminal-up font-semibold', '極強多方共振啟動，偏多積極操作／續抱', 'text-rose-200', 2);
+    else if (fl.condBull) pushRow('WMA共振', fCfg.colCondBull || '#fb7185', '多方動態共振', 'text-rose-300', '多方共振偏強，回測不破支撐可偏多觀察', 'text-rose-200', 1);
+    else if (fl.distBear) pushRow('WMA共振', fCfg.colDistBear || '#10b981', '★極強空頭共振', 'text-terminal-down font-semibold', '極強空方共振殺盤，建議減碼出清避開風險', 'text-emerald-200', -2);
+    else if (fl.condBear) pushRow('WMA共振', fCfg.colCondBear || '#4ade80', '空方動態共振', 'text-emerald-300', '空方動能佔優，保守觀望待止跌翻多', 'text-emerald-200', -1);
+    else pushRow('WMA共振', '#64748b', '無共振訊號', 'text-slate-400', '無明顯多空共振，配合雙河流及均線判讀', 'text-slate-300', 0);
   }
 
   // 系統二：雙均線河流圖 ＋ 多頻共振
@@ -425,18 +498,59 @@ function buildFlagshipStatusHtml(item, dec) {
     const parts = [];
     let rvDot = fl.mid1 >= fl.mid2 ? (fCfg.colFillLongBull || '#f59e0b') : (fCfg.colFillLongBear || '#06b6d4');
     let rvCls = fl.mid1 >= fl.mid2 ? 'text-rose-300' : 'text-emerald-300';
+    let rvAdv = '';
+    let rvAdvCls = fl.mid1 >= fl.mid2 ? 'text-rose-200' : 'text-emerald-200';
+    let rvDir = 0;
+
     if (fl.mid1 >= fl.mid2) {
-      if (item.close > fl.sUpper) parts.push('多河強勢');
-      else if (item.close >= fl.lLower) parts.push('多河支撐');
-      else { parts.push('多河轉弱'); rvCls = 'text-amber-300'; }
+      if (item.close > fl.sUpper) {
+        parts.push('多河強勢');
+        rvAdv = `站穩多河上緣，波段強勢建議續抱偏多`;
+        rvDir = 1;
+      } else if (item.close >= fl.lLower) {
+        parts.push('多河支撐');
+        rvAdv = `回測多河支撐帶，守穩長河 ${fmtNum(fl.lLower, dec)} 可偏多承接`;
+        rvDir = 1;
+      } else {
+        parts.push('多河轉弱');
+        rvCls = 'text-amber-300';
+        rvAdv = `跌破長河下緣 ${fmtNum(fl.lLower, dec)}，宜減碼並等站回再進`;
+        rvAdvCls = 'text-amber-200';
+        rvDir = -1;
+      }
     } else {
-      if (item.close < fl.sLower) parts.push('空河弱勢');
-      else if (item.close <= fl.lUpper) parts.push('空河反壓');
-      else { parts.push('空河反彈'); rvCls = 'text-amber-300'; }
+      if (item.close < fl.sLower) {
+        parts.push('空河弱勢');
+        rvAdv = `沿空河下壓走弱，空手觀望勿急搶反彈`;
+        rvDir = -1;
+      } else if (item.close <= fl.lUpper) {
+        parts.push('空河反壓');
+        rvAdv = `反彈遇長河上壓 ${fmtNum(fl.lUpper, dec)}，未有效站上勿追高`;
+        rvDir = -1;
+      } else {
+        parts.push('空河反彈');
+        rvCls = 'text-amber-300';
+        rvAdv = `站上空河展開反彈，觀察是否黃金交叉翻多河`;
+        rvAdvCls = 'text-amber-200';
+        rvDir = 0;
+      }
     }
     if (fCfg.showRiverSignals) {
-      if (fl.finalEntry) { parts.push('▲買訊'); rvDot = fCfg.colRiverBuy || '#ef4444'; rvCls = 'text-terminal-up font-semibold'; }
-      else if (fl.finalExit) { parts.push('▼賣訊'); rvDot = fCfg.colRiverSell || '#22c55e'; rvCls = 'text-terminal-down font-semibold'; }
+      if (fl.finalEntry) {
+        parts.push('▲買訊');
+        rvDot = fCfg.colRiverBuy || '#ef4444';
+        rvCls = 'text-terminal-up font-semibold';
+        rvAdv = '雙河流▲買訊成立，可分批偏多進場布局';
+        rvAdvCls = 'text-rose-200';
+        rvDir = 2;
+      } else if (fl.finalExit) {
+        parts.push('▼賣訊');
+        rvDot = fCfg.colRiverSell || '#22c55e';
+        rvCls = 'text-terminal-down font-semibold';
+        rvAdv = '雙河流▼賣訊觸發，建議逢彈減碼或停利出清';
+        rvAdvCls = 'text-emerald-200';
+        rvDir = -2;
+      }
     }
     const rm = Number(fCfg.riverResoMode) || 0;
     if (rm > 0 && fl.resoType && fl.resoType !== 'none') {
@@ -452,31 +566,35 @@ function buildFlagshipStatusHtml(item, dec) {
         if (resoLabels[t]) parts.push(resoLabels[t]);
       }
     }
-    pushRow('雙河流', rvDot, parts.join(' · '), rvCls);
+    pushRow('雙河流', rvDot, parts.join(' · '), rvCls, rvAdv, rvAdvCls, rvDir);
   }
 
   // 系統二延伸：雙河流 7 大趨勢區塊
   if (fCfg.enableTrendBlock && fl.trendCode) {
     const tInfo = {
-      1: ['1.強多加速', fCfg.colTrend1, 'text-terminal-up font-semibold'],
-      2: ['2.多頭回檔', fCfg.colTrend2, 'text-amber-300'],
-      3: ['3.多轉空警訊', fCfg.colTrend3, 'text-yellow-300'],
-      4: ['4.強空下殺', fCfg.colTrend4, 'text-terminal-down font-semibold'],
-      5: ['5.空頭反彈', fCfg.colTrend5, 'text-cyan-300'],
-      6: ['6.空轉多契機', fCfg.colTrend6, 'text-sky-300'],
-      7: ['7.河道糾結', fCfg.colTrend7, 'text-slate-300'],
+      1: ['1.強多加速', fCfg.colTrend1, 'text-terminal-up font-semibold', '強多加速主升段，續抱不預設高點', 'text-rose-200', 2],
+      2: ['2.多頭回檔', fCfg.colTrend2, 'text-amber-300', '多頭回檔修正，留意均線止穩低接點', 'text-amber-200', 1],
+      3: ['3.多轉空警訊', fCfg.colTrend3, 'text-yellow-300', '高檔轉弱警訊，建議先行減碼並設停利', 'text-yellow-200', -1],
+      4: ['4.強空下殺', fCfg.colTrend4, 'text-terminal-down font-semibold', '空頭加速下殺區，嚴控風險觀望勿接刀', 'text-emerald-200', -2],
+      5: ['5.空頭反彈', fCfg.colTrend5, 'text-cyan-300', '空方跌深反彈，遇壓建議短線調節不戀戰', 'text-cyan-200', 0],
+      6: ['6.空轉多契機', fCfg.colTrend6, 'text-sky-300', '空轉多築底契機，站穩確認可分批試多', 'text-sky-200', 1],
+      7: ['7.河道糾結', fCfg.colTrend7, 'text-slate-300', '多空河道糾結震盪，耐心等待突破方向', 'text-slate-300', 0],
     }[fl.trendCode];
-    if (tInfo) pushRow('趨勢區塊', tInfo[1], tInfo[0], tInfo[2]);
+    if (tInfo) pushRow('趨勢區塊', tInfo[1], tInfo[0], tInfo[2], tInfo[3], tInfo[4], tInfo[5]);
   }
 
   // 系統三：ATR 動態軌道追蹤
   if (fCfg.enableATR_TS) {
     const isUp = fl.atrTrend === 1;
+    const atrStr = fmtNum(fl.atrTrail, dec);
     pushRow(
       'ATR軌道',
       isUp ? (fCfg.colATRUp || '#f472b6') : (fCfg.colATRDn || '#2dd4bf'),
-      `${isUp ? '多頭保護' : '空頭壓制'} (${fmtNum(fl.atrTrail, dec)})`,
-      isUp ? 'text-rose-300' : 'text-emerald-300'
+      `${isUp ? '多頭保護' : '空頭壓制'} (${atrStr})`,
+      isUp ? 'text-rose-300' : 'text-emerald-300',
+      isUp ? `以 ${atrStr} 為移動停利防守，未破續抱偏多` : `ATR 壓力在 ${atrStr}，未突破站上前宜保守`,
+      isUp ? 'text-rose-200' : 'text-emerald-200',
+      isUp ? 1 : -1
     );
   }
 
@@ -493,26 +611,26 @@ function buildFlagshipStatusHtml(item, dec) {
       return segs.length ? `｜${segs.join(' ')}` : '';
     };
     if (fCfg.mtfShowSignals !== false && m3?.buySig5M) {
-      pushRow('3K流程', colSig, `★3K買進 (${fmtNum(m3.buySig5M.refBuy, dec)}${fmtTargets(m3.buySig5M)})`, 'text-rose-300 font-semibold');
+      pushRow('3K流程', colSig, `★3K買進 (${fmtNum(m3.buySig5M.refBuy, dec)}${fmtTargets(m3.buySig5M)})`, 'text-rose-300 font-semibold', `3K共振買訊觸發，參考價 ${fmtNum(m3.buySig5M.refBuy, dec)} 分批買進`, 'text-rose-200', 2);
     } else if (m3?.activeSetupAtBar) {
       const st = m3.activeSetupAtBar;
       if (st.status === 'triggered') {
-        pushRow('3K流程', colSig, `已觸發買進 (${fmtNum(st.refBuy, dec)}${fmtTargets(st)})`, 'text-rose-300 font-semibold');
+        pushRow('3K流程', colSig, `已觸發買進 (${fmtNum(st.refBuy, dec)}${fmtTargets(st)})`, 'text-rose-300 font-semibold', '已進場區間，依 T1/T2 目標分批停利並守停損', 'text-rose-200', 2);
       } else {
-        pushRow('3K流程', colBuy, `等回測買點 ${fmtNum(st.refBuy, dec)}${fmtTargets(st)}`, 'text-cyan-300');
+        pushRow('3K流程', colBuy, `等回測買點 ${fmtNum(st.refBuy, dec)}${fmtTargets(st)}`, 'text-cyan-300', `掛單等待回測 ${fmtNum(st.refBuy, dec)} 承接，不追高`, 'text-cyan-200', 1);
       }
     } else if (m3?.base5M) {
-      pushRow('3K流程', colBuy, `5M第一根紅K (買點 ${fmtNum(m3.base5M.refBuy, dec)})`, 'text-cyan-300');
+      pushRow('3K流程', colBuy, `5M第一根紅K (買點 ${fmtNum(m3.base5M.refBuy, dec)})`, 'text-cyan-300', `5M起漲表態，回測不破 ${fmtNum(m3.base5M.refBuy, dec)} 可留意切入`, 'text-cyan-200', 1);
     } else if (m3?.sweep1H) {
-      pushRow('3K流程', colT2, `1H買方拒絕下跌 (T2 ${fmtNum(m3.sweep1H.rangeHighT2, dec)})`, 'text-amber-300 font-semibold');
+      pushRow('3K流程', colT2, `1H買方拒絕下跌 (T2 ${fmtNum(m3.sweep1H.rangeHighT2, dec)})`, 'text-amber-300 font-semibold', '1H出現止跌承接，密切關注 5M 第一根紅K進場', 'text-amber-200', 1);
     } else if (m3?.active1HAtBar) {
-      pushRow('3K流程', colT2, `1H機會有效 · 等5M起漲`, 'text-amber-300');
+      pushRow('3K流程', colT2, `1H機會有效 · 等5M起漲`, 'text-amber-300', '1H條件成立，耐心等 5M 轉強紅K再出手', 'text-amber-200', 0);
     } else if (m3?.sweep1D) {
-      pushRow('3K流程', colBuy, `1D跌破失敗 → 隔天偏多`, 'text-emerald-300 font-semibold');
+      pushRow('3K流程', colBuy, `1D跌破失敗 → 隔天偏多`, 'text-emerald-300 font-semibold', '日線破低收腳偏多，觀察日內 1H/5M 進場訊號', 'text-emerald-200', 1);
     } else if (m3?.is1DBullDay) {
-      pushRow('3K流程', colBuy, `1D隔天偏多 · 待1H機會`, 'text-emerald-300');
+      pushRow('3K流程', colBuy, `1D隔天偏多 · 待1H機會`, 'text-emerald-300', '日線架構偏多，靜待 1H 止跌機會成型', 'text-emerald-200', 1);
     } else {
-      pushRow('3K流程', '#64748b', '觀望 (未符合1D條件)', 'text-slate-400');
+      pushRow('3K流程', '#64748b', '觀望 (未符合1D條件)', 'text-slate-400', '未達多週期 1D 進場門檻，保持空手觀望', 'text-slate-400', 0);
     }
   }
 
@@ -528,32 +646,86 @@ function buildFlagshipStatusHtml(item, dec) {
       if (bm.shortIn) sigParts.push('▼空進');
       if (bm.shortOut) sigParts.push('▲空補');
       const posTxt = bm.above ? '股價大於均線 ↑' : '股價於均線下';
-      const txt = `MA${bm.period}(${modeLbl}) ${fmtNum(bm.val, dec)} · ${posTxt}${sigParts.length ? ` · ${sigParts.join('/')}` : ''}`;
-      pushRow('最佳均線', bm.above ? (fCfg.colBestMaArrow || lineCol) : lineCol, txt, bm.above ? 'text-rose-300 font-semibold' : 'text-emerald-300');
+      const valStr = fmtNum(bm.val, dec);
+      const txt = `MA${bm.period}(${modeLbl}) ${valStr} · ${posTxt}${sigParts.length ? ` · ${sigParts.join('/')}` : ''}`;
+      let bmAdv = '';
+      let bmAdvCls = bm.above ? 'text-rose-200' : 'text-emerald-200';
+      let bmDir = bm.above ? 1 : -1;
+      if (bm.longIn) {
+        bmAdv = `突破 MA${bm.period} 多方進場訊號，順勢買進／加碼`;
+        bmDir = 2;
+      } else if (bm.longOut || bm.shortIn) {
+        bmAdv = `跌破 MA${bm.period} 轉弱訊號，建議停利出場或轉防守`;
+        bmDir = -2;
+      } else if (bm.shortOut) {
+        bmAdv = `站回 MA${bm.period} 空單回補，觀察能否續強翻多`;
+        bmDir = 1;
+      } else if (bm.above) {
+        bmAdv = `收盤站穩 MA${bm.period}(${valStr}) 之上，續抱偏多操作`;
+        bmDir = 1;
+      } else {
+        bmAdv = `位處 MA${bm.period}(${valStr}) 之下，待放量站上均線再進場`;
+        bmDir = -1;
+      }
+      pushRow('最佳均線', bm.above ? (fCfg.colBestMaArrow || lineCol) : lineCol, txt, bm.above ? 'text-rose-300 font-semibold' : 'text-emerald-300', bmAdv, bmAdvCls, bmDir);
     } else {
-      pushRow('最佳均線', '#64748b', '暖身資料不足', 'text-slate-400');
+      pushRow('最佳均線', '#64748b', '暖身資料不足', 'text-slate-400', 'K棒數不足尚待回測收斂，先參考其餘均線', 'text-slate-400', 0);
     }
   }
 
   if (!rows.length) {
     return `
       <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
-        <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
+        <span class="text-amber-300/90 font-semibold">旗艦指標狀態與建議</span>
         <span class="text-slate-500">尚未勾選子模組</span>
       </div>
     `;
   }
 
+  const netScore = bullScore - bearScore;
+  let summaryBadge = '多空拉鋸 · 觀望為主';
+  let summaryBadgeCls = 'bg-amber-500/15 text-amber-300 border-amber-400/40';
+  let summaryAdvice = '多空旗艦指標分歧，建議待關鍵價位突破或共振訊號同步再出手';
+  let summaryAdviceCls = 'text-amber-200';
+  if (netScore >= 5) {
+    summaryBadge = '多方強勢 · 建議偏買';
+    summaryBadgeCls = 'bg-rose-500/20 text-rose-300 border-rose-400/50';
+    summaryAdvice = '多數核心旗艦共振看多，可順勢買進或續抱並沿均線／ATR保護防守';
+    summaryAdviceCls = 'text-rose-200';
+  } else if (netScore >= 2) {
+    summaryBadge = '結構偏多 · 逢回偏買';
+    summaryBadgeCls = 'bg-rose-500/15 text-rose-200 border-rose-400/35';
+    summaryAdvice = '整體多頭架構佔優，不宜過度追高，回測支撐守穩可分批偏多操作';
+    summaryAdviceCls = 'text-rose-200';
+  } else if (netScore <= -5) {
+    summaryBadge = '空方主導 · 建議賣出/避開';
+    summaryBadgeCls = 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50';
+    summaryAdvice = '空方壓制訊號高度一致，建議減碼出清、嚴設停損並空手觀望';
+    summaryAdviceCls = 'text-emerald-200';
+  } else if (netScore <= -2) {
+    summaryBadge = '結構偏空 · 宜減碼觀望';
+    summaryBadgeCls = 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35';
+    summaryAdvice = '上檔均線與軌道反壓仍在，反彈不急追高，宜保守控管持股水位';
+    summaryAdviceCls = 'text-emerald-200';
+  }
+
   return `
-    <div class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-0.5 text-[10px] leading-snug font-sans">
-      <div class="flex items-center justify-between text-amber-300/90 font-semibold pb-0.5">
-        <span>旗艦指標狀態</span>
-        <span class="text-[9px] text-slate-500 font-normal">已啟動 ${rows.length} 項</span>
+    <div id="ttFlagshipSection" class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-tight font-sans">
+      <div class="flex items-center justify-between gap-2 pb-0.5">
+        <span class="text-amber-300/95 font-semibold shrink-0">旗艦指標狀態與建議</span>
+        <span class="flex items-center gap-1.5">
+          <span class="px-1.5 py-0.2 rounded border text-[9px] font-semibold ${summaryBadgeCls}">${summaryBadge}</span>
+          <span class="text-[9px] text-slate-500 font-normal">(${rows.length}項)</span>
+        </span>
       </div>
+      <div class="px-1.5 py-1 rounded bg-slate-900/75 border border-slate-800/90 ${summaryAdviceCls} text-[9.5px] leading-tight">綜合分析：${summaryAdvice}</div>
       ${rows.map(r => `
-        <div class="flex items-start justify-between gap-2">
-          <span class="inline-flex items-center gap-1 text-slate-400 shrink-0"><i class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${r.dotColor}"></i>${r.name}</span>
-          <span class="${r.textCls} text-right break-words">${r.statusText}</span>
+        <div class="space-y-0.5">
+          <div class="flex items-start justify-between gap-2">
+            <span class="inline-flex items-center gap-1 text-slate-300 shrink-0"><i class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${r.dotColor}"></i>${r.name}</span>
+            <span class="${r.textCls} text-right break-words">${r.statusText}</span>
+          </div>
+          ${r.adviceText ? `<div class="${r.adviceCls} text-[9.5px] pl-2.5 leading-tight">建議：${r.adviceText}</div>` : ''}
         </div>
       `).join('')}
     </div>
@@ -779,6 +951,8 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
   const tooltip = document.getElementById('crosshairTooltip');
   if (!tooltip || !item) return;
   tooltip.classList.remove('hidden');
+  tooltip.classList.toggle('pointer-events-none', !state.crosshairLocked);
+  tooltip.classList.toggle('pointer-events-auto', Boolean(state.crosshairLocked));
   if (relX < plotW * 0.45) {
     tooltip.style.left = 'auto';
     tooltip.style.right = `${padRight + 12}px`;
