@@ -1892,6 +1892,32 @@ function renderMainFinancialChart() {
     : data.length - 1;
   const activeItem = data[activeIdx];
   const prevItem = activeIdx > 0 ? data[activeIdx - 1] : null;
+  const mainDecForAxis = (() => {
+    const codeU = String(state.currentStockId || '').toUpperCase();
+    const secStr = String(state.stockMeta?.sector || '');
+    const isIdx = secStr.includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
+    const isGlobal = !isIdx && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || secStr.includes('國際') || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
+    const refP = state.chartMode === 'kline' ? activeItem?.close : activeItem?.price;
+    return isGlobal ? getPriceDecimals(state.currentStockId, refP) : (isIdx ? 2 : 1);
+  })();
+  const paneScales = [];
+  if (state.lastMainScale) {
+    const ms = state.lastMainScale;
+    const actPrice = state.chartMode === 'kline' ? activeItem?.close : activeItem?.price;
+    paneScales.push({
+      kind: 'main',
+      type: 'price',
+      top: ms.mainTop,
+      bottom: ms.mainTop + ms.mainH,
+      innerTop: ms.mainTop,
+      innerH: ms.mainH,
+      minVal: ms.minP,
+      maxVal: ms.maxP,
+      fmt: (v) => fmtNum(v, mainDecForAxis),
+      activeVal: actPrice,
+      activeY: Number.isFinite(actPrice) ? getMainY(actPrice) : null,
+    });
+  }
   const diffArrow = (cur, prev) => {
     if (cur === null || cur === undefined || prev === null || prev === undefined || isNaN(cur) || isNaN(prev)) return null;
     if (cur > prev) return 'up';
@@ -1921,6 +1947,15 @@ function renderMainFinancialChart() {
 
     drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, fmtNum(maxVol));
     drawRightAxisText(ctx, padLeft + plotW + 6, volTop + volH - 2, '0');
+    const actVolVal = activeItem?.volume;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'vol',
+      top: volTop, bottom: volTop + volH, innerTop, innerH,
+      minVal: 0, maxVal: maxVol,
+      fmt: (v) => fmtNum(Math.max(0, Math.round(v))),
+      activeVal: actVolVal,
+      activeY: Number.isFinite(actVolVal) ? getVolY(actVolVal) : null,
+    });
 
     data.forEach((d, i) => {
       const x = getX(i);
@@ -1968,6 +2003,15 @@ function renderMainFinancialChart() {
 
     drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 7, maxMacd.toFixed(1));
     drawRightAxisText(ctx, padLeft + plotW + 6, macdTop + macdH - 2, (-maxMacd).toFixed(1));
+    const actMacdVal = activeItem?.subData?.[sIdx]?.dif;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'macd',
+      top: macdTop, bottom: macdTop + macdH, innerTop, innerH,
+      minVal: -maxMacd, maxVal: maxMacd,
+      fmt: (v) => v.toFixed(2),
+      activeVal: actMacdVal,
+      activeY: Number.isFinite(actMacdVal) ? getMacdY(actMacdVal) : null,
+    });
 
     data.forEach((d, i) => {
       const osc = d.subData?.[sIdx]?.osc || 0;
@@ -2017,6 +2061,15 @@ function renderMainFinancialChart() {
 
     drawRightAxisText(ctx, padLeft + plotW + 6, y70 + 3, '70');
     drawRightAxisText(ctx, padLeft + plotW + 6, y30 + 3, '30');
+    const actRsiVal = slot.rsi1Enabled ? activeItem?.subData?.[sIdx]?.rsi1 : activeItem?.subData?.[sIdx]?.rsi2;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'rsi',
+      top: rsiTop, bottom: rsiTop + rsiH, innerTop, innerH,
+      minVal: 0, maxVal: 100,
+      fmt: (v) => Math.max(0, Math.min(100, v)).toFixed(1),
+      activeVal: actRsiVal,
+      activeY: Number.isFinite(actRsiVal) ? getRsiY(actRsiVal) : null,
+    });
 
     if (slot.rsi1Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi1 ?? null, slot.rsi1Color, 1.3);
     if (slot.rsi2Enabled) drawSmoothLineFn(ctx, data, getX, getRsiY, d => d.subData?.[sIdx]?.rsi2 ?? null, slot.rsi2Color, 1.2);
@@ -2069,6 +2122,16 @@ function renderMainFinancialChart() {
 
     drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + 6, fmtNum(maxVal, 1));
     drawRightAxisText(ctx, padLeft + plotW + 6, innerTop + innerH, fmtNum(minVal, 1));
+    const actTowerSd = activeItem?.subData?.[sIdx];
+    const actTowerVal = actTowerSd ? (actTowerSd.trend === 1 ? actTowerSd.barTop : actTowerSd.barBot) : null;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'tower',
+      top: tTop, bottom: tTop + tH, innerTop, innerH,
+      minVal, maxVal,
+      fmt: (v) => fmtNum(v, mainDecForAxis),
+      activeVal: actTowerVal,
+      activeY: Number.isFinite(actTowerVal) ? getTY(actTowerVal) : null,
+    });
 
     // 繪製寶塔磚塊（紅/綠無影線，可自訂顏色）
     data.forEach((d, i) => {
@@ -2252,6 +2315,15 @@ function renderMainFinancialChart() {
     ctx.font = '10px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillText(String(midVal), padLeft + plotW + 6, yMid + 3);
+    const actBbpVal = activeItem?.subData?.[sIdx]?.rsi1;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'bbp_rsi',
+      top: subTop, bottom: subTop + subH, innerTop, innerH,
+      minVal: minY, maxVal: maxY,
+      fmt: (v) => Math.max(0, Math.min(100, v)).toFixed(1),
+      activeVal: actBbpVal,
+      activeY: Number.isFinite(actBbpVal) ? getBY(actBbpVal) : null,
+    });
 
     // 3. Plot31~34: 多空牛熊市力量柱 (以 50 中軸線為基準上下延伸，完全比照 XQ 圖示)
     if (slot.bbpShowPower !== false) {
@@ -2366,6 +2438,15 @@ function renderMainFinancialChart() {
       ctx.textAlign = 'left';
       ctx.fillText('50', padLeft + plotW + 6, yZero + 3);
     }
+    const actRsVal = activeItem?.subData?.[sIdx]?.rsiShort;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'rs_macd',
+      top: subTop, bottom: subTop + subH, innerTop, innerH,
+      minVal: 0, maxVal: 100,
+      fmt: (v) => Math.max(0, Math.min(100, v)).toFixed(1),
+      activeVal: actRsVal,
+      activeY: Number.isFinite(actRsVal) ? getRY(actRsVal) : null,
+    });
 
     // 第 1 軸：OSC 四色柱狀圖 (Plot3~6)
     if (slot.rsShowOsc !== false) {
@@ -2542,32 +2623,78 @@ function renderMainFinancialChart() {
 
   if (state.hoverIndex !== null && state.hoverIndex < data.length) {
     const cx = getX(state.hoverIndex);
-    const cy = state.chartMode === 'kline' ? getMainY(activeItem.close) : getMainY(activeItem.price);
+    const defaultMainY = state.chartMode === 'kline' ? getMainY(activeItem.close) : getMainY(activeItem.price);
+    const isFreeMove = !state.crosshairLocked && Number.isFinite(state.hoverY);
+    const hoveredPane = isFreeMove
+      ? (paneScales.find(p => state.hoverY >= p.top && state.hoverY <= p.bottom) || paneScales[0] || null)
+      : (paneScales[0] || null);
+    const activeCrossY = (isFreeMove && hoveredPane)
+      ? Math.max(hoveredPane.innerTop, Math.min(hoveredPane.innerTop + hoveredPane.innerH, state.hoverY))
+      : defaultMainY;
 
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = state.crosshairLocked ? 'rgba(56, 189, 248, 0.85)' : 'rgba(209, 212, 220, 0.65)';
+    ctx.strokeStyle = state.crosshairLocked ? 'rgba(56, 189, 248, 0.85)' : 'rgba(209, 212, 220, 0.68)';
     ctx.lineWidth = state.crosshairLocked ? 1.3 : 1;
-    // 垂直十字線貫穿四圖
+    // 垂直十字線貫穿主圖與所有副圖
     ctx.beginPath();
     ctx.moveTo(cx, mainTop);
     ctx.lineTo(cx, usableH);
     ctx.stroke();
-    // 主圖水平十字線
+    // 水平十字線：未固定時跟隨滑鼠所在區塊(主圖或副圖)即時移動；已固定時對齊主圖收盤價
     ctx.beginPath();
-    ctx.moveTo(padLeft, cy);
-    ctx.lineTo(padLeft + plotW, cy);
+    ctx.moveTo(padLeft, activeCrossY);
+    ctx.lineTo(padLeft + plotW, activeCrossY);
     ctx.stroke();
     ctx.restore();
 
-    // 右側價格高亮框
-    const priceVal = state.chartMode === 'kline' ? activeItem.close : activeItem.price;
-    ctx.fillStyle = '#2962ff';
-    ctx.fillRect(padLeft + plotW + 2, cy - 8, padRight - 4, 16);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(fmtNum(priceVal, 1), padLeft + plotW + 6, cy + 3);
+    const drawAxisPill = (pane, yRaw, text, isPrimary) => {
+      if (!pane || !text || !Number.isFinite(yRaw)) return;
+      const minY = pane.top + 8;
+      const maxY = Math.max(minY, pane.bottom - 8);
+      const y = Math.max(minY, Math.min(maxY, yRaw));
+      const bx = padLeft + plotW + 2;
+      const bw = Math.max(36, padRight - 4);
+      ctx.save();
+      ctx.fillStyle = isPrimary ? '#2962ff' : '#1e293b';
+      ctx.fillRect(bx, y - 8, bw, 16);
+      if (!isPrimary) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, y - 7.5, bw - 1, 15);
+      }
+      ctx.fillStyle = isPrimary ? '#ffffff' : '#e2e8f0';
+      let fPx = 10;
+      ctx.font = `${isPrimary ? 'bold ' : ''}${fPx}px "JetBrains Mono", monospace`;
+      if (ctx.measureText(text).width > bw - 6) {
+        fPx = 9;
+        ctx.font = `${isPrimary ? 'bold ' : ''}${fPx}px "JetBrains Mono", monospace`;
+      }
+      ctx.textAlign = 'left';
+      ctx.fillText(text, padLeft + plotW + 5, y + 3, Math.max(24, bw - 5));
+      ctx.restore();
+    };
+
+    const axisReadouts = [];
+    paneScales.forEach(pane => {
+      if (isFreeMove && hoveredPane === pane) {
+        const ratio = pane.innerH > 0 ? Math.max(0, Math.min(1, 1 - (activeCrossY - pane.innerTop) / pane.innerH)) : 0;
+        const cursorVal = pane.minVal + ratio * (pane.maxVal - pane.minVal);
+        const txt = pane.fmt(cursorVal);
+        drawAxisPill(pane, activeCrossY, txt, true);
+        axisReadouts.push({ kind: pane.kind, type: pane.type, text: txt, isCursor: true, y: Math.round(activeCrossY) });
+      } else if (pane.kind === 'main') {
+        const priceVal = state.chartMode === 'kline' ? activeItem.close : activeItem.price;
+        const txt = pane.fmt(priceVal);
+        drawAxisPill(pane, defaultMainY, txt, !isFreeMove);
+        axisReadouts.push({ kind: 'main', type: 'price', text: txt, isCursor: false, y: Math.round(defaultMainY) });
+      } else if (Number.isFinite(pane.activeVal) && Number.isFinite(pane.activeY)) {
+        const txt = pane.fmt(pane.activeVal);
+        drawAxisPill(pane, pane.activeY, txt, false);
+        axisReadouts.push({ kind: 'sub', type: pane.type, text: txt, isCursor: false, y: Math.round(pane.activeY) });
+      }
+    });
+    state._lastCrosshairAxisReadout = axisReadouts;
 
     // 底部時間高亮框
     const lbl = state.chartMode === 'kline' ? activeItem.date : activeItem.time;

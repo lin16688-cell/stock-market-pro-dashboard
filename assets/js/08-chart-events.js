@@ -80,6 +80,7 @@ function toggleCrosshair(clientX = null) {
     badge.className = 'cursor-pointer px-1.5 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-terminal-border select-none whitespace-nowrap';
     badge.textContent = '十字:關';
     state.hoverIndex = null;
+    state.hoverY = null;
     state.crosshairLocked = false;
     state.crosshairAnchor = null;
     tooltip.classList.add('hidden');
@@ -559,6 +560,221 @@ function buildFlagshipStatusHtml(item, dec) {
   `;
 }
 
+function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
+  const slots = (state.subSlots || [])
+    .map((slot, sIdx) => ({ slot, sIdx }))
+    .filter(({ slot }) => slot && slot.enabled && slot.type && slot.type !== 'none');
+  if (!slots.length) return '';
+
+  const rows = [];
+  let bullScore = 0;
+  let bearScore = 0;
+  const tfPrefix = (slot) => (slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : '')));
+  const pushSub = (name, dotColor, statusText, statusCls, adviceText, adviceCls, dir = 0) => {
+    if (dir > 0) bullScore += dir;
+    else if (dir < 0) bearScore += Math.abs(dir);
+    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, statusCls, adviceText, adviceCls });
+  };
+
+  slots.forEach(({ slot, sIdx }) => {
+    const sd = item?.subData?.[sIdx];
+    const pSd = prevItem?.subData?.[sIdx] || {};
+    const pref = tfPrefix(slot);
+
+    if (slot.type === 'vol') {
+      const vol = Number(item.volume || 0);
+      const refVol = (sd?.vma1 > 0 ? sd.vma1 : (prevItem?.volume > 0 ? prevItem.volume : 0));
+      const ratio = refVol > 0 ? vol / refVol : 1;
+      const chg = (item.close ?? item.price ?? 0) - (item.prevClose || item.open || item.close || 0);
+      if (ratio >= 1.25 && chg > 0) {
+        pushSub(`${pref}成交量`, '#f87171', `量增價漲 (${ratio.toFixed(1)}x均量)`, 'text-terminal-up font-semibold', '買盤推升，順勢偏多留意延續性', 'text-rose-200', 1);
+      } else if (ratio >= 1.25 && chg < 0) {
+        pushSub(`${pref}成交量`, '#34d399', `帶量下殺 (${ratio.toFixed(1)}x均量)`, 'text-terminal-down font-semibold', '籌碼鬆動，避開急跌勿盲目接刀', 'text-emerald-200', -1);
+      } else if (ratio <= 0.8 && chg > 0) {
+        pushSub(`${pref}成交量`, '#fbbf24', `量縮收紅 (${ratio.toFixed(1)}x均量)`, 'text-amber-300', '追價動能不足，觀察補量表態', 'text-amber-200', 0);
+      } else if (ratio <= 0.8 && chg <= 0) {
+        pushSub(`${pref}成交量`, '#38bdf8', `量縮整理 (${ratio.toFixed(1)}x均量)`, 'text-sky-300', '賣壓趨緩，留意支撐止穩再評估', 'text-sky-200', 0);
+      } else {
+        pushSub(`${pref}成交量`, '#94a3b8', `量能平穩 (${ratio.toFixed(1)}x均量)`, 'text-slate-200', '配合主圖均線與趨勢方向操作', 'text-slate-300', 0);
+      }
+      return;
+    }
+
+    if (slot.type === 'macd') {
+      if (!sd || sd.dif == null || sd.dea == null) {
+        pushSub(`${pref}MACD`, slot.difColor || '#38bdf8', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const osc = sd.osc ?? (sd.dif - sd.dea);
+      const pOsc = pSd.osc ?? (pSd.dif != null && pSd.dea != null ? pSd.dif - pSd.dea : null);
+      const golden = pSd.dif != null && pSd.dea != null && pSd.dif <= pSd.dea && sd.dif > sd.dea;
+      const dead = pSd.dif != null && pSd.dea != null && pSd.dif >= pSd.dea && sd.dif < sd.dea;
+      const oscTxt = `${osc >= 0 ? '+' : ''}${osc.toFixed(2)}`;
+      if (golden) {
+        pushSub(`${pref}MACD`, '#ef4444', `★黃金交叉 (OSC ${oscTxt})`, 'text-terminal-up font-semibold', '多方動能啟動，可留意偏多布局', 'text-rose-200', 2);
+      } else if (dead) {
+        pushSub(`${pref}MACD`, '#10b981', `▼死亡交叉 (OSC ${oscTxt})`, 'text-terminal-down font-semibold', '動能轉弱，建議減碼或嚴設防守', 'text-emerald-200', -2);
+      } else if (sd.dif >= 0 && osc >= 0) {
+        const exp = pOsc === null || osc >= pOsc;
+        pushSub(`${pref}MACD`, '#f87171', exp ? `零軸上紅柱擴張 (${oscTxt})` : `零軸上動能收斂 (${oscTxt})`, exp ? 'text-rose-300 font-semibold' : 'text-amber-300', exp ? '多頭波段延續，續抱或回測偏多' : '漲勢趨緩，留意高檔獲利調節', exp ? 'text-rose-200' : 'text-amber-200', exp ? 1 : 0);
+      } else if (sd.dif < 0 && osc < 0) {
+        const exp = pOsc === null || osc <= pOsc;
+        pushSub(`${pref}MACD`, '#34d399', exp ? `零軸下綠柱擴張 (${oscTxt})` : `空方動能收斂 (${oscTxt})`, exp ? 'text-emerald-300 font-semibold' : 'text-cyan-300', exp ? '空方主導，保守觀望為宜' : '跌勢趨緩，待翻紅或金叉再評估', exp ? 'text-emerald-200' : 'text-cyan-200', exp ? -1 : 0);
+      } else if (osc >= 0) {
+        pushSub(`${pref}MACD`, '#fbbf24', `零軸下反彈翻紅 (${oscTxt})`, 'text-amber-300', '跌深反彈格局，留意零軸壓力', 'text-amber-200', 0);
+      } else {
+        pushSub(`${pref}MACD`, '#38bdf8', `零軸上拉回修正 (${oscTxt})`, 'text-sky-300', '多頭回檔整理，觀察止穩轉紅', 'text-sky-200', 0);
+      }
+      return;
+    }
+
+    if (slot.type === 'rsi') {
+      const r1 = slot.rsi1Enabled ? sd?.rsi1 : sd?.rsi2;
+      const r2 = (slot.rsi1Enabled && slot.rsi2Enabled) ? sd?.rsi2 : null;
+      const pr1 = slot.rsi1Enabled ? pSd?.rsi1 : pSd?.rsi2;
+      const pr2 = (slot.rsi1Enabled && slot.rsi2Enabled) ? pSd?.rsi2 : null;
+      if (r1 == null) {
+        pushSub(`${pref}RSI`, slot.rsi1Color || '#e879f9', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const gCross = r2 != null && pr1 != null && pr2 != null && pr1 <= pr2 && r1 > r2;
+      const dCross = r2 != null && pr1 != null && pr2 != null && pr1 >= pr2 && r1 < r2;
+      if (r1 >= 75) {
+        pushSub(`${pref}RSI`, '#f87171', `高檔超買 (${r1.toFixed(1)})`, 'text-amber-300 font-semibold', '短線過熱，勿追高留意獲利了結', 'text-amber-200', 0);
+      } else if (r1 <= 25) {
+        pushSub(`${pref}RSI`, '#34d399', `低檔超賣 (${r1.toFixed(1)})`, 'text-cyan-300 font-semibold', '跌幅已深，留意止跌反彈契機', 'text-cyan-200', 0);
+      } else if (gCross) {
+        pushSub(`${pref}RSI`, '#ef4444', `★短線金叉 (${r1.toFixed(1)})`, 'text-terminal-up font-semibold', '短線動能翻強，可順勢偏多觀察', 'text-rose-200', 1);
+      } else if (dCross) {
+        pushSub(`${pref}RSI`, '#10b981', `▼短線死叉 (${r1.toFixed(1)})`, 'text-terminal-down font-semibold', '短線轉弱，宜減碼或觀望', 'text-emerald-200', -1);
+      } else if (r1 >= 50) {
+        pushSub(`${pref}RSI`, slot.rsi1Color || '#e879f9', `50軸上偏多 (${r1.toFixed(1)})`, 'text-rose-300', '多方動能佔優，順勢偏多操作', 'text-rose-200', 1);
+      } else {
+        pushSub(`${pref}RSI`, slot.rsi2Color || '#38bdf8', `50軸下偏空 (${r1.toFixed(1)})`, 'text-emerald-300', '動能偏弱，宜保守待站回50軸', 'text-emerald-200', -1);
+      }
+      return;
+    }
+
+    if (slot.type === 'tower') {
+      const label = `${pref}寶塔線(${slot.towerLen})`;
+      if (!sd) {
+        pushSub(label, '#94a3b8', '尚無資料', 'text-slate-400', '等待資料計算', 'text-slate-400', 0);
+        return;
+      }
+      const stNames = { 1: '買盤', 2: '賣盤', 3: '回檔', 4: '反彈', 5: '高檔鈍化', 6: '止穩抗跌', 7: '多空轉折', 8: '築底復甦', 9: '空方盤跌' };
+      const stTxt = stNames[sd.stateCode] || (sd.trend === 1 ? '多頭紅' : '空頭綠');
+      const dot = sd.trend === 1 ? (slot.towerUpColor || '#ef4444') : (slot.towerDownColor || '#10b981');
+      if (slot.towerShowBestMarks && sd.isBestBuy) {
+        pushSub(label, '#facc15', `多頭紅 · ${stTxt} · ★最佳買點`, 'text-yellow-300 font-semibold', '翻紅起漲訊號，可分批偏多進場', 'text-yellow-200', 2);
+      } else if (slot.towerShowBestMarks && sd.isBestClearSellFirst) {
+        pushSub(label, '#22c55e', `空頭綠 · ${stTxt} · ★最佳清倉`, 'text-terminal-down font-semibold', '趨勢翻空轉弱，建議嚴格停損出清', 'text-emerald-200', -2);
+      } else if (slot.towerShowBestMarks && sd.isBestTakeProfitFirst) {
+        pushSub(label, '#c084fc', `${stTxt} · ★最佳停利`, 'text-fuchsia-300 font-semibold', '波段漲多轉折，建議分批獲利了結', 'text-fuchsia-200', -1);
+      } else if (sd.flipRed) {
+        pushSub(label, '#ff4d6d', `▲翻紅轉多 (${stTxt})`, 'text-terminal-up font-semibold', '由綠翻紅轉強，可觀察順勢偏多', 'text-rose-200', 2);
+      } else if (sd.flipGreen) {
+        pushSub(label, '#00e676', `▼翻綠轉空 (${stTxt})`, 'text-terminal-down font-semibold', '由紅翻綠轉弱，宜減碼並嚴設防守', 'text-emerald-200', -2);
+      } else if (sd.trend === 1) {
+        const adv = sd.stateCode === 5
+          ? '強勢續抱，勿盲目追高留意轉折'
+          : (sd.stateCode === 3 ? `多頭回檔，觀察 MA${slot.towerMALen} 支撐守穩` : '多頭買盤延續，續抱偏多操作');
+        pushSub(label, dot, `多頭紅 · ${stTxt}`, 'text-rose-300', adv, 'text-rose-200', 1);
+      } else {
+        const adv = [4, 6, 8].includes(sd.stateCode)
+          ? '跌勢止穩反彈，待翻紅確認再進場'
+          : '空頭賣盤主導，保守觀望勿急接刀';
+        pushSub(label, dot, `空頭綠 · ${stTxt}`, 'text-emerald-300', adv, 'text-emerald-200', -1);
+      }
+      return;
+    }
+
+    if (slot.type === 'bbp_rsi') {
+      const label = `${pref}牛熊力道(${slot.bbpLen1},${slot.bbpLen2})`;
+      if (!sd || sd.rsi1 == null) {
+        pushSub(label, slot.bbpRsi1Color || '#facc15', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const mid = Number(slot.bbpRsiNeutral) || 50;
+      const tags = [];
+      if (sd.plot20) tags.push('多進');
+      if (sd.plot21) tags.push('空進');
+      if (sd.plot14) tags.push('多頭趨勢');
+      else if (sd.plot12) tags.push('共同買點');
+      else if (sd.plot11) tags.push('共振');
+      const rTxt = `RSI ${sd.rsi1.toFixed(1)} · BBP ${sd.bbpAsRsi != null ? sd.bbpAsRsi.toFixed(1) : '-'}`;
+      if (sd.plot20) {
+        pushSub(label, slot.bbpEntryColor || '#ef4444', `${tags.join('·')} (${rTxt})`, 'text-terminal-up font-semibold', '牛市力道啟動，偏多進場／續抱', 'text-rose-200', 2);
+      } else if (sd.plot21) {
+        pushSub(label, slot.bbpExitColor || '#22c55e', `${tags.join('·')} (${rTxt})`, 'text-terminal-down font-semibold', '空方力道轉強，宜減碼或避險觀望', 'text-emerald-200', -2);
+      } else if (sd.plot14 || sd.plot12) {
+        pushSub(label, sd.plot14 ? (slot.bbpTrendColor || '#ef4444') : (slot.bbpCommonBuyColor || '#c026d3'), `${tags.join('·')} (${rTxt})`, 'text-rose-300 font-semibold', sd.plot14 ? '多頭波段延續，沿支撐偏多操作' : '多方買訊共振，可留意切入機會', 'text-rose-200', 1);
+      } else if (sd.rsi1 >= mid && (sd.bbpAsRsi == null || sd.bbpAsRsi >= mid)) {
+        pushSub(label, slot.bbpRsi1Color || '#facc15', `雙線站上${mid}軸 (${rTxt})`, 'text-rose-300', '多方格局佔優，拉回守支撐偏多', 'text-rose-200', 1);
+      } else if (sd.rsi1 < mid && (sd.bbpAsRsi == null || sd.bbpAsRsi < mid)) {
+        pushSub(label, slot.bbpAsRsiColor || '#22d3ee', `雙線處${mid}軸下 (${rTxt})`, 'text-emerald-300', '空方偏弱，先觀望待站回中軸轉強', 'text-emerald-200', -1);
+      } else {
+        pushSub(label, '#94a3b8', `多空震盪 (${rTxt})`, 'text-amber-300', '牛熊力道拉鋸，待共振訊號明朗', 'text-amber-200', 0);
+      }
+      return;
+    }
+
+    if (slot.type === 'rs_macd') {
+      const label = `${pref}RS-MACD`;
+      if (!sd || sd.osc == null) {
+        pushSub(label, slot.rsDifColor || '#38bdf8', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const rShort = sd.rsiShort != null ? sd.rsiShort.toFixed(1) : '-';
+      const condNote = Array.isArray(sd.conds) && sd.conds.length ? ` · 訊號${sd.conds.slice(0, 2).join('/')}` : '';
+      if (sd.oscType === 3) {
+        pushSub(label, slot.rsOscPosUpColor || '#ef4444', `OSC正增 · RSI短 ${rShort}${condNote}`, 'text-terminal-up font-semibold', '動能加速偏多，順勢操作續抱', 'text-rose-200', 2);
+      } else if (sd.oscType === 4) {
+        pushSub(label, slot.rsOscPosDnColor || '#fca5a5', `OSC正減 · RSI短 ${rShort}${condNote}`, 'text-amber-300', '高檔動能趨緩，留意逢高調節', 'text-amber-200', 0);
+      } else if (sd.oscType === 5) {
+        pushSub(label, slot.rsOscNegUpColor || '#86efac', `OSC負收斂 · RSI短 ${rShort}${condNote}`, 'text-cyan-300', '空方力道收斂，觀察止跌翻正契機', 'text-cyan-200', 0);
+      } else {
+        pushSub(label, slot.rsOscNegDnColor || '#10b981', `OSC負發散 · RSI短 ${rShort}${condNote}`, 'text-terminal-down font-semibold', '下跌動能擴大，嚴控風險保守觀望', 'text-emerald-200', -2);
+      }
+    }
+  });
+
+  if (!rows.length) return '';
+
+  let summaryBadge = '震盪觀望';
+  let summaryCls = 'bg-amber-500/15 text-amber-300 border-amber-400/40';
+  if (bullScore >= bearScore + 2) {
+    summaryBadge = '副圖共振偏多';
+    summaryCls = 'bg-rose-500/20 text-rose-300 border-rose-400/50';
+  } else if (bearScore >= bullScore + 2) {
+    summaryBadge = '副圖共振偏空';
+    summaryCls = 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50';
+  } else if (bullScore > bearScore) {
+    summaryBadge = '略偏多操作';
+    summaryCls = 'bg-rose-500/15 text-rose-200 border-rose-400/35';
+  } else if (bearScore > bullScore) {
+    summaryBadge = '略偏空保守';
+    summaryCls = 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35';
+  }
+
+  return `
+    <div id="ttSubchartsSection" class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-snug font-sans">
+      <div class="flex items-center justify-between gap-2 pb-0.5">
+        <span class="text-sky-300 font-semibold">副圖指標狀態與建議</span>
+        <span class="px-1.5 py-0.2 rounded border text-[9px] font-semibold ${summaryCls}">${summaryBadge}</span>
+      </div>
+      ${rows.map(r => `
+        <div class="space-y-0.5">
+          <div class="flex items-start justify-between gap-2">
+            <span class="inline-flex items-center gap-1 text-slate-300 shrink-0"><i class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${r.dotColor}"></i>${r.name}</span>
+            <span class="${r.statusCls} text-right break-words">${r.statusText}</span>
+          </div>
+          <div class="${r.adviceCls} text-[9.5px] pl-2.5 leading-tight">建議：${r.adviceText}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
 function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
   const tooltip = document.getElementById('crosshairTooltip');
   if (!tooltip || !item) return;
@@ -602,6 +818,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       <div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
       ${buildFlagshipStatusHtml(item, dec)}
+      ${buildSubchartsStatusAndAdviceHtml(item, prevItem, dec)}
     `;
     const ttDateEl = document.getElementById('ttDate');
     const ttBodyEl = document.getElementById('ttBody');
@@ -772,7 +989,7 @@ function bindEvents() {
   const mainCanvas = document.getElementById('financialCanvas');
   const tooltip = document.getElementById('crosshairTooltip');
 
-  const handlePointerMove = (clientX, forceUpdate = false) => {
+  const handlePointerMove = (clientX, forceUpdate = false, clientY = null) => {
     if (!state.crosshairEnabled) return;
     if (state.crosshairLocked && !forceUpdate) return;
     const rect = mainCanvas.getBoundingClientRect();
@@ -786,9 +1003,16 @@ function bindEvents() {
 
     if (relX < 0 || relX > plotW || plotW <= 0) {
       state.hoverIndex = null;
+      state.hoverY = null;
       tooltip.classList.add('hidden');
       renderMainFinancialChart();
       return;
+    }
+
+    if (!state.crosshairLocked && clientY !== null && Number.isFinite(clientY)) {
+      state.hoverY = clientY - rect.top;
+    } else if (state.crosshairLocked) {
+      state.hoverY = null;
     }
 
     const startIdx = state.chartMode === 'kline'
@@ -896,12 +1120,13 @@ function bindEvents() {
     if (hitSplitter !== null) {
       if (!state.crosshairLocked) {
         state.hoverIndex = null;
+        state.hoverY = null;
         tooltip.classList.add('hidden');
         renderMainFinancialChart();
       }
       return;
     }
-    handlePointerMove(e.clientX);
+    handlePointerMove(e.clientX, false, e.clientY);
   });
   mainCanvas.addEventListener('mouseleave', () => {
     state.hoverChartSplitter = null;
@@ -909,6 +1134,7 @@ function bindEvents() {
     mainCanvas.style.cursor = 'crosshair';
     if (!state.crosshairLocked) {
       state.hoverIndex = null;
+      state.hoverY = null;
       tooltip.classList.add('hidden');
     }
     renderMainFinancialChart();
@@ -1154,13 +1380,14 @@ function bindEvents() {
       if (state.chartMode === 'kline' && state.klineData.length) {
         klinePanState = {
           startX: e.clientX,
+          startY: e.clientY,
           origEnd: state.viewEndIndex,
           moved: false,
           wasSelectingDrawing: hadSel,
         };
       } else if (!hadSel && state.crosshairEnabled) {
         state.crosshairLocked = !state.crosshairLocked;
-        handlePointerMove(e.clientX, true);
+        handlePointerMove(e.clientX, true, e.clientY);
       }
       return;
     }
@@ -1402,7 +1629,7 @@ function bindEvents() {
         localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, maxEnd - state.viewEndIndex)));
       } else if (!ps.wasSelectingDrawing && state.crosshairEnabled) {
         state.crosshairLocked = !state.crosshairLocked;
-        handlePointerMove(ps.startX, true);
+        handlePointerMove(ps.startX, true, ps.startY ?? null);
       }
     }
     if (!state.drawDragState) return;
@@ -1443,7 +1670,7 @@ function bindEvents() {
     const step = Math.max(5, Math.round(state.visibleCount * 0.12));
     zoomChart(e.deltaY < 0 ? -step : step);
     if (state.crosshairEnabled) {
-      handlePointerMove(e.clientX);
+      handlePointerMove(e.clientX, false, e.clientY);
     }
   }, { passive: false });
   let touchStartMeta = null;
@@ -1592,10 +1819,10 @@ function bindEvents() {
       const dx = Math.abs(t.clientX - touchStartMeta.x);
       const dy = Math.abs(t.clientY - touchStartMeta.y);
       if (dx >= dy) {
-        handlePointerMove(t.clientX);
+        handlePointerMove(t.clientX, false, t.clientY);
       }
     } else {
-      handlePointerMove(t.clientX);
+      handlePointerMove(t.clientX, false, t.clientY);
     }
   }, { passive: false });
 
