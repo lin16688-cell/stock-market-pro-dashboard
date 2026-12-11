@@ -2963,7 +2963,7 @@ function renderMainFinancialChart() {
     }
   }
 
-  // -------------------- 區塊 6: 左鍵長壓 3 秒解鎖進度圓環 --------------------
+  // -------------------- 區塊 6: 左鍵長壓 1 秒解鎖進度圓環 --------------------
   if (state.longPressHud && Number.isFinite(state.longPressHud.x) && Number.isFinite(state.longPressHud.y)) {
     const lp = state.longPressHud;
     const prog = Math.max(0, Math.min(1, Number(lp.progress) || 0));
@@ -2989,7 +2989,7 @@ function renderMainFinancialChart() {
     ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(prog >= 1 ? 'OK' : `${(lp.remainSec ?? (3 * (1 - prog))).toFixed(1)}s`, lx, ly + 0.5);
+    ctx.fillText(prog >= 1 ? 'OK' : `${(lp.remainSec ?? (1 * (1 - prog))).toFixed(1)}s`, lx, ly + 0.5);
     ctx.restore();
   }
 }

@@ -1357,7 +1357,7 @@ function bindEvents() {
     return null;
   };
   let pendingCanvasHold = null;
-  const LONG_PRESS_UNLOCK_MS = 3000;
+  const LONG_PRESS_UNLOCK_MS = 1000;
   const clearCanvasLongPressHold = (hideHud = true) => {
     if (!pendingCanvasHold) return;
     if (pendingCanvasHold.timer) clearTimeout(pendingCanvasHold.timer);
@@ -1388,7 +1388,7 @@ function bindEvents() {
       const remainSec = Math.max(0, (LONG_PRESS_UNLOCK_MS - elapsed) / 1000);
       state.longPressHud = { x: canvasX, y: canvasY - 24, progress: prog, remainSec, label };
       if (typeof showResizeHud === 'function') {
-        showResizeHud(`⏳ 左鍵長壓 3 秒解鎖「${label}」(還需 ${remainSec.toFixed(1)}s)`);
+        showResizeHud(`⏳ 左鍵長壓 1 秒解鎖「${label}」(還需 ${remainSec.toFixed(1)}s)`);
       }
       renderMainFinancialChart();
     };
@@ -1402,7 +1402,7 @@ function bindEvents() {
       pendingCanvasHold = null;
       state.longPressHud = null;
       if (typeof showResizeHud === 'function') {
-        showResizeHud(`✓ 已長壓滿 3 秒：可拖曳「${label}」`);
+        showResizeHud(`✓ 已長壓滿 1 秒：可拖曳「${label}」`);
         if (typeof hideResizeHud === 'function') hideResizeHud(1400);
       }
       if (typeof onArmed === 'function') onArmed();
@@ -1859,7 +1859,7 @@ function bindEvents() {
       return;
     }
 
-    // 已完成的「畫線」與「標記」：單擊立刻選取，左鍵長壓滿 3 秒才可移動或調整端點大小
+    // 已完成的「畫線」與「標記」：單擊立刻選取，左鍵長壓滿 1 秒才可移動或調整端點大小
     const twoPtLineTools = ['trendline', 'ray', 'extline', 'channel', 'fib', 'range_box'];
     const isPendingSecondLinePt = twoPtLineTools.includes(state.drawTool) && Boolean(state.drawPendingPoint);
     if (!isPendingSecondLinePt) {
