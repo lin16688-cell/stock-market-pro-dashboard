@@ -34,9 +34,9 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261212b" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261212a" />
 </head>
-<body class="desktop-viewport-lock min-h-screen w-full flex flex-col selection:bg-blue-500/30">
+<body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
   <!-- ==================== 1. 頂部個股摘要列 (Stock Header) ==================== -->
   <header class="bg-terminal-panel border-b border-terminal-border px-3 py-1 lg:px-3.5 z-30 shadow-lg shrink-0">
@@ -422,7 +422,7 @@
 
       <!-- 統一交互式圖表畫布容器 (主圖 + 成交量 + MACD + RSI，X軸嚴格對齊) -->
       <div id="chartContainer" class="desktop-viewport-lock relative w-full h-[460px] sm:h-[540px] lg:h-[560px] select-none cursor-crosshair bg-terminal-panel">
-        <canvas id="financialCanvas" style="touch-action: pan-x pan-y pinch-zoom;" class="block w-full h-full"></canvas>
+        <canvas id="financialCanvas" style="touch-action: pan-y pinch-zoom;" class="block w-full h-full"></canvas>
         
         <!-- 浮動文字註記即時編輯框 -->
         <div id="drawTextPopover" class="hidden absolute z-30 bg-[#0b0e14]/95 border border-amber-400/80 rounded-lg p-2 shadow-2xl flex items-center gap-1.5 text-xs">
@@ -1060,8 +1060,8 @@
   <script src="./assets/js/05-data-bridge.js?v=20261210g"></script>
   <script src="./assets/js/06-indicators.js?v=20261210g"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261212a"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261211a"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261212a"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261212b"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261212b"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261209a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">

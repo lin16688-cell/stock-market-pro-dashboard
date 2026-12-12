@@ -1496,7 +1496,7 @@ function bindEvents() {
   });
   window.addEventListener('mousemove', (e) => {
     if (pendingCanvasHold) {
-      if (Math.hypot(e.clientX - pendingCanvasHold.startX, e.clientY - pendingCanvasHold.startY) > 8) {
+      if ((e.buttons !== undefined && (e.buttons & 1) === 0 && e.isTrusted) || Math.hypot(e.clientX - pendingCanvasHold.startX, e.clientY - pendingCanvasHold.startY) > 8) {
         clearCanvasLongPressHold(true);
       }
     }
@@ -1528,6 +1528,9 @@ function bindEvents() {
       localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
       renderMainFinancialChart();
     }
+  });
+  window.addEventListener('blur', () => {
+    if (pendingCanvasHold) clearCanvasLongPressHold(true);
   });
 
   mainCanvas.addEventListener('mousemove', (e) => {
@@ -1998,6 +2001,11 @@ function bindEvents() {
   });
 
   mainCanvas.addEventListener('contextmenu', (e) => {
+    if (pendingCanvasHold) {
+      e.preventDefault();
+      clearCanvasLongPressHold(true);
+      return;
+    }
     if (state.drawTool !== 'pointer') {
       e.preventDefault();
       if (state.drawPendingPoint || state.drawPendingChannel || state.drawDragState) {
@@ -2257,6 +2265,7 @@ function bindEvents() {
   mainCanvas.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2 && state.drawTool === 'pointer') {
       // 雙指觸控：同時支援「2指捏合縮放網頁(交給瀏覽器原生)」與「2指平行左右滑動移動時間軸」
+      if (pendingCanvasHold) clearCanvasLongPressHold(true);
       touchStartMeta = null;
       if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
         window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
@@ -2374,6 +2383,10 @@ function bindEvents() {
     if (e.touches.length !== 1) return;
     if (Date.now() < _suppressSingleTouchUntil) return;
     const t = e.touches[0];
+    if (pendingCanvasHold && Math.hypot(t.clientX - pendingCanvasHold.startX, t.clientY - pendingCanvasHold.startY) > 8) {
+      // 觸碰後滑動（未持續定點長壓）立即取消長壓計時，不可在 1 秒後誤觸調整
+      clearCanvasLongPressHold(true);
+    }
     if (touchStartMeta && Math.hypot(t.clientX - touchStartMeta.x, t.clientY - touchStartMeta.y) > 6) {
       touchStartMeta.moved = true;
     }
@@ -2395,6 +2408,10 @@ function bindEvents() {
   }, { passive: false });
 
   mainCanvas.addEventListener('touchend', (e) => {
+    if (pendingCanvasHold) {
+      // 手指放開未滿 1 秒：立即取消長壓計時，絕不於放開後 1 秒才啟動調整
+      clearCanvasLongPressHold(true);
+    }
     if (twoFingerState) {
       finishTwoFingerGesture(e.touches.length);
       return;
@@ -2403,7 +2420,7 @@ function bindEvents() {
       touchStartMeta = null;
       return;
     }
-    if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
+    if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState || touchStartMeta?.mouseDownSent) {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
     }
     if (touchStartMeta && !touchStartMeta.moved && !touchStartMeta.mouseDownSent && state.drawTool === 'pointer') {
@@ -2419,11 +2436,15 @@ function bindEvents() {
   });
 
   mainCanvas.addEventListener('touchcancel', (e) => {
+    if (pendingCanvasHold) {
+      clearCanvasLongPressHold(true);
+    }
     if (twoFingerState) {
       finishTwoFingerGesture(e.touches ? e.touches.length : 0);
     }
+    const hadSentDown = Boolean(touchStartMeta?.mouseDownSent);
     touchStartMeta = null;
-    if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState) {
+    if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState || hadSentDown) {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
     }
   });

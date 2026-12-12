@@ -476,7 +476,8 @@ function initFreeCardWorkspace() {
   };
 
   document.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' && !e.isPrimary) return;
 
     // 1) 四邊／四角 8 方向獨立縮放（鎖定與解鎖狀態皆可自由調整大小）
     const resizeEl = e.target.closest('[data-free-resize]');
@@ -525,6 +526,7 @@ function initFreeCardWorkspace() {
       cleanupActiveFreeCardOp();
       _activeFreeOp = {
         mode: 'resize',
+        pointerId: e.pointerId,
         dir,
         cardId,
         cardEl,
@@ -557,6 +559,7 @@ function initFreeCardWorkspace() {
       cleanupActiveFreeCardOp();
       _activeFreeOp = {
         mode: 'hmResize',
+        pointerId: e.pointerId,
         cardEl: hmCard,
         startX: e.clientX,
         startY: e.clientY,
@@ -600,6 +603,7 @@ function initFreeCardWorkspace() {
     cleanupActiveFreeCardOp();
     _activeFreeOp = {
       mode: 'move',
+      pointerId: e.pointerId,
       cardId: moveCardId,
       cardEl,
       startX: e.clientX,
@@ -620,11 +624,12 @@ function initFreeCardWorkspace() {
   window.addEventListener('pointermove', (e) => {
     const op = _activeFreeOp;
     if (!op) return;
+    if (op.pointerId !== undefined && e.pointerId !== op.pointerId) return;
     const dx = e.clientX - op.startX;
     const dy = e.clientY - op.startY;
 
     if (!op.armed) {
-      if (Math.hypot(dx, dy) > 8) {
+      if ((e.pointerType === 'mouse' && e.buttons === 0) || Math.hypot(dx, dy) > 8) {
         cleanupActiveFreeCardOp();
       }
       return;
@@ -951,9 +956,10 @@ function initFreeCardWorkspace() {
     }
   });
 
-  const finishFreeOp = () => {
+  const finishFreeOp = (e) => {
     const op = _activeFreeOp;
     if (!op) return;
+    if (e && op.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== op.pointerId) return;
     const hadChanges = op.started;
     cleanupActiveFreeCardOp();
     if (hadChanges) {
@@ -963,7 +969,14 @@ function initFreeCardWorkspace() {
   };
 
   window.addEventListener('pointerup', finishFreeOp);
-  window.addEventListener('pointercancel', cleanupActiveFreeCardOp);
+  window.addEventListener('pointercancel', finishFreeOp);
+  window.addEventListener('blur', cleanupActiveFreeCardOp);
+  window.addEventListener('contextmenu', (e) => {
+    if (_activeFreeOp && !_activeFreeOp.armed) {
+      e.preventDefault();
+      cleanupActiveFreeCardOp();
+    }
+  }, true);
 
   let _foldResizeTimer = null;
   let _lastLayoutW = window.innerWidth;
