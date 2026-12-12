@@ -3395,21 +3395,23 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       let ty = sameViewport
         ? Math.max(minY, Math.min(maxY, Math.round(Number(pos.py))))
         : Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
-      // 桌機不同解析度防重疊檢查：若螢幕尺寸改變且浮動位置會壓住頂部選單按鈕或報價數值，自動微調至安全空白區
+      // 桌機不同解析度防重疊檢查：若螢幕尺寸改變且浮動位置會壓住頂部選單按鈕、報價數值或K線讀數列，自動微調至安全空白區
       if (!sameViewport) {
+        const guardNodes = [];
         const hdrEl = document.querySelector('header');
         if (hdrEl) {
-          const hr = hdrEl.getBoundingClientRect();
-          if (ty < hr.bottom + 2 && ty + bh > hr.top) {
-            const hitOverlap = Array.from(hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn')).some(node => {
-              if (node.offsetParent === null) return false;
-              const nr = node.getBoundingClientRect();
-              return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
-            });
-            if (hitOverlap) {
-              ty = Math.min(maxY, Math.round(hr.bottom + 6));
-            }
-          }
+          guardNodes.push(...hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn'));
+        }
+        const readoutNode = document.getElementById('xqBarReadout');
+        if (readoutNode) guardNodes.push(readoutNode);
+        const hitNode = guardNodes.find(node => {
+          if (node.offsetParent === null) return false;
+          const nr = node.getBoundingClientRect();
+          return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
+        });
+        if (hitNode) {
+          const hr = hitNode.getBoundingClientRect();
+          ty = Math.min(maxY, Math.round(hr.bottom + 6));
         }
       }
       el.style.left = `${tx}px`;

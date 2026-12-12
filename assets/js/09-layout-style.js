@@ -964,6 +964,21 @@ function initFreeCardWorkspace() {
 
   window.addEventListener('pointerup', finishFreeOp);
   window.addEventListener('pointercancel', cleanupActiveFreeCardOp);
+
+  let _foldResizeTimer = null;
+  let _lastLayoutW = window.innerWidth;
+  window.addEventListener('resize', () => {
+    clearTimeout(_foldResizeTimer);
+    _foldResizeTimer = setTimeout(() => {
+      const curW = window.innerWidth;
+      if (Math.abs(curW - _lastLayoutW) < 4) return;
+      _lastLayoutW = curW;
+      applyFreeCardRects();
+      applyHeaderFreeCoords();
+      if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+      requestAnimationFrame(() => renderAllCharts());
+    }, 90);
+  });
 }
 
 // ==================== 元件自由左鍵拖曳換位與位置鎖定開關 ====================
@@ -1767,6 +1782,7 @@ function renderElementStyleSheet() {
     document.head.appendChild(tag);
   }
   const rules = [];
+  const desktopBoxRules = [];
   Object.entries(state.elementStyles || {}).forEach(([sel, s]) => {
     if (!s || typeof s !== 'object') return;
     const fs = Number(s.fs);
@@ -1776,21 +1792,28 @@ function renderElementStyleSheet() {
     if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) {
       rules.push(`${sel}, ${sel} * { color: ${s.color} !important; }`);
     }
-    const box = [];
+    const desktopBox = [];
     const w = Number(s.w), h = Number(s.h);
     if (s.inline === true && (Number.isFinite(w) || Number.isFinite(h))) {
-      box.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
+      desktopBox.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
     }
     if (Number.isFinite(w) && w >= 10) {
-      box.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: none !important;`);
-      rules.push(`${sel} > input, ${sel} > select { width: 100% !important; max-width: none !important; }`);
+      if (sel === '#headerLayoutZone') {
+        desktopBox.push('width: 100% !important; min-width: 0 !important; max-width: 100% !important;');
+      } else {
+        desktopBox.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: 100% !important;`);
+        desktopBoxRules.push(`${sel} > input, ${sel} > select { width: 100% !important; max-width: 100% !important; }`);
+      }
     }
-    if (Number.isFinite(h) && h >= 10) box.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+    if (Number.isFinite(h) && h >= 10) desktopBox.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+    if (desktopBox.length) desktopBoxRules.push(`${sel} { box-sizing: border-box !important; ${desktopBox.join(' ')} }`);
     if (typeof s.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.borderColor)) {
-      box.push(`border-color: ${s.borderColor} !important; border-style: solid !important; border-width: 1px !important;`);
+      rules.push(`${sel} { box-sizing: border-box !important; border-color: ${s.borderColor} !important; border-style: solid !important; border-width: 1px !important; }`);
     }
-    if (box.length) rules.push(`${sel} { box-sizing: border-box !important; ${box.join(' ')} }`);
   });
+  if (desktopBoxRules.length) {
+    rules.push(`@media (min-width: 1280px) {\n${desktopBoxRules.join('\n')}\n}`);
+  }
   tag.textContent = rules.join('\n');
 }
 

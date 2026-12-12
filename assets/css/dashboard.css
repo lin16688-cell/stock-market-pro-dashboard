@@ -452,6 +452,14 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
   --fs: 1 !important;
 }
 @media (max-width: 1023px) {
+  html,
+  body,
+  header,
+  #dashboardMainGrid,
+  #freeCardStage {
+    max-width: 100vw !important;
+    overflow-x: clip !important;
+  }
   #freeCardStage {
     display: flex !important;
     flex-direction: column !important;
@@ -473,6 +481,22 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
   #leftChartSection #chartContainer {
     min-height: 410px !important;
   }
+  #leftChartSection [data-layout-item="ct-right-col"] {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+  [data-layout-zone="chartRow1"] {
+    flex-wrap: wrap !important;
+    row-gap: 4px !important;
+  }
+  #xqBarReadout {
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    row-gap: 2px !important;
+  }
   #rightCard0 {
     min-height: 320px !important;
     max-height: 520px !important;
@@ -486,20 +510,21 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
     min-height: 240px !important;
     max-height: 380px !important;
   }
-  #headerMetricsCard {
-    width: 100% !important;
-    min-width: 0 !important;
-  }
-}
-@media (max-width: 767px) {
   #headerLayoutZone {
     flex: 1 0 100% !important;
     width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     justify-content: flex-start !important;
   }
   #headerMetricsCard {
+    display: grid !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    white-space: normal !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 8px 10px !important;
+    gap: 6px 8px !important;
   }
   #headerMetricsCard > [data-layout-item] {
     min-width: 0 !important;
@@ -508,6 +533,32 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
   #headerMetricsCard .hm-val {
     font-size: 13px !important;
     line-height: 1.2 !important;
+  }
+}
+@media (min-width: 560px) and (max-width: 1023px) {
+  /* 折疊機內螢幕展開 (如 Z Fold 6 ~690-884px) 與平板：10 項報價改為 5×2 格整齊排列不截斷 */
+  #headerMetricsCard {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 6px 10px !important;
+  }
+}
+@media (max-width: 479px) {
+  /* 折疊機封面外螢幕與窄版手機 (~344-479px)：精簡頂部選單與價量避免水平溢位 */
+  [data-fs-card="headerBar"] #stockSelector {
+    max-width: 138px !important;
+  }
+  [data-layout-item="hdr-search"] {
+    flex: 1 1 130px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  [data-fs-card="headerBar"] #marketSearchInput {
+    width: 100% !important;
+    min-width: 120px !important;
+  }
+  #hdrPrice {
+    font-size: 18px !important;
+    line-height: 1.15 !important;
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
