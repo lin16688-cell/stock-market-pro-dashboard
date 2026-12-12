@@ -7,7 +7,6 @@ body {
   background-color: #0b0e14;
   color: #d1d4dc;
   font-family: 'Noto Sans TC', 'Inter', sans-serif;
-  overflow-x: clip;
 }
 @media (min-width: 1280px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
   body.desktop-viewport-lock { height: 100vh; overflow: hidden; }
@@ -37,7 +36,7 @@ body {
 [data-fs-card="rightCard0"] .w-16 { width: calc(4rem * var(--fs)); }
 [data-fs-card="rightCard0"] .w-14 { width: calc(3.5rem * var(--fs)); }
 [data-fs-card="rightCard0"] .w-12 { width: calc(3rem * var(--fs)); }
-.quote-drag-item { transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease; touch-action: pan-y pinch-zoom; user-select: none; }
+.quote-drag-item { transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease; touch-action: pan-x pan-y pinch-zoom; user-select: none; }
 .quote-drag-item.is-dragging { position: relative; z-index: 20; background: rgba(30, 41, 59, 0.96); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); outline: 1px solid rgba(56, 189, 248, 0.75); border-radius: 0.375rem; transform: scale(1.01); cursor: grabbing !important; }
 .quote-drag-item.drag-over-top { box-shadow: inset 0 2px 0 #38bdf8; }
 .quote-drag-item.drag-over-bottom { box-shadow: inset 0 -2px 0 #38bdf8; }
@@ -452,8 +451,6 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
   --fs: 1 !important;
 }
 @media (max-width: 1023px) {
-  html,
-  body,
   header,
   #dashboardMainGrid,
   #freeCardStage {
