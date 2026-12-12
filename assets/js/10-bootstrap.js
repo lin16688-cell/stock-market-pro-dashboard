@@ -1,15 +1,46 @@
 /* Module: 10-bootstrap.js — Smart bridge URL resolution, UI view state persistence, lifecycle listeners, and bootstrap */
 
+async function fetchLatestRemoteTunnelUrl() {
+  const nowTs = Date.now();
+  const sources = [`./data/tunnel_url.json?t=${nowTs}`];
+  if (window.location.hostname.endsWith('github.io')) {
+    sources.push(`https://raw.githubusercontent.com/lin16688-cell/stock-market-pro-dashboard/main/data/tunnel_url.json?t=${nowTs}`);
+  }
+  const results = await Promise.all(sources.map(async (src) => {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3000);
+      const r = await fetch(src, { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(tid);
+      if (!r.ok) return null;
+      const data = await r.json();
+      if (data && typeof data.url === 'string' && data.url.startsWith('https://')) {
+        return {
+          url: data.url.replace(/\/+$/, ''),
+          updatedAtMs: Date.parse(data.updatedAt || '') || 0,
+        };
+      }
+    } catch (_e) {}
+    return null;
+  }));
+  const valid = results.filter(Boolean);
+  if (!valid.length) return '';
+  valid.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  return valid[0].url;
+}
+
 async function resolveSmartBridgeUrl() {
   // 1. 若直接透過 :8765 或非 github.io HTTPS 通道開啟，直接使用同源 Bridge
   if (window.location.port === '8765' || (window.location.protocol === 'https:' && !window.location.hostname.endsWith('github.io'))) {
     state.bridgeUrl = window.location.origin;
+    state.bridgeReachable = true;
     return;
   }
   try {
     const qUrl = new URLSearchParams(window.location.search).get('bridge');
     if (qUrl) {
       state.bridgeUrl = qUrl.replace(/\/+$/, '');
+      state.bridgeReachable = true;
       return;
     }
   } catch (_e) {}
@@ -28,8 +59,10 @@ async function resolveSmartBridgeUrl() {
 
   // 2. 優先自動偵測本機 Bridge (127.0.0.1:8765)，即使先前存過舊 trycloudflare 網址也一律先測本機，避免本機看盤誤連過期通道
   const localUrl = 'http://127.0.0.1:8765';
-  if (await probeStatus(localUrl, 1500)) {
+  const localTimeout = window.location.hostname.endsWith('github.io') ? 700 : 1500;
+  if (await probeStatus(localUrl, localTimeout)) {
     state.bridgeUrl = localUrl;
+    state.bridgeReachable = true;
     const inp = document.getElementById('bridgeUrlInput');
     if (inp) inp.value = localUrl;
     return;
@@ -37,23 +70,24 @@ async function resolveSmartBridgeUrl() {
 
   // 3. 若使用者自訂區域網路 Bridge，次優先探測
   if (state.bridgeUrl && state.bridgeUrl !== localUrl && !state.bridgeUrl.includes('trycloudflare.com')) {
-    if (await probeStatus(state.bridgeUrl, 1500)) return;
+    if (await probeStatus(state.bridgeUrl, 1500)) {
+      state.bridgeReachable = true;
+      return;
+    }
   }
 
   // 4. 遠端／手機端自動讀取最新 Cloudflare HTTPS 通道網址並驗證連通
   try {
-    const tResp = await fetch(`./data/tunnel_url.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (tResp.ok) {
-      const tData = await tResp.json();
-      if (tData && typeof tData.url === 'string' && tData.url.startsWith('https://')) {
-        const nextUrl = tData.url.replace(/\/+$/, '');
-        state.bridgeUrl = nextUrl;
-        const inp = document.getElementById('bridgeUrlInput');
-        if (inp) inp.value = nextUrl;
-        await probeStatus(nextUrl, 2500);
-      }
+    const nextUrl = await fetchLatestRemoteTunnelUrl();
+    if (nextUrl) {
+      state.bridgeUrl = nextUrl;
+      const inp = document.getElementById('bridgeUrlInput');
+      if (inp) inp.value = nextUrl;
+      state.bridgeReachable = await probeStatus(nextUrl, 3000);
+      return;
     }
   } catch (_e) {}
+  state.bridgeReachable = false;
 }
 
 function saveUiViewState() {
@@ -160,14 +194,10 @@ async function refreshRemoteTunnelUrlIfChanged(force = false) {
   if (!force && nowTs - _lastTunnelRefreshCheckTs < 25000) return false;
   _lastTunnelRefreshCheckTs = nowTs;
   try {
-    const tResp = await fetch(`./data/tunnel_url.json?t=${nowTs}`, { cache: 'no-store' });
-    if (!tResp.ok) return false;
-    const tData = await tResp.json();
-    const nextUrl = (tData && typeof tData.url === 'string' && tData.url.startsWith('https://'))
-      ? tData.url.replace(/\/+$/, '')
-      : '';
+    const nextUrl = await fetchLatestRemoteTunnelUrl();
     if (!nextUrl || nextUrl === state.bridgeUrl) return false;
     state.bridgeUrl = nextUrl;
+    state.bridgeReachable = true;
     const inp = document.getElementById('bridgeUrlInput');
     if (inp) inp.value = nextUrl;
     state.stockPayloadCache = {};
@@ -199,9 +229,12 @@ document.addEventListener('visibilitychange', async () => {
 
 window.onload = async function() {
   await resolveSmartBridgeUrl();
-  const [, initialQuoteOk] = await Promise.all([hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]);
+  const initialTasks = state.bridgeReachable !== false
+    ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
+    : [Promise.resolve(false), Promise.resolve(false)];
+  const [, initialQuoteOk] = await Promise.all(initialTasks);
   if (!initialQuoteOk && typeof pollDirectCnyesQuoteFallback === 'function') {
-    pollDirectCnyesQuoteFallback(state.currentStockId);
+    await pollDirectCnyesQuoteFallback(state.currentStockId);
   }
   applyLimitLampTheme();
   applyAllWidgetLayoutOrders();

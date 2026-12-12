@@ -155,17 +155,23 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   if (!payload) {
     const preferBridgeFirst = window.location.port === '8765' || Boolean(state.bridgeStatus?.updatedAt);
     const tryFetchBridge = async () => {
+      const bridgeHistCtrl = new AbortController();
+      const onLoadAbort = () => bridgeHistCtrl.abort();
+      loadAbort.signal.addEventListener('abort', onLoadAbort, { once: true });
+      const histTimeoutMs = state.bridgeReachable === false ? 4000 : (isFut ? 20000 : 12000);
+      const tid = setTimeout(() => bridgeHistCtrl.abort(), histTimeoutMs);
       try {
-        const tid = setTimeout(() => loadAbort.abort(), isFut ? 30000 : 20000);
-        const resp = await fetch(bridgeHistUrl, { signal: loadAbort.signal });
-        clearTimeout(tid);
+        const resp = await fetch(bridgeHistUrl, { signal: bridgeHistCtrl.signal });
         if (resp.ok) {
           const bridgePayload = await resp.json();
           if (bridgePayload && Array.isArray(bridgePayload.klineData) && bridgePayload.klineData.length) {
             return bridgePayload;
           }
         }
-      } catch (_e) {}
+      } catch (_e) {} finally {
+        clearTimeout(tid);
+        loadAbort.signal.removeEventListener('abort', onLoadAbort);
+      }
       return null;
     };
 
@@ -1189,6 +1195,7 @@ function handleBridgeSnapshotPayload(payload) {
   if (!payload || typeof payload !== 'object') return;
   _lastBridgeMsgTs = Date.now();
   _remotePollFailCount = 0;
+  state.bridgeReachable = true;
   state.bridgeStatus = payload.status || null;
   const remoteSettingsTs = Number(payload.status?.settingsUpdatedAt || 0);
   const localSettingsTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
@@ -1293,6 +1300,7 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
       const hi = Math.max(Number(it['12'] ?? px), op, px);
       const lo = Math.min(Number(it['13'] ?? px), op, px);
       const vol = Math.round(Number(it['200013'] ?? it['800001'] ?? 0));
+      const amtYuan = Number(it['200067'] ?? 0) || null;
       const ts = Number(it['200007'] || 0);
       const dtObj = ts > 1e9 ? new Date(ts * 1000) : new Date();
       const tStr = dtObj.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false });
@@ -1306,6 +1314,7 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
         low: lo,
         prevClose: prev,
         volume: vol,
+        amount: amtYuan,
         time: tStr,
         date: dStr || twDateStr,
         source: 'cnyes_browser',

@@ -8,7 +8,9 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -94,6 +96,15 @@ def sync_tunnel_url(url: str) -> None:
         _log_sync(f"sync_tunnel_url exception: {exc!r}")
 
 
+def _http_ok(url: str, timeout: float = 5.0) -> bool:
+    try:
+        req = urllib.request.Request(url, headers={"Cache-Control": "no-store"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
 def main() -> None:
     if not CF_EXE.exists():
         raise FileNotFoundError(f"Missing {CF_EXE}")
@@ -110,6 +121,37 @@ def main() -> None:
             creationflags=flags,
         )
         synced = False
+        current_url = ""
+        stop_evt = threading.Event()
+
+        def _watchdog() -> None:
+            fail_streak = 0
+            # Give initial tunnel startup 25s before probing
+            if stop_evt.wait(25):
+                return
+            while not stop_evt.is_set() and proc.poll() is None:
+                if current_url:
+                    pub_ok = _http_ok(f"{current_url}/api/status", timeout=6.0)
+                    if pub_ok:
+                        fail_streak = 0
+                    else:
+                        local_ok = _http_ok("http://127.0.0.1:8765/api/status", timeout=3.0)
+                        if local_ok:
+                            fail_streak += 1
+                            _log_sync(f"watchdog probe failed ({fail_streak}/2) for {current_url}")
+                            if fail_streak >= 2:
+                                _log_sync(f"watchdog restarting dead tunnel {current_url}")
+                                try:
+                                    proc.terminate()
+                                except Exception:
+                                    pass
+                                return
+                if stop_evt.wait(45):
+                    return
+
+        wd_thread = threading.Thread(target=_watchdog, daemon=True)
+        wd_thread.start()
+        reg_err_streak = 0
         try:
             with LOG_FILE.open("w", encoding="utf-8") as log_fp:
                 if proc.stdout:
@@ -120,10 +162,37 @@ def main() -> None:
                             m = URL_RE.search(line)
                             if m:
                                 synced = True
-                                sync_tunnel_url(m.group(0))
+                                current_url = m.group(0)
+                                sync_tunnel_url(current_url)
+                        if "Unauthorized: Tunnel not found" in line:
+                            _log_sync(f"fatal tunnel error detected, restarting cloudflared: {line.strip()[:160]}")
+                            try:
+                                proc.terminate()
+                            except Exception:
+                                pass
+                            break
+                        if "Registered tunnel connection" in line:
+                            reg_err_streak = 0
+                        elif "Register tunnel error" in line or "failed to dial to edge" in line:
+                            reg_err_streak += 1
+                            if reg_err_streak >= 5:
+                                _log_sync(f"repeated register/dial errors ({reg_err_streak}), restarting cloudflared")
+                                try:
+                                    proc.terminate()
+                                except Exception:
+                                    pass
+                                break
         except Exception:
             pass
-        proc.wait()
+        finally:
+            stop_evt.set()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
         time.sleep(3)
 
 
