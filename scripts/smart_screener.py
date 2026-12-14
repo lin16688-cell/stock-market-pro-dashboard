@@ -3465,11 +3465,11 @@ def _resolve_screener_quotes_via_gateway(
                 mis_map = mis_batch_fetcher(tw_pairs) or {}
             except Exception:  # noqa: BLE001
                 mis_map = {}
-        # 盤中若 P1(XQ)+P2(MIS) 今日資料覆蓋不足，自動啟用 P3 Yahoo v8 即時備援
+        # 盤中與盤後若 P1(XQ)+P2(MIS) 今日收盤覆蓋不足，自動啟用 P3 Yahoo v8 補齊今日最新K線收盤價
         now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
         tw_today = now_tw.strftime("%Y/%m/%d")
         hhmm = now_tw.hour * 100 + now_tw.minute
-        if now_tw.weekday() < 5 and (900 <= hhmm <= 1345) and tw_pairs:
+        if now_tw.weekday() < 5 and hhmm >= 900 and tw_pairs:
             dde = dde_quotes or {}
             missing_yf = [
                 (c, m) for c, m in tw_pairs
@@ -3816,14 +3816,16 @@ def run_smart_screener(
     )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 
-    # 即時模式統一經由 Data Gateway 檢核報價（歷史回測模式跳過即時網路查詢，加快速度並節省配額）
+    # 無論即時或歷史回測模式，皆經由 Data Gateway 取得最新收盤/即時報價，確保「回測日 → 驗證日」以最新一根 K 線收盤價為基準
     sc_pairs = [(t["code"], t["market"]) for t in targets]
+    if backtest_date and not any(c == "TAIEX" for c, _m in sc_pairs):
+        sc_pairs.append(("TAIEX", "idx"))
     effective_quotes: dict[str, Any] = _resolve_screener_quotes_via_gateway(
         pairs=sc_pairs,
         base_quotes=live_quotes,
         mis_batch_fetcher=mis_batch_fetcher,
         dde_quotes=dde_quotes,
-        allow_live_fetch=(not backtest_date),
+        allow_live_fetch=True,
     )
 
     bars_by_code: dict[str, list[dict[str, Any]]] = {}

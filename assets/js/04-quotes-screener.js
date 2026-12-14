@@ -1888,6 +1888,109 @@ function renderSmartScreenerList() {
   }
 
   const isBt = Boolean(res.backtestDate);
+  if (isBt && Array.isArray(res.items) && res.items.length) {
+    // 確保「回測日期 → 驗證日期」一律以最新一根 K 線收盤價（主圖 K 線或最新即時/收盤報價）同步重算漲跌%、總勝率與均報
+    let btUpdated = false;
+    const isDailyLike = ['1D', '1W', '1M'].includes(res.timeframe || '1D');
+    const curLastBar = (state.klineData && state.klineData.length)
+      ? state.klineData[state.klineData.length - 1]
+      : null;
+
+    for (const r of res.items) {
+      const bt = r.backtest;
+      if (!bt || !(Number(bt.entryPrice) > 0)) continue;
+      const isGlobal = r.market === 'global';
+      const liveQ = isGlobal ? state.globalQuotesMap[r.code] : state.liveQuotesMap[r.code];
+      let nextPx = null;
+      let nextDate = null;
+
+      if (
+        r.code === state.currentStockId &&
+        curLastBar &&
+        Number(curLastBar.close) > 0 &&
+        String(curLastBar.date || '') >= String(bt.latestDate || '') &&
+        (!isDailyLike || String(state.klineTimeframe || '1D') === (res.timeframe || '1D'))
+      ) {
+        nextPx = Number(curLastBar.close);
+        nextDate = String(curLastBar.date);
+      } else if (liveQ && Number(liveQ.price) > 0) {
+        const qDate = String(liveQ.date || '').slice(0, 10);
+        const btDateDay = String(bt.latestDate || bt.asOfDate || '').slice(0, 10);
+        if (qDate && qDate >= btDateDay && qDate > String(bt.asOfDate || '').slice(0, 10)) {
+          nextPx = Number(liveQ.price);
+          nextDate = isDailyLike ? qDate : `${qDate}${liveQ.time ? ' ' + String(liveQ.time).slice(0, 5) : ''}`;
+        }
+      }
+
+      if (nextPx !== null && (Math.abs(nextPx - Number(bt.latestPrice || 0)) > 1e-6 || (nextDate && nextDate > String(bt.latestDate || '')))) {
+        const entryPx = Number(bt.entryPrice);
+        const sign = bt.direction === 'short' ? -1 : 1;
+        bt.latestPrice = nextPx;
+        if (nextDate) bt.latestDate = nextDate;
+        bt.rawRetLatest = Number((((nextPx - entryPx) / entryPx) * 100).toFixed(2));
+        bt.dirRetLatest = Number((bt.rawRetLatest * sign).toFixed(2));
+        bt.isWin = bt.dirRetLatest > 0;
+        btUpdated = true;
+      }
+    }
+
+    if (btUpdated && res.backtestSummary) {
+      const s = res.backtestSummary;
+      const evalRows = res.items.filter(x => x.backtest && x.backtest.dirRetLatest != null);
+      if (evalRows.length) {
+        const agg = (arr) => {
+          const vals = arr.map(x => Number(x.backtest.dirRetLatest)).filter(v => Number.isFinite(v));
+          if (!vals.length) return { cnt: 0, wins: 0, wr: null, avg: null };
+          const wins = vals.filter(v => v > 0).length;
+          return {
+            cnt: vals.length,
+            wins,
+            wr: Number(((wins / vals.length) * 100).toFixed(1)),
+            avg: Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2)),
+          };
+        };
+        const allA = agg(evalRows);
+        const longA = agg(evalRows.filter(x => x.backtest.direction === 'long'));
+        const shortA = agg(evalRows.filter(x => x.backtest.direction === 'short'));
+        s.evaluatedCount = allA.cnt;
+        s.latestWinCount = allA.wins;
+        s.latestLossCount = Math.max(0, allA.cnt - allA.wins);
+        s.latestWinRate = allA.wr;
+        s.avgDirRetLatest = allA.avg;
+        const rawVals = evalRows.map(x => Number(x.backtest.rawRetLatest)).filter(v => Number.isFinite(v));
+        if (rawVals.length) {
+          s.avgRawRetLatest = Number((rawVals.reduce((a, b) => a + b, 0) / rawVals.length).toFixed(2));
+        }
+        s.longEvalCount = longA.cnt;
+        s.longWinRate = longA.wr;
+        s.longAvgRet = longA.avg;
+        s.shortEvalCount = shortA.cnt;
+        s.shortWinRate = shortA.wr;
+        s.shortAvgRet = shortA.avg;
+        const bestR = evalRows.reduce((a, b) => (Number(b.backtest.dirRetLatest) > Number(a.backtest.dirRetLatest) ? b : a), evalRows[0]);
+        const worstR = evalRows.reduce((a, b) => (Number(b.backtest.dirRetLatest) < Number(a.backtest.dirRetLatest) ? b : a), evalRows[0]);
+        s.bestPick = { code: bestR.code, name: bestR.name, direction: bestR.backtest.direction, dirRetPct: bestR.backtest.dirRetLatest };
+        s.worstPick = { code: worstR.code, name: worstR.name, direction: worstR.backtest.direction, dirRetPct: worstR.backtest.dirRetLatest };
+        s.latestRefDate = evalRows.reduce((mx, x) => {
+          const d = String(x.backtest.latestDate || '');
+          return d > mx ? d : mx;
+        }, String(s.latestRefDate || ''));
+        if (s.benchmarkRetLatest != null && Number.isFinite(Number(s.benchmarkRetLatest))) {
+          const bmRet = Number(s.benchmarkRetLatest);
+          let beatCnt = 0;
+          let sumAlpha = 0;
+          evalRows.forEach(x => {
+            const sd = x.backtest.direction === 'short' ? -1 : 1;
+            const av = Number(x.backtest.dirRetLatest) - bmRet * sd;
+            sumAlpha += av;
+            if (av > 0) beatCnt++;
+          });
+          s.alphaLatest = Number((sumAlpha / evalRows.length).toFixed(2));
+          s.beatBenchmarkRate = Number(((beatCnt / evalRows.length) * 100).toFixed(1));
+        }
+      }
+    }
+  }
   const btSum = res.backtestSummary || null;
 
   const chips = (sc.conditions || []).map(k => `
