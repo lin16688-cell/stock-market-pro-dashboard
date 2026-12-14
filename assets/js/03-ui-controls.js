@@ -981,6 +981,7 @@ function updateFlagshipCfg(key, val, isLiveInput = false) {
     ensureMtf3KData(state.currentStockId);
   }
   const isStyleOnlyKey = String(key).startsWith('col') || [
+    'stLineWidth', 'stLineStyle', 'atrLineWidth', 'atrLineStyle',
     'bestMaLineWidth', 'bestMaLineStyle', 'bestMaArrowSize', 'bestMaArrowWeight',
     'bestMaShowLine', 'bestMaShowUpArrow', 'bestMaShowLongIn', 'bestMaShowLongOut',
     'bestMaShowShortIn', 'bestMaShowShortOut', 'bestMaShowHud',
@@ -1035,6 +1036,8 @@ function renderFlagshipDrawerUI() {
         <div class="flex flex-wrap items-center gap-2">
           ${num('stPeriods', 'ATR週期', 1)} ${num('stMultiplier', '倍數', 0.1)}
           ${col('colSTUp', '多軌')} ${col('colSTDn', '空軌')} ${col('colSTSigUp', '多點')} ${col('colSTSigDn', '空點')}
+          ${num('stLineWidth', '粗細', 0.5, 'w-12')}
+          ${strSel('stLineStyle', '樣式', [['solid', '實線'], ['dashed', '虛線'], ['dotted', '點線'], ['dashdot', '點劃線']])}
         </div>
       </div>
 
@@ -1077,6 +1080,8 @@ function renderFlagshipDrawerUI() {
           <span class="text-slate-600">|</span>
           ${num('atrtsLength', 'ATR天數', 1, 'w-12')} ${num('atrtsMultiplier', 'ATR倍', 0.1, 'w-12')}
           ${col('colATRUp', 'ATR多')} ${col('colATRDn', 'ATR空')}
+          ${num('atrLineWidth', '粗細', 0.5, 'w-12')}
+          ${strSel('atrLineStyle', '樣式', [['solid', '實線'], ['dashed', '虛線'], ['dotted', '點線'], ['dashdot', '點劃線']])}
         </div>
       </div>
 

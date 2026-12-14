@@ -104,6 +104,7 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   // 模組一：SuperTrend
   enableST: true, stPeriods: 8, stMultiplier: 2.0, stChangeATR: true, stShowSignals: true,
   colSTUp: '#22c55e', colSTDn: '#ef4444', colSTSigUp: '#22c55e', colSTSigDn: '#ef4444',
+  stLineWidth: 1.7, stLineStyle: 'solid',
   // 模組二：KDJ 波段轉折 & 雙重突破 (Plot5 / Plot6 / Plot44 / Plot45 / Plot53)
   enableKDJSwing: true, kdjLength: 21, kdjRSVt: 5, kdjKt: 2, kdjJType: 0, confirmBars: 2,
   showTargetLine: true, showTargetBreak: true, showSwingHL: true, showSwingHigh: true, showSwingLow: true, showDoubleBreak: true,
@@ -138,6 +139,7 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   // 系統三：ATR 動態軌道追蹤
   enableATR_TS: true, atrtsLength: 10, atrtsMultiplier: 2.0,
   colATRUp: '#f472b6', colATRDn: '#2dd4bf',
+  atrLineWidth: 1.5, atrLineStyle: 'dashed',
   // 模組六：3K 多週期進場流程 (1D定方向 · 1H找機會 · 5M第一根紅K回測買進 · T1/T2目標)
   enableMtf3K: true,
   mtfShowBuyLine: true,

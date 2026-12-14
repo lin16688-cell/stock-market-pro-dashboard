@@ -784,7 +784,9 @@ function renderMainFinancialChart() {
       };
 
       if (fCfg.enableST) {
-        drawFlagshipSegLine(d => d.flagship?.stValue, d => (d.flagship?.stTrend === 1 ? fCfg.colSTUp : fCfg.colSTDn), 1.7);
+        const stLw = Math.max(0.5, Math.min(8, Number(fCfg.stLineWidth) || 1.7));
+        const stDash = getDrawingDashPattern(fCfg.stLineStyle || 'solid', stLw);
+        drawFlagshipSegLine(d => d.flagship?.stValue, d => (d.flagship?.stTrend === 1 ? fCfg.colSTUp : fCfg.colSTDn), stLw, stDash);
         if (fCfg.stShowSignals) {
           data.forEach((d, i) => {
             const fl = d.flagship;
@@ -830,7 +832,9 @@ function renderMainFinancialChart() {
       }
 
       if (fCfg.enableATR_TS) {
-        drawFlagshipSegLine(d => d.flagship?.atrTrail, d => (d.flagship?.atrTrend === 1 ? fCfg.colATRUp : fCfg.colATRDn), 1.5, [5, 2]);
+        const atrLw = Math.max(0.5, Math.min(8, Number(fCfg.atrLineWidth) || 1.5));
+        const atrDash = getDrawingDashPattern(fCfg.atrLineStyle || 'dashed', atrLw);
+        drawFlagshipSegLine(d => d.flagship?.atrTrail, d => (d.flagship?.atrTrend === 1 ? fCfg.colATRUp : fCfg.colATRDn), atrLw, atrDash);
       }
 
       if (fCfg.enableWMAReso) {
