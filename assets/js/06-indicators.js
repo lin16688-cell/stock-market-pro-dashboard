@@ -765,22 +765,29 @@ function computeBestAutoMAFlow(arr, cfg) {
     candShortOut[k] = shortOut;
   }
 
-  // 尋找單點最佳 MA
+  // 尋找單點最佳 MA（優先套用「最低交易數 condMinTrades」過濾，避免低樣本長均線以極少交易筆數拉高勝率；若全部候選皆未達門檻則退回 trades > 0）
   let bestIdx = 0;
   let hasTradeBest = false;
   let bestScore1 = -Infinity;
   let bestScore2 = -Infinity;
-  for (let k = 0; k < numCands; k++) {
-    if (candTrades[k] > 0) {
-      const s1 = condOptMode === 1 ? candWinRate[k] : candRet[k];
-      const s2 = condOptMode === 1 ? candRet[k] : candWinRate[k];
-      if (!hasTradeBest || s1 > bestScore1 || (s1 === bestScore1 && s2 > bestScore2)) {
-        hasTradeBest = true;
-        bestIdx = k;
-        bestScore1 = s1;
-        bestScore2 = s2;
+  const minReqTrades = Math.max(1, condMinTrades);
+  const pickBestWithMinTrades = (minTrades) => {
+    for (let k = 0; k < numCands; k++) {
+      if (candTrades[k] >= minTrades) {
+        const s1 = condOptMode === 1 ? candWinRate[k] : candRet[k];
+        const s2 = condOptMode === 1 ? candRet[k] : candWinRate[k];
+        if (!hasTradeBest || s1 > bestScore1 || (s1 === bestScore1 && s2 > bestScore2)) {
+          hasTradeBest = true;
+          bestIdx = k;
+          bestScore1 = s1;
+          bestScore2 = s2;
+        }
       }
     }
+  };
+  pickBestWithMinTrades(minReqTrades);
+  if (!hasTradeBest && minReqTrades > 1) {
+    pickBestWithMinTrades(1);
   }
 
   // 尋找參數高原區間
