@@ -1038,11 +1038,12 @@ function renderMainFinancialChart() {
       // 4. 最佳均線統計摘要卡（預設關閉，開啟後可自由拖曳）
       const bma = state.bestAutoMAAnalysis;
       if (fCfg.bestMaShowHud && bma && bma.chartMA > 0 && mainH >= 85) {
+        const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
         const modeTxt = bma.chartModeOut === 2 ? '高原代表' : '單點最佳';
         const posTxt = bma.pos === 1 ? '持多' : (bma.pos === -1 ? '持空' : '空手');
         const lines = [
           {
-            text: `自動 最佳均線 · MA=${bma.chartMA} (${modeTxt}) · 持倉:${posTxt}`,
+            text: `自動 最佳${optLabel}均線 · MA=${bma.chartMA} (${modeTxt}) · 持倉:${posTxt}`,
             color: fCfg.colBestMa || '#fbbf24',
           },
           {
@@ -3398,7 +3399,8 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const useFloating = shouldFloatBestMaBadge(pos);
   const isLockedPinned = useFloating && !state.layoutEditMode;
   const gripHtml = isLockedPinned ? '' : '<span class="opacity-60 text-[10px] leading-none">⋮⋮</span>';
-  const nextHtml = `${gripHtml}<span>自動 最佳均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
+  const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
+  const nextHtml = `${gripHtml}<span>自動 最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
   if (el.style.color !== col) el.style.color = col;
   if (el._lastHtml !== nextHtml) {
     el._lastHtml = nextHtml;
