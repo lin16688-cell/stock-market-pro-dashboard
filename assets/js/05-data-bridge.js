@@ -705,6 +705,28 @@ async function applyKlineTimeframe() {
         }
       }
     }
+    // 清理台股現貨／指數分線中的無效空窗平盤棒（如 13:27 集合競價無量平盤）與收盤後多餘棒（> 13:30，如 13:33），對齊 XQ 官方交易時段
+    if (series.length) {
+      const codeU_s = String(state.currentStockId || '').toUpperCase();
+      const sec_s = String(state.stockMeta?.sector || '');
+      const isIdx_s = ['TAIEX', 'TPEX', '^TWII'].includes(codeU_s) || sec_s.includes('指數');
+      const isGlobal_s = !isIdx_s && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || sec_s.includes('國際') || codeU_s.startsWith('^') || codeU_s.includes('=') || codeU_s.includes('-USD'));
+      const isFut_s = !isIdx_s && !isGlobal_s && (codeU_s.includes('*') || codeU_s.startsWith('FITX') || sec_s.includes('期貨'));
+      if (!isFut_s && !isGlobal_s) {
+        const prevLen = series.length;
+        series = series.filter(b => {
+          const hhmm = String(b?.date || '').slice(11, 16);
+          if (hhmm && (hhmm < '09:00' || hhmm > '13:30')) return false;
+          const isZeroVolFlat = Number(b?.volume || 0) <= 0 && b.open === b.high && b.high === b.low && b.low === b.close;
+          return !isZeroVolFlat;
+        });
+        if (series.length !== prevLen) {
+          for (let i = 0; i < series.length; i++) {
+            series[i].prevClose = i > 0 ? series[i - 1].close : series[i].open;
+          }
+        }
+      }
+    }
   }
 
   state.klineData = series;
