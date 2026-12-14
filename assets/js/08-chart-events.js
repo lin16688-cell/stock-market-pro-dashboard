@@ -1337,7 +1337,8 @@ function bindEvents() {
       }
       updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdxPass);
     }
-    renderMainFinancialChart();
+    if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+    else renderMainFinancialChart();
   };
 
   let klinePanState = null;
@@ -1517,7 +1518,8 @@ function bindEvents() {
     ratios[split.topRatioIdx] = Number(clampedTop.toFixed(4));
     ratios[split.botRatioIdx] = Number((pairSum - clampedTop).toFixed(4));
     state.layoutRatios.chartHeights = ratios;
-    renderMainFinancialChart();
+    if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+    else renderMainFinancialChart();
   });
   window.addEventListener('mouseup', () => {
     if (pendingCanvasHold) {
@@ -1621,8 +1623,13 @@ function bindEvents() {
     return { idx: fullIdx, date: state.klineData[fullIdx]?.date || '', price, relX, relY };
   };
   const getRectBounds = (item, sc, fullArr) => {
-    const dateToFullIdx = new Map();
-    for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+    const dateToFullIdx = (typeof DashboardCore !== 'undefined' && DashboardCore.getKlineDateIndexMap)
+      ? DashboardCore.getKlineDateIndexMap(fullArr)
+      : (() => {
+          const m = new Map();
+          for (let i = 0; i < fullArr.length; i++) m.set(fullArr[i].date, i);
+          return m;
+        })();
     const toX = (dStr, fb) => {
       const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
       return sc.padLeft + (fi - sc.startIdx + 0.5) * sc.stepX;
@@ -1653,9 +1660,16 @@ function bindEvents() {
   const hitTestDrawing = (relX, relY) => {
     const sc = state.lastMainScale;
     if (!sc || state.chartMode !== 'kline') return null;
+    const list = state.chartDrawings[getDrawingKey()] || [];
+    if (!list.length) return null;
     const fullArr = state.klineData || [];
-    const dateToFullIdx = new Map();
-    for (let i = 0; i < fullArr.length; i++) dateToFullIdx.set(fullArr[i].date, i);
+    const dateToFullIdx = (typeof DashboardCore !== 'undefined' && DashboardCore.getKlineDateIndexMap)
+      ? DashboardCore.getKlineDateIndexMap(fullArr)
+      : (() => {
+          const m = new Map();
+          for (let i = 0; i < fullArr.length; i++) m.set(fullArr[i].date, i);
+          return m;
+        })();
     const toX = (dStr, fb) => {
       const fi = dStr && dateToFullIdx.has(dStr) ? dateToFullIdx.get(dStr) : (fb ?? 0);
       return sc.padLeft + (fi - sc.startIdx + 0.5) * sc.stepX;
@@ -1667,7 +1681,6 @@ function bindEvents() {
       const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
       return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     };
-    const list = state.chartDrawings[getDrawingKey()] || [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       const x1 = toX(item.date1, item.idx1), y1 = toY(item.price1);
@@ -2103,7 +2116,8 @@ function bindEvents() {
           ds.item.price3 = ds.orig.price3 + dPrice;
         }
       }
-      renderMainFinancialChart();
+      if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+      else renderMainFinancialChart();
       return;
     }
     if (pt) {
@@ -2119,7 +2133,8 @@ function bindEvents() {
       if (nextHover !== state.hoveredDrawingId || (state.drawTool !== 'pointer' && state.drawTool !== 'eraser')) {
         state.hoveredDrawingId = nextHover;
         state.drawPreviewPoint = state.drawTool !== 'pointer' && state.drawTool !== 'eraser' ? pt : null;
-        renderMainFinancialChart();
+        if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+        else renderMainFinancialChart();
       }
     }
   });
@@ -2149,7 +2164,8 @@ function bindEvents() {
         ry: Number(ry.toFixed(4)),
       };
       mainCanvas.style.cursor = 'grabbing';
-      renderMainFinancialChart();
+      if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+      else renderMainFinancialChart();
       return;
     }
     if (!klinePanState) return;
@@ -2170,7 +2186,8 @@ function bindEvents() {
       if (sliderEl && maxEnd > minEnd) {
         sliderEl.value = Math.round(((nextEnd - minEnd) / (maxEnd - minEnd)) * 100);
       }
-      renderMainFinancialChart();
+      if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+      else renderMainFinancialChart();
     }
   });
   window.addEventListener('mouseup', (e) => {
@@ -2484,8 +2501,10 @@ function bindEvents() {
         const d = Math.abs(m - targetMin);
         if (d < bestDist) { bestDist = d; bestIdx = i; }
       }
-      state.rightIntradayHoverIdx = bestIdx;
-      renderRightIntradayChart();
+      if (state.rightIntradayHoverIdx !== bestIdx) {
+        state.rightIntradayHoverIdx = bestIdx;
+        renderRightIntradayChart();
+      }
     };
     rightIntraCanvas.addEventListener('mousemove', (e) => handleRightIntraPointer(e.clientX));
     rightIntraCanvas.addEventListener('mouseleave', () => {
@@ -2508,12 +2527,13 @@ function bindEvents() {
     const padL = 6, padR = 46;
     const plotW = rect.width - padL - padR;
     const relX = e.clientX - rect.left - padL;
-    if (relX < 0 || relX > plotW) {
-      state.instHoverIdx = null;
-    } else {
-      state.instHoverIdx = Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+    const nextInstHover = (relX < 0 || relX > plotW)
+      ? null
+      : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+    if (state.instHoverIdx !== nextInstHover) {
+      state.instHoverIdx = nextInstHover;
+      renderInstitutionalChart();
     }
-    renderInstitutionalChart();
   });
   instCanvas.addEventListener('mouseleave', () => {
     state.instHoverIdx = null;
@@ -2527,13 +2547,16 @@ function bindEvents() {
     const padL = 6, padR = 46;
     const plotW = rect.width - padL - padR;
     const relX = e.clientX - rect.left - padL;
-    if (relX < 0 || relX > plotW) {
-      state.marginHoverIdx = null;
-      document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
-    } else {
-      state.marginHoverIdx = Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+    const nextMarginHover = (relX < 0 || relX > plotW)
+      ? null
+      : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+    if (state.marginHoverIdx !== nextMarginHover) {
+      state.marginHoverIdx = nextMarginHover;
+      if (nextMarginHover === null) {
+        document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+      }
+      renderMarginChart();
     }
-    renderMarginChart();
   });
   marginCanvas.addEventListener('mouseleave', () => {
     state.marginHoverIdx = null;
@@ -2551,10 +2574,12 @@ function bindEvents() {
     const plotW = rect.width - padL - padR;
     const relX = e.clientX - rect.left - padL;
     const idx = Math.min(cfg.quarters.length - 1, Math.max(0, Math.round((relX / plotW) * (cfg.quarters.length - 1))));
-    state.profitHoverIdx = idx;
-    document.getElementById('profitHoverInfo').innerHTML =
-      `<span class="text-white font-bold">${cfg.quarters[idx]}</span> 毛:${cfg.grossMargin[idx]}% 營:${cfg.opMargin[idx]}% 淨:${cfg.netMargin[idx]}%`;
-    renderProfitabilityChart();
+    if (state.profitHoverIdx !== idx) {
+      state.profitHoverIdx = idx;
+      document.getElementById('profitHoverInfo').innerHTML =
+        `<span class="text-white font-bold">${cfg.quarters[idx]}</span> 毛:${cfg.grossMargin[idx]}% 營:${cfg.opMargin[idx]}% 淨:${cfg.netMargin[idx]}%`;
+      renderProfitabilityChart();
+    }
   });
   profitCanvas.addEventListener('mouseleave', () => {
     state.profitHoverIdx = null;
@@ -2562,23 +2587,19 @@ function bindEvents() {
     renderProfitabilityChart();
   });
 
+  let _resizeRafId = 0;
   window.addEventListener('resize', () => {
-    applyLayoutRatios();
-    renderAllCharts();
+    if (_resizeRafId) return;
+    _resizeRafId = requestAnimationFrame(() => {
+      _resizeRafId = 0;
+      applyLayoutRatios();
+      renderAllCharts();
+    });
   });
   window.addEventListener('orientationchange', () => {
     setTimeout(() => {
       applyLayoutRatios();
       renderAllCharts();
     }, 180);
-  });
-  window.addEventListener('beforeunload', () => {
-    try {
-      localStorage.setItem('last_view_stock_v1', state.currentStockId);
-      localStorage.setItem('last_chart_mode_v1', state.chartMode);
-      localStorage.setItem('last_crosshair_enabled_v1', String(state.crosshairEnabled));
-      const offset = Math.max(0, (state.klineData?.length || 0) - (state.viewEndIndex || 0));
-      localStorage.setItem('last_view_end_offset_v1', String(offset));
-    } catch (_e) {}
   });
 }

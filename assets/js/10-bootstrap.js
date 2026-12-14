@@ -227,7 +227,9 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 
-window.onload = async function() {
+async function bootstrapDashboardApp() {
+  if (window.__dashboardBootstrapped) return;
+  window.__dashboardBootstrapped = true;
   await resolveSmartBridgeUrl();
   const initialTasks = state.bridgeReachable !== false
     ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
@@ -246,8 +248,8 @@ window.onload = async function() {
   renderMAControlsUI();
   renderSubSlotsUI();
   renderTimeframeConfigUI();
-  renderFlagshipDrawerUI();
   applySavedUiViewStatePreLoad();
+  if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
   applyAllCardFontScales();
   renderElementStyleSheet();
   initElementStyleContextMenu();
@@ -288,4 +290,13 @@ window.onload = async function() {
   renderAllCharts();
   switchInstCardMode(state.instCardMode);
   connectLiveBridge();
-};
+  if (typeof DashboardCore !== 'undefined') {
+    DashboardCore.emit('dashboard:ready', { stockId: state.currentStockId });
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootstrapDashboardApp, { once: true });
+} else {
+  bootstrapDashboardApp();
+}

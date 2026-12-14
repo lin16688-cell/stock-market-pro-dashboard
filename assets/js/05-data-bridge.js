@@ -312,6 +312,9 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
 
   await applyKlineTimeframe();
   updateDataSourceBadge();
+  if (typeof DashboardCore !== 'undefined') {
+    DashboardCore.emit('stock:loaded', { stockId, market, meta: state.stockMeta });
+  }
   if (state.flagshipCfg?.enableSystem && state.flagshipCfg?.enableMtf3K) {
     ensureMtf3KData(stockId, market, reqSeq);
   }
@@ -580,6 +583,9 @@ async function setKlineTimeframe(tf) {
   renderTimeframeConfigUI();
   await applyKlineTimeframe();
   renderMainFinancialChart();
+  if (typeof DashboardCore !== 'undefined') {
+    DashboardCore.emit('timeframe:changed', { stockId: state.currentStockId, timeframe: tf });
+  }
   if (typeof syncScreenerControlsUI === 'function') syncScreenerControlsUI();
   if (
     state.instCardMode === 'screener' &&

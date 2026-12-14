@@ -45,6 +45,7 @@ let _settingsHydrationOk = false;
 let _lastHydratedRemoteSettings = null;
 let _localSettingsDirty = false;
 let _bridgeSyncTimer = null;
+let _lastSyncedSettingsJson = '';
 const _origStorageSetItem = localStorage.setItem.bind(localStorage);
 
 function isMobileViewportForLayoutSync() {
@@ -76,7 +77,11 @@ function scheduleSyncSettingsToBridge(immediate = false) {
   const sendNow = () => {
     _bridgeSyncTimer = null;
     try {
-      const payloadStr = JSON.stringify(collectPersistedSettingsSnapshot());
+      const snap = collectPersistedSettingsSnapshot();
+      const settingsOnlyJson = JSON.stringify(snap.settings);
+      if (!immediate && settingsOnlyJson === _lastSyncedSettingsJson) return;
+      _lastSyncedSettingsJson = settingsOnlyJson;
+      const payloadStr = JSON.stringify(snap);
       const endpoint = `${state.bridgeUrl}/api/user_settings`;
       if (immediate && navigator.sendBeacon) {
         // Use text/plain to keep cross-origin sendBeacon CORS-safelisted (no preflight rejection).
@@ -98,7 +103,7 @@ function scheduleSyncSettingsToBridge(immediate = false) {
     return;
   }
   clearTimeout(_bridgeSyncTimer);
-  _bridgeSyncTimer = setTimeout(sendNow, 150);
+  _bridgeSyncTimer = setTimeout(sendNow, 600);
 }
 
 let _lastLocalEditTs = 0;
@@ -350,6 +355,7 @@ async function hydrateSettingsFromBridge() {
       const remoteSettings = data?.settings;
       if (remoteSettings && typeof remoteSettings === 'object') {
         _lastHydratedRemoteSettings = { ...remoteSettings };
+        _lastSyncedSettingsJson = JSON.stringify(remoteSettings);
       }
       const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
       const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1');

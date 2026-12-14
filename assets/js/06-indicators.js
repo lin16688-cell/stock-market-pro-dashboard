@@ -90,10 +90,28 @@ function computeSingleSubSlot(targetArr, slot, sIdx) {
 function computeSeriesIndicators(arr, isMainSeries = (arr === state.klineData)) {
   if (!arr || !arr.length) return;
 
-  for (let i = 0; i < arr.length; i++) {
-    arr[i].maValues = state.maConfigs.map(cfg =>
-      cfg.enabled ? calcSMA(arr, i, cfg.period, 'close') : null
-    );
+  // 主圖 MA1~4 以 O(1) prefix-sum 計算（數學結果與逐筆加總完全一致）
+  const nArr = arr.length;
+  const closePref = (typeof DashboardCore !== 'undefined' && DashboardCore.buildClosePrefixSum)
+    ? DashboardCore.buildClosePrefixSum(arr)
+    : (() => {
+        const pf = new Float64Array(nArr + 1);
+        for (let i = 0; i < nArr; i++) pf[i + 1] = pf[i] + (Number(arr[i]?.close) || 0);
+        return pf;
+      })();
+  const maCfgs = state.maConfigs;
+  const maPeriods = maCfgs.map(c => Math.max(1, Number(c.period) || 1));
+  const maEnabled = maCfgs.map(c => Boolean(c.enabled));
+
+  for (let i = 0; i < nArr; i++) {
+    const vals = [null, null, null, null];
+    for (let m = 0; m < maCfgs.length; m++) {
+      if (maEnabled[m]) {
+        const p = maPeriods[m];
+        if (i >= p - 1) vals[m] = (closePref[i + 1] - closePref[i + 1 - p]) / p;
+      }
+    }
+    arr[i].maValues = vals;
     arr[i].subData = [{}, {}, {}];
   }
 
@@ -141,15 +159,20 @@ function computeSeriesIndicators(arr, isMainSeries = (arr === state.klineData)) 
     }
   });
 
-  // 確保 Tooltip 即使在未選 MACD/RSI 副圖時仍有預設數值
-  if (arr[0].dif === undefined || arr[0].rsi1 === undefined) {
-    const tmpRsi = arr.map(d => ({ close: d.close }));
+  // 確保 Tooltip 即使在未選 MACD/RSI 副圖時（包含盤中動態新增的最新分時/K棒）仍有預設數值
+  const lastBarInd = arr[arr.length - 1];
+  if (
+    arr[0].dif === undefined || arr[0].rsi1 === undefined ||
+    lastBarInd.dif === undefined || lastBarInd.rsi1 === undefined
+  ) {
+    const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
     calcRSI(tmpRsi, 6, 'r1');
-    let ef = arr[0].close, es = arr[0].close, dea = 0;
+    let ef = arr[0].close ?? arr[0].price, es = ef, dea = 0;
     for (let i = 0; i < arr.length; i++) {
       if (arr[i].rsi1 === undefined) arr[i].rsi1 = tmpRsi[i].r1;
-      ef = arr[i].close * (2 / 13) + ef * (1 - 2 / 13);
-      es = arr[i].close * (2 / 27) + es * (1 - 2 / 27);
+      const cVal = arr[i].close ?? arr[i].price;
+      ef = cVal * (2 / 13) + ef * (1 - 2 / 13);
+      es = cVal * (2 / 27) + es * (1 - 2 / 27);
       const dif = ef - es;
       dea = dif * 0.2 + dea * 0.8;
       if (arr[i].dif === undefined) { arr[i].dif = dif; arr[i].dea = dea; }
@@ -278,14 +301,54 @@ function computeFlagshipIndicators(fullArr) {
     state._wmResoCache = { key: wmKey, weekBullMap, monthBullMap };
   }
 
+  const weekKeyCache = new Map();
   const getWeekKey = (dateStr) => {
-    const d = new Date(dateStr.slice(0, 10).replace(/\//g, '-'));
-    if (isNaN(d.getTime())) return '';
+    const k10 = dateStr.slice(0, 10);
+    const hit = weekKeyCache.get(k10);
+    if (hit !== undefined) return hit;
+    const d = new Date(k10.replace(/\//g, '-'));
+    if (isNaN(d.getTime())) {
+      weekKeyCache.set(k10, '');
+      return '';
+    }
     const day = d.getDay();
     const diff = d.getDate() - day + (day === 0 ? -6 : 1);
     const mon = new Date(d.setDate(diff));
-    return `${mon.getFullYear()}/${String(mon.getMonth() + 1).padStart(2, '0')}/${String(mon.getDate()).padStart(2, '0')}`;
+    const res = `${mon.getFullYear()}/${String(mon.getMonth() + 1).padStart(2, '0')}/${String(mon.getDate()).padStart(2, '0')}`;
+    weekKeyCache.set(k10, res);
+    return res;
   };
+
+  // O(1) prefix sums for partial SMA & WMA inside Flagship loop (identical math, ~10x faster on 6000+ bars)
+  const { pref: fClosePref, wPref: fCloseWPref } = (typeof DashboardCore !== 'undefined' && DashboardCore.buildWeightedPrefixSums)
+    ? DashboardCore.buildWeightedPrefixSums(arr)
+    : (() => {
+        const pf = new Float64Array(n + 1);
+        const wpf = new Float64Array(n + 1);
+        for (let i = 0; i < n; i++) {
+          const c = Number(arr[i]?.close) || 0;
+          pf[i + 1] = pf[i] + c;
+          wpf[i + 1] = wpf[i] + c * (i + 1);
+        }
+        return { pref: pf, wPref: wpf };
+      })();
+  const fastPartialSMA = (idx, period) => {
+    const p = Math.max(1, period);
+    const start = Math.max(0, idx - p + 1);
+    return (fClosePref[idx + 1] - fClosePref[start]) / (idx - start + 1);
+  };
+  const fastWMA = (idx, period) => {
+    const p = Math.max(1, period);
+    if (idx < p - 1) return null;
+    const start = idx - p + 1;
+    // sum_{k=start..idx} c[k] * (k - start + 1) = sum c[k]*(k+1) - start * sum c[k]
+    const num = (fCloseWPref[idx + 1] - fCloseWPref[start]) - start * (fClosePref[idx + 1] - fClosePref[start]);
+    return num / ((p * (p + 1)) * 0.5);
+  };
+  const wmaP1 = Math.max(1, cfg.wmaP1);
+  const wmaP2 = Math.max(1, cfg.wmaP2);
+  const wmaP3 = Math.max(1, cfg.wmaP3);
+  const wmaP4 = Math.max(1, cfg.wmaP4);
 
   // 狀態變數
   let stFinalUp = 0, stFinalDn = 0, stTrend = 1;
@@ -400,10 +463,10 @@ function computeFlagshipIndicators(fullArr) {
     const isUSBear = usShort[i] < usMed[i] && usMed[i] < usLong[i];
 
     // 5. WMA & EMA Resonance
-    const wma3 = calcWMA(arr, i, Math.max(1, cfg.wmaP1)) ?? cur.close;
-    const wma9 = calcWMA(arr, i, Math.max(1, cfg.wmaP4)) ?? cur.close;
-    const wma26 = calcWMA(arr, i, Math.max(1, cfg.wmaP3)) ?? cur.close;
-    const wma50 = calcWMA(arr, i, Math.max(1, cfg.wmaP2)) ?? cur.close;
+    const wma3 = fastWMA(i, wmaP1) ?? cur.close;
+    const wma9 = fastWMA(i, wmaP4) ?? cur.close;
+    const wma26 = fastWMA(i, wmaP3) ?? cur.close;
+    const wma50 = fastWMA(i, wmaP2) ?? cur.close;
     ema1 = cur.close * k1 + ema1 * (1 - k1);
     ema2 = cur.close * k2 + ema2 * (1 - k2);
     const emaDiff = ema1 - ema2;
@@ -414,8 +477,8 @@ function computeFlagshipIndicators(fullArr) {
     prevEmaDiff = emaDiff;
 
     // 6. Double SMA/EMA River (資料不足期數時以可用根數平滑均值計算，避免第 Len2 根突跳斷層)
-    const rvSma1 = calcPartialSMA(arr, i, len1);
-    const rvSma2 = calcPartialSMA(arr, i, len2);
+    const rvSma1 = fastPartialSMA(i, len1);
+    const rvSma2 = fastPartialSMA(i, len2);
     rvEma1 = cur.close * rk1 + rvEma1 * (1 - rk1);
     rvEma2 = cur.close * rk2 + rvEma2 * (1 - rk2);
     const mid1 = (rvSma1 + rvEma1) / 2;
@@ -1602,6 +1665,13 @@ function computeTowerSeries(arr, slot, sIdx) {
   const mode = Number(slot.towerMode) || 1;
   const maLen = Math.max(1, slot.towerMALen || 5);
   const trendMALen = Math.max(1, slot.towerTrendMALen || 20);
+  const tClosePref = (typeof DashboardCore !== 'undefined' && DashboardCore.buildClosePrefixSum)
+    ? DashboardCore.buildClosePrefixSum(arr)
+    : (() => {
+        const pf = new Float64Array(arr.length + 1);
+        for (let k = 0; k < arr.length; k++) pf[k + 1] = pf[k] + (Number(arr[k]?.close ?? arr[k]?.price) || 0);
+        return pf;
+      })();
 
   for (let i = 0; i < arr.length; i++) {
     const cur = arr[i];
@@ -1660,8 +1730,8 @@ function computeTowerSeries(arr, slot, sIdx) {
     const tClose = trend === 1 ? barTop : barBot;
     const tHigh = barTop;
     const tLow = barBot;
-    const tMA = calcSMA(arr, i, maLen, 'close');
-    const tTrendMA = calcSMA(arr, i, trendMALen, 'close');
+    const tMA = i >= maLen - 1 ? (tClosePref[i + 1] - tClosePref[i + 1 - maLen]) / maLen : null;
+    const tTrendMA = i >= trendMALen - 1 ? (tClosePref[i + 1] - tClosePref[i + 1 - trendMALen]) / trendMALen : null;
 
     let stateCode = 0;
     let isPullback = false;

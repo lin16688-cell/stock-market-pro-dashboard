@@ -521,8 +521,11 @@ function renderMainFinancialChart() {
     ctx.stroke();
 
     const labelText = state.chartMode === 'kline' ? data[idx].shortDate : data[idx].time;
-    ctx.fillText(labelText, x, H - 7);
+    ctx.textAlign = t === 0 ? 'left' : (t === tickCount - 1 ? 'right' : 'center');
+    const labelX = t === 0 ? Math.max(4, x - 4) : (t === tickCount - 1 ? Math.min(padLeft + plotW, x + 4) : x);
+    ctx.fillText(labelText, labelX, H - 7);
   }
+  ctx.textAlign = 'center';
 
   // -------------------- 區塊 1: 主圖 --------------------
   ctx.save();
@@ -633,13 +636,15 @@ function renderMainFinancialChart() {
 
     // 繪製主圖旗艦整合系統 (Layers 1 ~ 4，確保 Layer 5 K棒永遠置頂不被遮擋)
     if (fActive) {
-      const hexToRgba = (hex, a) => {
-        const h = String(hex || '#38bdf8').replace('#', '');
-        const r = parseInt(h.slice(0, 2), 16) || 0;
-        const g = parseInt(h.slice(2, 4), 16) || 0;
-        const b = parseInt(h.slice(4, 6), 16) || 0;
-        return `rgba(${r},${g},${b},${a})`;
-      };
+      const hexToRgba = (typeof DashboardCore !== 'undefined' && DashboardCore.hexToRgbaCached)
+        ? DashboardCore.hexToRgbaCached
+        : ((hex, a) => {
+            const h = String(hex || '#38bdf8').replace('#', '');
+            const r = parseInt(h.slice(0, 2), 16) || 0;
+            const g = parseInt(h.slice(2, 4), 16) || 0;
+            const b = parseInt(h.slice(4, 6), 16) || 0;
+            return `rgba(${r},${g},${b},${a})`;
+          });
       const barW = Math.max(1.5, Math.min(12, stepX * 0.68));
       const displayLimit = Math.max(0, Number(fCfg.displayDays) || 0);
       const riverStartIdx = displayLimit > 0 ? Math.max(0, data.length - displayLimit) : 0;
@@ -731,20 +736,50 @@ function renderMainFinancialChart() {
         }
       }
 
-      // --- Layer 3: 指標軌道線、昨收步進線、US均線、ATR軌道、訊號標記 ---
+      // --- Layer 3: 指標軌道線、昨收步進線、US均線、ATR軌道、訊號標記 (同色批次繪製) ---
       const drawFlagshipSegLine = (getter, colorFn, width = 1.4, dash = []) => {
         ctx.save();
         ctx.setLineDash(dash);
         ctx.lineWidth = width;
+        const isDynamicColor = typeof colorFn === 'function';
+        let activeColor = null;
+        let pathOpen = false;
+        let lastX = 0;
+        let lastY = 0;
+        const flushPath = () => {
+          if (pathOpen) {
+            ctx.stroke();
+            pathOpen = false;
+          }
+        };
         for (let i = 1; i < data.length; i++) {
           const v0 = getter(data[i - 1], i - 1), v1 = getter(data[i], i);
-          if (v0 === null || v0 === undefined || v1 === null || v1 === undefined) continue;
-          ctx.strokeStyle = typeof colorFn === 'function' ? colorFn(data[i], i) : colorFn;
-          ctx.beginPath();
-          ctx.moveTo(getX(i - 1), getMainY(v0));
-          ctx.lineTo(getX(i), getMainY(v1));
-          ctx.stroke();
+          if (v0 === null || v0 === undefined || v1 === null || v1 === undefined) {
+            flushPath();
+            activeColor = null;
+            continue;
+          }
+          const col = isDynamicColor ? colorFn(data[i], i) : colorFn;
+          const x0 = getX(i - 1), y0 = getMainY(v0);
+          const x1 = getX(i), y1 = getMainY(v1);
+          if (!pathOpen || col !== activeColor) {
+            flushPath();
+            activeColor = col;
+            ctx.strokeStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            pathOpen = true;
+          } else if (x0 !== lastX || y0 !== lastY) {
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+          } else {
+            ctx.lineTo(x1, y1);
+          }
+          lastX = x1;
+          lastY = y1;
         }
+        flushPath();
         ctx.restore();
       };
 
@@ -3028,7 +3063,8 @@ function drawHorizontalGrid(ctx, padLeft, plotW, top, h, minVal, maxVal, steps, 
     ctx.stroke();
 
     ctx.fillStyle = '#8b92a5';
-    ctx.fillText(formatter(val), padLeft + plotW + 6, y + 3);
+    const textY = s === steps ? Math.max(top + 10, y + 3) : (s === 0 ? Math.min(top + h - 2, y + 3) : y + 3);
+    ctx.fillText(formatter(val), padLeft + plotW + 6, textY);
   }
 }
 
@@ -3570,10 +3606,17 @@ function updateMainLegend(item) {
     }
     if (legendEl) {
       legendEl.classList.remove('hidden');
-      legendEl.innerHTML = `
-        <span class="text-sky-400">DIF:${item.dif.toFixed(2)}</span>
-        <span class="text-fuchsia-400">RSI${(state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6)}:${item.rsi1.toFixed(1)}</span>
+      const difStr = Number.isFinite(Number(item.dif)) ? Number(item.dif).toFixed(2) : '-';
+      const rsiStr = Number.isFinite(Number(item.rsi1)) ? Number(item.rsi1).toFixed(1) : '-';
+      const rsiPeriod = state.subSlots.find(s => s.type === 'rsi')?.rsi1Period || 6;
+      const nextIntraLegend = `
+        <span class="text-sky-400">DIF:${difStr}</span>
+        <span class="text-fuchsia-400">RSI${rsiPeriod}:${rsiStr}</span>
       `;
+      if (state._lastIntradayLegendHtml !== nextIntraLegend) {
+        state._lastIntradayLegendHtml = nextIntraLegend;
+        legendEl.innerHTML = nextIntraLegend;
+      }
     }
   }
 }
@@ -3971,7 +4014,32 @@ function renderRightIntradayChart() {
     return;
   }
 
-  const padL = (prevClose >= 10000 || gDec >= 3) ? 52 : 44, padR = 10, padT = 8, padB = 16;
+  let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
+  let cumOut = 0, cumIn = 0;
+  const ioSeries = arr.map((d, idx) => {
+    const p = Number(d.price) || prevClose;
+    const ap = (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? Number(d.avgPrice) : p;
+    maxDiff = Math.max(maxDiff, Math.abs(p - prevClose), Math.abs(ap - prevClose));
+    if (p > hiVal) { hiVal = p; hiIdx = idx; }
+    if (p < loVal) { loVal = p; loIdx = idx; }
+    maxVol = Math.max(maxVol, d.volume || 0);
+    const prevP = idx > 0 ? arr[idx - 1].price : prevClose;
+    if (p >= prevP) cumOut += (d.volume || 0);
+    else cumIn += (d.volume || 0);
+    return { time: d.time, outV: cumOut, inV: cumIn };
+  });
+  let maxIO = 1;
+  ioSeries.forEach(pt => { maxIO = Math.max(maxIO, pt.outV, pt.inV); });
+
+  const basePadL = (prevClose >= 10000 || gDec >= 3) ? 52 : 44;
+  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  const maxAxisLabelW = Math.max(
+    ctx.measureText(fmtNum(maxVol)).width,
+    ctx.measureText(fmtNum(maxIO)).width,
+    ctx.measureText(fmtNum(prevClose * 1.1, gDec)).width
+  );
+  const padL = Math.min(Math.floor(W * 0.28), Math.max(basePadL, Math.ceil(maxAxisLabelW) + 8));
+  const padR = 10, padT = 8, padB = 16;
   const plotW = Math.max(30, W - padL - padR);
   const totalH = Math.max(60, H - padT - padB);
   const priceH = Math.floor(totalH * 0.56);
@@ -4001,21 +4069,6 @@ function renderRightIntradayChart() {
   const getX = (i) => isGlobalChart
     ? (padL + ((arr.length > 1 ? i / (arr.length - 1) : 0.5) * plotW))
     : getXByTime(arr[i]?.time);
-
-  let maxDiff = 0, hiVal = -Infinity, loVal = Infinity, hiIdx = 0, loIdx = 0, maxVol = 1;
-  let cumOut = 0, cumIn = 0;
-  const ioSeries = arr.map((d, idx) => {
-    const p = Number(d.price) || prevClose;
-    const ap = (d.avgPrice && Math.abs(d.avgPrice - prevClose) < prevClose * 0.25) ? Number(d.avgPrice) : p;
-    maxDiff = Math.max(maxDiff, Math.abs(p - prevClose), Math.abs(ap - prevClose));
-    if (p > hiVal) { hiVal = p; hiIdx = idx; }
-    if (p < loVal) { loVal = p; loIdx = idx; }
-    maxVol = Math.max(maxVol, d.volume || 0);
-    const prevP = idx > 0 ? arr[idx - 1].price : prevClose;
-    if (p >= prevP) cumOut += (d.volume || 0);
-    else cumIn += (d.volume || 0);
-    return { time: d.time, outV: cumOut, inV: cumIn };
-  });
   maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.012);
   const minP = prevClose - maxDiff, maxP = prevClose + maxDiff;
   const getY = (v) => padT + priceH - ((v - minP) / (maxP - minP)) * priceH;
@@ -4082,7 +4135,8 @@ function renderRightIntradayChart() {
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
     }
     ctx.fillStyle = val > prevClose + 1e-6 ? '#ef4444' : (val < prevClose - 1e-6 ? '#22c55e' : '#cbd5e1');
-    ctx.fillText(fmtNum(val, gDec), padL - 4, y + 3);
+    const lblY = s === 0 ? (y - 2) : (s === pSteps ? (y + 8) : (y + 3));
+    ctx.fillText(fmtNum(val, gDec), padL - 4, lblY);
   }
 
   // 昨收基準線 (白線)
@@ -4127,8 +4181,6 @@ function renderRightIntradayChart() {
   ctx.fillText('0', padL - 4, volTop + volH - 1);
 
   // 下區：內外盤累計量線 (紅外盤 / 綠內盤)
-  let maxIO = 1;
-  ioSeries.forEach(pt => { maxIO = Math.max(maxIO, pt.outV, pt.inV); });
   const getIOY = (v) => ioTop + ioH - 2 - (v / maxIO) * (ioH - 12);
   drawSmoothLineFn(ctx, ioSeries, i => getX(i), getIOY, d => d.outV, '#ef4444', 1.25);
   drawSmoothLineFn(ctx, ioSeries, i => getX(i), getIOY, d => d.inV, '#22c55e', 1.25);
