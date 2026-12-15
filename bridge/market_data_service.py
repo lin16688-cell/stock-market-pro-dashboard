@@ -158,15 +158,34 @@ def resolve_symbol_market(code: str, market_hint: str = "") -> str:
     return "otc" if mh == "otc" else "tse"
 
 
+def _parse_roc_or_ymd_date(raw: Any, fallback: str) -> str:
+    """Parse TWSE/TPEx ROC date ('1151214' or '115/12/14') or AD date into 'YYYY/MM/DD'."""
+    s = str(raw or "").strip()
+    if not s:
+        return fallback
+    digits = re.sub(r"\D", "", s)
+    try:
+        if len(digits) == 7:
+            y, m, d = int(digits[:3]) + 1911, int(digits[3:5]), int(digits[5:7])
+            return dt.date(y, m, d).strftime("%Y/%m/%d")
+        if len(digits) == 8:
+            y, m, d = int(digits[:4]), int(digits[4:6]), int(digits[6:8])
+            return dt.date(y, m, d).strftime("%Y/%m/%d")
+    except ValueError:
+        pass
+    return fallback
+
+
 def _fetch_twse_day_all() -> dict[str, dict[str, Any]]:
     rows = _http_get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=7.0)
     out: dict[str, dict[str, Any]] = {}
-    trade_date = last_trading_date_str(False)
+    fallback_date = last_trading_date_str(False)
     for r in rows or []:
         c = str(r.get("Code", "")).strip()
         cp = parse_float(r.get("ClosingPrice"))
         if not c or cp is None or cp <= 0:
             continue
+        trade_date = _parse_roc_or_ymd_date(r.get("Date"), fallback_date)
         chg = parse_float(r.get("Change")) or 0.0
         prev_c = round(cp - chg, 2)
         op = parse_float(r.get("OpeningPrice")) or cp
@@ -195,12 +214,13 @@ def _fetch_twse_day_all() -> dict[str, dict[str, Any]]:
 def _fetch_tpex_day_all() -> dict[str, dict[str, Any]]:
     rows = _http_get_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", timeout=7.0)
     out: dict[str, dict[str, Any]] = {}
-    trade_date = last_trading_date_str(False)
+    fallback_date = last_trading_date_str(False)
     for r in rows or []:
         c = str(r.get("SecuritiesCompanyCode", "")).strip()
         cp = parse_float(r.get("Close"))
         if not c or cp is None or cp <= 0:
             continue
+        trade_date = _parse_roc_or_ymd_date(r.get("Date"), fallback_date)
         chg = parse_float(r.get("Change")) or 0.0
         prev_c = round(cp - chg, 2)
         op = parse_float(r.get("Open")) or cp

@@ -3451,9 +3451,10 @@ def _resolve_screener_quotes_via_gateway(
     bridge_dir = str(Path(__file__).resolve().parent.parent / "bridge")
     if bridge_dir not in sys.path:
         sys.path.insert(0, bridge_dir)
-    from data_gateway import fetch_yahoo_live_batch, resolve_quotes_batch
+    from data_gateway import fetch_cnyes_live_batch, fetch_yahoo_live_batch, resolve_quotes_batch
 
     mis_map: dict[str, dict[str, Any]] = {}
+    cnyes_map: dict[str, dict[str, Any]] = {}
     yf_map: dict[str, dict[str, Any]] = {}
     if allow_live_fetch and pairs:
         tw_pairs = [
@@ -3465,16 +3466,25 @@ def _resolve_screener_quotes_via_gateway(
                 mis_map = mis_batch_fetcher(tw_pairs) or {}
             except Exception:  # noqa: BLE001
                 mis_map = {}
-        # 盤中與盤後若 P1(XQ)+P2(MIS) 今日收盤覆蓋不足，自動啟用 P3 Yahoo v8 補齊今日最新K線收盤價
+        # 盤中與盤後若 P1(XQ)+P2(MIS) 今日收盤覆蓋不足，依序啟用 P2 鉅亨網 → P3 Yahoo v8 補齊今日最新K線收盤價
         now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
         tw_today = now_tw.strftime("%Y/%m/%d")
         hhmm = now_tw.hour * 100 + now_tw.minute
         if now_tw.weekday() < 5 and hhmm >= 900 and tw_pairs:
             dde = dde_quotes or {}
-            missing_yf = [
+            missing_p2 = [
                 (c, m) for c, m in tw_pairs
                 if not (c in dde and str(dde[c].get("date") or "") >= tw_today)
                 and not (c in mis_map and str(mis_map[c].get("date") or "") >= tw_today)
+            ]
+            if missing_p2:
+                try:
+                    cnyes_map = fetch_cnyes_live_batch(missing_p2[:100]) or {}
+                except Exception:  # noqa: BLE001
+                    cnyes_map = {}
+            missing_yf = [
+                (c, m) for c, m in missing_p2
+                if not (c in cnyes_map and str(cnyes_map[c].get("date") or "") >= tw_today)
             ][:40]
             if missing_yf:
                 yf_map = fetch_yahoo_live_batch(missing_yf, require_today_date=tw_today, max_workers=8)
@@ -3482,6 +3492,7 @@ def _resolve_screener_quotes_via_gateway(
     resolved = resolve_quotes_batch(
         symbols=pairs,
         dde_quotes=dde_quotes,
+        cnyes_quotes=cnyes_map,
         mis_quotes=mis_map,
         yahoo_quotes=yf_map,
         snap_quotes=base_quotes,
