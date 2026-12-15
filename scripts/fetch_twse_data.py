@@ -922,132 +922,114 @@ def _fetch_yahoo_chart_raw(y_sym: str, query: str, is_global: bool = False) -> l
     return out
 
 
-def fetch_yahoo_intraday_kline(
-    code: str,
-    market: str = "tse",
-    interval_min: int = 5,
-    today_only: bool = False,
-) -> list[dict[str, Any]]:
-    """Fetch real intraday K-line bars from Yahoo Finance (max multi-day/year ranges + local rolling cache)."""
-    is_glob = is_global_symbol(code, market)
-    is_idx = code.upper() in {"TAIEX", "^TWII"}
-    if is_glob:
-        sym_candidates = [code]
-    elif is_idx:
-        sym_candidates = ["^TWII"]
-    else:
-        primary_sfx = "TWO" if market == "otc" else "TW"
-        alt_sfx = "TW" if market == "otc" else "TWO"
-        sym_candidates = [f"{code}.{primary_sfx}", f"{code}.{alt_sfx}"]
-
-    interval_min = max(1, int(interval_min))
-    if interval_min >= 60 and interval_min % 60 == 0:
-        y_int = "60m"
-        y_range = "5d" if today_only else "730d"
-        agg_min = None if interval_min == 60 else interval_min
-    elif interval_min in {5, 15, 30}:
-        y_int = f"{interval_min}m"
-        y_range = "5d" if today_only else "60d"
-        agg_min = None
-    elif interval_min % 5 == 0:
-        y_int = "5m"
-        y_range = "5d" if today_only else "60d"
-        agg_min = interval_min
-    else:
-        y_int = "1m"
-        y_range = "2d" if today_only else "8d"
-        agg_min = None if interval_min == 1 else interval_min
-
-    fetched_map: dict[int, dict[str, Any]] = {}
-    used_sym = sym_candidates[0]
-    for cand_sym in sym_candidates:
-        if y_int == "1m" and not today_only:
-            now_sec = int(time.time())
-            queries = [
-                f"period1={now_sec - 28 * 86400}&period2={now_sec - 21 * 86400}&interval=1m",
-                f"period1={now_sec - 21 * 86400}&period2={now_sec - 14 * 86400}&interval=1m",
-                f"period1={now_sec - 14 * 86400}&period2={now_sec - 7 * 86400}&interval=1m",
-                "range=8d&interval=1m",
-            ]
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                futs = [pool.submit(_fetch_yahoo_chart_raw, cand_sym, q, is_glob) for q in queries]
-                for fut in futs:
-                    try:
-                        for row in fut.result():
-                            fetched_map[row["ts"]] = row
-                    except Exception:
-                        pass
-        else:
-            try:
-                for row in _fetch_yahoo_chart_raw(cand_sym, f"range={y_range}&interval={y_int}", is_glob):
-                    fetched_map[row["ts"]] = row
-            except Exception:
-                pass
-        if fetched_map:
-            used_sym = cand_sym
-            break
-
-    safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
-    cache_dir = DATA_DIR / "cache_on_demand" / "minute_history"
-    cache_file = cache_dir / f"{safe_sym}_{y_int}_v2.json"
-    merged_map: dict[int, dict[str, Any]] = {}
-    if not today_only:
-        with _MINUTE_CACHE_LOCK:
-            if cache_file.exists():
-                try:
-                    cached_rows = json.loads(cache_file.read_text(encoding="utf-8"))
-                    if isinstance(cached_rows, list):
-                        for row in cached_rows:
-                            if isinstance(row, dict) and "ts" in row:
-                                merged_map[int(row["ts"])] = row
-                except Exception:
-                    merged_map = {}
-            prev_len = len(merged_map)
-            merged_map.update(fetched_map)
-            max_keep = 15000 if y_int == "1m" else 12000
-            sorted_ts = sorted(merged_map.keys())
-            if len(sorted_ts) > max_keep:
-                sorted_ts = sorted_ts[-max_keep:]
-            final_rows = [merged_map[t] for t in sorted_ts]
-            if fetched_map and (len(final_rows) >= prev_len or not cache_file.exists()):
-                try:
-                    cache_dir.mkdir(parents=True, exist_ok=True)
-                    tmp_file = cache_dir / f"{safe_sym}_{y_int}.tmp"
-                    tmp_file.write_text(json.dumps(final_rows, separators=(",", ":")), encoding="utf-8")
-                    tmp_file.replace(cache_file)
-                except Exception:
-                    pass
-    else:
-        final_rows = [fetched_map[t] for t in sorted(fetched_map.keys())]
-
-    if not final_rows:
+def fetch_cnyes_intraday_1m(code: str, market: str = "tse") -> list[dict[str, Any]]:
+    """Fetch today's real-time 1m K-line bars for Taiwan stocks/ETFs from cnyes (zero-delay gap filler)."""
+    if is_global_symbol(code, market):
+        return []
+    code_u = str(code or "").strip().upper()
+    if not code_u or "*" in code_u or code_u.startswith("FITX") or code_u in {"TAIEX", "^TWII", "TPEX", "^TWOII"}:
+        return []
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_sec = int(time.time())
+    start_sec = now_sec - 3 * 86400
+    cnyes_sym = f"TWS:{code_u}:STOCK"
+    url = (
+        f"https://ws.api.cnyes.com/ws/api/v1/charting/history"
+        f"?symbol={urllib.parse.quote(cnyes_sym)}&resolution=1&from={now_sec}&to={start_sec}"
+    )
+    try:
+        payload = http_get_json(url, timeout=8)
+    except Exception:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return []
+    timestamps = data.get("t") or []
+    opens = data.get("o") or []
+    highs = data.get("h") or []
+    lows = data.get("l") or []
+    closes = data.get("c") or []
+    volumes = data.get("v") or []
+    if not timestamps:
         return []
 
+    rows_by_ts: dict[int, dict[str, Any]] = {}
+    for i, ts in enumerate(timestamps):
+        if ts is None:
+            continue
+        ts_i = int(ts)
+        if ts_i > now_sec + 60:
+            continue
+        o = opens[i] if i < len(opens) else None
+        h = highs[i] if i < len(highs) else None
+        l = lows[i] if i < len(lows) else None
+        c = closes[i] if i < len(closes) else None
+        v = volumes[i] if i < len(volumes) else 0
+        if None in (o, h, l, c):
+            continue
+        dt_tw = dt.datetime.fromtimestamp(ts_i, tz_tw)
+        tot_min = dt_tw.hour * 60 + dt_tw.minute
+        if tot_min < 9 * 60 or tot_min > 13 * 60 + 30:
+            continue
+        rows_by_ts[ts_i] = {
+            "ts": ts_i,
+            "o": _round_price(float(o), False),
+            "h": _round_price(float(h), False),
+            "l": _round_price(float(l), False),
+            "c": _round_price(float(c), False),
+            "v": max(0, int(round(float(v or 0)))),
+        }
+    return [rows_by_ts[t] for t in sorted(rows_by_ts.keys())]
+
+
+def _aggregate_minute_rows(
+    rows: list[dict[str, Any]],
+    interval_min: int,
+    is_global: bool = False,
+    now_sec: int | None = None,
+) -> list[dict[str, Any]]:
+    """Convert raw {ts,o,h,l,c,v} minute rows into 09:00-aligned K-line bars and drop future/off-session bars."""
+    if not rows:
+        return []
     tz_tw = dt.timezone(dt.timedelta(hours=8))
-    if agg_min is None:
+    cutoff_ts = int(time.time() if now_sec is None else now_sec) + 60
+    step = max(1, int(interval_min))
+
+    if is_global and step == 1:
         out: list[dict[str, Any]] = []
-        for idx, b in enumerate(final_rows):
-            dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
-            d_str = dt_tw.strftime("%Y/%m/%d %H:%M")
+        for b in rows:
+            ts_i = int(b["ts"])
+            if ts_i > cutoff_ts:
+                continue
+            dt_tw = dt.datetime.fromtimestamp(ts_i, tz_tw)
             out.append({
-                "date": d_str,
+                "date": dt_tw.strftime("%Y/%m/%d %H:%M"),
                 "shortDate": dt_tw.strftime("%m/%d %H:%M"),
                 "open": b["o"],
                 "high": b["h"],
                 "low": b["l"],
                 "close": b["c"],
                 "volume": b["v"],
-                "prevClose": final_rows[idx - 1]["c"] if idx > 0 else b["o"],
             })
+        for idx, b in enumerate(out):
+            b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
         return out
 
     buckets: dict[str, dict[str, Any]] = {}
     order: list[str] = []
-    for b in final_rows:
-        dt_tw = dt.datetime.fromtimestamp(b["ts"], tz_tw)
+    market_open = 9 * 60
+    for b in rows:
+        ts_i = int(b["ts"])
+        if ts_i > cutoff_ts:
+            continue
+        dt_tw = dt.datetime.fromtimestamp(ts_i, tz_tw)
         total_min = dt_tw.hour * 60 + dt_tw.minute
-        market_open = 9 * 60
-        slot_start = market_open + ((max(0, total_min - market_open)) // agg_min) * agg_min
+        if not is_global:
+            if total_min < market_open or total_min > 13 * 60 + 30:
+                continue
+            slot_start = market_open + ((total_min - market_open) // step) * step
+        else:
+            slot_start = (total_min // step) * step
         hh, mm = divmod(slot_start, 60)
         key = f"{dt_tw.strftime('%Y/%m/%d')} {hh:02d}:{mm:02d}"
         if key not in buckets:
@@ -1071,6 +1053,135 @@ def fetch_yahoo_intraday_kline(
     out = [buckets[k] for k in order]
     for idx, b in enumerate(out):
         b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
+    return out
+
+
+def fetch_yahoo_intraday_kline(
+    code: str,
+    market: str = "tse",
+    interval_min: int = 5,
+    today_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Fetch real intraday K-line bars from Yahoo Finance + cnyes 1m live gap-filler + local rolling cache."""
+    is_glob = is_global_symbol(code, market)
+    is_idx = code.upper() in {"TAIEX", "^TWII"}
+    if is_glob:
+        sym_candidates = [code]
+    elif is_idx:
+        sym_candidates = ["^TWII"]
+    else:
+        primary_sfx = "TWO" if market == "otc" else "TW"
+        alt_sfx = "TW" if market == "otc" else "TWO"
+        sym_candidates = [f"{code}.{primary_sfx}", f"{code}.{alt_sfx}"]
+
+    interval_min = max(1, int(interval_min))
+    if interval_min >= 60 and interval_min % 60 == 0:
+        y_int = "60m"
+        y_range = "5d" if today_only else "730d"
+    elif interval_min in {5, 15, 30}:
+        y_int = f"{interval_min}m"
+        y_range = "5d" if today_only else "60d"
+    elif interval_min % 5 == 0:
+        y_int = "5m"
+        y_range = "5d" if today_only else "60d"
+    else:
+        y_int = "1m"
+        y_range = "2d" if today_only else "8d"
+
+    now_sec = int(time.time())
+    cutoff_ts = now_sec + 60
+    cnyes_1m_rows: list[dict[str, Any]] = []
+    if not is_glob and not is_idx:
+        cnyes_1m_rows = fetch_cnyes_intraday_1m(code, market)
+
+    fetched_map: dict[int, dict[str, Any]] = {}
+    used_sym = sym_candidates[0]
+    if not (today_only and cnyes_1m_rows):
+        for cand_sym in sym_candidates:
+            if y_int == "1m" and not today_only:
+                queries = [
+                    f"period1={now_sec - 28 * 86400}&period2={now_sec - 21 * 86400}&interval=1m",
+                    f"period1={now_sec - 21 * 86400}&period2={now_sec - 14 * 86400}&interval=1m",
+                    f"period1={now_sec - 14 * 86400}&period2={now_sec - 7 * 86400}&interval=1m",
+                    "range=8d&interval=1m",
+                ]
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                    futs = [pool.submit(_fetch_yahoo_chart_raw, cand_sym, q, is_glob) for q in queries]
+                    for fut in futs:
+                        try:
+                            for row in fut.result():
+                                if int(row["ts"]) <= cutoff_ts:
+                                    fetched_map[row["ts"]] = row
+                        except Exception:
+                            pass
+            else:
+                try:
+                    for row in _fetch_yahoo_chart_raw(cand_sym, f"range={y_range}&interval={y_int}", is_glob):
+                        if int(row["ts"]) <= cutoff_ts:
+                            fetched_map[row["ts"]] = row
+                except Exception:
+                    pass
+            if fetched_map:
+                used_sym = cand_sym
+                break
+
+    if y_int == "1m" and cnyes_1m_rows:
+        for row in cnyes_1m_rows:
+            fetched_map[row["ts"]] = row
+
+    safe_sym = re.sub(r"[^A-Za-z0-9._-]", "_", used_sym)
+    cache_dir = DATA_DIR / "cache_on_demand" / "minute_history"
+    cache_file = cache_dir / f"{safe_sym}_{y_int}_v2.json"
+    merged_map: dict[int, dict[str, Any]] = {}
+    if not today_only:
+        with _MINUTE_CACHE_LOCK:
+            had_bad_cache = False
+            if cache_file.exists():
+                try:
+                    cached_rows = json.loads(cache_file.read_text(encoding="utf-8"))
+                    if isinstance(cached_rows, list):
+                        for row in cached_rows:
+                            if isinstance(row, dict) and "ts" in row:
+                                rts = int(row["ts"])
+                                if rts > cutoff_ts:
+                                    had_bad_cache = True
+                                    continue
+                                merged_map[rts] = row
+                except Exception:
+                    merged_map = {}
+            prev_len = len(merged_map)
+            merged_map.update(fetched_map)
+            max_keep = 15000 if y_int == "1m" else 12000
+            sorted_ts = sorted(merged_map.keys())
+            if len(sorted_ts) > max_keep:
+                sorted_ts = sorted_ts[-max_keep:]
+            final_rows = [merged_map[t] for t in sorted_ts]
+            if (fetched_map or had_bad_cache) and (len(final_rows) >= prev_len or had_bad_cache or not cache_file.exists()):
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    tmp_file = cache_dir / f"{safe_sym}_{y_int}.tmp"
+                    tmp_file.write_text(json.dumps(final_rows, separators=(",", ":")), encoding="utf-8")
+                    tmp_file.replace(cache_file)
+                except Exception:
+                    pass
+    else:
+        final_rows = [fetched_map[t] for t in sorted(fetched_map.keys())]
+
+    out = _aggregate_minute_rows(final_rows, interval_min, is_global=is_glob, now_sec=now_sec) if final_rows else []
+
+    # 用鉅亨網今日完整 1m 聚合結果覆蓋當日分 K，消除 Yahoo 盤中 15~20 分鐘延遲與缺棒
+    if cnyes_1m_rows:
+        cnyes_bars = _aggregate_minute_rows(cnyes_1m_rows, interval_min, is_global=False, now_sec=now_sec)
+        if cnyes_bars:
+            cnyes_dates = {b["date"][:10] for b in cnyes_bars}
+            kept = [b for b in out if b["date"][:10] not in cnyes_dates]
+            merged_by_date = {b["date"]: b for b in kept}
+            for cb in cnyes_bars:
+                merged_by_date[cb["date"]] = cb
+            out = [merged_by_date[k] for k in sorted(merged_by_date.keys())]
+            for idx, b in enumerate(out):
+                b["prevClose"] = out[idx - 1]["close"] if idx > 0 else b["open"]
+
     return out
 
 

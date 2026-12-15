@@ -2151,7 +2151,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         else:
                             if not (9 * 60 <= tot <= 13 * 60 + 35):
                                 continue
-                        slot = _fut_minute_slot(tot, m_step) if is_fut else ((tot // m_step) * m_step)
+                        slot = _fut_minute_slot(tot, m_step) if is_fut else (9 * 60 + ((max(0, tot - 9 * 60)) // m_step) * m_step)
                         bh, bm = divmod(slot, 60)
                         raw_d = str(t.get("rawDate") or "").strip()[:10]
                         if len(raw_d) == 10 and "/" in raw_d:
@@ -2162,6 +2162,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now < 1430 else prev_night_next_date
                         else:
                             tick_date = trade_date
+                        if not is_fut and tick_date == now_tw.strftime("%Y/%m/%d") and tot > (now_tw.hour * 60 + now_tw.minute + 1):
+                            continue
                         key = f"{tick_date} {bh:02d}:{bm:02d}"
                         p = float(t.get("price") or t.get("close") or 0)
                         v = int(t.get("volume") or 0)
@@ -2201,11 +2203,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     source="intraday_kline",
                 )
                 body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars, "gatewayVerified": True}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                with BridgeHandler._resp_cache_lock:
-                    if len(BridgeHandler._kline_m_bytes_cache) >= 48:
-                        oldest_k = min(BridgeHandler._kline_m_bytes_cache, key=lambda k: BridgeHandler._kline_m_bytes_cache[k][0])
-                        BridgeHandler._kline_m_bytes_cache.pop(oldest_k, None)
-                    BridgeHandler._kline_m_bytes_cache[mk_cache_key] = (time.monotonic(), body_bytes)
+                should_cache_mk = bool(bars)
+                if should_cache_mk and not is_fut and market != "global":
+                    now_tw_ck = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+                    now_tot_ck = now_tw_ck.hour * 60 + now_tw_ck.minute
+                    if now_tw_ck.weekday() < 5 and (9 * 60 + interval_min) <= now_tot_ck <= (13 * 60 + 30):
+                        last_d = str(bars[-1].get("date") or "")
+                        today_prefix = now_tw_ck.strftime("%Y/%m/%d")
+                        if not last_d.startswith(today_prefix):
+                            should_cache_mk = False
+                        elif len(last_d) >= 16 and ":" in last_d[11:16]:
+                            lh, lm = int(last_d[11:13]), int(last_d[14:16])
+                            if (now_tot_ck - (lh * 60 + lm)) > (interval_min + 2):
+                                should_cache_mk = False
+                if should_cache_mk:
+                    with BridgeHandler._resp_cache_lock:
+                        if len(BridgeHandler._kline_m_bytes_cache) >= 48:
+                            oldest_k = min(BridgeHandler._kline_m_bytes_cache, key=lambda k: BridgeHandler._kline_m_bytes_cache[k][0])
+                            BridgeHandler._kline_m_bytes_cache.pop(oldest_k, None)
+                        BridgeHandler._kline_m_bytes_cache[mk_cache_key] = (time.monotonic(), body_bytes)
                 self._send_json_bytes(body_bytes)
             except Exception as err:  # noqa: BLE001
                 self._send_json({"code": code, "interval": interval_min, "bars": [], "error": str(err)})

@@ -75,6 +75,30 @@ async function selectMarketStock(code, market, name) {
   renderAllCharts();
 }
 
+function isIntradayKlineCacheFresh(entry, mins, stockId) {
+  if (!entry || !Array.isArray(entry.bars) || entry.bars.length < 15) return false;
+  const isMarketOpen = Boolean(state.bridgeStatus?.marketOpen);
+  const ttlMs = isMarketOpen ? Math.min(30000, Math.max(15000, mins * 30000)) : 60000;
+  if (Date.now() - entry.ts >= ttlMs) return false;
+  if (!isMarketOpen) return true;
+  const codeU = String(stockId || '').toUpperCase();
+  const isGlobalOrFut = codeU.includes('*') || codeU.startsWith('FITX') || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD') || Boolean(GLOBAL_QUOTES_META[stockId]);
+  if (isGlobalOrFut) return true;
+  const twNow = new Date(Date.now() + 8 * 3600000);
+  const twDay = twNow.getUTCDay();
+  const twMin = twNow.getUTCHours() * 60 + twNow.getUTCMinutes();
+  if (twDay === 0 || twDay === 6 || twMin < 540 + mins || twMin > 810) return true;
+  const todayStr = twNow.toISOString().slice(0, 10).replace(/-/g, '/');
+  const lastDate = String(entry.bars[entry.bars.length - 1]?.date || '');
+  if (!lastDate.startsWith(todayStr)) return false;
+  const hm = lastDate.slice(11, 16);
+  if (hm.length === 5 && hm[2] === ':') {
+    const lastMin = (parseInt(hm.slice(0, 2), 10) || 0) * 60 + (parseInt(hm.slice(3, 5), 10) || 0);
+    if ((twMin - lastMin) > (mins + 2)) return false;
+  }
+  return true;
+}
+
 async function loadStockData(stockId, marketHint = '', nameHint = '') {
   localStorage.setItem('last_view_stock_v1', stockId);
   const info = state.marketByCode[stockId] || {};
@@ -125,7 +149,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     const mins = Math.max(1, Number(state.tfConfigs[curTf]?.minutes) || 5);
     const mkKey = `${stockId}_${curTf}_${mins}`;
     const mkCached = state.intradayKlineCache[mkKey];
-    if (!mkCached || (Date.now() - mkCached.ts >= 60000) || mkCached.bars.length < 15) {
+    if (!isIntradayKlineCacheFresh(mkCached, mins, stockId)) {
       state._minuteKlinePromise = {
         key: mkKey,
         promise: fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store', signal: loadAbort.signal })
@@ -540,6 +564,10 @@ function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut =
     if (isFut && !hasRawDate && (totMin >= 900 && twNowHm < 1430)) continue;
     if (isFut && !hasRawDate && (totMin <= 300 && twNowHm >= 600)) continue;
     const tickDate = hasRawDate ? String(tick.rawDate).slice(0, 10) : fallbackDate;
+    if (!isFut && !state.stockMeta?.sector?.includes('國際') && tickDate === twCalDate) {
+      const twNowTot = Math.floor(twNowHm / 100) * 60 + (twNowHm % 100);
+      if (totMin > twNowTot + 1) continue;
+    }
     const bkInfo = getMinuteBucketKey(tickDate, tick.time, mStep, isFut);
     const price = tick.price ?? tick.close;
     if (!buckets.has(bkInfo.fullKey)) {
@@ -639,7 +667,7 @@ async function applyKlineTimeframe() {
     const mins = Math.max(1, Number(cfg.minutes) || 5);
     const cacheKey = `${state.currentStockId}_${tf}_${mins}`;
     const cachedEntry = state.intradayKlineCache[cacheKey];
-    if (cachedEntry && (Date.now() - cachedEntry.ts < 60000) && cachedEntry.bars.length >= 15) {
+    if (isIntradayKlineCacheFresh(cachedEntry, mins, state.currentStockId)) {
       series = cachedEntry.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
     } else if (state._minuteKlinePromise && state._minuteKlinePromise.key === cacheKey) {
       const pRef = state._minuteKlinePromise;
