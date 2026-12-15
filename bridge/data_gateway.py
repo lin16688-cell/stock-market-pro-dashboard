@@ -858,21 +858,24 @@ def resolve_quote(
     candidates: list[dict[str, Any] | None],
     prev_valid: dict[str, Any] | None = None,
     require_today: bool = False,
+    allow_xq_failover: bool = False,
 ) -> dict[str, Any] | None:
     """Select the highest-priority candidate that passes strict validation.
 
     Priority is enforced automatically:
-      P1 XQ DDE -> P2 Official (MIS/TAIFEX/TWSE/TPEx) -> P3 Yahoo -> P4 Local Cache.
+      P1 XQ DDE -> P2 Official (cnyes/TAIFEX/MIS) -> P3 Yahoo -> P4 EOD -> P5 Local Cache.
     """
     now = time.monotonic()
     cached_prev = prev_valid
     prev_age: float | None = None
-    if cached_prev is None:
-        with _AUDIT_LOCK:
-            hit = _LAST_VALID_QUOTES.get(code)
-            if hit:
-                prev_age = now - hit[0]
+    with _AUDIT_LOCK:
+        hit = _LAST_VALID_QUOTES.get(code)
+        if hit:
+            prev_age = now - hit[0]
+            if cached_prev is None:
                 cached_prev = hit[1]
+    if allow_xq_failover:
+        prev_age = max(prev_age or 999.0, 999.0)
 
     # Sort candidates by freshness (newer date first) then strict source tier (P1 XQ -> P2 MIS -> P3 Yahoo -> P4 EOD -> P5 Cache)
     valid_cands = [c for c in candidates if isinstance(c, dict)]

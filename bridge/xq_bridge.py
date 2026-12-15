@@ -1216,13 +1216,21 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str, only_missing_codes: set[
                 continue
             with store.lock:
                 prev_q = store.quotes.get(code)
-            verified = resolve_quote(code, mkt, cands, prev_valid=prev_q)
+            verified = resolve_quote(
+                code,
+                mkt,
+                cands,
+                prev_valid=prev_q,
+                allow_xq_failover=(only_missing_codes is None),
+            )
             if verified is not None:
-                with store.lock:
-                    store.quotes[code] = verified
-                    store.record_tick(code, verified)
-                used_sources.add(str(verified.get("source") or "cnyes_live"))
-                updated = True
+                v_src = str(verified.get("source") or "")
+                if v_src != "xq_dde":
+                    with store.lock:
+                        store.quotes[code] = verified
+                        store.record_tick(code, verified)
+                    used_sources.add(v_src or "cnyes_live")
+                    updated = True
 
         if updated and only_missing_codes is None:
             if "cnyes_live" in used_sources or "cnyes_global" in used_sources:
