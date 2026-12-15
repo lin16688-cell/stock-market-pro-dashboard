@@ -75,6 +75,187 @@ async function selectMarketStock(code, market, name) {
   renderAllCharts();
 }
 
+const CNYES_DIRECT_GLOBAL_MAP = {
+  '^DJI': 'GI:DJI:INDEX',
+  '^IXIC': 'GI:IXIC:INDEX',
+  '^NDX': 'GI:NDX:INDEX',
+  '^GSPC': 'GI:INX:INDEX',
+  '^SOX': 'GI:SOX:INDEX',
+  '^N225': 'GI:NKY:INDEX',
+  '^KS11': 'GI:KOSPI:INDEX',
+  '^HSI': 'GI:HSI:INDEX',
+};
+
+function toCnyesDirectSymbol(stockId, market = 'tse') {
+  const code = String(stockId || '').trim();
+  const cu = code.toUpperCase();
+  if (!cu) return null;
+  if (cu === 'TAIEX' || cu === '^TWII') return 'TWS:TSE01:INDEX';
+  if (cu === 'TPEX' || cu === '^TWOII') return 'TWS:OTC01:INDEX';
+  if (market === 'fut' || cu.includes('*') || cu.startsWith('FITX')) return 'TWF:TXF:FUTURES';
+  if (CNYES_DIRECT_GLOBAL_MAP[cu]) return CNYES_DIRECT_GLOBAL_MAP[cu];
+  if (market === 'global' || /^[A-Z]{1,5}(\.[A-Z])?$/.test(cu)) {
+    if (cu.startsWith('^') || cu.includes('=') || cu.includes('-USD')) return null;
+    return `USS:${cu}:STOCK`;
+  }
+  return `TWS:${cu}:STOCK`;
+}
+
+async function fetchCnyesIntradayKlineDirect(stockId, market = 'tse', intervalMin = 5, signal = undefined) {
+  const csym = toCnyesDirectSymbol(stockId, market);
+  if (!csym) return [];
+  const step = Math.max(1, Number(intervalMin) || 5);
+  const cu = String(stockId || '').trim().toUpperCase();
+  const isIdx = ['TAIEX', 'TPEX', '^TWII', '^TWOII'].includes(cu) || market === 'idx';
+  const isFut = !isIdx && (market === 'fut' || cu.includes('*') || cu.startsWith('FITX'));
+  const isGlobal = !isIdx && !isFut && (market === 'global' || csym.startsWith('GI:') || csym.startsWith('USS:'));
+  const isFutFull = isFut && isFutFullSessionCode(stockId);
+
+  if (!state._cnyes1mCache) state._cnyes1mCache = {};
+  const cacheHit = state._cnyes1mCache[csym];
+  let rawRows = (cacheHit && (Date.now() - cacheHit.ts < 15000)) ? cacheHit.rows : null;
+
+  if (!rawRows) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const fromSec = nowSec;
+    const toSec = nowSec - 4 * 86400;
+    const url = `https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=${encodeURIComponent(csym)}&resolution=1&from=${fromSec}&to=${toSec}`;
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const tid = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const resp = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      if (!resp.ok) return [];
+      const payload = await resp.json();
+      const d = payload && payload.data ? payload.data : null;
+      const tsArr = Array.isArray(d?.t) ? d.t : [];
+      const oArr = Array.isArray(d?.o) ? d.o : [];
+      const hArr = Array.isArray(d?.h) ? d.h : [];
+      const lArr = Array.isArray(d?.l) ? d.l : [];
+      const cArr = Array.isArray(d?.c) ? d.c : [];
+      const vArr = Array.isArray(d?.v) ? d.v : [];
+      const cutoff = nowSec + 60;
+      const byTs = new Map();
+      for (let i = 0; i < tsArr.length; i++) {
+        const ts = Number(tsArr[i]);
+        const o = Number(oArr[i]);
+        const h = Number(hArr[i]);
+        const l = Number(lArr[i]);
+        const c = Number(cArr[i]);
+        const v = Number(vArr[i] || 0);
+        if (!Number.isFinite(ts) || ts > cutoff) continue;
+        if (![o, h, l, c].every(Number.isFinite) || c <= 0) continue;
+        byTs.set(ts, { ts, o, h, l, c, v: Number.isFinite(v) && v >= 0 ? Math.round(v) : 0 });
+      }
+      rawRows = Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
+      if (rawRows.length) {
+        state._cnyes1mCache[csym] = { ts: Date.now(), rows: rawRows };
+      }
+    } catch (_e) {
+      return [];
+    } finally {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  if (!rawRows || !rawRows.length) return [];
+
+  const buckets = new Map();
+  for (const r of rawRows) {
+    const tw = new Date((r.ts + 8 * 3600) * 1000);
+    const yyyy = tw.getUTCFullYear();
+    const mmMo = String(tw.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(tw.getUTCDate()).padStart(2, '0');
+    const hh = tw.getUTCHours();
+    const mi = tw.getUTCMinutes();
+    const totMin = hh * 60 + mi;
+    const dateStr = `${yyyy}/${mmMo}/${dd}`;
+    const hmStr = `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+
+    if (isFut) {
+      if (isFutFull) {
+        if (!((totMin >= 525 && totMin <= 825) || totMin >= 900 || totMin <= 300)) continue;
+      } else {
+        if (!(totMin >= 525 && totMin <= 825)) continue;
+      }
+    } else if (!isGlobal) {
+      if (totMin < 540 || totMin > 810) continue;
+    }
+
+    let fullKey;
+    let shortKey;
+    if (isFut) {
+      const bkInfo = getMinuteBucketKey(dateStr, hmStr, step, true);
+      fullKey = bkInfo.fullKey;
+      shortKey = bkInfo.shortKey;
+    } else {
+      const slotMin = isGlobal
+        ? Math.floor(totMin / step) * step
+        : (540 + Math.floor((totMin - 540) / step) * step);
+      const bh = String(Math.floor(slotMin / 60)).padStart(2, '0');
+      const bm = String(slotMin % 60).padStart(2, '0');
+      fullKey = `${dateStr} ${bh}:${bm}`;
+      shortKey = `${mmMo}/${dd} ${bh}:${bm}`;
+    }
+
+    const ex = buckets.get(fullKey);
+    if (!ex) {
+      buckets.set(fullKey, {
+        date: fullKey,
+        shortDate: shortKey,
+        open: r.o,
+        high: r.h,
+        low: r.l,
+        close: r.c,
+        volume: isIdx ? Math.round(r.v / 1000) : r.v,
+        maValues: [null, null, null, null],
+      });
+    } else {
+      ex.high = Math.max(ex.high, r.h);
+      ex.low = Math.min(ex.low, r.l);
+      ex.close = r.c;
+      ex.volume += (isIdx ? Math.round(r.v / 1000) : r.v);
+    }
+  }
+
+  const out = Array.from(buckets.values());
+  for (let i = 0; i < out.length; i++) {
+    out[i].prevClose = i > 0 ? out[i - 1].close : out[i].open;
+  }
+  return out;
+}
+
+async function fetchIntradayKlineWithFallback(stockId, market = 'tse', intervalMin = 5, signal = undefined, todayOnly = false) {
+  const skipBridge = state.bridgeReachable === false && window.location.hostname.endsWith('github.io');
+  if (!skipBridge) {
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutMs = state.bridgeReachable === false ? 1500 : 10000;
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const qToday = todayOnly ? '&today_only=1' : '';
+      const resp = await fetch(
+        `${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=${intervalMin}${qToday}`,
+        { cache: 'no-store', signal: ctrl.signal }
+      );
+      if (resp.ok) {
+        const pl = await resp.json();
+        if (pl && Array.isArray(pl.bars) && pl.bars.length) {
+          return pl.bars;
+        }
+      }
+    } catch (_e) {
+    } finally {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+  return await fetchCnyesIntradayKlineDirect(stockId, market, intervalMin, signal);
+}
+
 function isIntradayKlineCacheFresh(entry, mins, stockId) {
   if (!entry || !Array.isArray(entry.bars) || entry.bars.length < 15) return false;
   const isMarketOpen = Boolean(state.bridgeStatus?.marketOpen);
@@ -152,12 +333,11 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     if (!isIntradayKlineCacheFresh(mkCached, mins, stockId)) {
       state._minuteKlinePromise = {
         key: mkKey,
-        promise: fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store', signal: loadAbort.signal })
-          .then(r => (r.ok ? r.json() : null))
-          .then(pl => {
-            if (pl && Array.isArray(pl.bars) && pl.bars.length) {
-              state.intradayKlineCache[mkKey] = { ts: Date.now(), bars: pl.bars };
-              return pl.bars;
+        promise: fetchIntradayKlineWithFallback(stockId, market, mins, loadAbort.signal, false)
+          .then(bars => {
+            if (Array.isArray(bars) && bars.length) {
+              state.intradayKlineCache[mkKey] = { ts: Date.now(), bars };
+              return bars;
             }
             return null;
           })
@@ -693,13 +873,10 @@ async function applyKlineTimeframe() {
             ? 'fut'
             : (sec.includes('上櫃') ? 'otc' : (info.market || qInfo.market || 'tse'))));
       try {
-        const resp = await fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(state.currentStockId)}&market=${encodeURIComponent(market)}&interval=${mins}`, { cache: 'no-store' });
-        if (resp.ok) {
-          const payload = await resp.json();
-          if (Array.isArray(payload.bars) && payload.bars.length) {
-            state.intradayKlineCache[cacheKey] = { ts: Date.now(), bars: payload.bars };
-            series = payload.bars.map(b => ({ ...b, maValues: [null, null, null, null] }));
-          }
+        const fetchedBars = await fetchIntradayKlineWithFallback(state.currentStockId, market, mins, undefined, false);
+        if (Array.isArray(fetchedBars) && fetchedBars.length) {
+          state.intradayKlineCache[cacheKey] = { ts: Date.now(), bars: fetchedBars };
+          series = fetchedBars.map(b => ({ ...b, maValues: [null, null, null, null] }));
         }
       } catch (_e) {}
     }
@@ -797,13 +974,12 @@ function updateChartTitleBadge() {
 async function refreshIntradayFromBridge(stockId, market = 'tse', signal = undefined, reqSeq = null) {
   try {
     const fetchOpts = signal ? { cache: 'no-store', signal } : { cache: 'no-store' };
-    const [intraResp, k1mResp] = await Promise.all([
+    const [intraResp, k1mBars] = await Promise.all([
       fetch(`${state.bridgeUrl}/api/intraday?code=${encodeURIComponent(stockId)}`, fetchOpts).catch(() => null),
-      fetch(`${state.bridgeUrl}/api/intraday_kline?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&interval=1&today_only=1`, fetchOpts).catch(() => null),
+      fetchIntradayKlineWithFallback(stockId, market, 1, signal, true).catch(() => []),
     ]);
     if ((reqSeq !== null && reqSeq !== state.loadSeq) || stockId !== state.currentStockId) return;
     const liveTicks = (intraResp && intraResp.ok) ? ((await intraResp.json()).intraday || []) : [];
-    const k1mBars = (k1mResp && k1mResp.ok) ? ((await k1mResp.json()).bars || []) : [];
     if ((reqSeq !== null && reqSeq !== state.loadSeq) || stockId !== state.currentStockId) return;
 
     const codeU = String(stockId || '').toUpperCase();
