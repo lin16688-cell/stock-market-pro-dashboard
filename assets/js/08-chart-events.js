@@ -903,6 +903,8 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
       const condNote = Array.isArray(sd.conds) && sd.conds.length ? ` · 訊號${sd.conds.slice(0, 2).join('/')}` : '';
       if (sd.isStrongBull) {
         pushSub(label, slot.rsStrongBullColor || '#ef4444', `■強多頭 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-up font-semibold', '雙RSI齊揚且OSC正值增加，強勢多頭可順勢續抱操作', 'text-rose-200', 2);
+      } else if (sd.isPullbackRally) {
+        pushSub(label, slot.rsPullbackRallyColor || '#f472b6', `■回檔起漲 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-pink-300 font-semibold', '多頭格局中OSC正值縮減整理、長RSI續揚，留意回檔再起漲買點', 'text-pink-200', 1);
       } else if (sd.isRally) {
         pushSub(label, slot.rsRallyColor || '#facc15', `■起漲 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-yellow-300 font-semibold', '短RSI強勢且長RSI翻揚、OSC負值收縮，起漲布局區', 'text-yellow-200', 2);
       } else if (sd.isLaunch) {

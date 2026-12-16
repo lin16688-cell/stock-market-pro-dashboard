@@ -2784,8 +2784,8 @@ function renderMainFinancialChart() {
       drawStyledRsLine(getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', slot.rsRsiShortWidth ?? 1.45, slot.rsRsiShortStyle || 'solid');
     }
 
-    // 置底四階段多頭訊號標示：反彈(白▲) / 發動點(藍■) / 起漲(黃■) / 強多頭(紅■)
-    if (slot.rsShowRebound !== false || slot.rsShowLaunch !== false || slot.rsShowRally !== false || slot.rsShowStrongBull !== false) {
+    // 置底五階段多頭訊號標示：反彈(白▲) / 發動點(藍■) / 起漲(黃■) / 回檔起漲(粉■) / 強多頭(紅■)
+    if (slot.rsShowRebound !== false || slot.rsShowLaunch !== false || slot.rsShowRally !== false || slot.rsShowPullbackRally !== false || slot.rsShowStrongBull !== false) {
       const botEdgeY = innerTop + innerH - 1;
       data.forEach((d, i) => {
         const sd = d.subData?.[sIdx];
@@ -2794,6 +2794,8 @@ function renderMainFinancialChart() {
         let mark = null;
         if (slot.rsShowStrongBull !== false && sd.isStrongBull) {
           mark = { shape: 'square', color: slot.rsStrongBullColor || '#ef4444', size: Math.max(4, Math.min(20, Number(slot.rsStrongBullSize) || 7)) };
+        } else if (slot.rsShowPullbackRally !== false && sd.isPullbackRally) {
+          mark = { shape: 'square', color: slot.rsPullbackRallyColor || '#f472b6', size: Math.max(4, Math.min(20, Number(slot.rsPullbackRallySize) || 7)) };
         } else if (slot.rsShowRally !== false && sd.isRally) {
           mark = { shape: 'square', color: slot.rsRallyColor || '#facc15', size: Math.max(4, Math.min(20, Number(slot.rsRallySize) || 7)) };
         } else if (slot.rsShowLaunch !== false && sd.isLaunch) {
@@ -2858,6 +2860,7 @@ function renderMainFinancialChart() {
     if (slot.rsShowRsiLong !== false) segs.push({ text: `RSI(${slot.rsRsiLongLen}):${actSd.rsiLong != null ? actSd.rsiLong.toFixed(2) : '-'}`, color: slot.rsRsiLongColor || '#fb923c', arrow: diffArrow(actSd.rsiLong, prevSd.rsiLong) });
     if (slot.rsShowRsiLongMa !== false) segs.push({ text: `R長均(${slot.rsRsiLongMaLen ?? 10}):${actSd.rsiLongMa != null ? actSd.rsiLongMa.toFixed(2) : '-'}`, color: slot.rsRsiLongMaColor || '#a78bfa', arrow: diffArrow(actSd.rsiLongMa, prevSd.rsiLongMa) });
     if (slot.rsShowStrongBull !== false && actSd.isStrongBull) segs.push({ text: '■強多頭', color: slot.rsStrongBullColor || '#ef4444' });
+    else if (slot.rsShowPullbackRally !== false && actSd.isPullbackRally) segs.push({ text: '■回檔起漲', color: slot.rsPullbackRallyColor || '#f472b6' });
     else if (slot.rsShowRally !== false && actSd.isRally) segs.push({ text: '■起漲', color: slot.rsRallyColor || '#facc15' });
     else if (slot.rsShowLaunch !== false && actSd.isLaunch) segs.push({ text: '■發動點', color: slot.rsLaunchColor || '#3b82f6' });
     else if (slot.rsShowRebound !== false && actSd.isRebound) segs.push({ text: '▲反彈', color: slot.rsReboundColor || '#ffffff' });

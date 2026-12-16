@@ -293,6 +293,7 @@ function renderSubSlotsUI() {
             ${rChk('rsShowRebound', '▲反彈', 'accent-slate-200')}
             ${rChk('rsShowLaunch', '■發動點', 'accent-blue-500')}
             ${rChk('rsShowRally', '■起漲', 'accent-yellow-400')}
+            ${rChk('rsShowPullbackRally', '■回檔起漲', 'accent-pink-400')}
             ${rChk('rsShowStrongBull', '■強多頭', 'accent-red-500')}
             <button type="button" onclick="openRsMacdCondModal(${idx})" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 cursor-pointer">多空1~74圖示(${74 - disCnt}/74)</button>
           </div>
@@ -317,6 +318,7 @@ function renderSubSlotsUI() {
                 ${rMarkCtrl('▲反彈', 'rsReboundColor', '#ffffff', 'rsReboundSize', 7)}
                 ${rMarkCtrl('■發動點', 'rsLaunchColor', '#3b82f6', 'rsLaunchSize', 7)}
                 ${rMarkCtrl('■起漲', 'rsRallyColor', '#facc15', 'rsRallySize', 7)}
+                ${rMarkCtrl('■回檔起漲', 'rsPullbackRallyColor', '#f472b6', 'rsPullbackRallySize', 7)}
                 ${rMarkCtrl('■強多頭', 'rsStrongBullColor', '#ef4444', 'rsStrongBullSize', 7)}
               </div>
             </div>

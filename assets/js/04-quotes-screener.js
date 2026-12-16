@@ -772,6 +772,7 @@ const SCREENER_CONDITION_GROUPS = [
       { key: 'rsmacd_rebound', label: '反彈 (短R>長R · OSC負收縮 ▲白)', tone: 'bull' },
       { key: 'rsmacd_launch', label: '發動點 (短R>長R且>50 · OSC負收縮 ■藍)', tone: 'bull' },
       { key: 'rsmacd_rally', label: '起漲 (長R翻揚 · OSC負收縮 ■黃)', tone: 'bull' },
+      { key: 'rsmacd_pullback_rally', label: '回檔起漲 (短R>長R且>50 · 長R揚 · OSC正減 ■粉紅)', tone: 'bull' },
       { key: 'rsmacd_strong_bull', label: '強多頭 (雙R齊揚 · OSC正增 ■紅)', tone: 'bull' },
       { key: 'rsmacd_bull', label: '觸發多頭動能組合', tone: 'bull' },
       { key: 'rsmacd_super_buy', label: '強力突破 (16/32/65/73/74)', tone: 'bull' },

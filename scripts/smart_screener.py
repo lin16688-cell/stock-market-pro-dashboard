@@ -191,6 +191,7 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "rsmacd_rebound": "RS-MACD反彈(▲白)",
     "rsmacd_launch": "RS-MACD發動點(■藍)",
     "rsmacd_rally": "RS-MACD起漲(■黃)",
+    "rsmacd_pullback_rally": "RS-MACD回檔起漲(■粉紅)",
     "rsmacd_strong_bull": "RS-MACD強多頭(■紅)",
     "rsmacd_bull": "RS-MACD多頭動能",
     "rsmacd_super_buy": "RS-MACD強力突破",
@@ -2099,10 +2100,12 @@ def _eval_single_sub_type(
         s_up0 = r_s0 > r_s1
         l_up0 = r_l0 > r_l1
         o_neg_shrink0 = (o_0 < 0.0) and (o_0 > o_1)
+        o_pos_shrink0 = (o_0 > 0.0) and (o_0 <= o_1)
         o_pos_inc0 = (o_0 > 0.0) and (o_0 > o_1)
         is_rebound = s_gt_l0 and o_neg_shrink0
         is_launch = s_gt_l0 and s_gt50_0 and o_neg_shrink0
         is_rally = s_gt_l0 and s_gt50_0 and l_up0 and o_neg_shrink0
+        is_pullback_rally = s_gt_l0 and s_gt50_0 and l_up0 and o_pos_shrink0
         is_strong_bull = s_gt_l0 and s_gt50_0 and s_up0 and l_up0 and o_pos_inc0
         is_rl_above_ma = (rl_ma_val is not None) and (r_l0 > rl_ma_val)
         if detail_out is not None:
@@ -2115,6 +2118,7 @@ def _eval_single_sub_type(
                 "rebound": is_rebound,
                 "launch": is_launch,
                 "rally": is_rally,
+                "pullbackRally": is_pullback_rally,
                 "strongBull": is_strong_bull,
                 "activeConds": sorted(cur_c),
             }
@@ -2123,6 +2127,7 @@ def _eval_single_sub_type(
             "rsmacd_rebound": is_rebound,
             "rsmacd_launch": is_launch,
             "rsmacd_rally": is_rally,
+            "rsmacd_pullback_rally": is_pullback_rally,
             "rsmacd_strong_bull": is_strong_bull,
             "rsmacd_bull": bool(cur_c & RS_MACD_BULL_SET),
             "rsmacd_super_buy": bool(both_c & RS_MACD_SUPER_BULL),
@@ -2299,13 +2304,14 @@ def evaluate_ai_recommendation(
     _add("bbp_rsi", 14.0, flags.get("bbp_entry_buy", False) or flags.get("bbp_common_buy", False) or flags.get("bbp_sync_bull", False), flags.get("bbp_exit_sell", False), "BBP多頭進場" if flags.get("bbp_entry_buy") else "BBP多頭共振", "BBP空頭進場", flags.get("bbp_entry_buy", False), flags.get("bbp_exit_sell", False))
     rs_bull_tag = (
         "RS-MACD強多頭" if flags.get("rsmacd_strong_bull")
+        else ("RS-MACD回檔起漲" if flags.get("rsmacd_pullback_rally")
         else ("RS-MACD起漲" if flags.get("rsmacd_rally")
         else ("RS-MACD發動點" if flags.get("rsmacd_launch")
         else ("RS-MACD強突破" if flags.get("rsmacd_super_buy")
-        else ("RS-MACD反彈" if flags.get("rsmacd_rebound") else "RS-MACD多方"))))
+        else ("RS-MACD反彈" if flags.get("rsmacd_rebound") else "RS-MACD多方")))))
     )
-    rs_bull_on = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy", "rsmacd_rebound", "rsmacd_bull"))
-    rs_bull_fresh = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy"))
+    rs_bull_on = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy", "rsmacd_rebound", "rsmacd_bull"))
+    rs_bull_fresh = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy"))
     _add("rs_macd", 14.0, rs_bull_on, flags.get("rsmacd_bear", False), rs_bull_tag, "RS-MACD空方", rs_bull_fresh, False)
 
     tech_bull_cnt = len(bull_tags)
@@ -2334,7 +2340,7 @@ def evaluate_ai_recommendation(
     )
     fresh_bull_trigger = any(
         flags.get(k, False)
-        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden", "rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch")
+        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden", "rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch")
     )
 
     if change_pct is not None:

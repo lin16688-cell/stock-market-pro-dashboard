@@ -1574,6 +1574,7 @@ function computeRsMacdSeries(arr, slot, sIdx) {
     const isRebound = i >= 1 && isShortGtLong && isOscNeg && isOscUp;
     const isLaunch = i >= 1 && isShortGtLong && isShortGt50 && isOscNeg && isOscUp;
     const isRally = i >= 1 && isShortGtLong && isShortGt50 && isLongUp && isOscNeg && isOscUp;
+    const isPullbackRally = i >= 1 && isShortGtLong && isShortGt50 && isLongUp && isOscPos && !isOscUp;
     const isStrongBull = i >= 1 && isShortGtLong && isShortGt50 && isShortUp && isLongUp && isOscPos && isOscUp;
     arr[i].subData[sIdx] = {
       dif: difArr[i],
@@ -1586,6 +1587,7 @@ function computeRsMacdSeries(arr, slot, sIdx) {
       isRebound,
       isLaunch,
       isRally,
+      isPullbackRally,
       isStrongBull,
       conds,
     };
