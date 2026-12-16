@@ -334,9 +334,9 @@ function getPriceDecimals(code, fallbackVal = null) {
   if (m && m.decimals != null) return m.decimals;
   const u = String(code || '').toUpperCase();
   if (u === 'TAIEX' || u === 'TPEX' || u === '^TWII') return 2;
-  if (fallbackVal != null && Math.abs(fallbackVal) > 0 && Math.abs(fallbackVal) < 10) return 4;
-  if (fallbackVal != null && Math.abs(fallbackVal - Math.round(fallbackVal * 10) / 10) > 1e-4) return 2;
-  return 1;
+  const isGlobalCode = u.startsWith('^') || u.includes('=') || u.includes('-USD') || /^[A-Z]{1,5}(\.[A-Z])?$/.test(u);
+  if (isGlobalCode && fallbackVal != null && Math.abs(fallbackVal) > 0 && Math.abs(fallbackVal) < 10) return 4;
+  return 2;
 }
 
 function applySavedOrder(items, savedKeys) {

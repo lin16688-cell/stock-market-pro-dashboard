@@ -980,7 +980,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const chg = item.close - prevBase;
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.close) : (ttIsIdx ? 2 : 1);
+    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.close) : 2;
 
     let resolvedIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.klineData.indexOf(item);
     if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
@@ -1025,7 +1025,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const chg = item.price - prevBase;
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
-    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.price) : 1;
+    const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.price) : 2;
     const avgDiffPct = item.avgPrice > 0 ? ((item.price - item.avgPrice) / item.avgPrice) * 100 : null;
     const avgStateText = avgDiffPct === null
       ? '-'

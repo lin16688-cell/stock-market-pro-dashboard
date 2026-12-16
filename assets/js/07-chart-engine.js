@@ -47,7 +47,7 @@ function updateHeaderAndSidePanels() {
   const isIdx = (cfg.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeU);
   const isGlobal = !isIdx && ((cfg.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[state.currentStockId] || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
   const isFut = !isIdx && !isGlobal && ((cfg.sector || '').includes('期貨') || state.currentStockId.includes('*') || codeU.startsWith('FITX'));
-  const dec = isGlobal ? getPriceDecimals(state.currentStockId, curPrice ?? curPrevClose) : 1;
+  const dec = isGlobal ? getPriceDecimals(state.currentStockId, curPrice ?? curPrevClose) : 2;
   const curMarketHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
   const curLimitSt = getTwLimitState(curPrice, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
 
@@ -181,9 +181,9 @@ function updateHeaderAndSidePanels() {
         volLabelEl.textContent = '成交值';
         volLabelEl.title = '大盤即時成交金額 (億元)';
       }
-      document.getElementById('hdrVolume').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
+      document.getElementById('hdrVolume').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 2)}億` : '-';
     }
-    document.getElementById('hdrAmount').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 1)}億` : '-';
+    document.getElementById('hdrAmount').textContent = idxAmtYi !== null ? `${fmtNum(idxAmtYi, 2)}億` : '-';
   } else if (isGlobal || isFut) {
     if (volLabelEl) {
       volLabelEl.textContent = '成交量';
@@ -200,7 +200,7 @@ function updateHeaderAndSidePanels() {
     const estAmt = (q || !lastBar?.amount)
       ? (curVol && curPrice ? (curVol * curPrice) / 100000 : null)
       : lastBar.amount / 100000000;
-    document.getElementById('hdrAmount').textContent = estAmt !== null ? `${fmtNum(estAmt, 1)}億` : '-';
+    document.getElementById('hdrAmount').textContent = estAmt !== null ? `${fmtNum(estAmt, 2)}億` : '-';
   }
   document.getElementById('hdrPE').textContent = peText;
   document.getElementById('hdrYield').textContent = yieldText;
@@ -3505,9 +3505,7 @@ function updateMainLegend(item) {
     const limitTagHtml = closeLim === 'up'
       ? '<span class="limit-lamp-pill-up text-[10px]">漲停</span>'
       : (closeLim === 'down' ? '<span class="limit-lamp-pill-down text-[10px]">跌停</span>' : '');
-    const dec = isGlobal
-      ? getPriceDecimals(code, item.close)
-      : (isIdx ? 2 : (Math.abs((item.close || 0) - Math.round((item.close || 0) * 10) / 10) > 1e-4 ? 2 : 1));
+    const dec = isGlobal ? getPriceDecimals(code, item.close) : 2;
     const arrow = item.close > prevC ? '↑' : (item.close < prevC ? '↓' : '');
     const chg = item.close - prevC;
     const chgPct = prevC ? (chg / prevC) * 100 : 0;
@@ -3598,7 +3596,7 @@ function updateMainLegend(item) {
     const cCls = isUp ? 'text-terminal-up' : 'text-terminal-down';
     const chg = item.price - prevC;
     const chgPct = prevC ? (chg / prevC) * 100 : 0;
-    const dec = isGlobal ? getPriceDecimals(code, item.price) : (isIdx ? 2 : 1);
+    const dec = isGlobal ? getPriceDecimals(code, item.price) : 2;
     const unitLabel = isGlobal ? '' : (isFut ? ' 口' : ' 張');
     if (readoutEl) {
       readoutEl.innerHTML = `
