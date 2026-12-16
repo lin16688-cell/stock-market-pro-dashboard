@@ -9,10 +9,10 @@
     "yieldRate": "3.38%",
     "pb": "1.51x",
     "marginLimit": 3518936,
-    "marginBalance": 44785,
-    "marginChange": 34,
-    "shortBalance": 585,
-    "shortChange": -60,
+    "marginBalance": 44312,
+    "marginChange": -473,
+    "shortBalance": 504,
+    "shortChange": -81,
     "quarters": [
       "24Q4",
       "25Q1",
@@ -54,7 +54,7 @@
       3.01
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-16T17:23:16+08:00"
+    "updatedAt": "2026-12-16T21:28:37+08:00"
   },
   "klineData": [
     {
@@ -4540,15 +4540,6 @@
   ],
   "margin20Data": [
     {
-      "date": "11/18",
-      "fullDate": "2026/11/18",
-      "marginBal": 51235,
-      "marginChange": -220,
-      "marginLimit": 3518936,
-      "shortBal": 452,
-      "shortChange": 21
-    },
-    {
       "date": "11/19",
       "fullDate": "2026/11/19",
       "marginBal": 50266,
@@ -4718,6 +4709,15 @@
       "marginLimit": 3518936,
       "shortBal": 585,
       "shortChange": -60
+    },
+    {
+      "date": "12/16",
+      "fullDate": "2026/12/16",
+      "marginBal": 44312,
+      "marginChange": -473,
+      "marginLimit": 3518936,
+      "shortBal": 504,
+      "shortChange": -81
     }
   ]
 }
