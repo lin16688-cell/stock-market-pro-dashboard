@@ -2312,7 +2312,20 @@ function bindEvents() {
       return;
     }
     const t = e.touches[0];
-    touchStartMeta = { x: t.clientX, y: t.clientY, ts: Date.now(), moved: false, mouseDownSent: false };
+    if (state.layoutEditMode && window.innerWidth >= 1024) {
+      touchStartMeta = null;
+      return;
+    }
+    touchStartMeta = {
+      x: t.clientX,
+      y: t.clientY,
+      ts: Date.now(),
+      moved: false,
+      mouseDownSent: false,
+      gesture: 'undecided',
+      origEnd: state.viewEndIndex,
+      panned: false,
+    };
     const rect = mainCanvas.getBoundingClientRect();
     const relY = t.clientY - rect.top;
     for (let i = 0; i < (state.chartSplitYs || []).length; i++) {
@@ -2414,11 +2427,42 @@ function bindEvents() {
       return;
     }
     if (touchStartMeta) {
-      const dx = Math.abs(t.clientX - touchStartMeta.x);
-      const dy = Math.abs(t.clientY - touchStartMeta.y);
-      if (dx >= dy) {
+      const rawDx = t.clientX - touchStartMeta.x;
+      const rawDy = t.clientY - touchStartMeta.y;
+      const absDx = Math.abs(rawDx);
+      const absDy = Math.abs(rawDy);
+
+      if (touchStartMeta.gesture === 'undecided' && Math.hypot(rawDx, rawDy) >= 6) {
+        const canTimelinePan = state.chartMode === 'kline' && state.klineData.length > state.visibleCount;
+        if (absDx > absDy * 1.1) {
+          touchStartMeta.gesture = canTimelinePan ? 'pan' : 'crosshair';
+        } else {
+          touchStartMeta.gesture = 'scroll';
+        }
+      }
+
+      if (touchStartMeta.gesture === 'pan') {
+        if (e.cancelable) e.preventDefault();
+        const stepX = state.lastMainScale?.stepX || Math.max(2, (mainCanvas.getBoundingClientRect().width - 80) / Math.max(1, state.visibleCount));
+        const barDelta = Math.round(rawDx / Math.max(1.5, stepX));
+        const maxEnd = state.klineData.length;
+        const minEnd = Math.min(maxEnd, state.visibleCount);
+        const nextEnd = Math.max(minEnd, Math.min(maxEnd, touchStartMeta.origEnd - barDelta));
+        if (nextEnd !== state.viewEndIndex) {
+          state.viewEndIndex = nextEnd;
+          touchStartMeta.panned = true;
+          const sliderEl = document.getElementById('timeSlider');
+          if (sliderEl && maxEnd > minEnd) {
+            sliderEl.value = Math.round(((nextEnd - minEnd) / (maxEnd - minEnd)) * 100);
+          }
+          if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+          else renderMainFinancialChart();
+        }
+      } else if (touchStartMeta.gesture === 'crosshair') {
+        if (e.cancelable) e.preventDefault();
         handlePointerMove(t.clientX, false, t.clientY);
       }
+      // gesture === 'scroll' 時不攔截，交由手機／平板原生順暢上下捲動頁面
     } else {
       handlePointerMove(t.clientX, false, t.clientY);
     }
@@ -2439,6 +2483,10 @@ function bindEvents() {
     }
     if (state.activeChartSplitter !== null || flagshipTagDragState || state.drawDragState || touchStartMeta?.mouseDownSent) {
       window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    }
+    if (touchStartMeta?.panned) {
+      const maxEnd = state.klineData?.length || 0;
+      localStorage.setItem('last_view_end_offset_v1', String(Math.max(0, maxEnd - state.viewEndIndex)));
     }
     if (touchStartMeta && !touchStartMeta.moved && !touchStartMeta.mouseDownSent && state.drawTool === 'pointer') {
       mainCanvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: touchStartMeta.x, clientY: touchStartMeta.y, bubbles: true }));
@@ -2520,72 +2568,113 @@ function bindEvents() {
     });
   }
 
-  // 三大法人圖表懸停
+  // 三大法人圖表懸停與單指觸控查價
   const instCanvas = document.getElementById('institutionalCanvas');
-  instCanvas.addEventListener('mousemove', (e) => {
-    const rect = instCanvas.getBoundingClientRect();
-    const padL = 6, padR = 46;
-    const plotW = rect.width - padL - padR;
-    const relX = e.clientX - rect.left - padL;
-    const nextInstHover = (relX < 0 || relX > plotW)
-      ? null
-      : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
-    if (state.instHoverIdx !== nextInstHover) {
-      state.instHoverIdx = nextInstHover;
-      renderInstitutionalChart();
-    }
-  });
-  instCanvas.addEventListener('mouseleave', () => {
-    state.instHoverIdx = null;
-    renderInstitutionalChart();
-  });
-
-  // 融資融券圖表懸停
-  const marginCanvas = document.getElementById('marginCanvas');
-  marginCanvas.addEventListener('mousemove', (e) => {
-    const rect = marginCanvas.getBoundingClientRect();
-    const padL = 6, padR = 46;
-    const plotW = rect.width - padL - padR;
-    const relX = e.clientX - rect.left - padL;
-    const nextMarginHover = (relX < 0 || relX > plotW)
-      ? null
-      : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
-    if (state.marginHoverIdx !== nextMarginHover) {
-      state.marginHoverIdx = nextMarginHover;
-      if (nextMarginHover === null) {
-        document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+  if (instCanvas) {
+    const handleInstPointer = (clientX) => {
+      const rect = instCanvas.getBoundingClientRect();
+      const padL = 6, padR = 46;
+      const plotW = rect.width - padL - padR;
+      const relX = clientX - rect.left - padL;
+      const nextInstHover = (relX < 0 || relX > plotW)
+        ? null
+        : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+      if (state.instHoverIdx !== nextInstHover) {
+        state.instHoverIdx = nextInstHover;
+        renderInstitutionalChart();
       }
-      renderMarginChart();
-    }
-  });
-  marginCanvas.addEventListener('mouseleave', () => {
-    state.marginHoverIdx = null;
-    document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
-    renderMarginChart();
-  });
+    };
+    instCanvas.addEventListener('mousemove', (e) => handleInstPointer(e.clientX));
+    instCanvas.addEventListener('mouseleave', () => {
+      state.instHoverIdx = null;
+      renderInstitutionalChart();
+    });
+    instCanvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) handleInstPointer(e.touches[0].clientX);
+    }, { passive: true });
+    instCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) handleInstPointer(e.touches[0].clientX);
+    }, { passive: true });
+    instCanvas.addEventListener('touchend', () => {
+      state.instHoverIdx = null;
+      renderInstitutionalChart();
+    }, { passive: true });
+  }
 
-  // 三率圖表懸停
+  // 融資融券圖表懸停與單指觸控查價
+  const marginCanvas = document.getElementById('marginCanvas');
+  if (marginCanvas) {
+    const handleMarginPointer = (clientX) => {
+      const rect = marginCanvas.getBoundingClientRect();
+      const padL = 6, padR = 46;
+      const plotW = rect.width - padL - padR;
+      const relX = clientX - rect.left - padL;
+      const nextMarginHover = (relX < 0 || relX > plotW)
+        ? null
+        : Math.min(19, Math.max(0, Math.floor((relX / plotW) * 20)));
+      if (state.marginHoverIdx !== nextMarginHover) {
+        state.marginHoverIdx = nextMarginHover;
+        if (nextMarginHover === null) {
+          document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+        }
+        renderMarginChart();
+      }
+    };
+    marginCanvas.addEventListener('mousemove', (e) => handleMarginPointer(e.clientX));
+    marginCanvas.addEventListener('mouseleave', () => {
+      state.marginHoverIdx = null;
+      document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+      renderMarginChart();
+    });
+    marginCanvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) handleMarginPointer(e.touches[0].clientX);
+    }, { passive: true });
+    marginCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) handleMarginPointer(e.touches[0].clientX);
+    }, { passive: true });
+    marginCanvas.addEventListener('touchend', () => {
+      state.marginHoverIdx = null;
+      document.getElementById('marginHoverInfo').textContent = '近20日餘額變化 (懸停檢視)';
+      renderMarginChart();
+    }, { passive: true });
+  }
+
+  // 三率圖表懸停與單指觸控查價
   const profitCanvas = document.getElementById('profitCanvas');
-  profitCanvas.addEventListener('mousemove', (e) => {
-    const rect = profitCanvas.getBoundingClientRect();
-    const cfg = state.stockMeta;
-    if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
-    const padL = 10, padR = 38;
-    const plotW = rect.width - padL - padR;
-    const relX = e.clientX - rect.left - padL;
-    const idx = Math.min(cfg.quarters.length - 1, Math.max(0, Math.round((relX / plotW) * (cfg.quarters.length - 1))));
-    if (state.profitHoverIdx !== idx) {
-      state.profitHoverIdx = idx;
-      document.getElementById('profitHoverInfo').innerHTML =
-        `<span class="text-white font-bold">${cfg.quarters[idx]}</span> 毛:${cfg.grossMargin[idx]}% 營:${cfg.opMargin[idx]}% 淨:${cfg.netMargin[idx]}%`;
+  if (profitCanvas) {
+    const handleProfitPointer = (clientX) => {
+      const rect = profitCanvas.getBoundingClientRect();
+      const cfg = state.stockMeta;
+      if (!cfg || !cfg.quarters || !cfg.quarters.length) return;
+      const padL = 10, padR = 38;
+      const plotW = rect.width - padL - padR;
+      const relX = clientX - rect.left - padL;
+      const idx = Math.min(cfg.quarters.length - 1, Math.max(0, Math.round((relX / plotW) * (cfg.quarters.length - 1))));
+      if (state.profitHoverIdx !== idx) {
+        state.profitHoverIdx = idx;
+        document.getElementById('profitHoverInfo').innerHTML =
+          `<span class="text-white font-bold">${cfg.quarters[idx]}</span> 毛:${cfg.grossMargin[idx]}% 營:${cfg.opMargin[idx]}% 淨:${cfg.netMargin[idx]}%`;
+        renderProfitabilityChart();
+      }
+    };
+    profitCanvas.addEventListener('mousemove', (e) => handleProfitPointer(e.clientX));
+    profitCanvas.addEventListener('mouseleave', () => {
+      state.profitHoverIdx = null;
+      document.getElementById('profitHoverInfo').textContent = '懸停查看各季';
       renderProfitabilityChart();
-    }
-  });
-  profitCanvas.addEventListener('mouseleave', () => {
-    state.profitHoverIdx = null;
-    document.getElementById('profitHoverInfo').textContent = '懸停查看各季';
-    renderProfitabilityChart();
-  });
+    });
+    profitCanvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) handleProfitPointer(e.touches[0].clientX);
+    }, { passive: true });
+    profitCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) handleProfitPointer(e.touches[0].clientX);
+    }, { passive: true });
+    profitCanvas.addEventListener('touchend', () => {
+      state.profitHoverIdx = null;
+      document.getElementById('profitHoverInfo').textContent = '懸停查看各季';
+      renderProfitabilityChart();
+    }, { passive: true });
+  }
 
   let _resizeRafId = 0;
   window.addEventListener('resize', () => {

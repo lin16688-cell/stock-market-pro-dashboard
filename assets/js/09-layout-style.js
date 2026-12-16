@@ -524,6 +524,7 @@ function initFreeCardWorkspace() {
       e.preventDefault();
       e.stopPropagation();
       cleanupActiveFreeCardOp();
+      const isTouchEdit = e.pointerType === 'touch' && Boolean(state.layoutEditMode);
       _activeFreeOp = {
         mode: 'resize',
         pointerId: e.pointerId,
@@ -540,12 +541,19 @@ function initFreeCardWorkspace() {
         origAll,
         coupledX,
         coupledY,
-        armed: false,
-        started: false,
+        armed: isTouchEdit,
+        started: isTouchEdit,
         holdTimer: null,
         holdTickTimer: null,
       };
-      startFreeCardLongPress(_activeFreeOp, `調整${FREE_CARD_NAMES[cardId] || cardId}大小`);
+      if (isTouchEdit) {
+        bringFreeCardToFront(cardId);
+        cardEl.classList.add('free-card-active');
+        document.body.classList.add('layout-is-dragging');
+        showResizeHud(`↔ 單指縮放「${FREE_CARD_NAMES[cardId] || cardId}」`);
+      } else {
+        startFreeCardLongPress(_activeFreeOp, `調整${FREE_CARD_NAMES[cardId] || cardId}大小`);
+      }
       return;
     }
 
@@ -601,6 +609,7 @@ function initFreeCardWorkspace() {
     e.preventDefault();
     e.stopPropagation();
     cleanupActiveFreeCardOp();
+    const isTouchMove = e.pointerType === 'touch';
     _activeFreeOp = {
       mode: 'move',
       pointerId: e.pointerId,
@@ -613,12 +622,19 @@ function initFreeCardWorkspace() {
       stageRect: sr,
       cardRect: cardEl.getBoundingClientRect(),
       orig: origRect,
-      armed: false,
-      started: false,
+      armed: isTouchMove,
+      started: isTouchMove,
       holdTimer: null,
       holdTickTimer: null,
     };
-    startFreeCardLongPress(_activeFreeOp, `移動${FREE_CARD_NAMES[moveCardId] || moveCardId}位置`);
+    if (isTouchMove) {
+      bringFreeCardToFront(moveCardId);
+      cardEl.classList.add('free-card-active');
+      document.body.classList.add('layout-is-dragging');
+      showResizeHud(`✋ 單指拖曳「${FREE_CARD_NAMES[moveCardId] || moveCardId}」`);
+    } else {
+      startFreeCardLongPress(_activeFreeOp, `移動${FREE_CARD_NAMES[moveCardId] || moveCardId}位置`);
+    }
   }, true);
 
   window.addEventListener('pointermove', (e) => {
