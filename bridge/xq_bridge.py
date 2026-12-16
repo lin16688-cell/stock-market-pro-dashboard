@@ -281,6 +281,7 @@ class LiveQuoteStore:
         existing_codes = {s["code"] for s in base_stocks}
         for core_s in (
             {"code": "FITXN*1", "name": "台指期近全", "market": "fut"},
+            {"code": "FITX*1", "name": "台指期近(日盤)", "market": "fut"},
             {"code": "TAIEX", "name": "加權指數", "market": "idx"},
             {"code": "TPEx", "name": "櫃買指數", "market": "idx"},
         ):
@@ -1711,11 +1712,14 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 with store.lock:
                     store.status["ddeConnected"] = False
                     store.status["ddeService"] = None
-                # 自癒機制：斷線超過 45 秒時定期重建 DDEML worker，確保使用者事後開啟或重啟 XQ 時可自動偵測回連 P1
+                # 自癒機制：斷線時定期重建 DDEML worker，確保使用者開啟或重啟 XQ 時可快速回連 P1（開盤前後 08:40~09:05 / 14:55~15:10 縮短為 10 秒）
                 now_m = time.monotonic()
+                now_tw_rc = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+                hhmm_rc = now_tw_rc.hour * 100 + now_tw_rc.minute
+                recycle_sec = 10.0 if (now_tw_rc.weekday() < 5 and (840 <= hhmm_rc <= 905 or 1455 <= hhmm_rc <= 1510)) else 45.0
                 if not hasattr(store, "_last_worker_recycle_ts"):
                     store._last_worker_recycle_ts = now_m
-                if (now_m - store._last_worker_recycle_ts) >= 45.0:
+                if (now_m - store._last_worker_recycle_ts) >= recycle_sec:
                     store._last_worker_recycle_ts = now_m
                     with worker_lock:
                         if worker and worker.poll() is None:
