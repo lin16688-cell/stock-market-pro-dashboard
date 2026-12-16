@@ -104,7 +104,7 @@ DEFAULT_SUB_SLOT: dict[str, Any] = {
     "bbpLen1": 5, "bbpLen2": 20, "bbpRsiLen": 5, "bbpRsiLen2": 20,
     "bbpRsiNeutral": 50, "bbpLookback": 20,
     "rsFastLen": 6, "rsSlowLen": 38, "rsMacdLen": 64,
-    "rsRsiShortLen": 5, "rsRsiLongLen": 60, "rsShortPeakLen": 5,
+    "rsRsiShortLen": 5, "rsRsiLongLen": 60, "rsRsiLongMaLen": 10, "rsShortPeakLen": 5,
 }
 
 DEFAULT_SUB_SLOTS: list[dict[str, Any]] = [
@@ -187,6 +187,11 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "bbp_common_buy": "BBP共同買點",
     "bbp_exit_sell": "BBP空頭進場",
     # 副圖 RS-MACD
+    "rsmacd_rsi_long_above_ma": "RS-MACD長RSI站上均線",
+    "rsmacd_rebound": "RS-MACD反彈(▲白)",
+    "rsmacd_launch": "RS-MACD發動點(■藍)",
+    "rsmacd_rally": "RS-MACD起漲(■黃)",
+    "rsmacd_strong_bull": "RS-MACD強多頭(■紅)",
     "rsmacd_bull": "RS-MACD多頭動能",
     "rsmacd_super_buy": "RS-MACD強力突破",
     "rsmacd_bear": "RS-MACD空頭動能",
@@ -1992,11 +1997,13 @@ def _eval_single_sub_type(
         p_m = max(1, int(slot.get("rsMacdLen") or 64))
         p_rs = max(2, int(slot.get("rsRsiShortLen") or 5))
         p_rl = max(2, int(slot.get("rsRsiLongLen") or 60))
+        p_rl_ma = max(2, int(slot.get("rsRsiLongMaLen") or 10))
         kf = 2.0 / (p_f + 1)
         ks = 2.0 / (p_s + 1)
         km = 2.0 / (p_m + 1)
         rs_arr = _calc_rsi_series(closes, p_rs)
         rl_arr = _calc_rsi_series(closes, p_rl)
+        rl_ma_val = _calc_sma(rl_arr, n - 1, p_rl_ma)
         peak_len = max(0, int(slot.get("rsShortPeakLen") if slot.get("rsShortPeakLen") is not None else 5))
 
         ef = es = macd_v = 0.0
@@ -2084,15 +2091,39 @@ def _eval_single_sub_type(
         cur_c = _rs_conds(n - 1)
         prev_c = _rs_conds(n - 2)
         both_c = cur_c | prev_c
+        r_s0, r_s1 = rs_arr[-1], rs_arr[-2]
+        r_l0, r_l1 = rl_arr[-1], rl_arr[-2]
+        o_0, o_1 = oscs[-1], oscs[-2]
+        s_gt_l0 = r_s0 > r_l0
+        s_gt50_0 = r_s0 > 50.0
+        s_up0 = r_s0 > r_s1
+        l_up0 = r_l0 > r_l1
+        o_neg_shrink0 = (o_0 < 0.0) and (o_0 > o_1)
+        o_pos_inc0 = (o_0 > 0.0) and (o_0 > o_1)
+        is_rebound = s_gt_l0 and o_neg_shrink0
+        is_launch = s_gt_l0 and s_gt50_0 and o_neg_shrink0
+        is_rally = s_gt_l0 and s_gt50_0 and l_up0 and o_neg_shrink0
+        is_strong_bull = s_gt_l0 and s_gt50_0 and s_up0 and l_up0 and o_pos_inc0
+        is_rl_above_ma = (rl_ma_val is not None) and (r_l0 > rl_ma_val)
         if detail_out is not None:
             detail_out["rs_macd"] = {
-                "params": f"({p_f},{p_s},{p_m}) R({p_rs},{p_rl})",
+                "params": f"({p_f},{p_s},{p_m}) R({p_rs},{p_rl}/MA{p_rl_ma})",
                 "osc": round(oscs[-1], 2),
-                "rsiShort": round(rs_arr[-1], 1),
-                "rsiLong": round(rl_arr[-1], 1),
+                "rsiShort": round(r_s0, 1),
+                "rsiLong": round(r_l0, 1),
+                "rsiLongMa": round(rl_ma_val, 1) if rl_ma_val is not None else None,
+                "rebound": is_rebound,
+                "launch": is_launch,
+                "rally": is_rally,
+                "strongBull": is_strong_bull,
                 "activeConds": sorted(cur_c),
             }
         return {
+            "rsmacd_rsi_long_above_ma": is_rl_above_ma,
+            "rsmacd_rebound": is_rebound,
+            "rsmacd_launch": is_launch,
+            "rsmacd_rally": is_rally,
+            "rsmacd_strong_bull": is_strong_bull,
             "rsmacd_bull": bool(cur_c & RS_MACD_BULL_SET),
             "rsmacd_super_buy": bool(both_c & RS_MACD_SUPER_BULL),
             "rsmacd_bear": bool(cur_c & RS_MACD_BEAR_SET),
@@ -2266,7 +2297,16 @@ def evaluate_ai_recommendation(
             raw_score -= 6.0
     _add("tower", 16.0, flags.get("tower_red", False) and not flags.get("tower_take_profit", False), flags.get("tower_take_profit", False) or flags.get("tower_green", False), "寶塔★最佳買點" if flags.get("tower_best_buy") else ("寶塔翻紅" if flags.get("tower_flip_red") else "寶塔紅磚"), "寶塔停利清倉" if flags.get("tower_take_profit") else ("寶塔翻綠" if flags.get("tower_flip_green") else "寶塔綠磚"), flags.get("tower_best_buy", False) or flags.get("tower_flip_red", False), flags.get("tower_take_profit", False) or flags.get("tower_flip_green", False))
     _add("bbp_rsi", 14.0, flags.get("bbp_entry_buy", False) or flags.get("bbp_common_buy", False) or flags.get("bbp_sync_bull", False), flags.get("bbp_exit_sell", False), "BBP多頭進場" if flags.get("bbp_entry_buy") else "BBP多頭共振", "BBP空頭進場", flags.get("bbp_entry_buy", False), flags.get("bbp_exit_sell", False))
-    _add("rs_macd", 14.0, flags.get("rsmacd_super_buy", False) or flags.get("rsmacd_bull", False), flags.get("rsmacd_bear", False), "RS-MACD強突破" if flags.get("rsmacd_super_buy") else "RS-MACD多方", "RS-MACD空方", flags.get("rsmacd_super_buy", False), False)
+    rs_bull_tag = (
+        "RS-MACD強多頭" if flags.get("rsmacd_strong_bull")
+        else ("RS-MACD起漲" if flags.get("rsmacd_rally")
+        else ("RS-MACD發動點" if flags.get("rsmacd_launch")
+        else ("RS-MACD強突破" if flags.get("rsmacd_super_buy")
+        else ("RS-MACD反彈" if flags.get("rsmacd_rebound") else "RS-MACD多方"))))
+    )
+    rs_bull_on = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy", "rsmacd_rebound", "rsmacd_bull"))
+    rs_bull_fresh = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy"))
+    _add("rs_macd", 14.0, rs_bull_on, flags.get("rsmacd_bear", False), rs_bull_tag, "RS-MACD空方", rs_bull_fresh, False)
 
     tech_bull_cnt = len(bull_tags)
     tech_bear_cnt = len(bear_tags)
@@ -2294,7 +2334,7 @@ def evaluate_ai_recommendation(
     )
     fresh_bull_trigger = any(
         flags.get(k, False)
-        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden")
+        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden", "rsmacd_strong_bull", "rsmacd_rally", "rsmacd_launch")
     )
 
     if change_pct is not None:

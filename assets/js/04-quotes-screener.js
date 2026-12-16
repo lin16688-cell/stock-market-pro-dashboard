@@ -765,9 +765,14 @@ const SCREENER_CONDITION_GROUPS = [
     isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'rs_macd'),
     paramText: (_f, _ma, subs) => {
       const sl = subs.find(s => s.type === 'rs_macd');
-      return sl ? `(${sl.rsFastLen},${sl.rsSlowLen},${sl.rsMacdLen}) R(${sl.rsRsiShortLen},${sl.rsRsiLongLen})` : '(6,38,64) R(5,60)';
+      return sl ? `(${sl.rsFastLen},${sl.rsSlowLen},${sl.rsMacdLen}) R(${sl.rsRsiShortLen},${sl.rsRsiLongLen}/均${sl.rsRsiLongMaLen ?? 10})` : '(6,38,64) R(5,60/均10)';
     },
     items: [
+      { key: 'rsmacd_rsi_long_above_ma', label: '長RSI站上長天期均線', tone: 'bull' },
+      { key: 'rsmacd_rebound', label: '反彈 (短R>長R · OSC負收縮 ▲白)', tone: 'bull' },
+      { key: 'rsmacd_launch', label: '發動點 (短R>長R且>50 · OSC負收縮 ■藍)', tone: 'bull' },
+      { key: 'rsmacd_rally', label: '起漲 (長R翻揚 · OSC負收縮 ■黃)', tone: 'bull' },
+      { key: 'rsmacd_strong_bull', label: '強多頭 (雙R齊揚 · OSC正增 ■紅)', tone: 'bull' },
       { key: 'rsmacd_bull', label: '觸發多頭動能組合', tone: 'bull' },
       { key: 'rsmacd_super_buy', label: '強力突破 (16/32/65/73/74)', tone: 'bull' },
       { key: 'rsmacd_bear', label: '觸發空頭動能組合', tone: 'bear' },

@@ -899,15 +899,24 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
         return;
       }
       const rShort = sd.rsiShort != null ? sd.rsiShort.toFixed(1) : '-';
+      const rLongMaTxt = sd.rsiLongMa != null ? ` · R長均 ${sd.rsiLongMa.toFixed(1)}` : '';
       const condNote = Array.isArray(sd.conds) && sd.conds.length ? ` · 訊號${sd.conds.slice(0, 2).join('/')}` : '';
-      if (sd.oscType === 3) {
-        pushSub(label, slot.rsOscPosUpColor || '#ef4444', `OSC正增 · RSI短 ${rShort}${condNote}`, 'text-terminal-up font-semibold', '動能加速偏多，順勢操作續抱', 'text-rose-200', 2);
+      if (sd.isStrongBull) {
+        pushSub(label, slot.rsStrongBullColor || '#ef4444', `■強多頭 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-up font-semibold', '雙RSI齊揚且OSC正值增加，強勢多頭可順勢續抱操作', 'text-rose-200', 2);
+      } else if (sd.isRally) {
+        pushSub(label, slot.rsRallyColor || '#facc15', `■起漲 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-yellow-300 font-semibold', '短RSI強勢且長RSI翻揚、OSC負值收縮，起漲布局區', 'text-yellow-200', 2);
+      } else if (sd.isLaunch) {
+        pushSub(label, slot.rsLaunchColor || '#3b82f6', `■發動點 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-sky-300 font-semibold', '短RSI站上50且強於長RSI、OSC負值收縮，留意發動轉強', 'text-sky-200', 1);
+      } else if (sd.isRebound) {
+        pushSub(label, slot.rsReboundColor || '#ffffff', `▲反彈 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-slate-100 font-semibold', '短RSI高於長RSI且OSC負值收縮，跌深反彈觀察站上50軸', 'text-slate-200', 1);
+      } else if (sd.oscType === 3) {
+        pushSub(label, slot.rsOscPosUpColor || '#ef4444', `OSC正增 · RSI短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-up font-semibold', '動能加速偏多，順勢操作續抱', 'text-rose-200', 2);
       } else if (sd.oscType === 4) {
-        pushSub(label, slot.rsOscPosDnColor || '#fca5a5', `OSC正減 · RSI短 ${rShort}${condNote}`, 'text-amber-300', '高檔動能趨緩，留意逢高調節', 'text-amber-200', 0);
+        pushSub(label, slot.rsOscPosDnColor || '#fca5a5', `OSC正減 · RSI短 ${rShort}${rLongMaTxt}${condNote}`, 'text-amber-300', '高檔動能趨緩，留意逢高調節', 'text-amber-200', 0);
       } else if (sd.oscType === 5) {
-        pushSub(label, slot.rsOscNegUpColor || '#86efac', `OSC負收斂 · RSI短 ${rShort}${condNote}`, 'text-cyan-300', '空方力道收斂，觀察止跌翻正契機', 'text-cyan-200', 0);
+        pushSub(label, slot.rsOscNegUpColor || '#86efac', `OSC負收斂 · RSI短 ${rShort}${rLongMaTxt}${condNote}`, 'text-cyan-300', '空方力道收斂，觀察止跌翻正契機', 'text-cyan-200', 0);
       } else {
-        pushSub(label, slot.rsOscNegDnColor || '#10b981', `OSC負發散 · RSI短 ${rShort}${condNote}`, 'text-terminal-down font-semibold', '下跌動能擴大，嚴控風險保守觀望', 'text-emerald-200', -2);
+        pushSub(label, slot.rsOscNegDnColor || '#10b981', `OSC負發散 · RSI短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-down font-semibold', '下跌動能擴大，嚴控風險保守觀望', 'text-emerald-200', -2);
       }
     }
   });

@@ -240,9 +240,33 @@ function renderSubSlotsUI() {
           </div>
         </div>`;
     } else if (slot.type === 'rs_macd') {
-      const rCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+      const rCol = (k, t, defCol = '#38bdf8') => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
       const rNum = (k, t, v, min=1, max=240) => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value, false)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
       const rChk = (k, t, cls='accent-sky-400') => `<label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot[k] !== false ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, '${k}', this.checked)" class="${cls} rounded"><span>${t}</span></label>`;
+      const rLineCtrl = (label, colK, defCol, widK, defW, styK, defS) => {
+        const curW = Number(slot[widK] ?? defW);
+        const curS = String(slot[styK] || defS);
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-300 shrink-0">${label}</span>
+            <input type="number" value="${curW}" min="0.5" max="5" step="0.5" title="${label}粗細" oninput="onSubSlotParamChange(${idx}, '${widK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${widK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+            <select title="${label}線條樣式" onchange="onSubSlotParamChange(${idx}, '${styK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+              <option value="solid" ${curS === 'solid' ? 'selected' : ''}>實</option>
+              <option value="dashed" ${curS === 'dashed' ? 'selected' : ''}>虛</option>
+              <option value="dotted" ${curS === 'dotted' ? 'selected' : ''}>點</option>
+            </select>
+          </div>`;
+      };
+      const rMarkCtrl = (label, colK, defCol, szK, defSz) => {
+        const curSz = Number(slot[szK] ?? defSz);
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-200 shrink-0">${label}</span>
+            <input type="number" value="${curSz}" min="4" max="20" step="1" title="${label}大小(px)" oninput="onSubSlotParamChange(${idx}, '${szK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${szK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+          </div>`;
+      };
       const disCnt = Object.values(slot.rsCondEnabled || {}).filter(v => v === false).length;
       paramsHtml = `
         <div class="space-y-1 font-mono text-[10px]">
@@ -252,6 +276,7 @@ function renderSubSlotsUI() {
             ${rNum('rsMacdLen', '平', slot.rsMacdLen, 1, 240)}
             ${rNum('rsRsiShortLen', 'R短', slot.rsRsiShortLen, 2, 120)}
             ${rNum('rsRsiLongLen', 'R長', slot.rsRsiLongLen, 2, 240)}
+            ${rNum('rsRsiLongMaLen', 'R長均', slot.rsRsiLongMaLen ?? 10, 2, 240)}
             ${rNum('rsShortPeakLen', '前高', slot.rsShortPeakLen, 0, 120)}
           </div>
           <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
@@ -260,21 +285,42 @@ function renderSubSlotsUI() {
             ${rChk('rsShowOsc', 'OSC柱', 'accent-rose-400')}
             ${rChk('rsShowRsiShort', 'R短', 'accent-yellow-400')}
             ${rChk('rsShowRsiLong', 'R長', 'accent-orange-400')}
+            ${rChk('rsShowRsiLongMa', 'R長均', 'accent-violet-400')}
             ${rChk('rsShowRsiMid', '中軸50', 'accent-slate-400')}
             ${rChk('rsShowSignals', '多空圖示', 'accent-emerald-400')}
           </div>
-          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
-            ${rCol('rsDifColor', 'DIF')}
-            ${rCol('rsMacdColor', 'MACD')}
-            ${rCol('rsOscPosUpColor', '正增')}
-            ${rCol('rsOscPosDnColor', '正減')}
-            ${rCol('rsOscNegUpColor', '負增')}
-            ${rCol('rsOscNegDnColor', '負減')}
-            ${rCol('rsRsiShortColor', 'R短')}
-            ${rCol('rsRsiLongColor', 'R長')}
-            ${rCol('rsRsiMidColor', '中軸')}
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-200">
+            ${rChk('rsShowRebound', '▲反彈', 'accent-slate-200')}
+            ${rChk('rsShowLaunch', '■發動點', 'accent-blue-500')}
+            ${rChk('rsShowRally', '■起漲', 'accent-yellow-400')}
+            ${rChk('rsShowStrongBull', '■強多頭', 'accent-red-500')}
             <button type="button" onclick="openRsMacdCondModal(${idx})" class="px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 cursor-pointer">多空1~74圖示(${74 - disCnt}/74)</button>
           </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${rCol('rsOscPosUpColor', '正增', '#ef4444')}
+            ${rCol('rsOscPosDnColor', '正減', '#fca5a5')}
+            ${rCol('rsOscNegUpColor', '負增', '#86efac')}
+            ${rCol('rsOscNegDnColor', '負減', '#10b981')}
+          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線條粗細/樣式/顏色 與 底部標示大小/顏色 自訂</summary>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${rLineCtrl('DIF', 'rsDifColor', '#38bdf8', 'rsDifWidth', 1.45, 'rsDifStyle', 'solid')}
+                ${rLineCtrl('MACD', 'rsMacdColor', '#e879f9', 'rsMacdWidth', 1.35, 'rsMacdStyle', 'solid')}
+                ${rLineCtrl('R短', 'rsRsiShortColor', '#facc15', 'rsRsiShortWidth', 1.45, 'rsRsiShortStyle', 'solid')}
+                ${rLineCtrl('R長', 'rsRsiLongColor', '#fb923c', 'rsRsiLongWidth', 1.35, 'rsRsiLongStyle', 'solid')}
+                ${rLineCtrl('R長均', 'rsRsiLongMaColor', '#a78bfa', 'rsRsiLongMaWidth', 1.35, 'rsRsiLongMaStyle', 'solid')}
+                ${rLineCtrl('中軸', 'rsRsiMidColor', '#64748b', 'rsRsiMidWidth', 1.0, 'rsRsiMidStyle', 'dashed')}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${rMarkCtrl('▲反彈', 'rsReboundColor', '#ffffff', 'rsReboundSize', 7)}
+                ${rMarkCtrl('■發動點', 'rsLaunchColor', '#3b82f6', 'rsLaunchSize', 7)}
+                ${rMarkCtrl('■起漲', 'rsRallyColor', '#facc15', 'rsRallySize', 7)}
+                ${rMarkCtrl('■強多頭', 'rsStrongBullColor', '#ef4444', 'rsStrongBullSize', 7)}
+              </div>
+            </div>
+          </details>
         </div>`;
     } else {
       paramsHtml = `
@@ -366,6 +412,21 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
     slot[field] = String(val);
     needsRecalc = false;
     if (!skipRebuild) renderSubSlotsUI();
+  } else if (field.endsWith('Style')) {
+    slot[field] = ['solid', 'dashed', 'dotted'].includes(String(val)) ? String(val) : 'solid';
+    needsRecalc = false;
+  } else if (field.endsWith('Width')) {
+    if (skipRebuild && String(val).trim() === '') return;
+    const parsedF = parseFloat(val);
+    if (skipRebuild && (isNaN(parsedF) || parsedF < 0.5)) return;
+    slot[field] = Math.max(0.5, Math.min(5, isNaN(parsedF) ? 1.4 : parsedF));
+    needsRecalc = false;
+  } else if (field.endsWith('Size')) {
+    if (skipRebuild && String(val).trim() === '') return;
+    const parsedS = parseInt(val, 10);
+    if (skipRebuild && (isNaN(parsedS) || parsedS < 4)) return;
+    slot[field] = Math.max(4, Math.min(20, isNaN(parsedS) ? 7 : parsedS));
+    needsRecalc = false;
   } else {
     if (skipRebuild && String(val).trim() === '') return;
     const bounds = {
@@ -379,7 +440,7 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
       bbpRsiLen: [2, 120, 5], bbpRsiLen2: [2, 240, 20],
       bbpRsiNeutral: [10, 90, 50], bbpLookback: [1, 120, 10],
       rsFastLen: [1, 120, 6], rsSlowLen: [2, 240, 38], rsMacdLen: [1, 240, 64],
-      rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsShortPeakLen: [0, 120, 5],
+      rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsRsiLongMaLen: [2, 240, 10], rsShortPeakLen: [0, 120, 5],
     }[field] || [1, 240, 5];
     const parsed = parseInt(val, 10);
     if (skipRebuild && (isNaN(parsed) || parsed < bounds[0])) return;

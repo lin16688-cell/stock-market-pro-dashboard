@@ -2709,12 +2709,26 @@ function renderMainFinancialChart() {
     maxAbsMacd *= 1.12;
     const getMY = (v) => innerTop + innerH / 2 - (v / maxAbsMacd) * (innerH / 2);
 
+    const getRsDash = (style, w = 1.4) => {
+      if (style === 'dashed') return [Math.max(4, w * 3.5), Math.max(3, w * 2.2)];
+      if (style === 'dotted') return [Math.max(1.5, w * 1.1), Math.max(2.5, w * 2)];
+      return [];
+    };
+    const drawStyledRsLine = (getYFn, getter, color, width, style) => {
+      ctx.save();
+      const w = Math.max(0.5, Number(width) || 1.35);
+      ctx.setLineDash(getRsDash(style, w));
+      drawSmoothLineFn(ctx, data, getX, getYFn, getter, color, w);
+      ctx.restore();
+    };
+
     // 第 2 軸：RSI 50 中軸 (Plot9)
     if (slot.rsShowRsiMid !== false) {
       ctx.save();
+      const midW = Math.max(0.5, Number(slot.rsRsiMidWidth) || 1.0);
       ctx.strokeStyle = slot.rsRsiMidColor || '#64748b';
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1;
+      ctx.setLineDash(getRsDash(slot.rsRsiMidStyle || 'dashed', midW));
+      ctx.lineWidth = midW;
       ctx.beginPath();
       ctx.moveTo(padLeft, yZero);
       ctx.lineTo(padLeft + plotW, yZero);
@@ -2753,18 +2767,54 @@ function renderMainFinancialChart() {
 
     // 第 1 軸：DIF (Plot1) & MACD (Plot2)
     if (slot.rsShowMacd !== false) {
-      drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.macd, slot.rsMacdColor || '#e879f9', 1.35);
+      drawStyledRsLine(getMY, d => d.subData?.[sIdx]?.macd, slot.rsMacdColor || '#e879f9', slot.rsMacdWidth ?? 1.35, slot.rsMacdStyle || 'solid');
     }
     if (slot.rsShowDif !== false) {
-      drawSmoothLineFn(ctx, data, getX, getMY, d => d.subData?.[sIdx]?.dif, slot.rsDifColor || '#38bdf8', 1.45);
+      drawStyledRsLine(getMY, d => d.subData?.[sIdx]?.dif, slot.rsDifColor || '#38bdf8', slot.rsDifWidth ?? 1.45, slot.rsDifStyle || 'solid');
     }
 
-    // 第 2 軸：RSI 短 / 長 (Plot7, Plot8)
+    // 第 2 軸：RSI 短 / 長 / 長天期均線 (Plot7, Plot8, RSI Long MA)
+    if (slot.rsShowRsiLongMa !== false) {
+      drawStyledRsLine(getRY, d => d.subData?.[sIdx]?.rsiLongMa, slot.rsRsiLongMaColor || '#a78bfa', slot.rsRsiLongMaWidth ?? 1.35, slot.rsRsiLongMaStyle || 'solid');
+    }
     if (slot.rsShowRsiLong !== false) {
-      drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiLong, slot.rsRsiLongColor || '#fb923c', 1.35);
+      drawStyledRsLine(getRY, d => d.subData?.[sIdx]?.rsiLong, slot.rsRsiLongColor || '#fb923c', slot.rsRsiLongWidth ?? 1.35, slot.rsRsiLongStyle || 'solid');
     }
     if (slot.rsShowRsiShort !== false) {
-      drawSmoothLineFn(ctx, data, getX, getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', 1.45);
+      drawStyledRsLine(getRY, d => d.subData?.[sIdx]?.rsiShort, slot.rsRsiShortColor || '#facc15', slot.rsRsiShortWidth ?? 1.45, slot.rsRsiShortStyle || 'solid');
+    }
+
+    // 置底四階段多頭訊號標示：反彈(白▲) / 發動點(藍■) / 起漲(黃■) / 強多頭(紅■)
+    if (slot.rsShowRebound !== false || slot.rsShowLaunch !== false || slot.rsShowRally !== false || slot.rsShowStrongBull !== false) {
+      const botEdgeY = innerTop + innerH - 1;
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i);
+        let mark = null;
+        if (slot.rsShowStrongBull !== false && sd.isStrongBull) {
+          mark = { shape: 'square', color: slot.rsStrongBullColor || '#ef4444', size: Math.max(4, Math.min(20, Number(slot.rsStrongBullSize) || 7)) };
+        } else if (slot.rsShowRally !== false && sd.isRally) {
+          mark = { shape: 'square', color: slot.rsRallyColor || '#facc15', size: Math.max(4, Math.min(20, Number(slot.rsRallySize) || 7)) };
+        } else if (slot.rsShowLaunch !== false && sd.isLaunch) {
+          mark = { shape: 'square', color: slot.rsLaunchColor || '#3b82f6', size: Math.max(4, Math.min(20, Number(slot.rsLaunchSize) || 7)) };
+        } else if (slot.rsShowRebound !== false && sd.isRebound) {
+          mark = { shape: 'triangle', color: slot.rsReboundColor || '#ffffff', size: Math.max(4, Math.min(20, Number(slot.rsReboundSize) || 7)) };
+        }
+        if (!mark) return;
+        const sz = Math.min(mark.size, Math.max(4, innerH * 0.45));
+        ctx.fillStyle = mark.color;
+        if (mark.shape === 'square') {
+          ctx.fillRect(x - sz / 2, botEdgeY - sz, sz, sz);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(x, botEdgeY - sz);
+          ctx.lineTo(x - sz * 0.58, botEdgeY);
+          ctx.lineTo(x + sz * 0.58, botEdgeY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
     }
 
     // 多空 1 ~ 74 標註圖示 (Plot10 ~ Plot83，繪於零軸處，自動避讓頂部標題帶)
@@ -2806,6 +2856,11 @@ function renderMainFinancialChart() {
     if (slot.rsShowOsc !== false) segs.push({ text: `OSC:${actSd.osc != null ? actSd.osc.toFixed(2) : '-'}`, color: actSd.osc >= 0 ? (slot.rsOscPosUpColor || '#ef4444') : (slot.rsOscNegDnColor || '#10b981'), arrow: diffArrow(actSd.osc, prevSd.osc) });
     if (slot.rsShowRsiShort !== false) segs.push({ text: `RSI(${slot.rsRsiShortLen}):${actSd.rsiShort != null ? actSd.rsiShort.toFixed(2) : '-'}`, color: slot.rsRsiShortColor || '#facc15', arrow: diffArrow(actSd.rsiShort, prevSd.rsiShort) });
     if (slot.rsShowRsiLong !== false) segs.push({ text: `RSI(${slot.rsRsiLongLen}):${actSd.rsiLong != null ? actSd.rsiLong.toFixed(2) : '-'}`, color: slot.rsRsiLongColor || '#fb923c', arrow: diffArrow(actSd.rsiLong, prevSd.rsiLong) });
+    if (slot.rsShowRsiLongMa !== false) segs.push({ text: `R長均(${slot.rsRsiLongMaLen ?? 10}):${actSd.rsiLongMa != null ? actSd.rsiLongMa.toFixed(2) : '-'}`, color: slot.rsRsiLongMaColor || '#a78bfa', arrow: diffArrow(actSd.rsiLongMa, prevSd.rsiLongMa) });
+    if (slot.rsShowStrongBull !== false && actSd.isStrongBull) segs.push({ text: '■強多頭', color: slot.rsStrongBullColor || '#ef4444' });
+    else if (slot.rsShowRally !== false && actSd.isRally) segs.push({ text: '■起漲', color: slot.rsRallyColor || '#facc15' });
+    else if (slot.rsShowLaunch !== false && actSd.isLaunch) segs.push({ text: '■發動點', color: slot.rsLaunchColor || '#3b82f6' });
+    else if (slot.rsShowRebound !== false && actSd.isRebound) segs.push({ text: '▲反彈', color: slot.rsReboundColor || '#ffffff' });
     if (slot.rsShowSignals !== false && Array.isArray(actSd.conds)) {
       const enMap = slot.rsCondEnabled || {};
       actSd.conds.filter(num => enMap[num] !== false).forEach(num => {

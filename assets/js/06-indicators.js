@@ -1392,6 +1392,7 @@ function computeRsMacdSeries(arr, slot, sIdx) {
   const macdLen = Math.max(1, Number(slot.rsMacdLen) || 64);
   const rsiShortLen = Math.max(2, Number(slot.rsRsiShortLen) || 5);
   const rsiLongLen = Math.max(2, Number(slot.rsRsiLongLen) || 60);
+  const rsiLongMaLen = Math.max(2, Number(slot.rsRsiLongMaLen) || 10);
   const peakLen = Math.max(0, Number(slot.rsShortPeakLen ?? 5));
 
   const kFast = 2 / (fastLen + 1);
@@ -1402,6 +1403,8 @@ function computeRsMacdSeries(arr, slot, sIdx) {
   const tmpRsi = arr.map(d => ({ close: d.close ?? d.price }));
   calcRSI(tmpRsi, rsiShortLen, 'rs');
   calcRSI(tmpRsi, rsiLongLen, 'rl');
+  const rlPref = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) rlPref[i + 1] = rlPref[i] + (Number(tmpRsi[i].rl) || 0);
 
   let emaFast = 0, emaSlow = 0, macdVal = 0;
   const difArr = new Array(n);
@@ -1567,6 +1570,11 @@ function computeRsMacdSeries(arr, slot, sIdx) {
     for (let k = 1; k <= 74; k++) {
       if (cFlags[k]) conds.push(k);
     }
+    const rsiLongMa = i >= rsiLongMaLen - 1 ? (rlPref[i + 1] - rlPref[i + 1 - rsiLongMaLen]) / rsiLongMaLen : null;
+    const isRebound = i >= 1 && isShortGtLong && isOscNeg && isOscUp;
+    const isLaunch = i >= 1 && isShortGtLong && isShortGt50 && isOscNeg && isOscUp;
+    const isRally = i >= 1 && isShortGtLong && isShortGt50 && isLongUp && isOscNeg && isOscUp;
+    const isStrongBull = i >= 1 && isShortGtLong && isShortGt50 && isShortUp && isLongUp && isOscPos && isOscUp;
     arr[i].subData[sIdx] = {
       dif: difArr[i],
       macd: macdArr[i],
@@ -1574,6 +1582,11 @@ function computeRsMacdSeries(arr, slot, sIdx) {
       oscType,
       rsiShort,
       rsiLong,
+      rsiLongMa,
+      isRebound,
+      isLaunch,
+      isRally,
+      isStrongBull,
       conds,
     };
   }
