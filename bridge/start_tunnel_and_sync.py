@@ -110,6 +110,7 @@ def main() -> None:
         raise FileNotFoundError(f"Missing {CF_EXE}")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     cmd = [str(CF_EXE), "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8765"]
+    fail_boot_streak = 0
     while True:
         proc = subprocess.Popen(
             cmd,
@@ -121,25 +122,42 @@ def main() -> None:
             creationflags=flags,
         )
         synced = False
+        url_verified = False
         current_url = ""
         stop_evt = threading.Event()
 
+        def _verify_and_sync(target_url: str) -> None:
+            nonlocal url_verified, fail_boot_streak
+            for _ in range(18):
+                if stop_evt.is_set() or proc.poll() is not None:
+                    return
+                if _http_ok(f"{target_url}/api/status", timeout=6.0):
+                    url_verified = True
+                    fail_boot_streak = 0
+                    sync_tunnel_url(target_url)
+                    return
+                if stop_evt.wait(5):
+                    return
+            _log_sync(f"tunnel URL failed DNS/HTTPS verification after 90s (skipping git push): {target_url}")
+
         def _watchdog() -> None:
             fail_streak = 0
-            # Give initial tunnel startup 25s before probing
-            if stop_evt.wait(25):
+            # Give initial tunnel startup + DNS propagation 95s before probing
+            if stop_evt.wait(95):
                 return
             while not stop_evt.is_set() and proc.poll() is None:
                 if current_url:
                     pub_ok = _http_ok(f"{current_url}/api/status", timeout=6.0)
                     if pub_ok:
                         fail_streak = 0
+                        if not url_verified:
+                            _verify_and_sync(current_url)
                     else:
                         local_ok = _http_ok("http://127.0.0.1:8765/api/status", timeout=3.0)
                         if local_ok:
                             fail_streak += 1
-                            _log_sync(f"watchdog probe failed ({fail_streak}/2) for {current_url}")
-                            if fail_streak >= 2:
+                            _log_sync(f"watchdog probe failed ({fail_streak}/3) for {current_url}")
+                            if fail_streak >= 3:
                                 _log_sync(f"watchdog restarting dead tunnel {current_url}")
                                 try:
                                     proc.terminate()
@@ -160,10 +178,10 @@ def main() -> None:
                         log_fp.flush()
                         if not synced:
                             m = URL_RE.search(line)
-                            if m:
+                            if m and m.group(0) != "https://api.trycloudflare.com":
                                 synced = True
                                 current_url = m.group(0)
-                                sync_tunnel_url(current_url)
+                                threading.Thread(target=_verify_and_sync, args=(current_url,), daemon=True).start()
                         if "Unauthorized: Tunnel not found" in line:
                             _log_sync(f"fatal tunnel error detected, restarting cloudflared: {line.strip()[:160]}")
                             try:
@@ -193,7 +211,12 @@ def main() -> None:
                     proc.kill()
                 except Exception:
                     pass
-        time.sleep(3)
+        if not url_verified:
+            fail_boot_streak += 1
+            backoff = min(120, 10 * (2 ** min(fail_boot_streak - 1, 4)))
+            time.sleep(backoff)
+        else:
+            time.sleep(5)
 
 
 if __name__ == "__main__":
