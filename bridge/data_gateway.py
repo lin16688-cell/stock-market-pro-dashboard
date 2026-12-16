@@ -304,10 +304,11 @@ def validate_quote(
         p_time = str(prev_valid.get("time") or "")[:8]
         q_time = str(quote.get("time") or "")[:8]
 
-        # 1) Never regress to an older trading date
+        # 1) Never regress to an older trading date (but never let a lower-tier P2~P5 quote block live P1 XQ takeover)
         if p_date and q_date_str and q_date_str < p_date:
-            _record_rejection("quote", code, src, "stale_date_regression", f"{q_date_str}<{p_date}")
-            return False, "stale_date_regression", None
+            if not (cur_tier == 1 and p_tier > 1):
+                _record_rejection("quote", code, src, "stale_date_regression", f"{q_date_str}<{p_date}")
+                return False, "stale_date_regression", None
 
         # 2) Same-day protection
         if p_date and q_date_str == p_date:
@@ -691,6 +692,7 @@ def fetch_cnyes_live_batch(
                 lo = _to_finite_float(it.get("13")) or min(op, price)
                 vol_raw = _to_finite_float(it.get("200013")) or _to_finite_float(it.get("800001")) or 0.0
                 ts_raw = _to_finite_float(it.get("200007"))
+                now_tw = _now_tw()
                 if ts_raw and ts_raw > 1_000_000_000:
                     dt_tw = dt.datetime.fromtimestamp(int(ts_raw), TZ_TW)
                     t_str = dt_tw.strftime("%H:%M:%S")
@@ -699,9 +701,22 @@ def fetch_cnyes_live_batch(
                     else:
                         d_str = dt_tw.strftime("%Y/%m/%d")
                 else:
-                    now_tw = _now_tw()
                     t_str = now_tw.strftime("%H:%M:%S")
                     d_str = _fut_trading_date_tw(include_night=True) if mkt == "fut" else now_tw.strftime("%Y/%m/%d")
+                # 台股現貨／指數在 09:00 開盤前不可誤標為今日日期，避免比 P1 XQ 日期超前 1 天而卡住 P1 接管
+                if mkt in {"tse", "otc", "idx"}:
+                    d_cash = now_tw.date()
+                    if d_cash.weekday() == 5:
+                        d_cash -= dt.timedelta(days=1)
+                    elif d_cash.weekday() == 6:
+                        d_cash -= dt.timedelta(days=2)
+                    elif (now_tw.hour * 100 + now_tw.minute) < 900:
+                        d_cash -= dt.timedelta(days=1)
+                        while d_cash.weekday() >= 5:
+                            d_cash -= dt.timedelta(days=1)
+                    max_cash_d = d_cash.strftime("%Y/%m/%d")
+                    if d_str > max_cash_d:
+                        d_str = max_cash_d
                 src_name = "cnyes_global" if mkt == "global" else "cnyes_live"
                 fetched[code] = {
                     "code": code,
