@@ -5,9 +5,9 @@
     "market": "tse",
     "sector": "上市 · 半導體",
     "enName": "TSMC · 台灣積體電路製造",
-    "pe": "20.6x",
-    "yieldRate": "1.09%",
-    "pb": "7.49x",
+    "pe": "21.3x",
+    "yieldRate": "1.05%",
+    "pb": "7.75x",
     "marginLimit": 6483091,
     "marginBalance": 28639,
     "marginChange": 396,
@@ -54,7 +54,7 @@
       51.08
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-16T21:28:37+08:00"
+    "updatedAt": "2026-12-17T17:16:50+08:00"
   },
   "klineData": [
     {
@@ -4225,17 +4225,20 @@
       "volume": 41137,
       "amount": 82160257906,
       "prevClose": 2000.0
+    },
+    {
+      "date": "2026/12/17",
+      "shortDate": "12/17",
+      "open": 2080.0,
+      "high": 2105.0,
+      "low": 2060.0,
+      "close": 2090.0,
+      "volume": 32038,
+      "amount": 66838407655,
+      "prevClose": 2020.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "10/20",
-      "fullDate": "2026/10/20",
-      "foreign": -9365,
-      "trust": 1030,
-      "dealer": -28,
-      "total": -8363
-    },
     {
       "date": "10/21",
       "fullDate": "2026/10/21",
@@ -4547,6 +4550,14 @@
       "trust": 488,
       "dealer": 2623,
       "total": -119
+    },
+    {
+      "date": "12/17",
+      "fullDate": "2026/12/17",
+      "foreign": -837,
+      "trust": 469,
+      "dealer": 782,
+      "total": 414
     }
   ],
   "margin20Data": [
