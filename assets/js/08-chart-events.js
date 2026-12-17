@@ -102,8 +102,23 @@ function fmtSignTri(val) {
   return '';
 }
 
-function getTradeScoreGrade(score, cfg) {
-  if (score >= cfg.tStrongBuy) return { label: cfg.lblStrongBuy, color: cfg.colStrongBuy };
+function isRiverMaBearAlign(item) {
+  const fCfg = state.flagshipCfg;
+  const fl = item?.flagship;
+  if (!fCfg?.enableSystem || !fCfg?.enableRiverModule || !fl) return false;
+  if (!Number.isFinite(fl.mid1) || !Number.isFinite(fl.mid2)) return false;
+  const l1 = Number(fCfg.len1) || 10;
+  const l2 = Number(fCfg.len2) || 46;
+  const shortVal = l1 <= l2 ? fl.mid1 : fl.mid2;
+  const longVal = l1 <= l2 ? fl.mid2 : fl.mid1;
+  return shortVal < longVal;
+}
+
+function getTradeScoreGrade(score, cfg, riverBearAlign = false) {
+  if (score >= cfg.tStrongBuy) {
+    if (riverBearAlign) return { label: '保守反彈買進', color: cfg.colBuy };
+    return { label: cfg.lblStrongBuy, color: cfg.colStrongBuy };
+  }
   if (score >= cfg.tBuy) return { label: cfg.lblBuy, color: cfg.colBuy };
   if (score >= cfg.tNeutral) return { label: cfg.lblNeutral, color: cfg.colNeutral };
   if (score > cfg.tWeak) return { label: cfg.lblBear, color: cfg.colBear };
@@ -134,10 +149,10 @@ function computeTradeScoreDetail(flStats, subStats, cfg) {
   return { totalScore, flScore, subScore, flEffW, subEffW, hasFl, hasSub };
 }
 
-function buildTradeScoreHtml(flStats, subStats, prevScore) {
+function buildTradeScoreHtml(flStats, subStats, prevScore, item = null) {
   const cfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
   const det = computeTradeScoreDetail(flStats, subStats, cfg);
-  const grade = getTradeScoreGrade(det.totalScore, cfg);
+  const grade = getTradeScoreGrade(det.totalScore, cfg, isRiverMaBearAlign(item));
   const scoreTri = Number.isFinite(prevScore) ? fmtDeltaTri(det.totalScore, prevScore) : '';
   const flDesc = det.hasFl
     ? `旗艦 ${Math.round(det.flScore)}/${det.flEffW} (${flStats.bullCnt}多${flStats.bearCnt > 0 ? `·${flStats.bearCnt}空` : ''})`
@@ -1269,7 +1284,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
 
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
     const nextTtBody = `
-      ${buildTradeScoreHtml(flData, subData, prevScore)}
+      ${buildTradeScoreHtml(flData, subData, prevScore, item)}
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
       ${flData.html}
       ${subData.html}
