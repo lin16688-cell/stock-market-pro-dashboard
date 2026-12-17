@@ -351,7 +351,9 @@ function applySavedOrder(items, savedKeys) {
 }
 
 function attachLongPressDragReorder(containerEl, onOrderChanged) {
-  if (!containerEl || containerEl.dataset.dragBound === '1') return;
+  if (!containerEl) return;
+  containerEl._onOrderChanged = onOrderChanged;
+  if (containerEl.dataset.dragBound === '1') return;
   containerEl.dataset.dragBound = '1';
   let holdTimer = null;
   let draggingRow = null;
@@ -386,7 +388,9 @@ function attachLongPressDragReorder(containerEl, onOrderChanged) {
       const targetIdx = filtered.indexOf(dstKey);
       if (targetIdx >= 0) {
         filtered.splice(afterFlag ? targetIdx + 1 : targetIdx, 0, srcKey);
-        onOrderChanged(filtered);
+        if (typeof containerEl._onOrderChanged === 'function') {
+          containerEl._onOrderChanged(filtered);
+        }
       }
     }
   };
@@ -2249,6 +2253,7 @@ let _xqGroupFetchInFlight = false;
 async function loadXqGroups(forceRefresh = false, silent = false) {
   const listEl = document.getElementById('xqGroupList');
   const selEl = document.getElementById('xqGroupSelect');
+  const refreshBtn = document.getElementById('xqGroupRefreshBtn');
   if (!listEl || !selEl) return;
   if (!_xqGroupRefreshTimer) {
     _xqGroupRefreshTimer = setInterval(() => {
@@ -2263,12 +2268,26 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
   }
   if (_xqGroupFetchInFlight) return;
   _xqGroupFetchInFlight = true;
+  const isManualRefresh = Boolean(forceRefresh && !silent);
+  if (isManualRefresh && refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '重整中...';
+  }
   if (!silent && !state.xqGroups.length) {
     listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">讀取 XQ 全球贏家報價組合中...</div>';
   }
   try {
+    const prevGrpBefore = state.xqGroups?.[state.selectedXqGroupIdx] || null;
+    const prevGrpId = prevGrpBefore ? String(prevGrpBefore.id || '') : '';
+    const prevGrpName = prevGrpBefore ? String(prevGrpBefore.name || '') : '';
     const qIdx = localStorage.getItem('last_xq_group_idx_v1');
-    const gParam = (qIdx !== null && /^\d+$/.test(qIdx)) ? `?group_idx=${qIdx}` : '';
+    const qsParts = [];
+    if (qIdx !== null && /^\d+$/.test(qIdx)) qsParts.push(`group_idx=${qIdx}`);
+    if (isManualRefresh) {
+      qsParts.push('force=1');
+      qsParts.push(`t=${Date.now()}`);
+    }
+    const gParam = qsParts.length ? `?${qsParts.join('&')}` : '';
     const resp = await fetch(`${state.bridgeUrl}/api/xq_groups${gParam}`, { cache: 'no-store' });
     if (resp.ok) {
       const data = await resp.json();
@@ -2278,9 +2297,16 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
         const prevGrpNamesSig = (state.xqGroups || []).map(g => `${g.name}:${g.items.filter(x => x.kind === 'item').length}`).join('|');
         state.xqGroups = data.groups;
         try { localStorage.setItem('xq_groups_cache_v1', JSON.stringify(data.groups)); } catch (_e) {}
-        const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
-        const defIdx = data.groups.findIndex(g => g.isDefault);
-        state.selectedXqGroupIdx = savedXqIdx !== null ? Math.min(data.groups.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : (defIdx >= 0 ? defIdx : 0);
+        let nextIdx = -1;
+        if (prevGrpId) nextIdx = data.groups.findIndex(g => String(g.id || '') === prevGrpId);
+        if (nextIdx < 0 && prevGrpName) nextIdx = data.groups.findIndex(g => String(g.name || '') === prevGrpName);
+        if (nextIdx < 0) {
+          const savedXqIdx = localStorage.getItem('last_xq_group_idx_v1');
+          const defIdx = data.groups.findIndex(g => g.isDefault);
+          nextIdx = savedXqIdx !== null ? Math.min(data.groups.length - 1, Math.max(0, parseInt(savedXqIdx, 10) || 0)) : (defIdx >= 0 ? defIdx : 0);
+        }
+        state.selectedXqGroupIdx = Math.max(0, Math.min(data.groups.length - 1, nextIdx));
+        localStorage.setItem('last_xq_group_idx_v1', String(state.selectedXqGroupIdx));
         const nextGrp = state.xqGroups[state.selectedXqGroupIdx];
         const nextCodesSig = nextGrp ? nextGrp.items.map(x => `${x.kind}:${x.code || x.label || ''}`).join(',') : '';
         const nextGrpNamesSig = data.groups.map(g => `${g.name}:${g.items.filter(x => x.kind === 'item').length}`).join('|');
@@ -2293,12 +2319,20 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
         } else {
           renderXqGroupList();
         }
+        if (isManualRefresh && typeof showActionToast === 'function') {
+          const curItemCnt = nextGrp ? nextGrp.items.filter(x => x.kind === 'item').length : 0;
+          showActionToast(`已重新抓取 XQ 報價組合（共 ${data.groups.length} 組 · ${nextGrp?.name || ''} ${curItemCnt} 檔）`);
+        }
         return;
       }
     }
   } catch (_e) {
   } finally {
     _xqGroupFetchInFlight = false;
+    if (isManualRefresh && refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '重整';
+    }
   }
   if (silent && state.xqGroups.length) return;
   // XQ 主機未開機時：改用上次快取的報價組合或內建精選個股，仍可點選查看歷史 K 線
@@ -2338,20 +2372,76 @@ function selectXqGroup(idxStr) {
   renderXqGroupList();
 }
 
+function resetCurrentXqGroupOrder() {
+  const grp = state.xqGroups?.[state.selectedXqGroupIdx];
+  if (!grp) return;
+  const grpKey = String(grp.id || grp.name || state.selectedXqGroupIdx);
+  if (state.xqGroupOrders && state.xqGroupOrders[grpKey]) {
+    delete state.xqGroupOrders[grpKey];
+    localStorage.setItem('xq_group_orders_v1', JSON.stringify(state.xqGroupOrders));
+    if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(false);
+  }
+  renderXqGroupList();
+  if (typeof showActionToast === 'function') {
+    showActionToast(`已還原「${grp.name || '此組合'}」為 XQ 原始順序（含次標）`);
+  }
+}
+
+function buildKeyedXqRows(rawItems) {
+  const headerCounts = {};
+  const codeCounts = {};
+  return (rawItems || []).map((r) => {
+    if (r.kind === 'header') {
+      const lbl = String(r.label || '').trim();
+      const cnt = (headerCounts[lbl] || 0) + 1;
+      headerCounts[lbl] = cnt;
+      const sortKey = cnt === 1 ? `H:${lbl}` : `H:${lbl}#${cnt}`;
+      return { ...r, _sortKey: sortKey };
+    }
+    const code = String(r.code || '').trim();
+    const cnt = (codeCounts[code] || 0) + 1;
+    codeCounts[code] = cnt;
+    const sortKey = cnt === 1 ? code : `${code}#${cnt}`;
+    return { ...r, _sortKey: sortKey };
+  });
+}
+
+function applySavedXqRowOrder(keyedRows, savedKeys) {
+  if (!Array.isArray(savedKeys) || !savedKeys.length) return keyedRows;
+  const hasHeaderKeys = savedKeys.some(k => String(k || '').startsWith('H:'));
+  if (!hasHeaderKeys) {
+    // 舊版僅存個股代號時：保留次標位置並排序個股；一旦拖動任一列（含次標）即升級為全自由排序
+    const onlyItems = keyedRows.filter(r => r.kind !== 'header');
+    const sortedItems = applySavedOrder(onlyItems, savedKeys);
+    let ptr = 0;
+    return keyedRows.map(r => (r.kind === 'header' ? r : sortedItems[ptr++]));
+  }
+  const rank = new Map();
+  savedKeys.forEach((k, idx) => rank.set(String(k), idx));
+  return [...keyedRows].sort((a, b) => {
+    const ra = rank.has(a._sortKey) ? rank.get(a._sortKey) : 99999;
+    const rb = rank.has(b._sortKey) ? rank.get(b._sortKey) : 99999;
+    return ra - rb;
+  });
+}
+
 function renderXqGroupList() {
   const listEl = document.getElementById('xqGroupList');
   const grp = state.xqGroups[state.selectedXqGroupIdx];
   if (!listEl || !grp) return;
   const prevScrollTop = listEl.scrollTop;
   const grpKey = String(grp.id || grp.name || state.selectedXqGroupIdx);
-  const onlyItems = grp.items.filter(r => r.kind !== 'header');
-  const sortedItems = applySavedOrder(onlyItems, state.xqGroupOrders?.[grpKey]);
-  let itemPtr = 0;
-  const displayRows = grp.items.map(r => (r.kind === 'header' ? r : sortedItems[itemPtr++]));
+  const keyedRows = buildKeyedXqRows(grp.items);
+  const displayRows = applySavedXqRowOrder(keyedRows, state.xqGroupOrders?.[grpKey]);
 
   listEl.innerHTML = displayRows.map(r => {
+    const safeSortKey = String(r._sortKey || '').replace(/"/g, '&quot;');
     if (r.kind === 'header') {
-      return `<div class="px-1.5 py-0.5 text-[10px] font-bold text-amber-400 bg-slate-800/60 rounded mt-0.5">${r.label}</div>`;
+      return `
+        <div data-sort-key="${safeSortKey}" data-xq-header="1" title="長按左鍵上下拖拉調整次標順序" class="quote-drag-item flex items-center gap-1.5 px-1.5 py-0.5 text-[10px] font-bold text-amber-400 bg-slate-800/75 hover:bg-slate-700/80 border border-amber-500/25 rounded mt-0.5 cursor-grab select-none">
+          <span class="text-amber-300/80 font-mono text-[10px] shrink-0">⋮⋮</span>
+          <span class="truncate">${r.label}</span>
+        </div>`;
     }
     const liveQ = state.liveQuotesMap[r.code];
     const price = liveQ?.price ?? r.price;
@@ -2375,7 +2465,7 @@ function renderXqGroupList() {
     const isCurrent = state.currentStockId === r.code;
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
     return `
-      <div data-sort-key="${r.code}" data-xq-row="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+      <div data-sort-key="${safeSortKey}" data-xq-row="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market}', '${safeName}');" class="quote-drag-item flex items-center justify-between py-1 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center gap-1 truncate min-w-0">
           <span class="text-slate-500 hover:text-sky-300 cursor-grab font-mono text-[10px] shrink-0" title="長按左鍵上下拖拉排序">⋮⋮</span>
           <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'text-slate-500'}">${isCurrent ? '>>' : ''}</span>
@@ -2384,7 +2474,7 @@ function renderXqGroupList() {
           <span class="text-slate-300 truncate">${r.name}</span>
         </div>
         <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
-          <span data-xq-cell="price" class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, price >= 1000 ? 0 : 2) : '-'}</span>
+          <span data-xq-cell="price" class="${priceCls} font-semibold min-w-[3.5rem] text-right">${price != null ? fmtNum(price, 2) : '-'}</span>
           <span data-xq-cell="chg" class="${cls} w-14 text-right">${chgStr}</span>
           <span data-xq-cell="pct" class="${limSt ? priceCls : cls} min-w-[3.2rem] text-right">${pctStr}</span>
           <span data-xq-cell="vol" class="text-slate-400 w-12 text-right">${vol != null ? fmtNum(vol) : '-'}</span>
@@ -2397,6 +2487,7 @@ function renderXqGroupList() {
     state.xqGroupOrders = state.xqGroupOrders || {};
     state.xqGroupOrders[grpKey] = newKeys;
     localStorage.setItem('xq_group_orders_v1', JSON.stringify(state.xqGroupOrders));
+    if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(false);
     renderXqGroupList();
   });
 }

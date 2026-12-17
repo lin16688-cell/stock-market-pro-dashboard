@@ -2262,8 +2262,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 raw = raw.replace("encoding='big5'", "encoding='utf-8'").replace('encoding="big5"', 'encoding="utf-8"')
                 root = ET.fromstring(raw)
 
+                qs_xq = urllib.parse.parse_qs(parsed.query)
+                force_xq = qs_xq.get("force", ["0"])[0].strip() == "1"
                 # Load unified market directory (TWSE + TPEx)
-                dir_map = load_market_directory()
+                dir_map = load_market_directory(ttl_sec=0.0 if force_xq else 300.0)
+                if force_xq:
+                    try:
+                        fetch_full_market_snapshot(force=True)
+                    except Exception:
+                        pass
                 live_snap = self.store.snapshot().get("quotes", {})
                 sym_list_el = root.find(".//SymbolList")
                 default_idx = sym_list_el.attrib.get("DefaultIdx", "4") if sym_list_el is not None else "4"
@@ -2320,7 +2327,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 # Pass 2: resolve synchronized quotes via Single Source of Truth
                 # Prioritize MIS real-time batch for the active/default group + indices,
                 # while all 2,370+ TWSE/TPEx stocks across every group come from full-market snapshot.
-                qs_xq = urllib.parse.parse_qs(parsed.query)
                 req_gidx_raw = qs_xq.get("group_idx", [""])[0].strip()
                 priority_codes: set[str] = {"TAIEX", "TPEx"}
                 if parsed_groups:
