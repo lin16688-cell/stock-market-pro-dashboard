@@ -114,12 +114,66 @@ function isRiverMaBearAlign(item) {
   return shortVal < longVal;
 }
 
-function getTradeScoreGrade(score, cfg, riverBearAlign = false) {
+function isRiverBearPullbackReduce(item, prevItem) {
+  if (!item || !prevItem) return false;
+  const fCfg = state.flagshipCfg;
+  const fl = item?.flagship;
+  const pFl = prevItem?.flagship;
+  if (!fCfg?.enableSystem || !fCfg?.enableRiverModule || !fl || !pFl) return false;
+  if (!Number.isFinite(fl.mid1) || !Number.isFinite(fl.mid2) || !Number.isFinite(pFl.mid1) || !Number.isFinite(pFl.mid2)) return false;
+  const l1 = Number(fCfg.len1) || 10;
+  const l2 = Number(fCfg.len2) || 46;
+  const shortVal = l1 <= l2 ? fl.mid1 : fl.mid2;
+  const longVal = l1 <= l2 ? fl.mid2 : fl.mid1;
+  const prevShort = l1 <= l2 ? pFl.mid1 : pFl.mid2;
+  const prevLong = l1 <= l2 ? pFl.mid2 : pFl.mid1;
+  // 1. 河流均線空頭排列 + 2. 短揚長壓 + 3. 黑K壓回
+  const riverBearAlign = shortVal < longVal;
+  const shortUpLongDown = shortVal >= prevShort && longVal < prevLong;
+  const isBlackCandle = Number.isFinite(item.close) && Number.isFinite(item.open) && item.close < item.open;
+  if (!riverBearAlign || !shortUpLongDown || !isBlackCandle) return false;
+
+  // 4. 副圖短RSI值減少 + 5. 副圖寶塔綠
+  const slots = (state.subSlots || [])
+    .map((slot, sIdx) => ({ slot, sIdx }))
+    .filter(({ slot }) => slot && slot.enabled && slot.type && slot.type !== 'none');
+  let shortRsiFalling = false;
+  let towerGreen = false;
+  for (const { slot, sIdx } of slots) {
+    const sd = item?.subData?.[sIdx];
+    const pSd = prevItem?.subData?.[sIdx];
+    if (!sd) continue;
+    if (slot.type === 'rs_macd') {
+      if (Number.isFinite(sd.rsiShort) && Number.isFinite(pSd?.rsiShort) && sd.rsiShort < pSd.rsiShort) {
+        shortRsiFalling = true;
+      }
+    } else if (slot.type === 'rsi') {
+      const r1 = slot.rsi1Enabled ? sd.rsi1 : sd.rsi2;
+      const pr1 = slot.rsi1Enabled ? pSd?.rsi1 : pSd?.rsi2;
+      if (Number.isFinite(r1) && Number.isFinite(pr1) && r1 < pr1) {
+        shortRsiFalling = true;
+      }
+    } else if (slot.type === 'bbp_rsi') {
+      if (Number.isFinite(sd.rsi1) && Number.isFinite(pSd?.rsi1) && sd.rsi1 < pSd.rsi1) {
+        shortRsiFalling = true;
+      }
+    } else if (slot.type === 'tower') {
+      if (sd.trend !== 1) towerGreen = true;
+    }
+  }
+  return shortRsiFalling && towerGreen;
+}
+
+function getTradeScoreGrade(score, cfg, riverBearAlign = false, riverBearReduce = false) {
   if (score >= cfg.tStrongBuy) {
+    if (riverBearReduce) return { label: '多方減碼', color: cfg.colNeutral };
     if (riverBearAlign) return { label: '保守反彈買進', color: cfg.colBuy };
     return { label: cfg.lblStrongBuy, color: cfg.colStrongBuy };
   }
-  if (score >= cfg.tBuy) return { label: cfg.lblBuy, color: cfg.colBuy };
+  if (score >= cfg.tBuy) {
+    if (riverBearReduce) return { label: '多方減碼', color: cfg.colNeutral };
+    return { label: cfg.lblBuy, color: cfg.colBuy };
+  }
   if (score >= cfg.tNeutral) return { label: cfg.lblNeutral, color: cfg.colNeutral };
   if (score > cfg.tWeak) return { label: cfg.lblBear, color: cfg.colBear };
   return { label: cfg.lblWeak, color: cfg.colWeak };
@@ -149,10 +203,10 @@ function computeTradeScoreDetail(flStats, subStats, cfg) {
   return { totalScore, flScore, subScore, flEffW, subEffW, hasFl, hasSub };
 }
 
-function buildTradeScoreHtml(flStats, subStats, prevScore, item = null) {
+function buildTradeScoreHtml(flStats, subStats, prevScore, item = null, prevItem = null) {
   const cfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
   const det = computeTradeScoreDetail(flStats, subStats, cfg);
-  const grade = getTradeScoreGrade(det.totalScore, cfg, isRiverMaBearAlign(item));
+  const grade = getTradeScoreGrade(det.totalScore, cfg, isRiverMaBearAlign(item), isRiverBearPullbackReduce(item, prevItem));
   const scoreTri = Number.isFinite(prevScore) ? fmtDeltaTri(det.totalScore, prevScore) : '';
   const flDesc = det.hasFl
     ? `旗艦 ${Math.round(det.flScore)}/${det.flEffW} (${flStats.bullCnt}多${flStats.bearCnt > 0 ? `·${flStats.bearCnt}空` : ''})`
@@ -1284,7 +1338,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
 
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
     const nextTtBody = `
-      ${buildTradeScoreHtml(flData, subData, prevScore, item)}
+      ${buildTradeScoreHtml(flData, subData, prevScore, item, prevItem)}
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
       ${flData.html}
       ${subData.html}
