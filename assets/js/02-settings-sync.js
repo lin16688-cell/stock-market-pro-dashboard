@@ -14,6 +14,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'subchart_slots_v3',
   'flagship_main_cfg_v1',
   'limit_lamp_cfg_v1',
+  'trade_score_cfg_v1',
   'dashboard_layout_ratios_v1',
   'inst_card_mode_v1',
   'last_xq_group_idx_v1',
@@ -196,6 +197,12 @@ function reloadStateFromLocalStorage() {
     if (savedLamp && typeof savedLamp === 'object') {
       state.limitLampCfg = normalizeLimitLampCfg(savedLamp);
       applyLimitLampTheme();
+    }
+  } catch (_e) {}
+  try {
+    const savedTs = JSON.parse(localStorage.getItem('trade_score_cfg_v1') || 'null');
+    if (savedTs && typeof savedTs === 'object') {
+      state.tradeScoreCfg = normalizeTradeScoreCfg(savedTs);
     }
   } catch (_e) {}
   try {

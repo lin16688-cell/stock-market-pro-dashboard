@@ -88,6 +88,218 @@ function toggleCrosshair(clientX = null) {
   }
 }
 
+function fmtDeltaTri(curr, prev) {
+  if (!Number.isFinite(curr) || !Number.isFinite(prev)) return '';
+  if (curr > prev) return '<span class="text-[#ef4444] ml-0.5 text-[0.85em] font-bold">▲</span>';
+  if (curr < prev) return '<span class="text-[#10b981] ml-0.5 text-[0.85em] font-bold">▼</span>';
+  return '';
+}
+
+function fmtSignTri(val) {
+  if (!Number.isFinite(val)) return '';
+  if (val > 0) return '<span class="text-[#ef4444] ml-0.5 text-[0.85em] font-bold">▲</span>';
+  if (val < 0) return '<span class="text-[#10b981] ml-0.5 text-[0.85em] font-bold">▼</span>';
+  return '';
+}
+
+function getTradeScoreGrade(score, cfg) {
+  if (score >= cfg.tStrongBuy) return { label: cfg.lblStrongBuy, color: cfg.colStrongBuy };
+  if (score >= cfg.tBuy) return { label: cfg.lblBuy, color: cfg.colBuy };
+  if (score >= cfg.tNeutral) return { label: cfg.lblNeutral, color: cfg.colNeutral };
+  if (score > cfg.tWeak) return { label: cfg.lblBear, color: cfg.colBear };
+  return { label: cfg.lblWeak, color: cfg.colWeak };
+}
+
+function computeTradeScoreDetail(flStats, subStats, cfg) {
+  const fw = cfg.flagshipWeight;
+  const sw = cfg.subchartWeight;
+  const hasFl = flStats.totalCnt > 0;
+  const hasSub = subStats.totalCnt > 0;
+  let flEffW = fw;
+  let subEffW = sw;
+  if (hasFl && !hasSub) { flEffW = 100; subEffW = 0; }
+  else if (!hasFl && hasSub) { flEffW = 0; subEffW = 100; }
+  else if (!hasFl && !hasSub) {
+    return { totalScore: 50, flScore: 0, subScore: 0, flEffW: fw, subEffW: sw, hasFl: false, hasSub: false };
+  }
+  const calcGroup = (st, w) => {
+    if (!st.totalCnt || w <= 0) return 0;
+    const bullRatio = st.bullCnt / st.totalCnt;
+    const bearRatio = st.bearCnt / st.totalCnt;
+    return Math.max(0, Math.min(w, w * (0.5 + 0.5 * (bullRatio - bearRatio))));
+  };
+  const flScore = calcGroup(flStats, flEffW);
+  const subScore = calcGroup(subStats, subEffW);
+  const totalScore = Math.max(0, Math.min(100, Math.round(flScore + subScore)));
+  return { totalScore, flScore, subScore, flEffW, subEffW, hasFl, hasSub };
+}
+
+function buildTradeScoreHtml(flStats, subStats, prevScore) {
+  const cfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
+  const det = computeTradeScoreDetail(flStats, subStats, cfg);
+  const grade = getTradeScoreGrade(det.totalScore, cfg);
+  const scoreTri = Number.isFinite(prevScore) ? fmtDeltaTri(det.totalScore, prevScore) : '';
+  const flDesc = det.hasFl
+    ? `旗艦 ${Math.round(det.flScore)}/${det.flEffW} (${flStats.bullCnt}多${flStats.bearCnt > 0 ? `·${flStats.bearCnt}空` : ''})`
+    : '旗艦 未啟用';
+  const subDesc = det.hasSub
+    ? `副圖 ${Math.round(det.subScore)}/${det.subEffW} (${subStats.bullCnt}多${subStats.bearCnt > 0 ? `·${subStats.bearCnt}空` : ''})`
+    : '副圖 未啟用';
+  return `
+    <div id="ttTradeScoreSection" class="space-y-1 font-sans">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold tracking-wide" style="font-size:${cfg.titleFontSize}px; color:${cfg.titleColor};">交易綜合評分</span>
+        <button type="button" onclick="event.stopPropagation(); openTradeScoreSettingsModal();" class="pointer-events-auto px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-amber-300 border border-slate-700 text-[9.5px] leading-none cursor-pointer" title="調整分數級距標準、權重、字型大小與顏色">⚙ 設定</button>
+      </div>
+      <div class="flex items-baseline justify-between gap-2">
+        <div class="flex items-baseline gap-1 font-mono tabular-nums">
+          <span class="font-extrabold leading-none" style="font-size:${cfg.scoreFontSize}px; color:${grade.color};">${det.totalScore}</span>
+          <span class="text-slate-400" style="font-size:${Math.max(9, cfg.detailFontSize)}px;">/ 100 分</span>${scoreTri}
+        </div>
+        <span class="px-2 py-0.5 rounded border font-bold leading-tight shrink-0" style="font-size:${cfg.labelFontSize}px; color:${grade.color}; border-color:${grade.color}66; background:${grade.color}22;">${grade.label}</span>
+      </div>
+      <div class="relative w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+        <div class="h-full rounded-full transition-all duration-150" style="width:${det.totalScore}%; background:${grade.color};"></div>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-slate-300 font-mono tabular-nums" style="font-size:${cfg.detailFontSize}px;">
+        <span class="truncate">${flDesc}</span>
+        <span class="truncate text-right">${subDesc}</span>
+      </div>
+    </div>
+  `;
+}
+
+function openTradeScoreSettingsModal() {
+  const modal = document.getElementById('tradeScoreSettingsModal');
+  if (!modal) return;
+  renderTradeScoreSettingsBody();
+  modal.classList.remove('hidden');
+}
+
+function closeTradeScoreSettingsModal() {
+  const modal = document.getElementById('tradeScoreSettingsModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function refreshCrosshairTooltipNow() {
+  state._lastTooltipBodyHtml = '';
+  const idx = state.hoverIndex;
+  if (state.chartMode === 'kline' && Number.isInteger(idx) && state.klineData[idx]) {
+    const item = state.klineData[idx];
+    const tooltip = document.getElementById('crosshairTooltip');
+    if (tooltip && !tooltip.classList.contains('hidden')) {
+      const canvas = document.getElementById('financialCanvas');
+      const plotW = canvas ? canvas.clientWidth : 800;
+      const isRight = tooltip.style.left === 'auto';
+      updateCrosshairTooltipUI(item, isRight ? 0 : plotW, plotW, 68, idx);
+    }
+  }
+}
+
+function updateTradeScoreCfgField(key, val) {
+  const cur = normalizeTradeScoreCfg(state.tradeScoreCfg);
+  cur[key] = val;
+  if (key === 'flagshipWeight') {
+    const fw = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    cur.flagshipWeight = fw;
+    cur.subchartWeight = 100 - fw;
+  } else if (key === 'subchartWeight') {
+    const sw = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    cur.subchartWeight = sw;
+    cur.flagshipWeight = 100 - sw;
+  }
+  state.tradeScoreCfg = normalizeTradeScoreCfg(cur);
+  try { localStorage.setItem('trade_score_cfg_v1', JSON.stringify(state.tradeScoreCfg)); } catch (_e) {}
+  renderTradeScoreSettingsBody();
+  refreshCrosshairTooltipNow();
+}
+
+function resetTradeScoreCfg() {
+  state.tradeScoreCfg = DEFAULT_TRADE_SCORE_CFG();
+  try { localStorage.setItem('trade_score_cfg_v1', JSON.stringify(state.tradeScoreCfg)); } catch (_e) {}
+  renderTradeScoreSettingsBody();
+  refreshCrosshairTooltipNow();
+}
+
+function renderTradeScoreSettingsBody() {
+  const body = document.getElementById('tradeScoreSettingsBody');
+  if (!body) return;
+  const c = normalizeTradeScoreCfg(state.tradeScoreCfg);
+  const esc = (s) => String(s ?? '').replace(/"/g, '&quot;');
+  body.innerHTML = `
+    <div class="rounded-lg bg-slate-900/80 border border-slate-800 p-2.5 space-y-2">
+      <div class="text-sky-300 font-semibold">指標權重占比（合計 100%）</div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <label class="flex items-center justify-between gap-2 text-slate-300">
+          <span>旗艦指標 %</span>
+          <input type="number" min="0" max="100" value="${c.flagshipWeight}" onchange="updateTradeScoreCfgField('flagshipWeight', this.value)" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+        <label class="flex items-center justify-between gap-2 text-slate-300">
+          <span>副圖指標 %</span>
+          <input type="number" min="0" max="100" value="${c.subchartWeight}" onchange="updateTradeScoreCfgField('subchartWeight', this.value)" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+      </div>
+    </div>
+
+    <div class="rounded-lg bg-slate-900/80 border border-slate-800 p-2.5 space-y-2">
+      <div class="text-amber-300 font-semibold">分數級距標準、名稱與顏色</div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-slate-400 w-24 shrink-0">≥ <input type="number" min="1" max="100" value="${c.tStrongBuy}" onchange="updateTradeScoreCfgField('tStrongBuy', this.value)" class="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-white" /> 分</span>
+          <input type="text" maxlength="12" value="${esc(c.lblStrongBuy)}" onchange="updateTradeScoreCfgField('lblStrongBuy', this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" />
+          <input type="color" value="${c.colStrongBuy}" oninput="updateTradeScoreCfgField('colStrongBuy', this.value)" class="w-7 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-slate-400 w-24 shrink-0">≥ <input type="number" min="1" max="100" value="${c.tBuy}" onchange="updateTradeScoreCfgField('tBuy', this.value)" class="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-white" /> 分</span>
+          <input type="text" maxlength="12" value="${esc(c.lblBuy)}" onchange="updateTradeScoreCfgField('lblBuy', this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" />
+          <input type="color" value="${c.colBuy}" oninput="updateTradeScoreCfgField('colBuy', this.value)" class="w-7 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-slate-400 w-24 shrink-0">≥ <input type="number" min="0" max="100" value="${c.tNeutral}" onchange="updateTradeScoreCfgField('tNeutral', this.value)" class="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-white" /> 分</span>
+          <input type="text" maxlength="12" value="${esc(c.lblNeutral)}" onchange="updateTradeScoreCfgField('lblNeutral', this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" />
+          <input type="color" value="${c.colNeutral}" oninput="updateTradeScoreCfgField('colNeutral', this.value)" class="w-7 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-slate-400 w-24 shrink-0">&gt; <input type="number" min="0" max="100" value="${c.tWeak}" onchange="updateTradeScoreCfgField('tWeak', this.value)" class="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-white" /> 分</span>
+          <input type="text" maxlength="12" value="${esc(c.lblBear)}" onchange="updateTradeScoreCfgField('lblBear', this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" />
+          <input type="color" value="${c.colBear}" oninput="updateTradeScoreCfgField('colBear', this.value)" class="w-7 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </div>
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-slate-400 w-24 shrink-0">≤ ${c.tWeak} 分</span>
+          <input type="text" maxlength="12" value="${esc(c.lblWeak)}" onchange="updateTradeScoreCfgField('lblWeak', this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" />
+          <input type="color" value="${c.colWeak}" oninput="updateTradeScoreCfgField('colWeak', this.value)" class="w-7 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </div>
+      </div>
+    </div>
+
+    <div class="rounded-lg bg-slate-900/80 border border-slate-800 p-2.5 space-y-2">
+      <div class="text-emerald-300 font-semibold">字型大小 (px) 與標題顏色</div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex items-center justify-between gap-1.5 text-slate-300">
+          <span>標題大小</span>
+          <input type="number" min="9" max="20" value="${c.titleFontSize}" onchange="updateTradeScoreCfgField('titleFontSize', this.value)" class="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+        <label class="flex items-center justify-between gap-1.5 text-slate-300">
+          <span>標題顏色</span>
+          <input type="color" value="${c.titleColor}" oninput="updateTradeScoreCfgField('titleColor', this.value)" class="w-8 h-6 rounded border border-slate-700 bg-transparent cursor-pointer" />
+        </label>
+        <label class="flex items-center justify-between gap-1.5 text-slate-300">
+          <span>分數大小</span>
+          <input type="number" min="12" max="34" value="${c.scoreFontSize}" onchange="updateTradeScoreCfgField('scoreFontSize', this.value)" class="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+        <label class="flex items-center justify-between gap-1.5 text-slate-300">
+          <span>評語大小</span>
+          <input type="number" min="9" max="22" value="${c.labelFontSize}" onchange="updateTradeScoreCfgField('labelFontSize', this.value)" class="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+        <label class="flex items-center justify-between gap-1.5 text-slate-300">
+          <span>細項大小</span>
+          <input type="number" min="8" max="16" value="${c.detailFontSize}" onchange="updateTradeScoreCfgField('detailFontSize', this.value)" class="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-white" />
+        </label>
+      </div>
+    </div>
+  `;
+}
+
 function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
   const prevBase = item.prevClose || item.open || item.close || 1;
   const chg = item.close - prevBase;
@@ -256,7 +468,7 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
   } else {
     const nearestSup = aboveMas.reduce((best, m) => (!best || m.val > best.val ? m : best), null);
     const nearestRes = belowMas.reduce((best, m) => (!best || m.val < best.val ? m : best), null);
-    posText = `撐${nearestSup.label}(${fmtNum(nearestSup.val, dec)}) · 壓${nearestRes.label}(${fmtNum(nearestRes.val, dec)})`;
+    posText = `撐${nearestSup.label}(${fmtNum(nearestSup.val, dec)}${fmtDeltaTri(nearestSup.val, nearestSup.prevVal)}) · 壓${nearestRes.label}(${fmtNum(nearestRes.val, dec)}${fmtDeltaTri(nearestRes.val, nearestRes.prevVal)})`;
     posCls = 'text-sky-200';
   }
 
@@ -284,6 +496,10 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
   // 最短啟用均線乖離
   const shortMa = enabledMas[0];
   const biasPct = ((item.close - shortMa.val) / Math.max(1e-6, shortMa.val)) * 100;
+  const prevBiasPct = (prevItem && shortMa.prevVal != null && shortMa.prevVal > 0)
+    ? ((prevItem.close - shortMa.prevVal) / Math.max(1e-6, shortMa.prevVal)) * 100
+    : null;
+  const biasTri = prevBiasPct !== null ? fmtDeltaTri(biasPct, prevBiasPct) : fmtSignTri(biasPct);
   const biasHint = biasPct >= 5 ? '偏熱' : (biasPct <= -5 ? '超跌' : '');
   const biasCls = biasPct >= 0 ? 'text-rose-300' : 'text-emerald-300';
 
@@ -295,39 +511,51 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
       </div>
       <div class="flex items-center justify-between gap-2 text-[10px]">
         <span class="${posCls} truncate">${posText}</span>
-        <span class="font-mono ${biasCls} shrink-0">${shortMa.label}乖離${biasPct >= 0 ? '+' : ''}${biasPct.toFixed(1)}%${biasHint ? `(${biasHint})` : ''}</span>
+        <span class="font-mono ${biasCls} shrink-0">${shortMa.label}乖離${biasPct >= 0 ? '+' : ''}${biasPct.toFixed(1)}%${biasTri}${biasHint ? `(${biasHint})` : ''}</span>
       </div>
       ${actionHtml ? `<div class="text-[10px] flex flex-wrap items-center gap-x-1"><span class="text-slate-500">均線互動:</span>${actionHtml}</div>` : ''}
     </div>
   `;
 }
 
-function buildFlagshipStatusHtml(item, dec) {
+function buildFlagshipStatusData(item, prevItem, dec) {
+  const emptyStats = { bullCnt: 0, bearCnt: 0, neutralCnt: 0, totalCnt: 0 };
   const fCfg = state.flagshipCfg;
   if (!fCfg?.enableSystem) {
-    return `
+    return {
+      ...emptyStats,
+      html: `
       <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
         <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
         <span class="text-slate-500">未啟用</span>
       </div>
-    `;
+    `,
+    };
   }
   const fl = item?.flagship;
+  const pFl = prevItem?.flagship || null;
   if (!fl) {
-    return `
+    return {
+      ...emptyStats,
+      html: `
       <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
         <span class="text-amber-300/90 font-semibold">旗艦指標狀態</span>
         <span class="text-slate-500">此K棒尚無計算資料</span>
       </div>
-    `;
+    `,
+    };
   }
 
   const rows = [];
   let bullScore = 0;
   let bearScore = 0;
+  let bullCnt = 0;
+  let bearCnt = 0;
+  let neutralCnt = 0;
   const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200', adviceText = '', adviceCls = 'text-slate-300', dir = 0) => {
-    if (dir > 0) bullScore += dir;
-    else if (dir < 0) bearScore += Math.abs(dir);
+    if (dir > 0) { bullScore += dir; bullCnt++; }
+    else if (dir < 0) { bearScore += Math.abs(dir); bearCnt++; }
+    else { neutralCnt++; }
     rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls, adviceText, adviceCls });
   };
 
@@ -335,7 +563,7 @@ function buildFlagshipStatusHtml(item, dec) {
   if (fCfg.enableST) {
     const isUp = fl.stTrend === 1;
     const dotCol = isUp ? (fCfg.colSTUp || '#22c55e') : (fCfg.colSTDn || '#ef4444');
-    const stValStr = fmtNum(fl.stValue, dec);
+    const stValStr = `${fmtNum(fl.stValue, dec)}${fmtDeltaTri(fl.stValue, pFl?.stValue)}`;
     if (fCfg.stShowSignals && fl.stSigUp) {
       pushRow('SuperTrend', fCfg.colSTSigUp || dotCol, `★翻多轉折 (${stValStr})`, 'text-terminal-up font-semibold', `翻多買進轉折，可沿支撐 ${stValStr} 偏多切入`, 'text-rose-200', 2);
     } else if (fCfg.stShowSignals && fl.stSigDn) {
@@ -370,16 +598,16 @@ function buildFlagshipStatusHtml(item, dec) {
         kdjCls = 'text-sky-300 font-semibold';
       }
     } else if (fCfg.showTargetLine && fl.targetResistPrice > 0) {
-      parts.push(`對標壓 ${fmtNum(fl.targetResistPrice, dec)}`);
+      parts.push(`對標壓 ${fmtNum(fl.targetResistPrice, dec)}${fmtDeltaTri(fl.targetResistPrice, pFl?.targetResistPrice)}`);
       if (kdjCls === 'text-slate-200') kdjCls = 'text-amber-300';
     }
     if (showHighLine) {
       if (fl.isSwingHigh) parts.push('K高轉折');
-      else if (fl.kHighPrice > 0) parts.push(`K高壓 ${fmtNum(fl.kHighPrice, dec)}`);
+      else if (fl.kHighPrice > 0) parts.push(`K高壓 ${fmtNum(fl.kHighPrice, dec)}${fmtDeltaTri(fl.kHighPrice, pFl?.kHighPrice)}`);
     }
     if (showLowLine) {
       if (fl.isSwingLow) parts.push('K低轉折');
-      else if (fl.kLowPrice > 0) parts.push(`K低撐 ${fmtNum(fl.kLowPrice, dec)}`);
+      else if (fl.kLowPrice > 0) parts.push(`K低撐 ${fmtNum(fl.kLowPrice, dec)}${fmtDeltaTri(fl.kLowPrice, pFl?.kLowPrice)}`);
     }
 
     if (fCfg.showDoubleBreak && fl.isDoubleBreak) {
@@ -586,7 +814,7 @@ function buildFlagshipStatusHtml(item, dec) {
   // 系統三：ATR 動態軌道追蹤
   if (fCfg.enableATR_TS) {
     const isUp = fl.atrTrend === 1;
-    const atrStr = fmtNum(fl.atrTrail, dec);
+    const atrStr = `${fmtNum(fl.atrTrail, dec)}${fmtDeltaTri(fl.atrTrail, pFl?.atrTrail)}`;
     pushRow(
       'ATR軌道',
       isUp ? (fCfg.colATRUp || '#f472b6') : (fCfg.colATRDn || '#2dd4bf'),
@@ -646,7 +874,7 @@ function buildFlagshipStatusHtml(item, dec) {
       if (bm.shortIn) sigParts.push('▼空進');
       if (bm.shortOut) sigParts.push('▲空補');
       const posTxt = bm.above ? '股價大於均線 ↑' : '股價於均線下';
-      const valStr = fmtNum(bm.val, dec);
+      const valStr = `${fmtNum(bm.val, dec)}${fmtDeltaTri(bm.val, pFl?.bestMa?.val)}`;
       const txt = `MA${bm.period}(${modeLbl}) ${valStr} · ${posTxt}${sigParts.length ? ` · ${sigParts.join('/')}` : ''}`;
       let bmAdv = '';
       let bmAdvCls = bm.above ? 'text-rose-200' : 'text-emerald-200';
@@ -674,12 +902,15 @@ function buildFlagshipStatusHtml(item, dec) {
   }
 
   if (!rows.length) {
-    return `
+    return {
+      ...emptyStats,
+      html: `
       <div class="border-t border-slate-800 pt-1.5 mt-1.5 flex items-center justify-between gap-2 text-[10px] font-sans">
         <span class="text-amber-300/90 font-semibold">旗艦指標狀態與建議</span>
         <span class="text-slate-500">尚未勾選子模組</span>
       </div>
-    `;
+    `,
+    };
   }
 
   const netScore = bullScore - bearScore;
@@ -709,7 +940,12 @@ function buildFlagshipStatusHtml(item, dec) {
     summaryAdviceCls = 'text-emerald-200';
   }
 
-  return `
+  return {
+    bullCnt,
+    bearCnt,
+    neutralCnt,
+    totalCnt: rows.length,
+    html: `
     <div id="ttFlagshipSection" class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-tight font-sans">
       <div class="flex items-center justify-between gap-2 pb-0.5">
         <span class="text-amber-300/95 font-semibold shrink-0">旗艦指標狀態與建議</span>
@@ -729,22 +965,32 @@ function buildFlagshipStatusHtml(item, dec) {
         </div>
       `).join('')}
     </div>
-  `;
+  `,
+  };
 }
 
-function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
+function buildFlagshipStatusHtml(item, dec, prevItem = null) {
+  return buildFlagshipStatusData(item, prevItem, dec).html;
+}
+
+function buildSubchartsStatusData(item, prevItem, dec) {
+  const emptyStats = { bullCnt: 0, bearCnt: 0, neutralCnt: 0, totalCnt: 0, html: '' };
   const slots = (state.subSlots || [])
     .map((slot, sIdx) => ({ slot, sIdx }))
     .filter(({ slot }) => slot && slot.enabled && slot.type && slot.type !== 'none');
-  if (!slots.length) return '';
+  if (!slots.length) return emptyStats;
 
   const rows = [];
   let bullScore = 0;
   let bearScore = 0;
+  let bullCnt = 0;
+  let bearCnt = 0;
+  let neutralCnt = 0;
   const tfPrefix = (slot) => (slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : '')));
   const pushSub = (name, dotColor, statusText, statusCls, adviceText, adviceCls, dir = 0) => {
-    if (dir > 0) bullScore += dir;
-    else if (dir < 0) bearScore += Math.abs(dir);
+    if (dir > 0) { bullScore += dir; bullCnt++; }
+    else if (dir < 0) { bearScore += Math.abs(dir); bearCnt++; }
+    else { neutralCnt++; }
     rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, statusCls, adviceText, adviceCls });
   };
 
@@ -760,16 +1006,18 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
       const ratio = refVol > 0 ? vol / refVol : 1;
       const chg = (item.close ?? item.price ?? 0) - (item.prevClose || item.open || item.close || 0);
       const volTitle = sd?.volIsIdxAmt ? `${pref}成交值` : `${pref}成交量`;
+      const volTri = fmtDeltaTri(vol, prevVol);
+      const ratioStr = `${ratio.toFixed(1)}x均量${volTri}`;
       if (ratio >= 1.25 && chg > 0) {
-        pushSub(volTitle, '#f87171', `量增價漲 (${ratio.toFixed(1)}x均量)`, 'text-terminal-up font-semibold', '買盤推升，順勢偏多留意延續性', 'text-rose-200', 1);
+        pushSub(volTitle, '#f87171', `量增價漲 (${ratioStr})`, 'text-terminal-up font-semibold', '買盤推升，順勢偏多留意延續性', 'text-rose-200', 1);
       } else if (ratio >= 1.25 && chg < 0) {
-        pushSub(volTitle, '#34d399', `帶量下殺 (${ratio.toFixed(1)}x均量)`, 'text-terminal-down font-semibold', '籌碼鬆動，避開急跌勿盲目接刀', 'text-emerald-200', -1);
+        pushSub(volTitle, '#34d399', `帶量下殺 (${ratioStr})`, 'text-terminal-down font-semibold', '籌碼鬆動，避開急跌勿盲目接刀', 'text-emerald-200', -1);
       } else if (ratio <= 0.8 && chg > 0) {
-        pushSub(volTitle, '#fbbf24', `量縮收紅 (${ratio.toFixed(1)}x均量)`, 'text-amber-300', '追價動能不足，觀察補量表態', 'text-amber-200', 0);
+        pushSub(volTitle, '#fbbf24', `量縮收紅 (${ratioStr})`, 'text-amber-300', '追價動能不足，觀察補量表態', 'text-amber-200', 0);
       } else if (ratio <= 0.8 && chg <= 0) {
-        pushSub(volTitle, '#38bdf8', `量縮整理 (${ratio.toFixed(1)}x均量)`, 'text-sky-300', '賣壓趨緩，留意支撐止穩再評估', 'text-sky-200', 0);
+        pushSub(volTitle, '#38bdf8', `量縮整理 (${ratioStr})`, 'text-sky-300', '賣壓趨緩，留意支撐止穩再評估', 'text-sky-200', 0);
       } else {
-        pushSub(volTitle, '#94a3b8', `量能平穩 (${ratio.toFixed(1)}x均量)`, 'text-slate-200', '配合主圖均線與趨勢方向操作', 'text-slate-300', 0);
+        pushSub(volTitle, '#94a3b8', `量能平穩 (${ratioStr})`, 'text-slate-200', '配合主圖均線與趨勢方向操作', 'text-slate-300', 0);
       }
       return;
     }
@@ -783,7 +1031,7 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
       const pOsc = pSd.osc ?? (pSd.dif != null && pSd.dea != null ? pSd.dif - pSd.dea : null);
       const golden = pSd.dif != null && pSd.dea != null && pSd.dif <= pSd.dea && sd.dif > sd.dea;
       const dead = pSd.dif != null && pSd.dea != null && pSd.dif >= pSd.dea && sd.dif < sd.dea;
-      const oscTxt = `${osc >= 0 ? '+' : ''}${osc.toFixed(2)}`;
+      const oscTxt = `${osc >= 0 ? '+' : ''}${osc.toFixed(2)}${pOsc !== null ? fmtDeltaTri(osc, pOsc) : fmtSignTri(osc)}`;
       if (golden) {
         pushSub(`${pref}MACD`, '#ef4444', `★黃金交叉 (OSC ${oscTxt})`, 'text-terminal-up font-semibold', '多方動能啟動，可留意偏多布局', 'text-rose-200', 2);
       } else if (dead) {
@@ -813,18 +1061,19 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
       }
       const gCross = r2 != null && pr1 != null && pr2 != null && pr1 <= pr2 && r1 > r2;
       const dCross = r2 != null && pr1 != null && pr2 != null && pr1 >= pr2 && r1 < r2;
+      const r1Str = `${r1.toFixed(1)}${fmtDeltaTri(r1, pr1)}`;
       if (r1 >= 75) {
-        pushSub(`${pref}RSI`, '#f87171', `高檔超買 (${r1.toFixed(1)})`, 'text-amber-300 font-semibold', '短線過熱，勿追高留意獲利了結', 'text-amber-200', 0);
+        pushSub(`${pref}RSI`, '#f87171', `高檔超買 (${r1Str})`, 'text-amber-300 font-semibold', '短線過熱，勿追高留意獲利了結', 'text-amber-200', 0);
       } else if (r1 <= 25) {
-        pushSub(`${pref}RSI`, '#34d399', `低檔超賣 (${r1.toFixed(1)})`, 'text-cyan-300 font-semibold', '跌幅已深，留意止跌反彈契機', 'text-cyan-200', 0);
+        pushSub(`${pref}RSI`, '#34d399', `低檔超賣 (${r1Str})`, 'text-cyan-300 font-semibold', '跌幅已深，留意止跌反彈契機', 'text-cyan-200', 0);
       } else if (gCross) {
-        pushSub(`${pref}RSI`, '#ef4444', `★短線金叉 (${r1.toFixed(1)})`, 'text-terminal-up font-semibold', '短線動能翻強，可順勢偏多觀察', 'text-rose-200', 1);
+        pushSub(`${pref}RSI`, '#ef4444', `★短線金叉 (${r1Str})`, 'text-terminal-up font-semibold', '短線動能翻強，可順勢偏多觀察', 'text-rose-200', 1);
       } else if (dCross) {
-        pushSub(`${pref}RSI`, '#10b981', `▼短線死叉 (${r1.toFixed(1)})`, 'text-terminal-down font-semibold', '短線轉弱，宜減碼或觀望', 'text-emerald-200', -1);
+        pushSub(`${pref}RSI`, '#10b981', `▼短線死叉 (${r1Str})`, 'text-terminal-down font-semibold', '短線轉弱，宜減碼或觀望', 'text-emerald-200', -1);
       } else if (r1 >= 50) {
-        pushSub(`${pref}RSI`, slot.rsi1Color || '#e879f9', `50軸上偏多 (${r1.toFixed(1)})`, 'text-rose-300', '多方動能佔優，順勢偏多操作', 'text-rose-200', 1);
+        pushSub(`${pref}RSI`, slot.rsi1Color || '#e879f9', `50軸上偏多 (${r1Str})`, 'text-rose-300', '多方動能佔優，順勢偏多操作', 'text-rose-200', 1);
       } else {
-        pushSub(`${pref}RSI`, slot.rsi2Color || '#38bdf8', `50軸下偏空 (${r1.toFixed(1)})`, 'text-emerald-300', '動能偏弱，宜保守待站回50軸', 'text-emerald-200', -1);
+        pushSub(`${pref}RSI`, slot.rsi2Color || '#38bdf8', `50軸下偏空 (${r1Str})`, 'text-emerald-300', '動能偏弱，宜保守待站回50軸', 'text-emerald-200', -1);
       }
       return;
     }
@@ -875,7 +1124,7 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
       if (sd.plot14) tags.push('多頭趨勢');
       else if (sd.plot12) tags.push('共同買點');
       else if (sd.plot11) tags.push('共振');
-      const rTxt = `RSI ${sd.rsi1.toFixed(1)} · BBP ${sd.bbpAsRsi != null ? sd.bbpAsRsi.toFixed(1) : '-'}`;
+      const rTxt = `RSI ${sd.rsi1.toFixed(1)}${fmtDeltaTri(sd.rsi1, pSd?.rsi1)} · BBP ${sd.bbpAsRsi != null ? `${sd.bbpAsRsi.toFixed(1)}${fmtDeltaTri(sd.bbpAsRsi, pSd?.bbpAsRsi)}` : '-'}`;
       if (sd.plot20) {
         pushSub(label, slot.bbpEntryColor || '#ef4444', `${tags.join('·')} (${rTxt})`, 'text-terminal-up font-semibold', '牛市力道啟動，偏多進場／續抱', 'text-rose-200', 2);
       } else if (sd.plot21) {
@@ -898,8 +1147,8 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
         pushSub(label, slot.rsDifColor || '#38bdf8', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
         return;
       }
-      const rShort = sd.rsiShort != null ? sd.rsiShort.toFixed(1) : '-';
-      const rLongMaTxt = sd.rsiLongMa != null ? ` · R長均 ${sd.rsiLongMa.toFixed(1)}` : '';
+      const rShort = sd.rsiShort != null ? `${sd.rsiShort.toFixed(1)}${fmtDeltaTri(sd.rsiShort, pSd?.rsiShort)}` : '-';
+      const rLongMaTxt = sd.rsiLongMa != null ? ` · R長均 ${sd.rsiLongMa.toFixed(1)}${fmtDeltaTri(sd.rsiLongMa, pSd?.rsiLongMa)}` : '';
       const condNote = Array.isArray(sd.conds) && sd.conds.length ? ` · 訊號${sd.conds.slice(0, 2).join('/')}` : '';
       if (sd.isStrongBull) {
         pushSub(label, slot.rsStrongBullColor || '#ef4444', `■強多頭 · R短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-up font-semibold', '雙RSI齊揚且OSC正值增加，強勢多頭可順勢續抱操作', 'text-rose-200', 2);
@@ -923,7 +1172,7 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
     }
   });
 
-  if (!rows.length) return '';
+  if (!rows.length) return emptyStats;
 
   let summaryBadge = '震盪觀望';
   let summaryCls = 'bg-amber-500/15 text-amber-300 border-amber-400/40';
@@ -941,7 +1190,12 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
     summaryCls = 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35';
   }
 
-  return `
+  return {
+    bullCnt,
+    bearCnt,
+    neutralCnt,
+    totalCnt: rows.length,
+    html: `
     <div id="ttSubchartsSection" class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-snug font-sans">
       <div class="flex items-center justify-between gap-2 pb-0.5">
         <span class="text-sky-300 font-semibold">副圖指標狀態與建議</span>
@@ -957,7 +1211,12 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
         </div>
       `).join('')}
     </div>
-  `;
+  `,
+  };
+}
+
+function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
+  return buildSubchartsStatusData(item, prevItem, dec).html;
 }
 
 function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
@@ -996,33 +1255,24 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     let resolvedIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.klineData.indexOf(item);
     if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
     const prevItem = resolvedIdx > 0 ? state.klineData[resolvedIdx - 1] : null;
+    const prevPrevItem = resolvedIdx > 1 ? state.klineData[resolvedIdx - 2] : null;
 
-    let volRowsHtml = '';
-    if (ttIsIdx) {
-      const amtYi = Number(item.amount || 0) > 0
-        ? Number(item.amount) / 100000000
-        : (['1D', '1W', '1M'].includes(tf) ? 0 : (Number(item.volume || 0) / 10000));
-      volRowsHtml = `<div class="flex justify-between gap-4"><span class="text-slate-400">成交值</span><span class="text-amber-400">${amtYi > 0 ? `${fmtNum(amtYi, 2)} 億` : '-'}</span></div>`;
-      if (Number(item.amount || 0) > 0 && Number(item.volume || 0) > 0) {
-        volRowsHtml += `<div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-slate-200">${fmtNum(item.volume)} 張</span></div>`;
-      }
-    } else {
-      volRowsHtml = `<div class="flex justify-between gap-4"><span class="text-slate-400">成交量</span><span class="text-amber-400">${fmtNum(item.volume)}${ttUnit}</span></div>`;
-      if (!ttIsFut && !ttIsGlobal && Number(item.amount || 0) > 0) {
-        volRowsHtml += `<div class="flex justify-between gap-4"><span class="text-slate-400">成交值</span><span class="text-slate-200">${fmtNum(Number(item.amount) / 100000000, 2)} 億</span></div>`;
-      }
+    const flData = buildFlagshipStatusData(item, prevItem, dec);
+    const subData = buildSubchartsStatusData(item, prevItem, dec);
+    let prevScore = null;
+    if (prevItem) {
+      const cfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
+      const prevFlData = buildFlagshipStatusData(prevItem, prevPrevItem, dec);
+      const prevSubData = buildSubchartsStatusData(prevItem, prevPrevItem, dec);
+      prevScore = computeTradeScoreDetail(prevFlData, prevSubData, cfg).totalScore;
     }
 
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
     const nextTtBody = `
-      <div class="flex justify-between gap-4"><span class="text-slate-400">開盤</span><span class="${cls}">${fmtNum(item.open, dec)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">最高</span><span class="${cls}">${fmtNum(item.high, dec)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">最低</span><span class="${cls}">${fmtNum(item.low, dec)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">收盤</span><span class="${cls} font-bold">${fmtNum(item.close, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-      ${volRowsHtml}
+      ${buildTradeScoreHtml(flData, subData, prevScore)}
       ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
-      ${buildFlagshipStatusHtml(item, dec)}
-      ${buildSubchartsStatusAndAdviceHtml(item, prevItem, dec)}
+      ${flData.html}
+      ${subData.html}
     `;
     const ttDateEl = document.getElementById('ttDate');
     const ttBodyEl = document.getElementById('ttBody');
@@ -1037,16 +1287,18 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const chgPct = prevBase ? (chg / prevBase) * 100 : 0;
     const cls = chg >= 0 ? 'text-terminal-up' : 'text-terminal-down';
     const dec = ttIsGlobal ? getPriceDecimals(state.currentStockId, item.price) : 2;
+    const iIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.intradayData.indexOf(item);
+    const prevIntraday = iIdx > 0 ? state.intradayData[iIdx - 1] : null;
     const avgDiffPct = item.avgPrice > 0 ? ((item.price - item.avgPrice) / item.avgPrice) * 100 : null;
     const avgStateText = avgDiffPct === null
       ? '-'
-      : `${avgDiffPct >= 0 ? '站上均價線' : '跌破均價線'} (${avgDiffPct >= 0 ? '+' : ''}${avgDiffPct.toFixed(2)}%)`;
+      : `${avgDiffPct >= 0 ? '站上均價線' : '跌破均價線'} (${avgDiffPct >= 0 ? '+' : ''}${avgDiffPct.toFixed(2)}%${fmtSignTri(avgDiffPct)})`;
     const avgStateCls = avgDiffPct === null ? 'text-slate-400' : (avgDiffPct >= 0 ? 'text-terminal-up' : 'text-terminal-down');
     document.getElementById('ttDate').textContent = `盤中 ${item.time}${lockBadge}`;
     document.getElementById('ttBody').innerHTML = `
-      <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, dec)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)${fmtSignTri(chg)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, dec)}${fmtDeltaTri(item.avgPrice, prevIntraday?.avgPrice)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}${fmtDeltaTri(item.volume, prevIntraday?.volume)}</span></div>
       <div class="border-t border-slate-800 pt-1 mt-1 flex justify-between gap-2 text-[10px] font-sans">
         <span class="text-slate-400">均價狀況</span>
         <span class="${avgStateCls} font-semibold">${avgStateText}</span>

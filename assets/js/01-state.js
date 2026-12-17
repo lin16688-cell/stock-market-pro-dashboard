@@ -289,6 +289,73 @@ function normalizeLimitLampCfg(raw) {
   };
 }
 
+const DEFAULT_TRADE_SCORE_CFG = () => ({
+  flagshipWeight: 60,
+  subchartWeight: 40,
+  tStrongBuy: 80,
+  tBuy: 60,
+  tNeutral: 50,
+  tWeak: 30,
+  lblStrongBuy: '強力買進',
+  lblBuy: '建議買進',
+  lblNeutral: '多空觀察',
+  lblBear: '空方市場',
+  lblWeak: '極度弱勢',
+  colStrongBuy: '#ef4444',
+  colBuy: '#fb7185',
+  colNeutral: '#facc15',
+  colBear: '#34d399',
+  colWeak: '#10b981',
+  titleFontSize: 11,
+  titleColor: '#fbbf24',
+  scoreFontSize: 20,
+  labelFontSize: 12,
+  detailFontSize: 10,
+});
+
+function normalizeTradeScoreCfg(raw) {
+  const def = DEFAULT_TRADE_SCORE_CFG();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const validHex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  const clamp = (v, mn, mx, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(mn, Math.min(mx, n)) : fb;
+  };
+  const fw = Math.round(clamp(s.flagshipWeight, 0, 100, def.flagshipWeight));
+  const sw = 100 - fw;
+  const tStrongBuy = Math.round(clamp(s.tStrongBuy, 1, 100, def.tStrongBuy));
+  const tBuy = Math.round(clamp(s.tBuy, 1, tStrongBuy, def.tBuy));
+  const tNeutral = Math.round(clamp(s.tNeutral, 0, tBuy, def.tNeutral));
+  const tWeak = Math.round(clamp(s.tWeak, 0, tNeutral, def.tWeak));
+  const lbl = (v, fb) => {
+    const t = String(v ?? '').trim();
+    return t ? t.slice(0, 12) : fb;
+  };
+  return {
+    flagshipWeight: fw,
+    subchartWeight: sw,
+    tStrongBuy,
+    tBuy,
+    tNeutral,
+    tWeak,
+    lblStrongBuy: lbl(s.lblStrongBuy, def.lblStrongBuy),
+    lblBuy: lbl(s.lblBuy, def.lblBuy),
+    lblNeutral: lbl(s.lblNeutral, def.lblNeutral),
+    lblBear: lbl(s.lblBear, def.lblBear),
+    lblWeak: lbl(s.lblWeak, def.lblWeak),
+    colStrongBuy: validHex(s.colStrongBuy, def.colStrongBuy),
+    colBuy: validHex(s.colBuy, def.colBuy),
+    colNeutral: validHex(s.colNeutral, def.colNeutral),
+    colBear: validHex(s.colBear, def.colBear),
+    colWeak: validHex(s.colWeak, def.colWeak),
+    titleFontSize: Math.round(clamp(s.titleFontSize, 9, 20, def.titleFontSize)),
+    titleColor: validHex(s.titleColor, def.titleColor),
+    scoreFontSize: Math.round(clamp(s.scoreFontSize, 12, 34, def.scoreFontSize)),
+    labelFontSize: Math.round(clamp(s.labelFontSize, 9, 22, def.labelFontSize)),
+    detailFontSize: Math.round(clamp(s.detailFontSize, 8, 16, def.detailFontSize)),
+  };
+}
+
 function getLampContrastColor(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
   if (!m) return '#ffffff';
@@ -580,6 +647,13 @@ const state = {
       if (saved && typeof saved === 'object') return normalizeLimitLampCfg(saved);
     } catch (_e) {}
     return DEFAULT_LIMIT_LAMP_CFG();
+  })(),
+  tradeScoreCfg: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('trade_score_cfg_v1') || 'null');
+      if (saved && typeof saved === 'object') return normalizeTradeScoreCfg(saved);
+    } catch (_e) {}
+    return DEFAULT_TRADE_SCORE_CFG();
   })(),
 
   // 三大法人 / XQ報價組合 / 特別報價 / 我的關注 / 國際報價切換與懸停索引

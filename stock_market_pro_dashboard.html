@@ -1054,15 +1054,30 @@
     </div>
   </div>
 
+  <!-- 交易綜合評分設定視窗（級距標準 / 權重 / 字型大小 / 顏色） -->
+  <div id="tradeScoreSettingsModal" class="hidden fixed inset-0 z-[10002] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3" onclick="if(event.target===this) closeTradeScoreSettingsModal()">
+    <div class="w-full max-w-[420px] rounded-xl bg-[#111520] border border-amber-500/50 shadow-2xl overflow-hidden text-xs font-sans">
+      <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+        <span class="font-bold text-amber-300 flex items-center gap-1.5">⚙ 交易綜合評分設定</span>
+        <button type="button" onclick="closeTradeScoreSettingsModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div id="tradeScoreSettingsBody" class="p-3.5 space-y-3 max-h-[75vh] overflow-y-auto text-[11px]"></div>
+      <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-between gap-2 text-[11px]">
+        <button type="button" onclick="resetTradeScoreCfg()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 cursor-pointer">↺ 恢復預設</button>
+        <button type="button" onclick="closeTradeScoreSettingsModal()" class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer">完成</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
-  <script src="./assets/js/01-state.js?v=20261216d"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261214a"></script>
+  <script src="./assets/js/01-state.js?v=20261217b"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261217b"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261216d"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261217a"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261216a"></script>
   <script src="./assets/js/06-indicators.js?v=20261216d"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261216d"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261216d"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261217b"></script>
   <script src="./assets/js/09-layout-style.js?v=20261216a"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261214a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
