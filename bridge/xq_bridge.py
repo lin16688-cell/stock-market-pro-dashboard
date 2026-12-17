@@ -348,9 +348,18 @@ class LiveQuoteStore:
                 self.cum_vol.update(data["cum_vol"])
             if isinstance(data.get("last_total_vol"), dict):
                 self.last_total_vol.update(data["last_total_vol"])
-            # 清理舊版截斷快取造成的異常爆表 avgPrice，還原真實量價累積均價
+            # 清理跨日殘留的昨日現貨分時快取，以及舊版截斷快取造成的異常爆表 avgPrice
+            today_cash_d = _last_trading_date_str(is_fut=False)
             for code, bars in list(self.intraday.items()):
                 if not bars:
+                    continue
+                is_fut_c = "*" in code or code.upper().startswith("FITX")
+                c_date = str(self.intraday_date.get(code) or "").strip()
+                if not is_fut_c and c_date and c_date < today_cash_d:
+                    self.intraday[code] = []
+                    self.cum_pv.pop(code, None)
+                    self.cum_vol.pop(code, None)
+                    self.last_total_vol.pop(code, None)
                     continue
                 fixed_pv = 0.0
                 fixed_v = 0.0
@@ -521,6 +530,7 @@ class LiveQuoteStore:
             series.append(
                 {
                     "time": now_hhmm,
+                    "rawDate": q_date,
                     "price": price,
                     "close": price,
                     "avgPrice": avg_p,
@@ -540,7 +550,12 @@ class LiveQuoteStore:
             }
 
     def intraday_for(self, code: str) -> list[dict[str, Any]]:
+        is_fut_c = "*" in code or code.upper().startswith("FITX")
+        today_cash_d = _last_trading_date_str(is_fut=False)
         with self.lock:
+            c_date = str(self.intraday_date.get(code) or "").strip()
+            if not is_fut_c and c_date and c_date < today_cash_d:
+                return []
             return list(self.intraday.get(code, []))
 
 
