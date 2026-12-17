@@ -114,42 +114,45 @@ function isRiverMaBearAlign(item) {
   return shortVal < longVal;
 }
 
-function isBlackKShortRsiTowerGreen(item, prevItem) {
+function isBlackKShortRsiFalling(item, prevItem) {
   if (!item || !prevItem) return false;
+  // 只要收盤 < 開盤即為黑K（不論上下影線）
   const isBlackCandle = Number.isFinite(item.close) && Number.isFinite(item.open) && item.close < item.open;
   if (!isBlackCandle) return false;
   const slots = (state.subSlots || [])
     .map((slot, sIdx) => ({ slot, sIdx }))
     .filter(({ slot }) => slot && slot.enabled && slot.type && slot.type !== 'none');
-  let shortRsiFalling = false;
-  let towerGreen = false;
   for (const { slot, sIdx } of slots) {
     const sd = item?.subData?.[sIdx];
     const pSd = prevItem?.subData?.[sIdx];
     if (!sd) continue;
     if (slot.type === 'rs_macd') {
-      if (Number.isFinite(sd.rsiShort) && Number.isFinite(pSd?.rsiShort) && sd.rsiShort < pSd.rsiShort) {
-        shortRsiFalling = true;
-      }
+      if (Number.isFinite(sd.rsiShort) && Number.isFinite(pSd?.rsiShort) && sd.rsiShort < pSd.rsiShort) return true;
     } else if (slot.type === 'rsi') {
       const r1 = slot.rsi1Enabled ? sd.rsi1 : sd.rsi2;
       const pr1 = slot.rsi1Enabled ? pSd?.rsi1 : pSd?.rsi2;
-      if (Number.isFinite(r1) && Number.isFinite(pr1) && r1 < pr1) {
-        shortRsiFalling = true;
-      }
+      if (Number.isFinite(r1) && Number.isFinite(pr1) && r1 < pr1) return true;
     } else if (slot.type === 'bbp_rsi') {
-      if (Number.isFinite(sd.rsi1) && Number.isFinite(pSd?.rsi1) && sd.rsi1 < pSd.rsi1) {
-        shortRsiFalling = true;
-      }
-    } else if (slot.type === 'tower') {
-      if (sd.trend !== 1) towerGreen = true;
+      if (Number.isFinite(sd.rsi1) && Number.isFinite(pSd?.rsi1) && sd.rsi1 < pSd.rsi1) return true;
     }
   }
-  return shortRsiFalling && towerGreen;
+  return false;
+}
+
+function isSubTowerGreen(item) {
+  if (!item) return false;
+  const slots = (state.subSlots || [])
+    .map((slot, sIdx) => ({ slot, sIdx }))
+    .filter(({ slot }) => slot && slot.enabled && slot.type === 'tower');
+  for (const { sIdx } of slots) {
+    const sd = item?.subData?.[sIdx];
+    if (sd && sd.trend !== 1) return true;
+  }
+  return false;
 }
 
 function isRiverBearPullbackReduce(item, prevItem) {
-  if (!isBlackKShortRsiTowerGreen(item, prevItem)) return false;
+  if (!isBlackKShortRsiFalling(item, prevItem) || !isSubTowerGreen(item)) return false;
   const fCfg = state.flagshipCfg;
   const fl = item?.flagship;
   const pFl = prevItem?.flagship;
@@ -213,7 +216,7 @@ function buildTradeScoreHtml(flStats, subStats, prevScore, item = null, prevItem
     cfg,
     isRiverMaBearAlign(item),
     isRiverBearPullbackReduce(item, prevItem),
-    isBlackKShortRsiTowerGreen(item, prevItem)
+    isBlackKShortRsiFalling(item, prevItem)
   );
   const scoreTri = Number.isFinite(prevScore) ? fmtDeltaTri(det.totalScore, prevScore) : '';
   const flDesc = det.hasFl
