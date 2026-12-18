@@ -396,57 +396,109 @@ function computeTradeSignalDecision(item, prevItem) {
     ? `${bestMaModeName}(MA${fl.bestMa.period || ''}) ${bestAbove ? '站上' : '跌破'}·${bestSlopeDown ? '下彎' : '向上'}`
     : '未啟用';
 
-  // --- 輔助評估：已啟用副圖指標 ＋ 風控 ---
+  // --- 輔助評估：已啟用副圖指標（過熱／反彈／殺盤發散／賣訊） ---
   const subNotBear = subData.totalCnt === 0 || subData.bullCnt >= subData.bearCnt;
   const subBearDom = subData.totalCnt > 0 && subData.bearCnt > subData.bullCnt;
+  const isRedK = Number.isFinite(item.open) && close >= item.open;
+  const isBlackK = Number.isFinite(item.open) && close < item.open;
   const blackKRsiDrop = isBlackKShortRsiFalling(item, prevItem);
   const bearPullback = isRiverBearPullbackReduce(item, prevItem);
 
+  let shortRsiVal = null;
+  let prevShortRsiVal = null;
+  let hasOscNegExpand = false; // RS-MACD 負值發散 (oscType === 6)
+  let hasOscNegShrink = false; // RS-MACD 負值收斂 (oscType === 5)
   let hasActiveExitSignal = false;
   let hasActiveClearSignal = false;
   (state.subSlots || []).forEach((slot, sIdx) => {
     if (!slot || slot.enabled === false) return;
     const sd = item.subData?.[sIdx];
+    const pSd = prevItem?.subData?.[sIdx];
     if (!sd) return;
-    if (slot.type === 'tower' && (sd.state === 'take_profit' || sd.isTakeProfit)) hasActiveClearSignal = true;
-    if (slot.type === 'exceed_charge' && (sd.highWinSell || sd.highRetExit)) hasActiveExitSignal = true;
+    if (slot.type === 'rs_macd') {
+      if (Number.isFinite(sd.rsiShort)) {
+        shortRsiVal = sd.rsiShort;
+        if (Number.isFinite(pSd?.rsiShort)) prevShortRsiVal = pSd.rsiShort;
+      }
+      if (sd.oscType === 6) hasOscNegExpand = true;
+      if (sd.oscType === 5) hasOscNegShrink = true;
+    } else if (slot.type === 'bbp_rsi') {
+      if (shortRsiVal === null && Number.isFinite(sd.rsi1)) {
+        shortRsiVal = sd.rsi1;
+        if (Number.isFinite(pSd?.rsi1)) prevShortRsiVal = pSd.rsi1;
+      }
+    } else if (slot.type === 'rsi') {
+      const rCur = slot.rsi1Enabled ? sd.rsi1 : sd.rsi2;
+      const rPrv = slot.rsi1Enabled ? pSd?.rsi1 : pSd?.rsi2;
+      if (shortRsiVal === null && Number.isFinite(rCur)) {
+        shortRsiVal = rCur;
+        if (Number.isFinite(rPrv)) prevShortRsiVal = rPrv;
+      }
+    } else if (slot.type === 'tower') {
+      if (sd.state === 'take_profit' || sd.isTakeProfit) hasActiveClearSignal = true;
+    } else if (slot.type === 'exceed_charge') {
+      if (sd.highWinSell || sd.highRetExit) hasActiveExitSignal = true;
+    }
   });
+
+  // 高檔過熱濾網（如 RSI短 >= 85，避免追高在波段頂點）
+  const isOverheatedHigh = shortRsiVal !== null && shortRsiVal >= 85;
+  // 空頭架構中的跌深反彈（收紅K 且 短RSI明顯翻揚 或 OSC負值收斂）→ 逢反彈「賣出」而非恐慌「出清」
+  const isBearReboundBounce = isRedK && (
+    hasOscNegShrink ||
+    (shortRsiVal !== null && prevShortRsiVal !== null && shortRsiVal > prevShortRsiVal + 5)
+  );
+  // 多頭高檔長黑K反轉下殺（黑K ＋ 短RSI明顯跌落）→ 獲利退場轉「空手」
+  const isHighBlackKDrop = isBlackK && blackKRsiDrop && (
+    prevShortRsiVal === null || (prevShortRsiVal - shortRsiVal) >= 3
+  );
 
   const flatCutoff = Math.round((scoreCfg.tWeak + scoreCfg.tNeutral) / 2);
   const summaryMeta = `河流:${riverLabel} ｜ ${bestLabel} ｜ 評分:${score}`;
   let key = 'watch';
   let reason = summaryMeta;
 
-  // 1. 出清：空河弱勢＋破最佳均線下彎，或評分極弱，或明確停利清倉訊號
+  // 1. 賣出（空頭趨勢中的反彈逢高賣出／跌破防線或高檔賣訊）
   if (
-    (riverBearStrict && bestBelow && bestSlopeDown) ||
+    ((riverBearPress || (bestBelow && bestSlopeDown) || score <= scoreCfg.tWeak) && isBearReboundBounce) ||
+    (bestJustLost && (subBearDom || blackKRsiDrop || bestSlopeDown)) ||
+    (hasActiveExitSignal && (bestSlopeDown || bestBelow || blackKRsiDrop || score < scoreCfg.tBuy)) ||
+    (bestBelow && score >= scoreCfg.tWeak + 1 && score < scoreCfg.tNeutral && isRedK)
+  ) {
+    key = 'sell';
+    reason = isBearReboundBounce
+      ? `空頭趨勢反彈逢高賣出（${summaryMeta}）`
+      : `跌破防線或高檔轉弱賣出（${summaryMeta}）`;
+  }
+  // 2. 出清（破支撐／空頭下殺發散，無反彈承接，全面停損清倉）
+  else if (
     score <= scoreCfg.tWeak ||
+    (riverBearStrict && bestBelow && bestSlopeDown) ||
+    (riverBrokenBull && (subBearDom || hasOscNegExpand || score < scoreCfg.tNeutral)) ||
     (hasActiveClearSignal && (bestBelow || riverBrokenBull || score < scoreCfg.tNeutral))
   ) {
     key = 'clear';
-    reason = `全面轉空／停利清倉（${summaryMeta}）`;
+    reason = `破撐轉空／下殺發散出清（${summaryMeta}）`;
   }
-  // 2. 空手：空河壓制且未站上最佳均線，或破最佳均線下彎且偏弱（高勝率濾網：空頭結構不進場）
+  // 3. 空手（多頭高檔長黑K＋短RSI拐頭下殺退場，或空頭壓制區維持空手不接刀）
   else if (
+    isHighBlackKDrop ||
+    bearPullback ||
     (riverBearPress && bestBelow) ||
     (bestBelow && bestSlopeDown && score < scoreCfg.tNeutral) ||
     score <= flatCutoff
   ) {
     key = 'flat';
-    reason = `空頭結構壓制、維持空手（${summaryMeta}）`;
+    reason = isHighBlackKDrop
+      ? `高檔黑K短RSI轉弱、退場維持空手（${summaryMeta}）`
+      : `空頭結構壓制、維持空手（${summaryMeta}）`;
   }
-  // 3. 賣出：剛跌破最佳均線／跌破多河支撐／副圖高檔賣訊，或跌破最佳均線且評分偏弱
-  else if (
-    (bestJustLost && (subBearDom || blackKRsiDrop || bestSlopeDown)) ||
-    (riverBrokenBull && (bestBelow || subBearDom || blackKRsiDrop)) ||
-    (hasActiveExitSignal && (bestSlopeDown || bestBelow || blackKRsiDrop || score < scoreCfg.tBuy)) ||
-    (bestBelow && score < scoreCfg.tNeutral) ||
-    (score < scoreCfg.tNeutral && subBearDom)
-  ) {
-    key = 'sell';
-    reason = `跌破防線或高檔轉弱賣出（${summaryMeta}）`;
+  // 4. 觀望（高檔過熱不追高，如 RSI短 >= 85，避免拉低勝率）
+  else if (isOverheatedHigh) {
+    key = 'watch';
+    reason = `高檔過熱(短RSI ${shortRsiVal.toFixed(1)})不追高、先觀望（${summaryMeta}）`;
   }
-  // 4. 買進（高勝率核心共振）：多頭河流站穩 ＋ 股價站上且最佳均線向上 ＋ 副圖未偏空 ＋ 評分達標 ＋ 無黑K轉弱風控
+  // 5. 買進（高勝率核心共振：多頭河流站穩 ＋ 站上自動最佳均線且向上 ＋ 副圖未偏空 ＋ 評分達標 ＋ 未過熱未轉弱）
   else if (
     riverPriceBull &&
     bestAbove &&
@@ -454,22 +506,20 @@ function computeTradeSignalDecision(item, prevItem) {
     subNotBear &&
     score >= scoreCfg.tBuy &&
     !blackKRsiDrop &&
-    !bearPullback &&
     !hasActiveExitSignal &&
     !hasActiveClearSignal
   ) {
     key = 'buy';
-    reason = `高勝率多方共振（${summaryMeta}）`;
+    reason = `高勝率多方起漲共振（${summaryMeta}）`;
   }
-  // 5. 觀望：過渡／反彈未翻多／最佳均線仍下彎／副圖未共振／短線黑K降溫
+  // 6. 觀望（其餘多空拉鋸／河流未翻多／最佳均線仍下彎／副圖未共振）
   else {
     key = 'watch';
     const watchHint = !riverPriceBull
       ? '河流未翻多'
       : (!bestAbove ? `未站上${bestMaModeName}`
       : (!bestSlopeUp ? `${bestMaModeName}仍向下`
-      : (!subNotBear ? '副圖偏空未共振'
-      : (blackKRsiDrop ? '黑K短RSI走弱' : '多空拉鋸待確認'))));
+      : (!subNotBear ? '副圖偏空未共振' : '多空拉鋸待確認')));
     reason = `${watchHint}（${summaryMeta}）`;
   }
 
