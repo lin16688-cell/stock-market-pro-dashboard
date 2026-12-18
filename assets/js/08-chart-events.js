@@ -1299,12 +1299,29 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
   return buildSubchartsStatusData(item, prevItem, dec).html;
 }
 
-function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
-  const tooltip = document.getElementById('crosshairTooltip');
-  if (!tooltip || !item) return;
-  tooltip.classList.remove('hidden');
-  tooltip.classList.toggle('pointer-events-none', !state.crosshairLocked);
-  tooltip.classList.toggle('pointer-events-auto', Boolean(state.crosshairLocked));
+function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
+  if (!tooltip) return;
+  if (state.crosshairTooltipPos === undefined) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('crosshair_tooltip_pos_v1') || 'null');
+      state.crosshairTooltipPos = (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) ? saved : null;
+    } catch (_e) {
+      state.crosshairTooltipPos = null;
+    }
+  }
+  const pos = state.crosshairTooltipPos;
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+    const parent = tooltip.offsetParent || tooltip.parentElement;
+    const maxX = parent ? Math.max(0, parent.clientWidth - Math.max(tooltip.offsetWidth, 120) - 4) : pos.x;
+    const maxY = parent ? Math.max(0, parent.clientHeight - Math.min(tooltip.offsetHeight || 80, 120) - 4) : pos.y;
+    const clampedX = Math.max(4, Math.min(pos.x, maxX));
+    const clampedY = Math.max(4, Math.min(pos.y, maxY));
+    tooltip.style.right = 'auto';
+    tooltip.style.left = `${Math.round(clampedX)}px`;
+    tooltip.style.top = `${Math.round(clampedY)}px`;
+    return;
+  }
+  tooltip.style.top = '';
   if (relX < plotW * 0.45) {
     tooltip.style.left = 'auto';
     tooltip.style.right = `${padRight + 12}px`;
@@ -1312,6 +1329,94 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     tooltip.style.right = 'auto';
     tooltip.style.left = '16px';
   }
+}
+
+function initCrosshairTooltipDrag() {
+  const tooltip = document.getElementById('crosshairTooltip');
+  const handle = document.getElementById('ttDate');
+  if (!tooltip || !handle || tooltip.dataset.dragBound === '1') return;
+  tooltip.dataset.dragBound = '1';
+  handle.classList.add('cursor-move', 'select-none', 'touch-none');
+  handle.title = '按住拖曳自由移動說明卡片位置（雙擊還原自動位置）';
+
+  let dragState = null;
+
+  const onPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target && e.target.closest('button, a, input, select, textarea')) return;
+    const onHeader = Boolean(e.target && e.target.closest('#ttDate'));
+    // 觸控裝置由標題列拖曳（保留卡片內文垂直捲動）；滑鼠可由卡片任意非按鈕處拖曳
+    if (e.pointerType !== 'mouse' && !onHeader) return;
+    const parent = tooltip.offsetParent || tooltip.parentElement;
+    if (!parent) return;
+    const pRect = parent.getBoundingClientRect();
+    const tRect = tooltip.getBoundingClientRect();
+    const startLeft = tRect.left - pRect.left;
+    const startTop = tRect.top - pRect.top;
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startLeft,
+      startTop,
+      moved: false,
+      captureEl: onHeader ? handle : tooltip,
+    };
+    e.stopPropagation();
+    try { dragState.captureEl.setPointerCapture(e.pointerId); } catch (_e) {}
+  };
+
+  const onPointerMove = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
+    dragState.moved = true;
+    e.preventDefault();
+    e.stopPropagation();
+    const parent = tooltip.offsetParent || tooltip.parentElement;
+    const maxX = parent ? Math.max(4, parent.clientWidth - Math.max(tooltip.offsetWidth, 120) - 4) : (dragState.startLeft + dx);
+    const maxY = parent ? Math.max(4, parent.clientHeight - Math.min(tooltip.offsetHeight || 80, 120) - 4) : (dragState.startTop + dy);
+    const nextX = Math.max(4, Math.min(dragState.startLeft + dx, maxX));
+    const nextY = Math.max(4, Math.min(dragState.startTop + dy, maxY));
+    tooltip.style.right = 'auto';
+    tooltip.style.left = `${Math.round(nextX)}px`;
+    tooltip.style.top = `${Math.round(nextY)}px`;
+    state.crosshairTooltipPos = { x: Math.round(nextX), y: Math.round(nextY) };
+  };
+
+  const finishDrag = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    try { dragState.captureEl.releasePointerCapture(e.pointerId); } catch (_e) {}
+    dragState = null;
+    if (wasMoved && state.crosshairTooltipPos) {
+      e.stopPropagation();
+      try { localStorage.setItem('crosshair_tooltip_pos_v1', JSON.stringify(state.crosshairTooltipPos)); } catch (_e) {}
+    }
+  };
+
+  tooltip.addEventListener('pointerdown', onPointerDown);
+  tooltip.addEventListener('pointermove', onPointerMove);
+  tooltip.addEventListener('pointerup', finishDrag);
+  tooltip.addEventListener('pointercancel', finishDrag);
+  handle.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    state.crosshairTooltipPos = null;
+    try { localStorage.removeItem('crosshair_tooltip_pos_v1'); } catch (_e) {}
+    tooltip.style.top = '';
+    if (typeof refreshCrosshairTooltipNow === 'function') refreshCrosshairTooltipNow();
+  });
+}
+
+function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
+  const tooltip = document.getElementById('crosshairTooltip');
+  if (!tooltip || !item) return;
+  initCrosshairTooltipDrag();
+  tooltip.classList.remove('hidden');
+  tooltip.classList.toggle('pointer-events-none', !state.crosshairLocked);
+  tooltip.classList.toggle('pointer-events-auto', Boolean(state.crosshairLocked));
+  applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight);
 
   const ttCodeU = String(state.currentStockId || '').toUpperCase();
   const ttSec = String(state.stockMeta?.sector || '');
