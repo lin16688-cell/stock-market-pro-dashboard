@@ -261,17 +261,28 @@ function closeTradeScoreSettingsModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function resolveActiveKlineFullIndex() {
+  const arr = state.klineData || [];
+  if (!arr.length) return -1;
+  if (state.chartMode === 'kline' && Number.isInteger(state.hoverIndex) && state.hoverIndex >= 0) {
+    const startIdx = state.lastMainScale?.startIdx ?? Math.max(0, (state.viewEndIndex || arr.length) - (state.visibleCount || arr.length));
+    const fullIdx = startIdx + state.hoverIndex;
+    if (fullIdx >= 0 && fullIdx < arr.length) return fullIdx;
+  }
+  return arr.length - 1;
+}
+
 function refreshCrosshairTooltipNow() {
   state._lastTooltipBodyHtml = '';
-  const idx = state.hoverIndex;
-  if (state.chartMode === 'kline' && Number.isInteger(idx) && state.klineData[idx]) {
-    const item = state.klineData[idx];
+  const fullIdx = resolveActiveKlineFullIndex();
+  if (state.chartMode === 'kline' && fullIdx >= 0 && state.klineData[fullIdx]) {
+    const item = state.klineData[fullIdx];
     const tooltip = document.getElementById('crosshairTooltip');
     if (tooltip && !tooltip.classList.contains('hidden')) {
       const canvas = document.getElementById('financialCanvas');
       const plotW = canvas ? canvas.clientWidth : 800;
       const isRight = tooltip.style.left === 'auto';
-      updateCrosshairTooltipUI(item, isRight ? 0 : plotW, plotW, 68, idx);
+      updateCrosshairTooltipUI(item, isRight ? 0 : plotW, plotW, 68, fullIdx);
     }
   }
   if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
@@ -607,9 +618,7 @@ function updateTradeSignalBadgeUI() {
   badge.classList.remove('hidden');
 
   const arr = state.klineData || [];
-  let idx = (state.chartMode === 'kline' && Number.isInteger(state.hoverIndex) && arr[state.hoverIndex])
-    ? state.hoverIndex
-    : (arr.length - 1);
+  const idx = resolveActiveKlineFullIndex();
   const item = idx >= 0 ? arr[idx] : null;
   const prevItem = idx > 0 ? arr[idx - 1] : null;
   const decRes = computeTradeSignalDecision(item, prevItem);
