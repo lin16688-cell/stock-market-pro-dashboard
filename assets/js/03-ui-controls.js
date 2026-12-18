@@ -15,7 +15,37 @@ function fmtSigned(num) {
 }
 
 function toggleBridgeBar() {
-  document.getElementById('bridgeConfigBar').classList.toggle('hidden');
+  const bar = document.getElementById('bridgeConfigBar');
+  if (!bar) return;
+  bar.classList.toggle('hidden');
+  syncDataSourceModeSelect();
+}
+
+function syncDataSourceModeSelect() {
+  const sel = document.getElementById('dataSourceModeSelect');
+  if (!sel) return;
+  const cur = state.preferredDataSource || 'auto';
+  if (sel.value !== cur) sel.value = cur;
+}
+
+function setPreferredDataSource(mode) {
+  const valid = ['auto', 'xq_bridge', 'cnyes_direct', 'finmind'];
+  const next = valid.includes(mode) ? mode : 'auto';
+  state.preferredDataSource = next;
+  try { localStorage.setItem('preferred_data_source_v1', next); } catch (_e) {}
+  syncDataSourceModeSelect();
+  state.stockPayloadCache = {};
+  state.intradayKlineCache = {};
+  if (state._cnyes1mCache) state._cnyes1mCache = {};
+  if (typeof connectLiveBridge === 'function') connectLiveBridge();
+  if (typeof loadStockData === 'function' && state.currentStockId) {
+    loadStockData(state.currentStockId).then(() => {
+      if (typeof updateHeaderAndSidePanels === 'function') updateHeaderAndSidePanels();
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+    });
+  } else {
+    updateDataSourceBadge();
+  }
 }
 
 function saveAndReconnectBridge() {
@@ -28,17 +58,27 @@ function saveAndReconnectBridge() {
 }
 
 function updateDataSourceBadge() {
+  syncDataSourceModeSelect();
   const badge = document.getElementById('dataSourceBadge');
   const dot = document.getElementById('dataSourceDot');
   const txt = document.getElementById('dataSourceText');
   const detail = document.getElementById('bridgeStatusDetail');
   const bs = state.bridgeStatus;
+  const pref = state.preferredDataSource || 'auto';
+  const prefTagMap = {
+    xq_bridge: '[手動:XQ橋接]',
+    cnyes_direct: '[手動:鉅亨直連]',
+    finmind: '[手動:FinMind]',
+  };
+  const prefTag = prefTagMap[pref] ? `${prefTagMap[pref]} ` : '';
   const modeTag = bs && bs.marketOpen ? '開盤高頻(XQ優先)' : '非開盤(XQ輔助)';
   const tStr = state.liveQuote?.time || '';
   const gw = bs?.dataGateway || null;
   const gwTag = gw
     ? ` · 閘道已驗 ${gw.acceptedTotal ?? 0} 筆 / 攔截異常 ${gw.rejectedTotal ?? 0} 筆`
     : '';
+  const isMinTf = String(state.klineTimeframe || '1D').endsWith('m');
+  const directMinHint = isMinTf ? ' · 鉅亨直連分K限當日1天(連本機橋接可看多日)' : '';
 
   const setDot = (cls) => { if (dot && dot.className !== cls) dot.className = cls; };
   const setTxt = (cls, text) => {
@@ -51,48 +91,58 @@ function updateDataSourceBadge() {
     if (badge && badge.title !== titleMsg) badge.title = titleMsg;
   };
 
-  if (bs && bs.activeSource === 'xq_dde') {
+  if (pref === 'cnyes_direct') {
+    setDot('w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0');
+    setTxt('text-teal-300 font-medium', `${prefTag}鉅亨${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `手動鎖定：鉅亨網公開直連（日K補齊 + 即時報價${directMinHint}）`;
+    setDetail(fullMsg, `${fullMsg}（點擊展開切換資料來源）`);
+  } else if (pref === 'finmind') {
+    setDot('w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0');
+    setTxt('text-amber-300 font-medium', `${prefTag}日線${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `手動鎖定：FinMind 台股日線 + 鉅亨即時報價${directMinHint}`;
+    setDetail(fullMsg, `${fullMsg}（點擊展開切換資料來源）`);
+  } else if (bs && bs.activeSource === 'xq_dde') {
     setDot('w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0');
-    setTxt('text-emerald-400 font-medium', `XQ 即時${tStr ? ' · ' + tStr : ''}`);
+    setTxt('text-emerald-400 font-medium', `${prefTag}XQ 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `P1:XQ DDE 即時連線 (${bs.ddeService || 'XQLite'}) · ${modeTag}${tStr ? ' ' + tStr : ''}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo → P4:收盤/快取 · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo → P4:收盤/快取 · 點擊切換來源或設定 Bridge）`);
   } else if (bs && (bs.activeSource === 'cnyes_live' || bs.activeSource === 'cnyes_global')) {
     setDot('w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0');
-    setTxt('text-cyan-300 font-medium', `鉅亨即時${tStr ? ' · ' + tStr : ''}`);
+    setTxt('text-cyan-300 font-medium', `${prefTag}鉅亨即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P2:鉅亨網／期交所即時串流 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊切換來源或設定 Bridge）`);
   } else if (bs && bs.activeSource === 'taifex') {
     setDot('w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0');
-    setTxt('text-sky-300 font-medium', `期交所即時${tStr ? ' · ' + tStr : ''}`);
+    setTxt('text-sky-300 font-medium', `${prefTag}期交所即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P2:期交所 TAIFEX 即時串流 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊切換來源或設定 Bridge）`);
   } else if (bs && bs.activeSource === 'twse_mis') {
     setDot('w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0');
-    setTxt('text-sky-400 font-medium', `MIS 即時${tStr ? ' · ' + tStr : ''}`);
+    setTxt('text-sky-400 font-medium', `${prefTag}MIS 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P2:TWSE MIS 官方即時備援 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊切換來源或設定 Bridge）`);
   } else if (bs && (bs.activeSource === 'yahoo_live' || bs.activeSource === 'yahoo_global')) {
     setDot('w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0');
-    setTxt('text-indigo-300 font-medium', `Yahoo 即時${tStr ? ' · ' + tStr : ''}`);
+    setTxt('text-indigo-300 font-medium', `${prefTag}Yahoo 即時${tStr ? ' · ' + tStr : ''}`);
     const fullMsg = `${bs.lastError || `P3:Yahoo v8 即時備援 · ${modeTag}`}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（順位 P1:XQ → P2:鉅亨網/期交所/官方MIS → P3:Yahoo · 點擊切換來源或設定 Bridge）`);
   } else if (bs && bs.activeSource === 'cnyes_browser') {
     setDot('w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0');
-    setTxt('text-teal-300 font-medium', `鉅亨直連${tStr ? ' · ' + tStr : ''}`);
-    const fullMsg = `${bs.lastError || '本機 Bridge 暫離線，瀏覽器已自動直連鉅亨網即時報價'}`;
-    setDetail(fullMsg, `${fullMsg}（待本機 Bridge / XQ 上線後將自動回升至 P1:XQ）`);
+    setTxt('text-teal-300 font-medium', `${prefTag}鉅亨直連${tStr ? ' · ' + tStr : ''}`);
+    const fullMsg = `${bs.lastError || '本機 Bridge 暫離線，瀏覽器已自動直連鉅亨網即時報價'}${directMinHint}`;
+    setDetail(fullMsg, `${fullMsg}（待本機 Bridge / XQ 上線後將自動回升至 P1:XQ，亦可點擊手動切換來源）`);
   } else if (bs && bs.updatedAt) {
     setDot('w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0');
-    setTxt('text-amber-300 font-medium', 'Bridge 待連線');
+    setTxt('text-amber-300 font-medium', `${prefTag}Bridge 待連線`);
     const fullMsg = `${bs.lastError || '等待 XQ DDE 連線'}${gwTag}`;
-    setDetail(fullMsg, `${fullMsg}（點擊設定 Bridge）`);
+    setDetail(fullMsg, `${fullMsg}（點擊切換來源或設定 Bridge）`);
   } else {
     setDot('w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0');
     const latestBar = state.klineData[state.klineData.length - 1];
     const dateTag = latestBar ? latestBar.date : '無資料';
-    setTxt('text-slate-300', `盤後資料 (${dateTag})`);
-    const fullMsg = bs?.lastError || '未啟動本機 bridge/xq_bridge.py';
-    setDetail(fullMsg, `${fullMsg}（點擊設定 Bridge）`);
+    setTxt('text-slate-300', `${prefTag}盤後資料 (${dateTag})`);
+    const fullMsg = `${bs?.lastError || '未啟動本機 bridge/xq_bridge.py'}${directMinHint}`;
+    setDetail(fullMsg, `${fullMsg}（點擊切換來源或設定 Bridge）`);
   }
 }
 

@@ -186,7 +186,14 @@
 
       <!-- Bridge 連線設定列 (獨立放置以保持拖曳不中斷) -->
       <div id="bridgeConfigBar" data-layout-exempt="true" class="hidden flex flex-wrap items-center gap-1.5 text-[11px] pt-1 border-t border-terminal-border/60">
-        <span class="text-terminal-muted">Bridge:</span>
+        <span class="text-terminal-muted">資料來源:</span>
+        <select id="dataSourceModeSelect" onchange="setPreferredDataSource(this.value)" title="選擇報價與K線資料來源模式（自動模式為 P1:XQ → P2:鉅亨 → P3:Yahoo；若 XQ 未開機可手動切換鉅亨直連或 FinMind）" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[11px] text-sky-300 focus:outline-none focus:border-terminal-accent cursor-pointer">
+          <option value="auto">自動 (XQ優先→鉅亨→Yahoo)</option>
+          <option value="xq_bridge">優先 XQ 本機橋接 (P1)</option>
+          <option value="cnyes_direct">強制 鉅亨直連 (免開電腦)</option>
+          <option value="finmind">強制 FinMind 日線 (台股備援)</option>
+        </select>
+        <span class="text-terminal-muted ml-1">Bridge:</span>
         <input id="bridgeUrlInput" type="text" value="http://127.0.0.1:8765" class="w-44 bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 font-mono text-[11px] text-white focus:outline-none focus:border-terminal-accent" />
         <button onclick="saveAndReconnectBridge()" class="px-2 py-0.5 rounded bg-terminal-accent text-white text-[10px] hover:opacity-90">連線</button>
         <span id="bridgeStatusDetail" class="text-[10px] text-terminal-muted"></span>
@@ -1070,11 +1077,11 @@
   </div>
 
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
-  <script src="./assets/js/01-state.js?v=20261217b"></script>
+  <script src="./assets/js/01-state.js?v=20261218a"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261217b"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261216d"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261218a"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261217a"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261216a"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261218a"></script>
   <script src="./assets/js/06-indicators.js?v=20261216d"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261216d"></script>
   <script src="./assets/js/08-chart-events.js?v=20261217f"></script>

@@ -525,6 +525,7 @@ const state = {
   liveQuote: null,
   bridgeStatus: null,
   bridgeUrl: localStorage.getItem('xq_bridge_url') || DEFAULT_BRIDGE_URL,
+  preferredDataSource: localStorage.getItem('preferred_data_source_v1') || 'auto', // 'auto' | 'xq_bridge' | 'cnyes_direct' | 'finmind'
   chartMode: localStorage.getItem('last_chart_mode_v1') || 'kline',       // 'kline' | 'intraday'
   klineTimeframe: localStorage.getItem('kline_tf_v1') || '1D',
   priceAdjustMode: localStorage.getItem('kline_price_adjust_v1') || 'raw',

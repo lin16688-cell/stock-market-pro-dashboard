@@ -227,13 +227,166 @@ async function fetchCnyesIntradayKlineDirect(stockId, market = 'tse', intervalMi
   return out;
 }
 
+async function fetchCnyesDailyKlineDirect(stockId, market = 'tse', daysBack = 90, signal = undefined) {
+  const csym = toCnyesDirectSymbol(stockId, market);
+  if (!csym) return [];
+  const cu = String(stockId || '').trim().toUpperCase();
+  const isIdx = ['TAIEX', 'TPEX', '^TWII', '^TWOII'].includes(cu) || market === 'idx';
+  const isFut = !isIdx && (market === 'fut' || cu.includes('*') || cu.startsWith('FITX'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const spanSec = Math.max(14, Number(daysBack) || 90) * 86400;
+  const fromSec = nowSec;
+  const toSec = nowSec - spanSec;
+  const url = `https://ws.api.cnyes.com/ws/api/v1/charting/history?symbol=${encodeURIComponent(csym)}&resolution=D&from=${fromSec}&to=${toSec}`;
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  const tid = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+    if (!resp.ok) return [];
+    const payload = await resp.json();
+    const d = payload && payload.data ? payload.data : null;
+    const tsArr = Array.isArray(d?.t) ? d.t : [];
+    const oArr = Array.isArray(d?.o) ? d.o : [];
+    const hArr = Array.isArray(d?.h) ? d.h : [];
+    const lArr = Array.isArray(d?.l) ? d.l : [];
+    const cArr = Array.isArray(d?.c) ? d.c : [];
+    const vArr = Array.isArray(d?.v) ? d.v : [];
+    const nowTw = new Date(Date.now() + 8 * 3600000);
+    const todayTwStr = nowTw.toISOString().slice(0, 10).replace(/-/g, '/');
+    const hhmmNow = nowTw.getUTCHours() * 100 + nowTw.getUTCMinutes();
+    const maxAllowedDate = (() => {
+      if (!isFut) return todayTwStr;
+      if (hhmmNow >= 1500 || nowTw.getUTCDay() === 0 || nowTw.getUTCDay() === 6) {
+        const nd = new Date(Date.now() + 8 * 3600000);
+        nd.setUTCDate(nd.getUTCDate() + 1);
+        while (nd.getUTCDay() === 0 || nd.getUTCDay() === 6) nd.setUTCDate(nd.getUTCDate() + 1);
+        return nd.toISOString().slice(0, 10).replace(/-/g, '/');
+      }
+      return todayTwStr;
+    })();
+    const byDate = new Map();
+    for (let i = 0; i < tsArr.length; i++) {
+      const ts = Number(tsArr[i]);
+      const o = Number(oArr[i]);
+      const h = Number(hArr[i]);
+      const l = Number(lArr[i]);
+      const c = Number(cArr[i]);
+      const v = Number(vArr[i] || 0);
+      if (!Number.isFinite(ts) || ![o, h, l, c].every(Number.isFinite) || c <= 0) continue;
+      const tw = new Date((ts + 8 * 3600) * 1000);
+      const dStr = `${tw.getUTCFullYear()}/${String(tw.getUTCMonth() + 1).padStart(2, '0')}/${String(tw.getUTCDate()).padStart(2, '0')}`;
+      if (dStr > maxAllowedDate) continue;
+      const volVal = Number.isFinite(v) && v >= 0 ? Math.round(isIdx ? (v / 1000) : v) : 0;
+      byDate.set(dStr, {
+        date: dStr,
+        shortDate: dStr.slice(5),
+        open: Number(o.toFixed(2)),
+        high: Number(h.toFixed(2)),
+        low: Number(l.toFixed(2)),
+        close: Number(c.toFixed(2)),
+        adjOpen: Number(o.toFixed(2)),
+        adjHigh: Number(h.toFixed(2)),
+        adjLow: Number(l.toFixed(2)),
+        adjClose: Number(c.toFixed(2)),
+        volume: volVal,
+        maValues: [null, null, null, null],
+      });
+    }
+    const out = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    for (let i = 0; i < out.length; i++) {
+      const pc = i > 0 ? out[i - 1].close : out[i].open;
+      out[i].prevClose = pc;
+      out[i].adjPrevClose = pc;
+    }
+    return out;
+  } catch (_e) {
+    return [];
+  } finally {
+    clearTimeout(tid);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function fetchFinMindDailyKlineDirect(stockId, daysBack = 420, signal = undefined) {
+  try {
+    const cu = String(stockId || '').toUpperCase();
+    const finId = cu === 'TAIEX' ? 'TAIEX' : (cu === 'TPEX' ? 'TPEx' : stockId);
+    const startDt = new Date(Date.now() - Math.max(30, daysBack) * 86400000).toISOString().slice(0, 10);
+    const finUrl = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(finId)}&start_date=${startDt}`;
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const tid = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const fResp = await fetch(finUrl, { signal: ctrl.signal });
+      if (!fResp.ok) return [];
+      const fJson = await fResp.json();
+      const rows = Array.isArray(fJson?.data) ? fJson.data : [];
+      if (!rows.length) return [];
+      return rows.map((r, idx) => {
+        const dStr = String(r.date).replace(/-/g, '/');
+        const c = Number(r.close);
+        const o = Number(r.open || c);
+        const h = Number(r.max || c);
+        const l = Number(r.min || c);
+        const prevC = idx > 0 ? Number(rows[idx - 1].close) : (c - Number(r.spread || 0));
+        const volLots = Math.round(Number(r.Trading_Volume || 0) / 1000);
+        return {
+          date: dStr, shortDate: dStr.slice(5),
+          open: o, high: h, low: l, close: c,
+          adjOpen: o, adjHigh: h, adjLow: l, adjClose: c,
+          volume: volLots, amount: Number(r.Trading_money || 0),
+          prevClose: prevC, adjPrevClose: prevC,
+          maValues: [null, null, null, null],
+        };
+      });
+    } finally {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  } catch (_e) {
+    return [];
+  }
+}
+
+function mergeDailyKlineBars(baseBars, patchBars) {
+  const base = Array.isArray(baseBars) ? baseBars : [];
+  const patch = Array.isArray(patchBars) ? patchBars : [];
+  if (!patch.length) return base;
+  if (!base.length) return patch;
+  const byDate = new Map();
+  for (const b of base) {
+    if (b && b.date) byDate.set(b.date, b);
+  }
+  const lastBaseDate = base[base.length - 1]?.date || '';
+  for (const p of patch) {
+    if (!p || !p.date) continue;
+    if (!byDate.has(p.date) || p.date >= lastBaseDate) {
+      const prev = byDate.get(p.date);
+      byDate.set(p.date, prev ? { ...prev, ...p, volume: p.volume || prev.volume || 0 } : p);
+    }
+  }
+  const merged = Array.from(byDate.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  for (let i = 1; i < merged.length; i++) {
+    if (merged[i].date > lastBaseDate || !(Number(merged[i].prevClose) > 0)) {
+      merged[i].prevClose = merged[i - 1].close;
+      merged[i].adjPrevClose = merged[i - 1].adjClose ?? merged[i - 1].close;
+    }
+  }
+  return merged;
+}
+
 async function fetchIntradayKlineWithFallback(stockId, market = 'tse', intervalMin = 5, signal = undefined, todayOnly = false) {
-  const skipBridge = state.bridgeReachable === false && window.location.hostname.endsWith('github.io');
+  const pref = state.preferredDataSource || 'auto';
+  const forceDirect = pref === 'cnyes_direct' || pref === 'finmind';
+  const skipBridge = forceDirect || (pref !== 'xq_bridge' && state.bridgeReachable === false && window.location.hostname.endsWith('github.io'));
   if (!skipBridge) {
     const ctrl = new AbortController();
     const onAbort = () => ctrl.abort();
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    const timeoutMs = state.bridgeReachable === false ? 1500 : 10000;
+    const timeoutMs = (pref === 'xq_bridge') ? 10000 : (state.bridgeReachable === false ? 1500 : 10000);
     const tid = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const qToday = todayOnly ? '&today_only=1' : '';
@@ -357,12 +510,26 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   const intradayPromise = refreshIntradayFromBridge(stockId, market, loadAbort.signal, reqSeq);
 
   if (!payload) {
-    const preferBridgeFirst = window.location.port === '8765' || Boolean(state.bridgeStatus?.updatedAt);
+    const pref = state.preferredDataSource || 'auto';
+    const forceCnyesDirect = pref === 'cnyes_direct';
+    const forceFinMind = pref === 'finmind';
+    const preferBridgeFirst = !forceCnyesDirect && !forceFinMind && (pref === 'xq_bridge' || window.location.port === '8765' || Boolean(state.bridgeStatus?.updatedAt));
+    const expectedLatestDaily = (() => {
+      const d = new Date(Date.now() + 8 * 3600000);
+      const hhmm = d.getUTCHours() * 100 + d.getUTCMinutes();
+      if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+      else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() - 2);
+      else if (hhmm < 900) {
+        d.setUTCDate(d.getUTCDate() - 1);
+        while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+      }
+      return d.toISOString().slice(0, 10).replace(/-/g, '/');
+    })();
     const tryFetchBridge = async () => {
       const bridgeHistCtrl = new AbortController();
       const onLoadAbort = () => bridgeHistCtrl.abort();
       loadAbort.signal.addEventListener('abort', onLoadAbort, { once: true });
-      const histTimeoutMs = state.bridgeReachable === false ? 4000 : (isFut ? 20000 : 12000);
+      const histTimeoutMs = (pref === 'xq_bridge') ? 12000 : (state.bridgeReachable === false ? 4000 : (isFut ? 20000 : 12000));
       const tid = setTimeout(() => bridgeHistCtrl.abort(), histTimeoutMs);
       try {
         const resp = await fetch(bridgeHistUrl, { signal: bridgeHistCtrl.signal });
@@ -391,18 +558,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
           if (resp.ok) payload = await resp.json();
         } catch (_e) {}
       }
-      if (!preferBridgeFirst) {
-        const expectedLatestDaily = (() => {
-          const d = new Date(Date.now() + 8 * 3600000);
-          const hhmm = d.getUTCHours() * 100 + d.getUTCMinutes();
-          if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
-          else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() - 2);
-          else if (hhmm < 900) {
-            d.setUTCDate(d.getUTCDate() - 1);
-            while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
-          }
-          return d.toISOString().slice(0, 10).replace(/-/g, '/');
-        })();
+      if (!preferBridgeFirst && !forceCnyesDirect && !forceFinMind) {
         const staticLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
         const isStaticStale = !staticLastDate || staticLastDate < expectedLatestDaily;
         const expectedHistVer = isGlobal ? 'global_v1' : (isFut ? 'max_fut_v3' : 'max_adj_v3');
@@ -413,49 +569,55 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
       }
     }
 
-    // 若本機/遠端 XQ 主機皆未開機且無靜態 JSON，改向 FinMind 公開 CORS API 取得真實日線 OHLCV（台股限定）
-    if ((!payload || !payload.klineData) && !isFut && !isGlobal) {
-      try {
-        const finId = stockId.toUpperCase() === 'TAIEX' ? 'TAIEX' : (stockId.toUpperCase() === 'TPEX' ? 'TPEx' : stockId);
-        const startDt = new Date(Date.now() - 420 * 86400000).toISOString().slice(0, 10);
-        const finUrl = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(finId)}&start_date=${startDt}`;
-        const fResp = await fetch(finUrl);
-        if (fResp.ok) {
-          const fJson = await fResp.json();
-          const rows = Array.isArray(fJson?.data) ? fJson.data : [];
-          if (rows.length) {
-            const kBars = rows.map((r, idx) => {
-              const dStr = String(r.date).replace(/-/g, '/');
-              const c = Number(r.close);
-              const o = Number(r.open || c);
-              const h = Number(r.max || c);
-              const l = Number(r.min || c);
-              const prevC = idx > 0 ? Number(rows[idx - 1].close) : (c - Number(r.spread || 0));
-              const volLots = Math.round(Number(r.Trading_Volume || 0) / 1000);
-              return {
-                date: dStr, shortDate: dStr.slice(5),
-                open: o, high: h, low: l, close: c,
-                adjOpen: o, adjHigh: h, adjLow: l, adjClose: c,
-                volume: volLots, amount: Number(r.Trading_money || 0),
-                prevClose: prevC, adjPrevClose: prevC,
-              };
-            });
-            payload = {
-              meta: {
-                code: stockId, name, sector: sectorText,
-                enName: `${stockId} · ${name} (FinMind 公開日線)`,
-                dataSource: 'FinMind / TWSE 公開真實日線 (XQ主機離線模式)',
-                pe: '-', yieldRate: '-',
-                marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0,
-                quarters: [], grossMargin: [], opMargin: [], netMargin: [],
-              },
-              klineData: kBars,
-              inst40Data: [],
-              margin20Data: [],
-            };
-          }
+    // 離線補缺口或手動切換鉅亨直連/FinMind：確保靜態日K過期時自動補齊缺漏交易日（如 12/08~12/18）
+    const curLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
+    const needDirectPatch = forceCnyesDirect || forceFinMind || !payload || !payload.klineData || !curLastDate || curLastDate < expectedLatestDaily;
+    if (needDirectPatch && (reqSeq === state.loadSeq)) {
+      const gapDays = (() => {
+        if (!curLastDate) return 420;
+        const t0 = Date.parse(curLastDate.replace(/\//g, '-') + 'T00:00:00Z');
+        return Number.isFinite(t0) ? Math.min(420, Math.max(45, Math.ceil((Date.now() - t0) / 86400000) + 14)) : 90;
+      })();
+      let directBars = [];
+      let directSourceLabel = '';
+      if (forceFinMind && !isFut && !isGlobal) {
+        directBars = await fetchFinMindDailyKlineDirect(stockId, gapDays, loadAbort.signal);
+        directSourceLabel = 'FinMind / TWSE 公開真實日線';
+      }
+      if (!directBars.length) {
+        directBars = await fetchCnyesDailyKlineDirect(stockId, market, gapDays, loadAbort.signal);
+        if (directBars.length) directSourceLabel = '鉅亨網公開直連日線';
+      }
+      if (!directBars.length && !isFut && !isGlobal) {
+        directBars = await fetchFinMindDailyKlineDirect(stockId, gapDays, loadAbort.signal);
+        if (directBars.length) directSourceLabel = 'FinMind / TWSE 公開真實日線';
+      }
+      if (directBars.length) {
+        if (payload && Array.isArray(payload.klineData) && payload.klineData.length) {
+          payload = {
+            ...payload,
+            meta: {
+              ...(payload.meta || {}),
+              dataSource: `${payload.meta?.source || payload.meta?.dataSource || '靜態歷史'} + ${directSourceLabel}補齊`,
+            },
+            klineData: mergeDailyKlineBars(payload.klineData, directBars),
+          };
+        } else {
+          payload = {
+            meta: {
+              code: stockId, name, sector: sectorText,
+              enName: `${stockId} · ${name} (${directSourceLabel})`,
+              dataSource: `${directSourceLabel} (XQ主機離線/直連模式)`,
+              pe: '-', yieldRate: '-',
+              marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0,
+              quarters: [], grossMargin: [], opMargin: [], netMargin: [],
+            },
+            klineData: directBars,
+            inst40Data: [],
+            margin20Data: [],
+          };
         }
-      } catch (_e) {}
+      }
     }
 
     if (payload && payload.klineData) {
@@ -1615,6 +1777,18 @@ function scheduleRemoteBridgePoll() {
   }, intervalMs);
 }
 
+function scheduleDirectCnyesPoll() {
+  clearTimeout(_bridgePollTimer);
+  const pref = state.preferredDataSource || 'auto';
+  if (pref !== 'cnyes_direct' && pref !== 'finmind') return;
+  _bridgePollTimer = setTimeout(async () => {
+    if (!document.hidden) {
+      await pollDirectCnyesQuoteFallback(state.currentStockId);
+    }
+    scheduleDirectCnyesPoll();
+  }, 4000);
+}
+
 function connectLiveBridge() {
   if (bridgeEventSource) {
     bridgeEventSource.close();
@@ -1625,6 +1799,22 @@ function connectLiveBridge() {
   const inp = document.getElementById('bridgeUrlInput');
   if (inp) inp.value = state.bridgeUrl;
   _lastBridgeMsgTs = Date.now();
+
+  const pref = state.preferredDataSource || 'auto';
+  if (pref === 'cnyes_direct' || pref === 'finmind') {
+    state.bridgeStatus = {
+      ...(state.bridgeStatus || {}),
+      activeSource: 'cnyes_browser',
+      ddeConnected: false,
+      lastError: pref === 'finmind'
+        ? '手動模式：FinMind 日線 + 鉅亨網即時報價'
+        : '手動模式：鉅亨網公開直連（免開電腦橋接）',
+    };
+    updateDataSourceBadge();
+    pollDirectCnyesQuoteFallback(state.currentStockId);
+    scheduleDirectCnyesPoll();
+    return;
+  }
 
   pollBridgeQuotesOnce(3500, true).then((ok) => {
     if (!ok) pollDirectCnyesQuoteFallback(state.currentStockId);
@@ -1654,6 +1844,8 @@ function connectLiveBridge() {
 
   if (!_bridgeWatchdogTimer) {
     _bridgeWatchdogTimer = setInterval(async () => {
+      const curPref = state.preferredDataSource || 'auto';
+      if (curPref === 'cnyes_direct' || curPref === 'finmind') return;
       if (isRemoteBridgeUrl(state.bridgeUrl)) return;
       const dead = !bridgeEventSource || bridgeEventSource.readyState === EventSource.CLOSED;
       const elapsed = Date.now() - _lastBridgeMsgTs;

@@ -1747,7 +1747,53 @@ def main() -> None:
     (DATA_DIR / "stocks_index.json").write_text(
         json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    refresh_static_market_snapshots()
     print("Done.")
+
+
+def refresh_static_market_snapshots() -> None:
+    """Sync static index & futures JSON snapshots (TAIEX, TPEx, FITXN*1) so offline/mobile fallback never stalls."""
+    targets = [
+        ("TAIEX", "idx", "加權指數(上市)", "TAIEX.json"),
+        ("TPEx", "idx", "櫃買指數(上櫃)", "TPEx.json"),
+        ("FITXN*1", "fut", "台指期近全", "FITXN_1.json"),
+    ]
+    for code, mkt, nm, fname in targets:
+        out_path = DATA_DIR / fname
+        try:
+            fresh = fetch_single_stock(code, market=mkt, name=nm, cache_dir=None)
+            fresh_bars = fresh.get("klineData") or []
+            if not fresh_bars:
+                print(f"[WARN] Static snapshot {code}: empty fresh bars, keeping existing.")
+                continue
+            existing = {}
+            if out_path.exists():
+                try:
+                    existing = json.loads(out_path.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    existing = {}
+            old_bars = existing.get("klineData") or []
+            by_date: dict[str, dict[str, Any]] = {}
+            for b in old_bars:
+                if b and b.get("date"):
+                    by_date[str(b["date"])] = b
+            for b in fresh_bars:
+                if b and b.get("date"):
+                    by_date[str(b["date"])] = b
+            merged_bars = [by_date[d] for d in sorted(by_date.keys())]
+            for i in range(1, len(merged_bars)):
+                if not merged_bars[i].get("prevClose"):
+                    merged_bars[i]["prevClose"] = merged_bars[i - 1]["close"]
+            fresh["klineData"] = merged_bars
+            out_path.write_text(
+                json.dumps(fresh, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+            )
+            print(
+                f"Updated data/{fname}: bars={len(merged_bars)}, "
+                f"latest={merged_bars[-1]['date'] if merged_bars else 'none'}"
+            )
+        except Exception as err:  # noqa: BLE001
+            print(f"[WARN] Static snapshot {code} update failed: {err}")
 
 
 CNYES_GLOBAL_SYMBOL_MAP: dict[str, str] = {
