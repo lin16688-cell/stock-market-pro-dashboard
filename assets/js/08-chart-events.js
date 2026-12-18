@@ -274,6 +274,403 @@ function refreshCrosshairTooltipNow() {
       updateCrosshairTooltipUI(item, isRight ? 0 : plotW, plotW, 68, idx);
     }
   }
+  if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+}
+
+// ============================================================================
+// 綜合買賣提醒訊號徽章（依旗艦指標 + 副圖指標 + 交易綜合評分即時計算，可自訂外觀與全視窗拖曳）
+// ============================================================================
+function getDefaultTradeSignalBadgeCfg() {
+  return {
+    enabled: true,
+    shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
+    borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
+    borderWidth: 2,
+    bgOpacity: 0.85,
+    fontSize: 16,
+    minWidth: 96,
+    padX: 16,
+    padY: 5,
+    showScore: false,
+    pos: null,
+    styles: {
+      buy:   { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
+      sell:  { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
+      watch: { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
+      flat:  { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
+      clear: { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
+    },
+  };
+}
+
+function getTradeSignalBadgeCfg() {
+  const def = getDefaultTradeSignalBadgeCfg();
+  const cur = state.tradeSignalBadgeCfg || {};
+  const styles = {};
+  Object.keys(def.styles).forEach(k => {
+    styles[k] = { ...def.styles[k], ...(cur.styles?.[k] || {}) };
+  });
+  return { ...def, ...cur, styles };
+}
+
+function saveTradeSignalBadgeCfg(nextCfg) {
+  state.tradeSignalBadgeCfg = nextCfg;
+  try { localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(nextCfg)); } catch (_e) {}
+  updateTradeSignalBadgeUI();
+}
+
+function hexToRgbaSafe(hex, alpha = 0.85) {
+  const a = Math.max(0.1, Math.min(1, Number(alpha) || 0.85));
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return hex || `rgba(250, 204, 21, ${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+function computeTradeSignalDecision(item, prevItem) {
+  if (!item) return { key: 'watch', score: 50, flData: null, subData: null, reason: '等待K線資料' };
+  const codeU = String(state.currentStockId || '').toUpperCase();
+  const sec = String(state.stockMeta?.sector || '');
+  const isGlobal = !['TAIEX', 'TPEX', '^TWII'].includes(codeU) && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || sec.includes('國際') || codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD'));
+  const dec = isGlobal ? getPriceDecimals(state.currentStockId, item.close ?? item.price) : 2;
+  const flData = buildFlagshipStatusData(item, prevItem, dec);
+  const subData = buildSubchartsStatusData(item, prevItem, dec);
+  const scoreCfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
+  const det = computeTradeScoreDetail(flData, subData, scoreCfg);
+  const score = det.totalScore;
+  const bearAlign = isRiverMaBearAlign(item);
+  const bearPullback = isRiverBearPullbackReduce(item, prevItem);
+  const blackKRsiDrop = isBlackKShortRsiFalling(item, prevItem);
+
+  // 檢查已啟用副圖是否觸發明確高檔賣出／停利訊號
+  let hasActiveExitSignal = false;
+  let hasActiveClearSignal = false;
+  (state.subSlots || []).forEach((slot, sIdx) => {
+    if (!slot || slot.enabled === false) return;
+    const sd = item.subData?.[sIdx];
+    if (!sd) return;
+    if (slot.type === 'tower' && (sd.state === 'take_profit' || sd.isTakeProfit)) hasActiveClearSignal = true;
+    if (slot.type === 'exceed_charge' && (sd.highWinSell || sd.highRetExit)) hasActiveExitSignal = true;
+  });
+
+  const flatCutoff = Math.round((scoreCfg.tWeak + scoreCfg.tNeutral) / 2);
+  let key = 'watch';
+  let reason = `綜合評分 ${score} 分`;
+
+  if (score <= scoreCfg.tWeak || (hasActiveClearSignal && score < scoreCfg.tNeutral)) {
+    key = 'clear';
+    reason = hasActiveClearSignal ? `觸發停利清倉訊號 · 綜合評分 ${score} 分` : `綜合評分 ${score} 分 ≤ ${scoreCfg.tWeak}（極度弱勢）`;
+  } else if (score <= flatCutoff) {
+    key = 'flat';
+    reason = `綜合評分 ${score} 分（空方壓制區，建議空手）`;
+  } else if (score < scoreCfg.tNeutral || (hasActiveExitSignal && score < scoreCfg.tBuy)) {
+    key = 'sell';
+    reason = hasActiveExitSignal ? `副圖觸發賣出／出場訊號 · 綜合評分 ${score} 分` : `綜合評分 ${score} 分 < ${scoreCfg.tNeutral}（偏空賣出）`;
+  } else if (score >= scoreCfg.tBuy) {
+    if (bearAlign || bearPullback || blackKRsiDrop) {
+      key = 'watch';
+      reason = `綜合評分 ${score} 分，但觸發空頭風控（河流空排／黑K轉弱）降為觀望`;
+    } else {
+      key = 'buy';
+      reason = `綜合評分 ${score} 分 ≥ ${scoreCfg.tBuy}（旗艦＋副圖共振偏多）`;
+    }
+  } else {
+    key = 'watch';
+    reason = `綜合評分 ${score} 分（多空拉鋸觀望）`;
+  }
+  return { key, score, flData, subData, reason };
+}
+
+function initTradeSignalBadgeDrag() {
+  const badge = document.getElementById('tradeSignalBadge');
+  if (!badge || badge.dataset.dragBound === '1') return;
+  badge.dataset.dragBound = '1';
+
+  let dragState = null;
+  const onPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target && e.target.closest('button')) return;
+    const rect = badge.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      moved: false,
+    };
+    e.stopPropagation();
+    try { badge.setPointerCapture(e.pointerId); } catch (_e) {}
+  };
+
+  const onPointerMove = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
+    dragState.moved = true;
+    e.preventDefault();
+    e.stopPropagation();
+    if (badge.parentElement !== document.body) {
+      document.body.appendChild(badge);
+      try { badge.setPointerCapture(e.pointerId); } catch (_e) {}
+    }
+    badge.style.position = 'fixed';
+    badge.style.zIndex = '9975';
+    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
+    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 32) - 4);
+    const nx = Math.max(4, Math.min(dragState.startLeft + dx, maxX));
+    const ny = Math.max(4, Math.min(dragState.startTop + dy, maxY));
+    badge.style.left = `${Math.round(nx)}px`;
+    badge.style.top = `${Math.round(ny)}px`;
+    const cfg = getTradeSignalBadgeCfg();
+    cfg.pos = { x: Math.round(nx), y: Math.round(ny) };
+    state.tradeSignalBadgeCfg = cfg;
+  };
+
+  const finishDrag = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    try { badge.releasePointerCapture(e.pointerId); } catch (_e) {}
+    dragState = null;
+    if (wasMoved && state.tradeSignalBadgeCfg?.pos) {
+      e.stopPropagation();
+      try { localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(state.tradeSignalBadgeCfg)); } catch (_e) {}
+    }
+  };
+
+  badge.addEventListener('pointerdown', onPointerDown);
+  badge.addEventListener('pointermove', onPointerMove);
+  badge.addEventListener('pointerup', finishDrag);
+  badge.addEventListener('pointercancel', finishDrag);
+  badge.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest('button')) return;
+    e.stopPropagation();
+    resetTradeSignalBadgePos();
+  });
+}
+
+function updateTradeSignalBadgeUI() {
+  const badge = document.getElementById('tradeSignalBadge');
+  const home = document.getElementById('tradeSignalBadgeHome');
+  const txtEl = document.getElementById('tradeSignalBadgeText');
+  const scEl = document.getElementById('tradeSignalBadgeScore');
+  if (!badge || !txtEl) return;
+  initTradeSignalBadgeDrag();
+  const cfg = getTradeSignalBadgeCfg();
+  if (cfg.enabled === false) {
+    badge.classList.add('hidden');
+    return;
+  }
+  badge.classList.remove('hidden');
+
+  const arr = state.klineData || [];
+  let idx = (state.chartMode === 'kline' && Number.isInteger(state.hoverIndex) && arr[state.hoverIndex])
+    ? state.hoverIndex
+    : (arr.length - 1);
+  const item = idx >= 0 ? arr[idx] : null;
+  const prevItem = idx > 0 ? arr[idx - 1] : null;
+  const decRes = computeTradeSignalDecision(item, prevItem);
+  const st = cfg.styles[decRes.key] || cfg.styles.watch;
+
+  txtEl.textContent = st.label || '觀望';
+  if (scEl) {
+    if (cfg.showScore && item) {
+      scEl.textContent = `${decRes.score}`;
+      scEl.classList.remove('hidden');
+    } else {
+      scEl.classList.add('hidden');
+    }
+  }
+
+  // 套用外觀：圖框／大小／顏色／框形／字型大小／透框
+  badge.style.backgroundColor = hexToRgbaSafe(st.bg, cfg.bgOpacity);
+  badge.style.backdropFilter = 'blur(4px)';
+  badge.style.color = st.text;
+  badge.style.borderColor = st.border;
+  badge.style.borderWidth = `${Math.max(1, Math.min(5, Number(cfg.borderWidth) || 2))}px`;
+  badge.style.borderStyle = ['solid', 'dashed', 'double'].includes(cfg.borderStyle) ? cfg.borderStyle : 'solid';
+  badge.style.fontSize = `${Math.max(11, Math.min(36, Number(cfg.fontSize) || 16))}px`;
+  badge.style.minWidth = `${Math.max(60, Math.min(260, Number(cfg.minWidth) || 96))}px`;
+  badge.style.padding = `${Math.max(2, Math.min(22, Number(cfg.padY) || 5))}px ${Math.max(6, Math.min(44, Number(cfg.padX) || 16))}px`;
+
+  if (cfg.shape === 'square') {
+    badge.style.borderRadius = '0px';
+    badge.style.clipPath = '';
+  } else if (cfg.shape === 'pill') {
+    badge.style.borderRadius = '9999px';
+    badge.style.clipPath = '';
+  } else if (cfg.shape === 'chamfer') {
+    badge.style.borderRadius = '2px';
+    badge.style.clipPath = 'polygon(10px 0%, 100% 0%, calc(100% - 10px) 100%, 0% 100%)';
+  } else {
+    badge.style.borderRadius = '6px';
+    badge.style.clipPath = '';
+  }
+
+  // 套用位置：自訂全視窗座標 OR 頂部預設位置
+  if (cfg.pos && Number.isFinite(cfg.pos.x) && Number.isFinite(cfg.pos.y)) {
+    if (badge.parentElement !== document.body) document.body.appendChild(badge);
+    badge.style.position = 'fixed';
+    badge.style.zIndex = '9975';
+    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
+    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 32) - 4);
+    badge.style.left = `${Math.round(Math.max(4, Math.min(cfg.pos.x, maxX)))}px`;
+    badge.style.top = `${Math.round(Math.max(4, Math.min(cfg.pos.y, maxY)))}px`;
+  } else {
+    if (home && badge.parentElement !== home) home.appendChild(badge);
+    badge.style.position = '';
+    badge.style.zIndex = '';
+    badge.style.left = '';
+    badge.style.top = '';
+  }
+
+  const flCnt = decRes.flData ? `旗艦 ${decRes.flData.bullCnt}多/${decRes.flData.bearCnt}空` : '';
+  const subCnt = decRes.subData ? `副圖 ${decRes.subData.bullCnt}多/${decRes.subData.bearCnt}空` : '';
+  badge.title = `【${st.label}】${decRes.reason}${flCnt ? ' · ' + flCnt : ''}${subCnt ? ' · ' + subCnt : ''}\n按住拖曳可全視窗自由移動；點 ⚙ 自訂外觀；雙擊還原頂部位置`;
+}
+
+function openTradeSignalBadgeModal() {
+  const modal = document.getElementById('tradeSignalBadgeModal');
+  if (!modal) return;
+  renderTradeSignalBadgeModalBody();
+  modal.classList.remove('hidden');
+}
+
+function closeTradeSignalBadgeModal() {
+  document.getElementById('tradeSignalBadgeModal')?.classList.add('hidden');
+}
+
+function updateTradeSignalBadgeField(field, val) {
+  const cfg = getTradeSignalBadgeCfg();
+  if (field === 'enabled' || field === 'showScore') {
+    cfg[field] = Boolean(val);
+  } else if (field === 'shape' || field === 'borderStyle') {
+    cfg[field] = String(val);
+  } else if (field === 'bgOpacity') {
+    const f = parseFloat(val);
+    if (Number.isFinite(f)) cfg.bgOpacity = Math.max(0.15, Math.min(1, f));
+  } else {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    const limits = {
+      borderWidth: [1, 5], fontSize: [11, 36], minWidth: [60, 260], padX: [6, 44], padY: [2, 22],
+    }[field] || [0, 999];
+    cfg[field] = Math.max(limits[0], Math.min(limits[1], n));
+  }
+  saveTradeSignalBadgeCfg(cfg);
+  renderTradeSignalBadgeModalBody();
+}
+
+function updateTradeSignalBadgeStyle(stateKey, prop, val) {
+  const cfg = getTradeSignalBadgeCfg();
+  if (!cfg.styles[stateKey]) return;
+  cfg.styles[stateKey][prop] = String(val);
+  saveTradeSignalBadgeCfg(cfg);
+}
+
+function resetTradeSignalBadgePos() {
+  const cfg = getTradeSignalBadgeCfg();
+  cfg.pos = null;
+  saveTradeSignalBadgeCfg(cfg);
+  renderTradeSignalBadgeModalBody();
+}
+
+function resetTradeSignalBadgeCfg() {
+  const prevPos = state.tradeSignalBadgeCfg?.pos || null;
+  const def = getDefaultTradeSignalBadgeCfg();
+  def.pos = prevPos;
+  saveTradeSignalBadgeCfg(def);
+  renderTradeSignalBadgeModalBody();
+}
+
+function renderTradeSignalBadgeModalBody() {
+  const body = document.getElementById('tradeSignalBadgeModalBody');
+  if (!body) return;
+  const cfg = getTradeSignalBadgeCfg();
+  const stateList = [
+    ['buy', '買進 (強勢多方)'],
+    ['sell', '賣出 (偏空／出場)'],
+    ['watch', '觀望 (震盪／風控)'],
+    ['flat', '空手 (空方壓制)'],
+    ['clear', '出清 (極弱／停利)'],
+  ];
+  body.innerHTML = `
+    <div class="space-y-2">
+      <div class="flex items-center justify-between gap-2 bg-terminal-bg/80 border border-terminal-border rounded-lg px-2.5 py-2">
+        <label class="flex items-center gap-1.5 cursor-pointer text-slate-200 font-semibold">
+          <input type="checkbox" ${cfg.enabled !== false ? 'checked' : ''} onchange="updateTradeSignalBadgeField('enabled', this.checked)" class="accent-sky-400 rounded">
+          <span>顯示買賣提醒訊號</span>
+        </label>
+        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+          <input type="checkbox" ${cfg.showScore ? 'checked' : ''} onchange="updateTradeSignalBadgeField('showScore', this.checked)" class="accent-amber-400 rounded">
+          <span>同步顯示評分數字</span>
+        </label>
+      </div>
+
+      <div class="bg-terminal-bg/70 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-sky-300 font-semibold">圖框、框形、大小與字型</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框形</span>
+            <select onchange="updateTradeSignalBadgeField('shape', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white">
+              <option value="rect" ${cfg.shape === 'rect' ? 'selected' : ''}>長方形(微圓角)</option>
+              <option value="square" ${cfg.shape === 'square' ? 'selected' : ''}>方角矩形</option>
+              <option value="pill" ${cfg.shape === 'pill' ? 'selected' : ''}>膠囊圓形</option>
+              <option value="chamfer" ${cfg.shape === 'chamfer' ? 'selected' : ''}>斜角徽章</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線樣式</span>
+            <select onchange="updateTradeSignalBadgeField('borderStyle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white">
+              <option value="solid" ${cfg.borderStyle === 'solid' ? 'selected' : ''}>實線框</option>
+              <option value="dashed" ${cfg.borderStyle === 'dashed' ? 'selected' : ''}>虛線框</option>
+              <option value="double" ${cfg.borderStyle === 'double' ? 'selected' : ''}>雙線框</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (px)</span>
+            <input type="number" min="1" max="5" value="${cfg.borderWidth}" onchange="updateTradeSignalBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型大小 (px)</span>
+            <input type="number" min="11" max="36" value="${cfg.fontSize}" oninput="updateTradeSignalBadgeField('fontSize', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>圖框寬度 (px)</span>
+            <input type="number" min="60" max="260" step="4" value="${cfg.minWidth}" oninput="updateTradeSignalBadgeField('minWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>底色透明度 (${Math.round(cfg.bgOpacity * 100)}%)</span>
+            <input type="range" min="0.2" max="1" step="0.05" value="${cfg.bgOpacity}" oninput="updateTradeSignalBadgeField('bgOpacity', this.value)" class="accent-sky-400 mt-1">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>左右內距 (px)</span>
+            <input type="number" min="6" max="44" value="${cfg.padX}" oninput="updateTradeSignalBadgeField('padX', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>上下內距 (px)</span>
+            <input type="number" min="2" max="22" value="${cfg.padY}" oninput="updateTradeSignalBadgeField('padY', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <div class="flex flex-col justify-end text-[10px] text-slate-400">
+            <span>位置：${cfg.pos ? `自訂 (${cfg.pos.x}, ${cfg.pos.y})` : '頂部預設區'}</span>
+            <span class="text-sky-300/90">直接按住訊號框拖曳移動</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-terminal-bg/70 border border-terminal-border rounded-lg p-2.5 space-y-1.5">
+        <div class="text-sky-300 font-semibold">五種提醒訊號顏色與文字自訂</div>
+        ${stateList.map(([k, desc]) => {
+          const s = cfg.styles[k];
+          return `
+            <div class="flex items-center justify-between gap-2 py-1 border-b border-terminal-border/50 last:border-b-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <input type="text" value="${s.label}" maxlength="6" oninput="updateTradeSignalBadgeStyle('${k}', 'label', this.value)" class="w-14 bg-terminal-panel border border-terminal-border rounded px-1.5 py-0.5 text-center font-bold text-white text-[11px]">
+                <span class="text-slate-400 text-[10px] truncate">${desc}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 text-[10px] text-slate-300">
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="color" value="${s.bg}" oninput="updateTradeSignalBadgeStyle('${k}', 'bg', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>底</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="color" value="${s.border}" oninput="updateTradeSignalBadgeStyle('${k}', 'border', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>邊</span></label>
+                <label class="flex items-center gap-0.5 cursor-pointer"><input type="color" value="${s.text}" oninput="updateTradeSignalBadgeStyle('${k}', 'text', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>字</span></label>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
 }
 
 function updateTradeScoreCfgField(key, val) {

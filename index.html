@@ -97,6 +97,15 @@
           <!-- 5. 市場與產業分類徽章 -->
           <span id="stockSectorBadge" data-layout-item="hdr-sector" title="右鍵點擊可加入「我的關注」" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 cursor-context-menu shrink-0">上市 · 半導體</span>
 
+          <!-- 5.5 綜合買賣提醒訊號徽章 (依旗艦指標+副圖指標+交易綜合評分即時連動，可自由拖曳與自訂外觀) -->
+          <div id="tradeSignalBadgeHome" data-layout-item="hdr-trade-signal" class="inline-flex items-center shrink-0">
+            <div id="tradeSignalBadge" title="綜合買賣提醒訊號（按住拖曳可全視窗自由移動；點 ⚙ 自訂圖框/大小/顏色/字型/位置；雙擊還原預設位置）" class="inline-flex items-center justify-center gap-1.5 font-sans font-extrabold tracking-widest select-none cursor-move touch-none shadow-lg transition-colors">
+              <span id="tradeSignalBadgeText">觀望</span>
+              <span id="tradeSignalBadgeScore" class="hidden font-mono text-[0.72em] opacity-90"></span>
+              <button type="button" onclick="event.stopPropagation(); openTradeSignalBadgeModal();" title="自訂買賣提醒訊號圖框/大小/顏色/框形/字型/位置" class="ml-0.5 px-1 py-0.5 rounded bg-black/25 hover:bg-black/45 text-[10px] leading-none font-normal tracking-normal cursor-pointer">⚙</button>
+            </div>
+          </div>
+
           <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌 + 漲停/跌停亮燈) -->
           <div data-layout-item="hdr-price" class="flex items-center gap-2 shrink-0">
             <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-slate-200 tabular-nums tracking-tight transition-colors">-</span>
@@ -1076,15 +1085,33 @@
     </div>
   </div>
 
+  <!-- 買賣提醒訊號外觀與位置自訂視窗 -->
+  <div id="tradeSignalBadgeModal" class="hidden fixed inset-0 z-[10003] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3" onclick="if(event.target===this) closeTradeSignalBadgeModal()">
+    <div class="w-full max-w-[460px] rounded-xl bg-[#111520] border border-sky-500/50 shadow-2xl overflow-hidden text-xs font-sans">
+      <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+        <span class="font-bold text-sky-300 flex items-center gap-1.5">⚙ 買賣提醒訊號設定</span>
+        <button type="button" onclick="closeTradeSignalBadgeModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div id="tradeSignalBadgeModalBody" class="p-3.5 space-y-3 max-h-[75vh] overflow-y-auto text-[11px]"></div>
+      <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="resetTradeSignalBadgePos()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/40 cursor-pointer">↺ 還原頂部位置</button>
+          <button type="button" onclick="resetTradeSignalBadgeCfg()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 cursor-pointer">↺ 恢復預設外觀</button>
+        </div>
+        <button type="button" onclick="closeTradeSignalBadgeModal()" class="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold cursor-pointer">完成</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
-  <script src="./assets/js/01-state.js?v=20261218c"></script>
+  <script src="./assets/js/01-state.js?v=20261219a"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261217b"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261218c"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261218c"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261218b"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261218c"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261218c"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261219a"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261219a"></script>
   <script src="./assets/js/09-layout-style.js?v=20261216a"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261214a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">

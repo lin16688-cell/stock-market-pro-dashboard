@@ -709,6 +709,39 @@ const state = {
     } catch (_e) {}
     return DEFAULT_TRADE_SCORE_CFG();
   })(),
+  tradeSignalBadgeCfg: (() => {
+    const def = {
+      enabled: true,
+      shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
+      borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
+      borderWidth: 2,
+      bgOpacity: 0.85,
+      fontSize: 16,
+      minWidth: 96,
+      padX: 16,
+      padY: 5,
+      showScore: false,
+      pos: null,             // null = 頂部預設位置; { x, y } = 全視窗自由定位
+      styles: {
+        buy:   { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
+        sell:  { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
+        watch: { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
+        flat:  { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
+        clear: { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
+      },
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('trade_signal_badge_cfg_v1') || 'null');
+      if (saved && typeof saved === 'object') {
+        const mergedStyles = {};
+        Object.keys(def.styles).forEach(k => {
+          mergedStyles[k] = { ...def.styles[k], ...(saved.styles?.[k] || {}) };
+        });
+        return { ...def, ...saved, styles: mergedStyles };
+      }
+    } catch (_e) {}
+    return def;
+  })(),
 
   // 三大法人 / XQ報價組合 / 特別報價 / 我的關注 / 國際報價切換與懸停索引
   instCardMode: localStorage.getItem('inst_card_mode_v1') || 'xq_groups',

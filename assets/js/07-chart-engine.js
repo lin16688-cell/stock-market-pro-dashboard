@@ -3117,6 +3117,7 @@ function renderMainFinancialChart() {
       ctx.restore();
     }
   });
+  if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
 
   // 確保所有直線 (vline) 貫穿主圖與所有副圖指標最上層
   if (state.chartMode === 'kline') {
