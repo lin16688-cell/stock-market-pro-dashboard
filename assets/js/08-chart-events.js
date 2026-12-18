@@ -338,11 +338,69 @@ function computeTradeSignalDecision(item, prevItem) {
   const scoreCfg = normalizeTradeScoreCfg(state.tradeScoreCfg);
   const det = computeTradeScoreDetail(flData, subData, scoreCfg);
   const score = det.totalScore;
-  const bearAlign = isRiverMaBearAlign(item);
-  const bearPullback = isRiverBearPullbackReduce(item, prevItem);
-  const blackKRsiDrop = isBlackKShortRsiFalling(item, prevItem);
+  const close = Number(item.close ?? item.price ?? 0);
+  const prevClose = Number(prevItem?.close ?? prevItem?.price ?? close);
+  const fCfg = state.flagshipCfg || {};
+  const fl = item.flagship || null;
+  const pFl = prevItem?.flagship || null;
 
-  // 檢查已啟用副圖是否觸發明確高檔賣出／停利訊號
+  // --- 主評估 1：河流圖股價多空關係 ---
+  const hasRiver = Boolean(fCfg.enableSystem && fCfg.enableRiverModule && fl && Number.isFinite(fl.mid1) && Number.isFinite(fl.mid2));
+  let riverState = 'none'; // 'bull_strong' | 'bull_support' | 'bull_weak' | 'bear_rebound' | 'bear_cap' | 'bear_weak'
+  let riverLabel = '未啟用';
+  if (hasRiver) {
+    const l1 = Number(fCfg.len1) || 10;
+    const l2 = Number(fCfg.len2) || 46;
+    const shortMid = l1 <= l2 ? fl.mid1 : fl.mid2;
+    const longMid = l1 <= l2 ? fl.mid2 : fl.mid1;
+    if (shortMid >= longMid) {
+      if (Number.isFinite(fl.sUpper) && close > fl.sUpper) {
+        riverState = 'bull_strong';
+        riverLabel = '多河強勢';
+      } else if (!Number.isFinite(fl.lLower) || close >= fl.lLower) {
+        riverState = 'bull_support';
+        riverLabel = '多河支撐';
+      } else {
+        riverState = 'bull_weak';
+        riverLabel = '多河破撐';
+      }
+    } else {
+      if (Number.isFinite(fl.sLower) && close < fl.sLower) {
+        riverState = 'bear_weak';
+        riverLabel = '空河弱勢';
+      } else if (!Number.isFinite(fl.lUpper) || close <= fl.lUpper) {
+        riverState = 'bear_cap';
+        riverLabel = '空河反壓';
+      } else {
+        riverState = 'bear_rebound';
+        riverLabel = '空河反彈';
+      }
+    }
+  }
+  const riverPriceBull = !hasRiver || riverState === 'bull_strong' || riverState === 'bull_support';
+  const riverBearStrict = hasRiver && riverState === 'bear_weak';
+  const riverBearPress = hasRiver && (riverState === 'bear_weak' || riverState === 'bear_cap');
+  const riverBrokenBull = hasRiver && riverState === 'bull_weak';
+
+  // --- 主評估 2：自動最佳均線（股價站上/跌破 ＋ 均線向上/向下） ---
+  const bmVal = (fCfg.enableSystem && fCfg.enableBestAutoMA && fl?.bestMa && Number.isFinite(fl.bestMa.val)) ? fl.bestMa.val : null;
+  const prevBmVal = (bmVal !== null && pFl?.bestMa && Number.isFinite(pFl.bestMa.val)) ? pFl.bestMa.val : null;
+  const hasBestMa = bmVal !== null;
+  const bestAbove = hasBestMa ? (close >= bmVal) : true;
+  const bestBelow = hasBestMa ? (close < bmVal) : false;
+  const bestSlopeUp = hasBestMa ? (prevBmVal === null || bmVal >= prevBmVal) : true;
+  const bestSlopeDown = hasBestMa ? (prevBmVal !== null && bmVal < prevBmVal) : false;
+  const bestJustLost = hasBestMa && prevBmVal !== null && prevClose >= prevBmVal && close < bmVal;
+  const bestLabel = hasBestMa
+    ? `MA${fl.bestMa.period || ''} ${bestAbove ? '站上' : '跌破'}·${bestSlopeDown ? '下彎' : '向上'}`
+    : '未啟用';
+
+  // --- 輔助評估：已啟用副圖指標 ＋ 風控 ---
+  const subNotBear = subData.totalCnt === 0 || subData.bullCnt >= subData.bearCnt;
+  const subBearDom = subData.totalCnt > 0 && subData.bearCnt > subData.bullCnt;
+  const blackKRsiDrop = isBlackKShortRsiFalling(item, prevItem);
+  const bearPullback = isRiverBearPullbackReduce(item, prevItem);
+
   let hasActiveExitSignal = false;
   let hasActiveClearSignal = false;
   (state.subSlots || []).forEach((slot, sIdx) => {
@@ -354,30 +412,66 @@ function computeTradeSignalDecision(item, prevItem) {
   });
 
   const flatCutoff = Math.round((scoreCfg.tWeak + scoreCfg.tNeutral) / 2);
+  const summaryMeta = `河流:${riverLabel} ｜ 最佳均線:${bestLabel} ｜ 評分:${score}`;
   let key = 'watch';
-  let reason = `綜合評分 ${score} 分`;
+  let reason = summaryMeta;
 
-  if (score <= scoreCfg.tWeak || (hasActiveClearSignal && score < scoreCfg.tNeutral)) {
+  // 1. 出清：空河弱勢＋破最佳均線下彎，或評分極弱，或明確停利清倉訊號
+  if (
+    (riverBearStrict && bestBelow && bestSlopeDown) ||
+    score <= scoreCfg.tWeak ||
+    (hasActiveClearSignal && (bestBelow || riverBrokenBull || score < scoreCfg.tNeutral))
+  ) {
     key = 'clear';
-    reason = hasActiveClearSignal ? `觸發停利清倉訊號 · 綜合評分 ${score} 分` : `綜合評分 ${score} 分 ≤ ${scoreCfg.tWeak}（極度弱勢）`;
-  } else if (score <= flatCutoff) {
-    key = 'flat';
-    reason = `綜合評分 ${score} 分（空方壓制區，建議空手）`;
-  } else if (score < scoreCfg.tNeutral || (hasActiveExitSignal && score < scoreCfg.tBuy)) {
-    key = 'sell';
-    reason = hasActiveExitSignal ? `副圖觸發賣出／出場訊號 · 綜合評分 ${score} 分` : `綜合評分 ${score} 分 < ${scoreCfg.tNeutral}（偏空賣出）`;
-  } else if (score >= scoreCfg.tBuy) {
-    if (bearAlign || bearPullback || blackKRsiDrop) {
-      key = 'watch';
-      reason = `綜合評分 ${score} 分，但觸發空頭風控（河流空排／黑K轉弱）降為觀望`;
-    } else {
-      key = 'buy';
-      reason = `綜合評分 ${score} 分 ≥ ${scoreCfg.tBuy}（旗艦＋副圖共振偏多）`;
-    }
-  } else {
-    key = 'watch';
-    reason = `綜合評分 ${score} 分（多空拉鋸觀望）`;
+    reason = `全面轉空／停利清倉（${summaryMeta}）`;
   }
+  // 2. 空手：空河壓制且未站上最佳均線，或破最佳均線下彎且偏弱（高勝率濾網：空頭結構不進場）
+  else if (
+    (riverBearPress && bestBelow) ||
+    (bestBelow && bestSlopeDown && score < scoreCfg.tNeutral) ||
+    score <= flatCutoff
+  ) {
+    key = 'flat';
+    reason = `空頭結構壓制、維持空手（${summaryMeta}）`;
+  }
+  // 3. 賣出：剛跌破最佳均線／跌破多河支撐／副圖高檔賣訊，或跌破最佳均線且評分偏弱
+  else if (
+    (bestJustLost && (subBearDom || blackKRsiDrop || bestSlopeDown)) ||
+    (riverBrokenBull && (bestBelow || subBearDom || blackKRsiDrop)) ||
+    (hasActiveExitSignal && (bestSlopeDown || bestBelow || blackKRsiDrop || score < scoreCfg.tBuy)) ||
+    (bestBelow && score < scoreCfg.tNeutral) ||
+    (score < scoreCfg.tNeutral && subBearDom)
+  ) {
+    key = 'sell';
+    reason = `跌破防線或高檔轉弱賣出（${summaryMeta}）`;
+  }
+  // 4. 買進（高勝率核心共振）：多頭河流站穩 ＋ 股價站上且最佳均線向上 ＋ 副圖未偏空 ＋ 評分達標 ＋ 無黑K轉弱風控
+  else if (
+    riverPriceBull &&
+    bestAbove &&
+    bestSlopeUp &&
+    subNotBear &&
+    score >= scoreCfg.tBuy &&
+    !blackKRsiDrop &&
+    !bearPullback &&
+    !hasActiveExitSignal &&
+    !hasActiveClearSignal
+  ) {
+    key = 'buy';
+    reason = `高勝率多方共振（${summaryMeta}）`;
+  }
+  // 5. 觀望：過渡／反彈未翻多／最佳均線仍下彎／副圖未共振／短線黑K降溫
+  else {
+    key = 'watch';
+    const watchHint = !riverPriceBull
+      ? '河流未翻多'
+      : (!bestAbove ? '未站上最佳均線'
+      : (!bestSlopeUp ? '最佳均線仍向下'
+      : (!subNotBear ? '副圖偏空未共振'
+      : (blackKRsiDrop ? '黑K短RSI走弱' : '多空拉鋸待確認'))));
+    reason = `${watchHint}（${summaryMeta}）`;
+  }
+
   return { key, score, flData, subData, reason };
 }
 
