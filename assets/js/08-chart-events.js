@@ -382,7 +382,8 @@ function computeTradeSignalDecision(item, prevItem) {
   const riverBearPress = hasRiver && (riverState === 'bear_weak' || riverState === 'bear_cap');
   const riverBrokenBull = hasRiver && riverState === 'bull_weak';
 
-  // --- 主評估 2：自動最佳均線（股價站上/跌破 ＋ 均線向上/向下） ---
+  // --- 主評估 2：自動最佳均線（依模組七當時執行之「自動 最佳勝率均線／自動 最佳報酬均線」條件：股價站上/跌破 ＋ 均線向上/向下） ---
+  const bestMaModeName = Number(fCfg.bestMaOptMode) === 1 ? '自動 最佳勝率均線' : '自動 最佳報酬均線';
   const bmVal = (fCfg.enableSystem && fCfg.enableBestAutoMA && fl?.bestMa && Number.isFinite(fl.bestMa.val)) ? fl.bestMa.val : null;
   const prevBmVal = (bmVal !== null && pFl?.bestMa && Number.isFinite(pFl.bestMa.val)) ? pFl.bestMa.val : null;
   const hasBestMa = bmVal !== null;
@@ -392,7 +393,7 @@ function computeTradeSignalDecision(item, prevItem) {
   const bestSlopeDown = hasBestMa ? (prevBmVal !== null && bmVal < prevBmVal) : false;
   const bestJustLost = hasBestMa && prevBmVal !== null && prevClose >= prevBmVal && close < bmVal;
   const bestLabel = hasBestMa
-    ? `MA${fl.bestMa.period || ''} ${bestAbove ? '站上' : '跌破'}·${bestSlopeDown ? '下彎' : '向上'}`
+    ? `${bestMaModeName}(MA${fl.bestMa.period || ''}) ${bestAbove ? '站上' : '跌破'}·${bestSlopeDown ? '下彎' : '向上'}`
     : '未啟用';
 
   // --- 輔助評估：已啟用副圖指標 ＋ 風控 ---
@@ -412,7 +413,7 @@ function computeTradeSignalDecision(item, prevItem) {
   });
 
   const flatCutoff = Math.round((scoreCfg.tWeak + scoreCfg.tNeutral) / 2);
-  const summaryMeta = `河流:${riverLabel} ｜ 最佳均線:${bestLabel} ｜ 評分:${score}`;
+  const summaryMeta = `河流:${riverLabel} ｜ ${bestLabel} ｜ 評分:${score}`;
   let key = 'watch';
   let reason = summaryMeta;
 
@@ -465,8 +466,8 @@ function computeTradeSignalDecision(item, prevItem) {
     key = 'watch';
     const watchHint = !riverPriceBull
       ? '河流未翻多'
-      : (!bestAbove ? '未站上最佳均線'
-      : (!bestSlopeUp ? '最佳均線仍向下'
+      : (!bestAbove ? `未站上${bestMaModeName}`
+      : (!bestSlopeUp ? `${bestMaModeName}仍向下`
       : (!subNotBear ? '副圖偏空未共振'
       : (blackKRsiDrop ? '黑K短RSI走弱' : '多空拉鋸待確認'))));
     reason = `${watchHint}（${summaryMeta}）`;
