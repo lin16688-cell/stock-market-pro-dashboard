@@ -983,11 +983,10 @@ function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut =
   if (!intraday || !intraday.length) return [];
   const mStep = Math.max(1, Number(minutes) || 5);
   const isFutFull = isFut && isFutFullSessionCode(state.currentStockId);
-  const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
-  const twNowHm = (() => {
-    const p = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false }).split(':');
-    return (parseInt(p[0], 10) || 0) * 100 + (parseInt(p[1], 10) || 0);
-  })();
+  const twNowDateObj = new Date(Date.now() + 8 * 3600000);
+  const twCalDate = twNowDateObj.toISOString().slice(0, 10).replace(/-/g, '/');
+  const twYesterdayDate = new Date(Date.now() + 8 * 3600000 - 86400000).toISOString().slice(0, 10).replace(/-/g, '/');
+  const twNowHm = twNowDateObj.getUTCHours() * 100 + twNowDateObj.getUTCMinutes();
   const fallbackDate = tradeDate || state.liveQuote?.date || twCalDate;
   const buckets = new Map();
   for (const tick of intraday) {
@@ -1011,7 +1010,16 @@ function aggregateIntradayTicksToBars(intraday, minutes, tradeDate = '', isFut =
     // 期貨白天時段若收到缺少 rawDate 的夜盤殘留 tick，略過避免誤蓋到當日未來時間
     if (isFut && !hasRawDate && (totMin >= 900 && twNowHm < 1430)) continue;
     if (isFut && !hasRawDate && (totMin <= 300 && twNowHm >= 600)) continue;
-    const tickDate = hasRawDate ? String(tick.rawDate).slice(0, 10) : fallbackDate;
+    let tickDate;
+    if (isFut && totMin >= 900) {
+      // 期貨夜盤上半場 (15:00~23:59) 一律使用真實日曆日期，避免 XQ 次營業日(如週一 12/21)造成跨午夜倒序
+      tickDate = twNowHm >= 1430 ? twCalDate : twYesterdayDate;
+    } else if (isFut && totMin <= 300) {
+      // 期貨夜盤下半場 (00:00~05:00) 一律使用真實日曆日期 (如週六 12/19)
+      tickDate = twNowHm < 1430 ? twCalDate : twYesterdayDate;
+    } else {
+      tickDate = hasRawDate ? String(tick.rawDate).slice(0, 10) : fallbackDate;
+    }
     if (!isFut && !state.stockMeta?.sector?.includes('國際') && tickDate === twCalDate) {
       const twNowTot = Math.floor(twNowHm / 100) * 60 + (twNowHm % 100);
       if (totMin > twNowTot + 1) continue;
@@ -1599,7 +1607,7 @@ function applyLiveQuote(quote) {
     const tf = state.klineTimeframe || '1D';
 
     const twCalDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
-    const minBarDate = (isFutQuote && qHHMM >= '15:00') ? twCalDate : quote.date;
+    const minBarDate = (isFutQuote && (qHHMM >= '15:00' || qHHMM <= '05:05')) ? twCalDate : quote.date;
 
     if (!state.klineData.length && tf.endsWith('m') && inCashSession) {
       const mins = Math.max(1, Number(state.tfConfigs[tf]?.minutes) || 5);
