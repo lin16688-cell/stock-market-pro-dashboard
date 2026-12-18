@@ -84,6 +84,8 @@ function computeSingleSubSlot(targetArr, slot, sIdx) {
     computeBbpRsiSeries(targetArr, slot, sIdx);
   } else if (slot.type === 'rs_macd') {
     computeRsMacdSeries(targetArr, slot, sIdx);
+  } else if (slot.type === 'exceed_charge') {
+    computeExceedChargeSeries(targetArr, slot, sIdx);
   }
 }
 
@@ -1383,6 +1385,226 @@ function computeMtf3KFlow(chartArr, cfg) {
     total1HSweeps: h1Events.length,
     total5MBuySignals: buySignalsByTime.size,
   };
+}
+
+function computeExceedChargeSeries(arr, slot, sIdx) {
+  if (!arr || !arr.length) return;
+  const len = Math.max(2, Math.round(Number(slot.ecLength) || 20));
+  const maLen = Math.max(2, Math.round(Number(slot.ecMaLength) || 20));
+  const kcMultLow = Number(slot.ecKcMultLow ?? 2.0);
+  const kcMultMid = Number(slot.ecKcMultMid ?? 1.5);
+  const kcMultHigh = Number(slot.ecKcMultHigh ?? 1.0);
+  const minSqzLevel = Math.max(1, Math.min(3, Math.round(Number(slot.ecMinSqzLevel) || 1)));
+  const minSqzBars = Math.max(1, Math.round(Number(slot.ecMinSqzBars) || 1));
+  const releaseWindow = Math.max(1, Math.round(Number(slot.ecReleaseWindow) || 8));
+  const highWinExitBars = Math.max(1, Math.round(Number(slot.ecHighWinExitBars) || 2));
+  const bbMult = 2.0;
+
+  const n = arr.length;
+  const closes = new Float64Array(n);
+  const highs = new Float64Array(n);
+  const lows = new Float64Array(n);
+  const trs = new Float64Array(n);
+  const basisArr = new Float64Array(n);
+  const diffArr = new Float64Array(n);
+  const sqzLevelArr = new Int8Array(n);
+  const momArr = new Float64Array(n);
+  const momMaArr = new Float64Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const cur = arr[i];
+    const c = Number(cur.close ?? cur.price ?? 0);
+    const h = Number(cur.high ?? c);
+    const l = Number(cur.low ?? c);
+    closes[i] = c;
+    highs[i] = h;
+    lows[i] = l;
+    if (i === 0) {
+      trs[i] = Math.max(0, h - l);
+    } else {
+      const pc = closes[i - 1];
+      trs[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    }
+  }
+
+  // 1~3. 布林通道 (母體標準差) + 三級肯特納通道 + Donchian 中線差值
+  const meanX = (len - 1) / 2;
+  let sumXX = 0;
+  for (let k = 0; k < len; k++) {
+    const dx = k - meanX;
+    sumXX += dx * dx;
+  }
+
+  let closeSum = 0;
+  let trSum = 0;
+  for (let i = 0; i < n; i++) {
+    closeSum += closes[i];
+    trSum += trs[i];
+    if (i >= len) {
+      closeSum -= closes[i - len];
+      trSum -= trs[i - len];
+    }
+    const wLen = Math.min(i + 1, len);
+    const basis = closeSum / wLen;
+    basisArr[i] = basis;
+
+    // 母體標準差 (對齊 XQ StandardDev(Close, Length, 1))
+    let varSum = 0;
+    let hh = -Infinity;
+    let ll = Infinity;
+    const startIdx = i - wLen + 1;
+    for (let j = startIdx; j <= i; j++) {
+      const d = closes[j] - basis;
+      varSum += d * d;
+      if (highs[j] > hh) hh = highs[j];
+      if (lows[j] < ll) ll = lows[j];
+    }
+    const stdPop = Math.sqrt(varSum / wLen);
+    const dev = bbMult * stdPop;
+    const bbUpper = basis + dev;
+    const bbLower = basis - dev;
+
+    const rangeMa = trSum / wLen;
+    const kcUpperLow = basis + kcMultLow * rangeMa;
+    const kcLowerLow = basis - kcMultLow * rangeMa;
+    const kcUpperMid = basis + kcMultMid * rangeMa;
+    const kcLowerMid = basis - kcMultMid * rangeMa;
+    const kcUpperHigh = basis + kcMultHigh * rangeMa;
+    const kcLowerHigh = basis - kcMultHigh * rangeMa;
+
+    let sqzLv = 0;
+    if (bbLower > kcLowerHigh && bbUpper < kcUpperHigh) sqzLv = 3;
+    else if (bbLower > kcLowerMid && bbUpper < kcUpperMid) sqzLv = 2;
+    else if (bbLower > kcLowerLow && bbUpper < kcUpperLow) sqzLv = 1;
+    sqzLevelArr[i] = sqzLv;
+
+    const donchian = (hh + ll) / 2;
+    const midline = (donchian + basis) / 2;
+    diffArr[i] = closes[i] - midline;
+
+    // 4. 線性迴歸動能值 LinearReg(vDiff, Length, 0)
+    if (i + 1 < len) {
+      momArr[i] = diffArr[i];
+    } else {
+      let sumY = 0;
+      for (let k = 0; k < len; k++) sumY += diffArr[i - len + 1 + k];
+      const meanY = sumY / len;
+      let sumXY = 0;
+      for (let k = 0; k < len; k++) {
+        sumXY += (k - meanX) * (diffArr[i - len + 1 + k] - meanY);
+      }
+      const slope = sumXX > 0 ? (sumXY / sumXX) : 0;
+      momArr[i] = meanY + slope * (len - 1 - meanX);
+    }
+  }
+
+  // 動能均線 Average(vMom, MALength)
+  let momSum = 0;
+  for (let i = 0; i < n; i++) {
+    momSum += momArr[i];
+    if (i >= maLen) momSum -= momArr[i - maLen];
+    momMaArr[i] = momSum / Math.min(i + 1, maLen);
+  }
+
+  // 4-1. 狀態機與四組實戰訊號（完全對齊 XQ 逐棒邏輯）
+  let sqzCount = 0;
+  let sqzMaxLv = 0;
+  let barsSinceRel = 0;
+  let weakBullCnt = 0;
+  let buyFired = false;
+  let highRetFired = false;
+
+  for (let i = 0; i < n; i++) {
+    const sqzLv = sqzLevelArr[i];
+    const prevSqzLv = i > 0 ? sqzLevelArr[i - 1] : 0;
+    const sqzRelease = (prevSqzLv > 0) && (sqzLv === 0);
+
+    const prevSqzCount = sqzCount;
+    const prevSqzMaxLv = sqzMaxLv;
+    if (sqzLv > 0) {
+      sqzCount = prevSqzCount + 1;
+      sqzMaxLv = Math.max(prevSqzMaxLv, sqzLv);
+    } else {
+      sqzCount = 0;
+      sqzMaxLv = 0;
+    }
+
+    const prevBarsSinceRel = barsSinceRel;
+    const prevBuyFired = buyFired;
+    const prevHighRetFired = highRetFired;
+    if (sqzRelease && prevSqzCount >= minSqzBars && prevSqzMaxLv >= minSqzLevel) {
+      barsSinceRel = 1;
+      buyFired = false;
+      highRetFired = false;
+    } else if (prevBarsSinceRel > 0 && prevBarsSinceRel < releaseWindow) {
+      barsSinceRel = prevBarsSinceRel + 1;
+      buyFired = prevBuyFired;
+      highRetFired = prevHighRetFired;
+    } else {
+      barsSinceRel = 0;
+      buyFired = false;
+      highRetFired = false;
+    }
+
+    const mom = momArr[i];
+    const prevMom = i > 0 ? momArr[i - 1] : mom;
+    const momDiff = mom - prevMom;
+    const momMa = momMaArr[i];
+    const prevMomMa = i > 0 ? momMaArr[i - 1] : momMa;
+
+    if (mom > 0 && mom < prevMom) weakBullCnt = weakBullCnt + 1;
+    else weakBullCnt = 0;
+
+    // (1) 高勝率買點
+    let highWinBuy = false;
+    if (barsSinceRel > 0 && !buyFired && mom > 0 && mom > prevMom && closes[i] > basisArr[i]) {
+      highWinBuy = true;
+      buyFired = true;
+    } else if (mom > 0 && mom > prevMom && prevMom <= prevMomMa && mom > momMa && closes[i] > basisArr[i]) {
+      highWinBuy = true;
+      buyFired = true;
+    }
+
+    // (2) 高勝率賣點
+    const highWinSell = (weakBullCnt === highWinExitBars)
+      && (i >= highWinExitBars)
+      && (momArr[i - highWinExitBars] > momMaArr[i - highWinExitBars]);
+
+    // (3) 高報酬進場點
+    let highRetEntry = false;
+    if (barsSinceRel > 0 && !highRetFired && mom > prevMom) {
+      highRetEntry = true;
+      highRetFired = true;
+    } else if (prevMom <= 0 && mom > 0) {
+      highRetEntry = true;
+      highRetFired = true;
+    } else if (mom < 0 && mom > prevMom && prevMom <= prevMomMa && mom > momMa) {
+      highRetEntry = true;
+      highRetFired = true;
+    }
+
+    // (4) 高報酬出場點
+    const highRetExit = (prevMom > 0) && (prevMom >= prevMomMa) && (mom < momMa) && (mom < prevMom);
+
+    let momType = 3;
+    if (mom >= 0) momType = (mom >= prevMom) ? 1 : 2;
+    else momType = (mom <= prevMom) ? 3 : 4;
+
+    if (!arr[i].subData) arr[i].subData = [];
+    arr[i].subData[sIdx] = {
+      mom,
+      momDiff,
+      momMa,
+      momType,
+      sqzLevel: sqzLv,
+      sqzRelease,
+      sqzCount,
+      highWinBuy,
+      highWinSell,
+      highRetEntry,
+      highRetExit,
+    };
+  }
 }
 
 function computeRsMacdSeries(arr, slot, sIdx) {

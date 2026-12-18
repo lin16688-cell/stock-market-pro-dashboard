@@ -374,6 +374,107 @@ function renderSubSlotsUI() {
             </div>
           </details>
         </div>`;
+    } else if (slot.type === 'exceed_charge') {
+      const eCol = (k, t, defCol) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+      const eNum = (k, t, v, min = 1, max = 240, step = 1, wCls = 'w-9') => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" step="${step}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value, false)" class="${wCls} bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+      const eChk = (k, t, cls = 'accent-sky-400') => `<label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot[k] !== false ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, '${k}', this.checked)" class="${cls} rounded"><span>${t}</span></label>`;
+      const eLineCtrl = (label, colK, defCol, widK, defW, styK, defS) => {
+        const curW = Number(slot[widK] ?? defW);
+        const curS = String(slot[styK] || defS);
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-300 shrink-0">${label}</span>
+            <input type="number" value="${curW}" min="0.5" max="5" step="0.5" title="${label}粗細" oninput="onSubSlotParamChange(${idx}, '${widK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${widK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+            <select title="${label}線條樣式" onchange="onSubSlotParamChange(${idx}, '${styK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+              <option value="solid" ${curS === 'solid' ? 'selected' : ''}>實</option>
+              <option value="dashed" ${curS === 'dashed' ? 'selected' : ''}>虛</option>
+              <option value="dotted" ${curS === 'dotted' ? 'selected' : ''}>點</option>
+            </select>
+          </div>`;
+      };
+      const eMarkCtrl = (label, colK, defCol, szK, defSz, shpK, defShp, isSqz = false) => {
+        const curSz = Number(slot[szK] ?? defSz);
+        const curShp = String(slot[shpK] || defShp);
+        const opts = isSqz
+          ? [
+              ['dot', '●圓'], ['square', '■方'], ['diamond', '◆菱'], ['cross', '＋十'],
+            ]
+          : [
+              ['triangle_up', '▲上'], ['triangle_dn', '▼下'], ['diamond', '◆菱'], ['circle', '●圓'], ['square', '■方'], ['star', '★星'],
+            ];
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-200 shrink-0">${label}</span>
+            <input type="number" value="${curSz}" min="4" max="20" step="1" title="${label}大小(px)" oninput="onSubSlotParamChange(${idx}, '${szK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${szK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+            <select title="${label}標記樣式" onchange="onSubSlotParamChange(${idx}, '${shpK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+              ${opts.map(([v, t]) => `<option value="${v}" ${curShp === v ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>`;
+      };
+      const curMaLen = Number(slot.ecMaLength) || 20;
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 flex-wrap">
+            ${eNum('ecLength', '期數', slot.ecLength ?? 20, 2, 240)}
+            <label class="flex items-center gap-0.5 text-slate-400"><span>動能均</span>
+              <select onchange="onSubSlotParamChange(${idx}, 'ecMaLength', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-white text-[10px] cursor-pointer">
+                <option value="20" ${curMaLen === 20 ? 'selected' : ''}>20</option>
+                <option value="60" ${curMaLen === 60 ? 'selected' : ''}>60</option>
+                <option value="120" ${curMaLen === 120 ? 'selected' : ''}>120</option>
+                <option value="240" ${curMaLen === 240 ? 'selected' : ''}>240</option>
+              </select>
+            </label>
+            ${eNum('ecKcMultLow', '微壓', slot.ecKcMultLow ?? 2.0, 0.2, 5, 0.1, 'w-10')}
+            ${eNum('ecKcMultMid', '中壓', slot.ecKcMultMid ?? 1.5, 0.2, 5, 0.1, 'w-10')}
+            ${eNum('ecKcMultHigh', '極壓', slot.ecKcMultHigh ?? 1.0, 0.2, 5, 0.1, 'w-10')}
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">
+            ${eNum('ecMinSqzLevel', '買等級', slot.ecMinSqzLevel ?? 1, 1, 3, 1, 'w-8')}
+            ${eNum('ecMinSqzBars', '壓K數', slot.ecMinSqzBars ?? 1, 1, 60, 1, 'w-8')}
+            ${eNum('ecReleaseWindow', '確認K', slot.ecReleaseWindow ?? 8, 1, 60, 1, 'w-8')}
+            ${eNum('ecHighWinExitBars', '連弱賣', slot.ecHighWinExitBars ?? 2, 1, 20, 1, 'w-8')}
+            ${eNum('ecFontSize', '字型', slot.ecFontSize ?? 10, 8, 18, 1, 'w-8')}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${eChk('ecShowMom', '動能柱', 'accent-rose-400')}
+            ${eChk('ecShowMomMA', '動能均線', 'accent-slate-200')}
+            ${eChk('ecShowSqueeze', '擠壓燈號', 'accent-yellow-400')}
+            ${eChk('ecShowSignals', '買賣點', 'accent-amber-400')}
+            ${eChk('ecShowHwBuy', '高勝買', 'accent-yellow-400')}
+            ${eChk('ecShowHwSell', '高勝賣', 'accent-sky-400')}
+            ${eChk('ecShowHrEntry', '高報進', 'accent-pink-400')}
+            ${eChk('ecShowHrExit', '高報出', 'accent-lime-400')}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${eCol('ecStrongBullColor', '強多', '#ef4444')}
+            ${eCol('ecWeakBullColor', '弱多', '#fca5a5')}
+            ${eCol('ecStrongBearColor', '強空', '#10b981')}
+            ${eCol('ecWeakBearColor', '弱空', '#86efac')}
+          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-amber-300 select-none">線條粗細/樣式/顏色 與 擠壓/買賣標記(大小/顏色/樣式) 自訂</summary>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${eLineCtrl('動能均線', 'ecMomMaColor', '#ffffff', 'ecMomMaWidth', 1.4, 'ecMomMaStyle', 'dashed')}
+                ${eLineCtrl('零軸線', 'ecZeroColor', '#64748b', 'ecZeroWidth', 1.0, 'ecZeroStyle', 'dashed')}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${eMarkCtrl('微壓', 'ecSqzLowColor', '#22c55e', 'ecSqzLowSize', 5, 'ecSqzLowShape', 'dot', true)}
+                ${eMarkCtrl('中壓', 'ecSqzMidColor', '#facc15', 'ecSqzMidSize', 6, 'ecSqzMidShape', 'dot', true)}
+                ${eMarkCtrl('極壓', 'ecSqzHighColor', '#ef4444', 'ecSqzHighSize', 7, 'ecSqzHighShape', 'dot', true)}
+                ${eMarkCtrl('釋放', 'ecSqzRelColor', '#38bdf8', 'ecSqzRelSize', 8, 'ecSqzRelShape', 'diamond', true)}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${eMarkCtrl('高勝買', 'ecHwBuyColor', '#facc15', 'ecHwBuySize', 8, 'ecHwBuyShape', 'triangle_up', false)}
+                ${eMarkCtrl('高勝賣', 'ecHwSellColor', '#38bdf8', 'ecHwSellSize', 8, 'ecHwSellShape', 'triangle_dn', false)}
+                ${eMarkCtrl('高報進', 'ecHrEntryColor', '#f472b6', 'ecHrEntrySize', 7, 'ecHrEntryShape', 'diamond', false)}
+                ${eMarkCtrl('高報出', 'ecHrExitColor', '#a3e635', 'ecHrExitSize', 7, 'ecHrExitShape', 'circle', false)}
+              </div>
+            </div>
+          </details>
+        </div>`;
     } else {
       paramsHtml = `
         <div class="space-y-1 font-mono text-[10px]">
@@ -430,6 +531,7 @@ function renderSubSlotsUI() {
             <option value="tower" ${slot.type === 'tower' ? 'selected' : ''}>寶塔線(TOWER)</option>
             <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
             <option value="rs_macd" ${slot.type === 'rs_macd' ? 'selected' : ''}>RS-MACD</option>
+            <option value="exceed_charge" ${slot.type === 'exceed_charge' ? 'selected' : ''}>充能爆發(EXCEED)</option>
           </select>
           </div>
         </div>
@@ -455,7 +557,7 @@ function onSubSlotTypeChange(slotIdx, newType) {
 function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
   const slot = state.subSlots[slotIdx];
   let needsRecalc = true;
-  if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow')) {
+  if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow') || field.startsWith('ecShow')) {
     slot[field] = Boolean(val);
     needsRecalc = false;
   } else if (field === 'tfLevel') {
@@ -467,6 +569,22 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
   } else if (field.endsWith('Style')) {
     slot[field] = ['solid', 'dashed', 'dotted'].includes(String(val)) ? String(val) : 'solid';
     needsRecalc = false;
+  } else if (field.endsWith('Shape')) {
+    const allowedShapes = ['dot', 'circle', 'square', 'diamond', 'cross', 'triangle_up', 'triangle_dn', 'star'];
+    slot[field] = allowedShapes.includes(String(val)) ? String(val) : 'dot';
+    needsRecalc = false;
+  } else if (field === 'ecFontSize') {
+    if (skipRebuild && String(val).trim() === '') return;
+    const parsedFs = parseInt(val, 10);
+    if (skipRebuild && (isNaN(parsedFs) || parsedFs < 8)) return;
+    slot[field] = Math.max(8, Math.min(18, isNaN(parsedFs) ? 10 : parsedFs));
+    needsRecalc = false;
+  } else if (field.startsWith('ecKcMult')) {
+    if (skipRebuild && String(val).trim() === '') return;
+    const parsedMult = parseFloat(val);
+    if (skipRebuild && (isNaN(parsedMult) || parsedMult <= 0)) return;
+    const defM = field === 'ecKcMultLow' ? 2.0 : (field === 'ecKcMultMid' ? 1.5 : 1.0);
+    slot[field] = Math.max(0.2, Math.min(5.0, isNaN(parsedMult) ? defM : parsedMult));
   } else if (field.endsWith('Width')) {
     if (skipRebuild && String(val).trim() === '') return;
     const parsedF = parseFloat(val);
@@ -493,6 +611,8 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
       bbpRsiNeutral: [10, 90, 50], bbpLookback: [1, 120, 10],
       rsFastLen: [1, 120, 6], rsSlowLen: [2, 240, 38], rsMacdLen: [1, 240, 64],
       rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsRsiLongMaLen: [2, 240, 10], rsShortPeakLen: [0, 120, 5],
+      ecLength: [2, 240, 20], ecMaLength: [2, 240, 20], ecMinSqzLevel: [1, 3, 1],
+      ecMinSqzBars: [1, 60, 1], ecReleaseWindow: [1, 60, 8], ecHighWinExitBars: [1, 20, 2],
     }[field] || [1, 240, 5];
     const parsed = parseInt(val, 10);
     if (skipRebuild && (isNaN(parsed) || parsed < bounds[0])) return;

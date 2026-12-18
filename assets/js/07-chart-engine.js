@@ -2876,13 +2876,234 @@ function renderMainFinancialChart() {
     });
   };
 
+  // --- 副圖渲染器 7: 充能爆發指標 (EXCEED CHARGE: TTM Squeeze Pro 三級擠壓 + 四色動能柱 + 動能均線 + 四組買賣訊號) ---
+  const drawExceedChargeSubchart = (subTop, subH, slot, sIdx) => {
+    const hm = getSubHeaderMetrics(subH);
+    const customFontPx = Math.max(8, Math.min(18, Number(slot.ecFontSize) || hm.fontPx));
+    const effHeaderH = Math.max(hm.headerH, customFontPx + 6);
+    const innerTop = subTop + effHeaderH + 4;
+    const innerH = Math.max(12, subH - effHeaderH - 10);
+
+    let maxAbs = 0.001;
+    data.forEach(d => {
+      const sd = d.subData?.[sIdx];
+      if (!sd) return;
+      if (sd.mom != null) maxAbs = Math.max(maxAbs, Math.abs(sd.mom));
+      if (slot.ecShowMomMA !== false && sd.momMa != null) maxAbs = Math.max(maxAbs, Math.abs(sd.momMa));
+    });
+    maxAbs *= 1.15;
+    const getY = (val) => innerTop + innerH / 2 - (val / maxAbs) * (innerH / 2);
+    const yZero = getY(0);
+
+    const applyDash = (sty) => {
+      if (sty === 'dashed') ctx.setLineDash([5, 3]);
+      else if (sty === 'dotted') ctx.setLineDash([2, 2.5]);
+      else ctx.setLineDash([]);
+    };
+
+    const drawEcShape = (shape, x, y, sz, color) => {
+      const r = Math.max(2, sz / 2);
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      if (shape === 'square') {
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      } else if (shape === 'diamond') {
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.15);
+        ctx.lineTo(x + r * 1.15, y);
+        ctx.lineTo(x, y + r * 1.15);
+        ctx.lineTo(x - r * 1.15, y);
+        ctx.closePath();
+        ctx.fill();
+      } else if (shape === 'cross') {
+        ctx.lineWidth = Math.max(1.5, sz * 0.25);
+        ctx.beginPath();
+        ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+        ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+        ctx.stroke();
+      } else if (shape === 'triangle_up') {
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.2);
+        ctx.lineTo(x - r * 1.1, y + r * 0.9);
+        ctx.lineTo(x + r * 1.1, y + r * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      } else if (shape === 'triangle_dn') {
+        ctx.beginPath();
+        ctx.moveTo(x, y + r * 1.2);
+        ctx.lineTo(x - r * 1.1, y - r * 0.9);
+        ctx.lineTo(x + r * 1.1, y - r * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      } else if (shape === 'star') {
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+          const rad = (k % 2 === 0) ? r * 1.25 : r * 0.52;
+          const px = x + Math.cos(ang) * rad;
+          const py = y + Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    // 零軸線 (可自訂顏色/粗細/樣式)
+    ctx.save();
+    ctx.strokeStyle = slot.ecZeroColor || '#64748b';
+    ctx.lineWidth = Math.max(0.5, Math.min(5, Number(slot.ecZeroWidth) || 1.0));
+    applyDash(slot.ecZeroStyle || 'dashed');
+    ctx.beginPath();
+    ctx.moveTo(padLeft, yZero);
+    ctx.lineTo(padLeft + plotW, yZero);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `${Math.max(8, customFontPx - 1)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText('0', padLeft + plotW + 6, yZero + 3);
+
+    const actMomVal = activeItem?.subData?.[sIdx]?.mom;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'exceed_charge',
+      top: subTop, bottom: subTop + subH, innerTop, innerH,
+      minVal: -maxAbs, maxVal: maxAbs,
+      fmt: (v) => v.toFixed(2),
+      activeVal: actMomVal,
+      activeY: Number.isFinite(actMomVal) ? getY(actMomVal) : null,
+    });
+
+    // 1. 四色動能柱 (Plot1~4)
+    if (slot.ecShowMom !== false) {
+      const bw = Math.max(1.5, Math.min(9, stepX * 0.62));
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd || sd.mom == null) return;
+        const col = sd.momType === 1 ? (slot.ecStrongBullColor || '#ef4444')
+          : (sd.momType === 2 ? (slot.ecWeakBullColor || '#fca5a5')
+          : (sd.momType === 3 ? (slot.ecStrongBearColor || '#10b981')
+          : (slot.ecWeakBearColor || '#86efac')));
+        const yVal = getY(sd.mom);
+        ctx.fillStyle = col;
+        ctx.fillRect(getX(i) - bw / 2, Math.min(yZero, yVal), bw, Math.max(1, Math.abs(yVal - yZero)));
+      });
+    }
+
+    // 2. 動能均線 (Plot5)
+    if (slot.ecShowMomMA !== false) {
+      ctx.save();
+      ctx.strokeStyle = slot.ecMomMaColor || '#ffffff';
+      ctx.lineWidth = Math.max(0.5, Math.min(5, Number(slot.ecMomMaWidth) || 1.4));
+      applyDash(slot.ecMomMaStyle || 'dashed');
+      ctx.beginPath();
+      let started = false;
+      data.forEach((d, i) => {
+        const v = d.subData?.[sIdx]?.momMa;
+        if (v == null || !Number.isFinite(v)) { started = false; return; }
+        const x = getX(i), y = getY(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. 零軸三級擠壓燈號 (Plot6~8) 與 擠壓釋放 (Plot9)
+    if (slot.ecShowSqueeze !== false) {
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i);
+        if (sd.sqzRelease) {
+          drawEcShape(slot.ecSqzRelShape || 'diamond', x, yZero, Math.max(4, Math.min(20, Number(slot.ecSqzRelSize) || 8)), slot.ecSqzRelColor || '#38bdf8');
+        } else if (sd.sqzLevel === 3) {
+          drawEcShape(slot.ecSqzHighShape || 'dot', x, yZero, Math.max(4, Math.min(20, Number(slot.ecSqzHighSize) || 7)), slot.ecSqzHighColor || '#ef4444');
+        } else if (sd.sqzLevel === 2) {
+          drawEcShape(slot.ecSqzMidShape || 'dot', x, yZero, Math.max(4, Math.min(20, Number(slot.ecSqzMidSize) || 6)), slot.ecSqzMidColor || '#facc15');
+        } else if (sd.sqzLevel === 1) {
+          drawEcShape(slot.ecSqzLowShape || 'dot', x, yZero, Math.max(4, Math.min(20, Number(slot.ecSqzLowSize) || 5)), slot.ecSqzLowColor || '#22c55e');
+        }
+      });
+    }
+
+    // 4. 實戰四組買賣訊號標記 (Plot13~16)
+    if (slot.ecShowSignals !== false) {
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd || sd.mom == null) return;
+        const x = getX(i);
+        const baseY = Math.max(innerTop + 6, Math.min(innerTop + innerH - 6, getY(sd.mom)));
+        const hasHwBuy = slot.ecShowHwBuy !== false && sd.highWinBuy;
+        const hasHwSell = slot.ecShowHwSell !== false && sd.highWinSell;
+        const hasHrEntry = slot.ecShowHrEntry !== false && sd.highRetEntry;
+        const hasHrExit = slot.ecShowHrExit !== false && sd.highRetExit;
+        if (hasHrEntry) {
+          const yOff = hasHwBuy ? 7 : 0;
+          drawEcShape(slot.ecHrEntryShape || 'diamond', x, Math.min(innerTop + innerH - 4, baseY + yOff), Math.max(4, Math.min(20, Number(slot.ecHrEntrySize) || 7)), slot.ecHrEntryColor || '#f472b6');
+        }
+        if (hasHwBuy) {
+          const yOff = hasHrEntry ? -7 : 0;
+          drawEcShape(slot.ecHwBuyShape || 'triangle_up', x, Math.max(innerTop + 4, baseY + yOff), Math.max(4, Math.min(20, Number(slot.ecHwBuySize) || 8)), slot.ecHwBuyColor || '#facc15');
+        }
+        if (hasHrExit) {
+          const yOff = hasHwSell ? 7 : 0;
+          drawEcShape(slot.ecHrExitShape || 'circle', x, Math.min(innerTop + innerH - 4, baseY + yOff), Math.max(4, Math.min(20, Number(slot.ecHrExitSize) || 7)), slot.ecHrExitColor || '#a3e635');
+        }
+        if (hasHwSell) {
+          const yOff = hasHrExit ? -7 : 0;
+          drawEcShape(slot.ecHwSellShape || 'triangle_dn', x, Math.max(innerTop + 4, baseY + yOff), Math.max(4, Math.min(20, Number(slot.ecHwSellSize) || 8)), slot.ecHwSellColor || '#38bdf8');
+        }
+      });
+    }
+
+    // 5. 標題列與查價數值 (Plot10~12 + 觸發訊號)
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const sqzTxtMap = { 0: '無壓縮(0)', 1: '微壓(1)', 2: '中壓(2)', 3: '極壓(3)' };
+    const sqzColMap = {
+      0: '#94a3b8',
+      1: slot.ecSqzLowColor || '#22c55e',
+      2: slot.ecSqzMidColor || '#facc15',
+      3: slot.ecSqzHighColor || '#ef4444',
+    };
+    const momColor = actSd.momType === 1 ? (slot.ecStrongBullColor || '#ef4444')
+      : (actSd.momType === 2 ? (slot.ecWeakBullColor || '#fca5a5')
+      : (actSd.momType === 3 ? (slot.ecStrongBearColor || '#10b981')
+      : (slot.ecWeakBearColor || '#86efac')));
+    const segs = [
+      { text: `動能:${actSd.mom != null ? actSd.mom.toFixed(2) : '-'}`, color: momColor, arrow: diffArrow(actSd.mom, prevSd.mom) },
+      { text: `增減差:${actSd.momDiff != null ? (actSd.momDiff >= 0 ? '+' : '') + actSd.momDiff.toFixed(2) : '-'}`, color: (actSd.momDiff ?? 0) >= 0 ? '#f87171' : '#34d399' },
+      { text: `動能均(${slot.ecMaLength ?? 20}):${actSd.momMa != null ? actSd.momMa.toFixed(2) : '-'}`, color: slot.ecMomMaColor || '#ffffff', arrow: diffArrow(actSd.momMa, prevSd.momMa) },
+      { text: `壓縮:${sqzTxtMap[actSd.sqzLevel ?? 0] || '無'}`, color: sqzColMap[actSd.sqzLevel ?? 0] || '#94a3b8' },
+    ];
+    if (actSd.sqzRelease) segs.push({ text: '◆擠壓釋放', color: slot.ecSqzRelColor || '#38bdf8' });
+    if (actSd.highWinBuy) segs.push({ text: '▲高勝率買點', color: slot.ecHwBuyColor || '#facc15' });
+    if (actSd.highWinSell) segs.push({ text: '▼高勝率賣點', color: slot.ecHwSellColor || '#38bdf8' });
+    if (actSd.highRetEntry) segs.push({ text: '◆高報酬進場', color: slot.ecHrEntryColor || '#f472b6' });
+    if (actSd.highRetExit) segs.push({ text: '●高報酬出場', color: slot.ecHrExitColor || '#a3e635' });
+
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + Math.round(effHeaderH * 0.72), `${tfTag}充能爆發(${slot.ecLength ?? 20})`, segs, padLeft + plotW - 4, {
+      fontPx: customFontPx, barLeft: padLeft + 1, barTop: subTop + 1, barW: plotW - 2, barH: effHeaderH - 1,
+    });
+  };
+
   const subchartRenderers = {
     vol: drawVolSubchart,
     macd: drawMacdSubchart,
     rsi: drawRsiSubchart,
     tower: drawTowerSubchart,
     bbp_rsi: drawBbpRsiSubchart,
-    rs_macd: drawRsMacdSubchart
+    rs_macd: drawRsMacdSubchart,
+    exceed_charge: drawExceedChargeSubchart
   };
   state.subSlots.forEach((slotCfg, idx) => {
     const rectSlot = subSlots[idx];

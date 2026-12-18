@@ -105,6 +105,9 @@ DEFAULT_SUB_SLOT: dict[str, Any] = {
     "bbpRsiNeutral": 50, "bbpLookback": 20,
     "rsFastLen": 6, "rsSlowLen": 38, "rsMacdLen": 64,
     "rsRsiShortLen": 5, "rsRsiLongLen": 60, "rsRsiLongMaLen": 10, "rsShortPeakLen": 5,
+    "ecLength": 20, "ecMaLength": 20,
+    "ecKcMultLow": 2.0, "ecKcMultMid": 1.5, "ecKcMultHigh": 1.0,
+    "ecMinSqzLevel": 1, "ecMinSqzBars": 1, "ecReleaseWindow": 8, "ecHighWinExitBars": 2,
 }
 
 DEFAULT_SUB_SLOTS: list[dict[str, Any]] = [
@@ -196,6 +199,15 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "rsmacd_bull": "RS-MACD多頭動能",
     "rsmacd_super_buy": "RS-MACD強力突破",
     "rsmacd_bear": "RS-MACD空頭動能",
+    # 副圖 EXCEED CHARGE 充能爆發指標
+    "ec_high_win_buy": "充能爆發·高勝率買點",
+    "ec_high_ret_entry": "充能爆發·高報酬進場",
+    "ec_sqz_release": "充能爆發·擠壓釋放",
+    "ec_sqz_high": "充能爆發·極壓蓄勢",
+    "ec_sqz_any": "充能爆發·擠壓蓄勢中",
+    "ec_strong_bull_mom": "充能爆發·強多動能",
+    "ec_high_win_sell": "充能爆發·高勝率賣點",
+    "ec_high_ret_exit": "充能爆發·高報酬出場",
 }
 
 
@@ -2134,6 +2146,195 @@ def _eval_single_sub_type(
             "rsmacd_bear": bool(cur_c & RS_MACD_BEAR_SET),
         }
 
+    if sub_type == "exceed_charge":
+        length = max(2, int(slot.get("ecLength", 20)))
+        ma_len = max(2, int(slot.get("ecMaLength", 20)))
+        kc_low = float(slot.get("ecKcMultLow", 2.0))
+        kc_mid = float(slot.get("ecKcMultMid", 1.5))
+        kc_high = float(slot.get("ecKcMultHigh", 1.0))
+        min_sqz_lv = max(1, min(3, int(slot.get("ecMinSqzLevel", 1))))
+        min_sqz_bars = max(1, int(slot.get("ecMinSqzBars", 1)))
+        rel_win = max(1, int(slot.get("ecReleaseWindow", 8)))
+        hw_exit_bars = max(1, int(slot.get("ecHighWinExitBars", 2)))
+        bb_mult = 2.0
+        n_b = len(bars)
+        if n_b < max(length, 5):
+            return {}
+        closes_f = [float(b["close"]) for b in bars]
+        highs_f = [float(b.get("high", b["close"])) for b in bars]
+        lows_f = [float(b.get("low", b["close"])) for b in bars]
+        trs_f = [max(0.0, highs_f[0] - lows_f[0])]
+        for i in range(1, n_b):
+            pc = closes_f[i - 1]
+            trs_f.append(max(highs_f[i] - lows_f[i], abs(highs_f[i] - pc), abs(lows_f[i] - pc)))
+
+        mean_x = (length - 1) / 2.0
+        sum_xx = sum((k - mean_x) ** 2 for k in range(length))
+        basis_arr = [0.0] * n_b
+        diff_arr = [0.0] * n_b
+        sqz_lv_arr = [0] * n_b
+        mom_arr = [0.0] * n_b
+        c_sum = 0.0
+        t_sum = 0.0
+        for i in range(n_b):
+            c_sum += closes_f[i]
+            t_sum += trs_f[i]
+            if i >= length:
+                c_sum -= closes_f[i - length]
+                t_sum -= trs_f[i - length]
+            w_len = min(i + 1, length)
+            basis = c_sum / w_len
+            basis_arr[i] = basis
+            s_idx = i - w_len + 1
+            var_sum = 0.0
+            hh = highs_f[s_idx]
+            ll = lows_f[s_idx]
+            for j in range(s_idx, i + 1):
+                dc = closes_f[j] - basis
+                var_sum += dc * dc
+                if highs_f[j] > hh:
+                    hh = highs_f[j]
+                if lows_f[j] < ll:
+                    ll = lows_f[j]
+            dev = bb_mult * math.sqrt(var_sum / w_len)
+            bb_u = basis + dev
+            bb_l = basis - dev
+            rma = t_sum / w_len
+            if bb_l > (basis - kc_high * rma) and bb_u < (basis + kc_high * rma):
+                sqz_lv_arr[i] = 3
+            elif bb_l > (basis - kc_mid * rma) and bb_u < (basis + kc_mid * rma):
+                sqz_lv_arr[i] = 2
+            elif bb_l > (basis - kc_low * rma) and bb_u < (basis + kc_low * rma):
+                sqz_lv_arr[i] = 1
+            else:
+                sqz_lv_arr[i] = 0
+            donchian = (hh + ll) / 2.0
+            midline = (donchian + basis) / 2.0
+            diff_arr[i] = closes_f[i] - midline
+            if i + 1 < length:
+                mom_arr[i] = diff_arr[i]
+            else:
+                seg = diff_arr[i - length + 1 : i + 1]
+                mean_y = sum(seg) / length
+                sum_xy = sum((k - mean_x) * (seg[k] - mean_y) for k in range(length))
+                slope = (sum_xy / sum_xx) if sum_xx > 0 else 0.0
+                mom_arr[i] = mean_y + slope * (length - 1 - mean_x)
+
+        mom_ma_arr = [0.0] * n_b
+        m_sum = 0.0
+        for i in range(n_b):
+            m_sum += mom_arr[i]
+            if i >= ma_len:
+                m_sum -= mom_arr[i - ma_len]
+            mom_ma_arr[i] = m_sum / min(i + 1, ma_len)
+
+        sqz_cnt = 0
+        sqz_max_lv = 0
+        bars_since_rel = 0
+        weak_bull_cnt = 0
+        buy_fired = False
+        hr_fired = False
+        last_hw_buy = False
+        last_hw_sell = False
+        last_hr_entry = False
+        last_hr_exit = False
+        last_sqz_rel = False
+        for i in range(n_b):
+            sqz_lv = sqz_lv_arr[i]
+            prev_sqz = sqz_lv_arr[i - 1] if i > 0 else 0
+            sqz_rel = (prev_sqz > 0) and (sqz_lv == 0)
+            prev_sqz_cnt = sqz_cnt
+            prev_sqz_max = sqz_max_lv
+            if sqz_lv > 0:
+                sqz_cnt = prev_sqz_cnt + 1
+                sqz_max_lv = max(prev_sqz_max, sqz_lv)
+            else:
+                sqz_cnt = 0
+                sqz_max_lv = 0
+
+            prev_bsr = bars_since_rel
+            prev_bf = buy_fired
+            prev_hrf = hr_fired
+            if sqz_rel and prev_sqz_cnt >= min_sqz_bars and prev_sqz_max >= min_sqz_lv:
+                bars_since_rel = 1
+                buy_fired = False
+                hr_fired = False
+            elif 0 < prev_bsr < rel_win:
+                bars_since_rel = prev_bsr + 1
+                buy_fired = prev_bf
+                hr_fired = prev_hrf
+            else:
+                bars_since_rel = 0
+                buy_fired = False
+                hr_fired = False
+
+            mom = mom_arr[i]
+            prev_mom = mom_arr[i - 1] if i > 0 else mom
+            mom_ma = mom_ma_arr[i]
+            prev_mom_ma = mom_ma_arr[i - 1] if i > 0 else mom_ma
+
+            if mom > 0 and mom < prev_mom:
+                weak_bull_cnt += 1
+            else:
+                weak_bull_cnt = 0
+
+            hw_buy = False
+            if bars_since_rel > 0 and (not buy_fired) and mom > 0 and mom > prev_mom and closes_f[i] > basis_arr[i]:
+                hw_buy = True
+                buy_fired = True
+            elif mom > 0 and mom > prev_mom and prev_mom <= prev_mom_ma and mom > mom_ma and closes_f[i] > basis_arr[i]:
+                hw_buy = True
+                buy_fired = True
+
+            hw_sell = (weak_bull_cnt == hw_exit_bars) and (i >= hw_exit_bars) and (mom_arr[i - hw_exit_bars] > mom_ma_arr[i - hw_exit_bars])
+
+            hr_entry = False
+            if bars_since_rel > 0 and (not hr_fired) and mom > prev_mom:
+                hr_entry = True
+                hr_fired = True
+            elif prev_mom <= 0 and mom > 0:
+                hr_entry = True
+                hr_fired = True
+            elif mom < 0 and mom > prev_mom and prev_mom <= prev_mom_ma and mom > mom_ma:
+                hr_entry = True
+                hr_fired = True
+
+            hr_exit = (prev_mom > 0) and (prev_mom >= prev_mom_ma) and (mom < mom_ma) and (mom < prev_mom)
+            if i == n_b - 1:
+                last_hw_buy = hw_buy
+                last_hw_sell = hw_sell
+                last_hr_entry = hr_entry
+                last_hr_exit = hr_exit
+                last_sqz_rel = sqz_rel
+
+        cur_mom = mom_arr[-1]
+        prev_mom_last = mom_arr[-2] if n_b >= 2 else cur_mom
+        cur_sqz_lv = sqz_lv_arr[-1]
+        is_strong_bull_mom = (cur_mom >= 0) and (cur_mom >= prev_mom_last)
+        if detail_out is not None:
+            detail_out["exceed_charge"] = {
+                "params": f"期{length}/均{ma_len}",
+                "mom": round(cur_mom, 2),
+                "momDiff": round(cur_mom - prev_mom_last, 2),
+                "momMa": round(mom_ma_arr[-1], 2),
+                "sqzLevel": cur_sqz_lv,
+                "sqzRelease": last_sqz_rel,
+                "highWinBuy": last_hw_buy,
+                "highWinSell": last_hw_sell,
+                "highRetEntry": last_hr_entry,
+                "highRetExit": last_hr_exit,
+            }
+        return {
+            "ec_high_win_buy": last_hw_buy,
+            "ec_high_ret_entry": last_hr_entry,
+            "ec_sqz_release": last_sqz_rel,
+            "ec_sqz_high": cur_sqz_lv == 3,
+            "ec_sqz_any": cur_sqz_lv > 0,
+            "ec_strong_bull_mom": is_strong_bull_mom,
+            "ec_high_win_sell": last_hw_sell,
+            "ec_high_ret_exit": last_hr_exit,
+        }
+
     return {}
 
 
@@ -2150,7 +2351,7 @@ def compute_subcharts_flags(
         if st and st not in by_type:
             by_type[st] = s
     flags: dict[str, bool] = {}
-    for st in ("vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd"):
+    for st in ("vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge"):
         cfg_slot = by_type.get(st, DEFAULT_SUB_SLOT)
         flags.update(_eval_single_sub_type(bars, cfg_slot, st, detail_out=detail_out))
     return flags
@@ -2166,7 +2367,7 @@ def _get_active_modules(
     only_active: bool,
 ) -> tuple[set[str], list[str]]:
     if not only_active:
-        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd"}
+        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge"}
         return all_mods, ["全主圖旗艦 + 均線 + 全副圖"]
 
     mods: set[str] = set()
@@ -2201,7 +2402,7 @@ def _get_active_modules(
         mods.add("ma")
         labels.append("主圖均線")
 
-    sub_names = {"vol": "VOL", "macd": "MACD", "rsi": "RSI", "tower": "寶塔線", "bbp_rsi": "BBP+RSI", "rs_macd": "RS-MACD"}
+    sub_names = {"vol": "VOL", "macd": "MACD", "rsi": "RSI", "tower": "寶塔線", "bbp_rsi": "BBP+RSI", "rs_macd": "RS-MACD", "exceed_charge": "充能爆發"}
     for sl in (sub_slots or []):
         if sl.get("enabled", True):
             st = str(sl.get("type") or "")
@@ -2313,6 +2514,16 @@ def evaluate_ai_recommendation(
     rs_bull_on = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy", "rsmacd_rebound", "rsmacd_bull"))
     rs_bull_fresh = any(flags.get(k, False) for k in ("rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch", "rsmacd_super_buy"))
     _add("rs_macd", 14.0, rs_bull_on, flags.get("rsmacd_bear", False), rs_bull_tag, "RS-MACD空方", rs_bull_fresh, False)
+    ec_bull_tag = (
+        "充能爆發·高勝率買點" if flags.get("ec_high_win_buy")
+        else ("充能爆發·高報酬進場" if flags.get("ec_high_ret_entry")
+        else ("充能爆發·擠壓釋放" if flags.get("ec_sqz_release") else "充能爆發·強多動能"))
+    )
+    ec_bear_tag = "充能爆發·高勝率賣點" if flags.get("ec_high_win_sell") else "充能爆發·高報酬出場"
+    ec_bull_on = any(flags.get(k, False) for k in ("ec_high_win_buy", "ec_high_ret_entry", "ec_strong_bull_mom"))
+    ec_bear_on = any(flags.get(k, False) for k in ("ec_high_win_sell", "ec_high_ret_exit"))
+    ec_bull_fresh = any(flags.get(k, False) for k in ("ec_high_win_buy", "ec_high_ret_entry", "ec_sqz_release"))
+    _add("exceed_charge", 14.0, ec_bull_on, ec_bear_on, ec_bull_tag, ec_bear_tag, ec_bull_fresh, ec_bear_on)
 
     tech_bull_cnt = len(bull_tags)
     tech_bear_cnt = len(bear_tags)
@@ -2340,7 +2551,7 @@ def evaluate_ai_recommendation(
     )
     fresh_bull_trigger = any(
         flags.get(k, False)
-        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden", "rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch")
+        for k in ("st_flip_buy", "bestma_cross_up", "tower_best_buy", "tower_flip_red", "river_buy_sig", "kdj_double_break", "macd_golden", "rsmacd_strong_bull", "rsmacd_pullback_rally", "rsmacd_rally", "rsmacd_launch", "ec_high_win_buy", "ec_high_ret_entry")
     )
 
     if change_pct is not None:
@@ -3405,6 +3616,23 @@ def analyze_market_index_detail(
             "detail": rs_dtl,
             "tone": rs_tone,
             "enabledInChart": "rs_macd" in enabled_sub_types,
+        },
+        {
+            "key": "exceed_charge",
+            "name": "充能爆發 (EXCEED)",
+            "status": (
+                "▲高勝率買點" if flags.get("ec_high_win_buy")
+                else ("◆高報酬進場" if flags.get("ec_high_ret_entry")
+                else ("▼高勝率賣點" if flags.get("ec_high_win_sell")
+                else ("●高報酬出場" if flags.get("ec_high_ret_exit")
+                else ("強多動能" if flags.get("ec_strong_bull_mom") else "動能整理"))))
+            ),
+            "detail": f"動能 {(sub_detail.get('exceed_charge') or {}).get('mom', 0):+.2f} · 壓縮等級 {(sub_detail.get('exceed_charge') or {}).get('sqzLevel', 0)} · {(sub_detail.get('exceed_charge') or {}).get('params', '')}",
+            "tone": (
+                "bull" if any(flags.get(k, False) for k in ("ec_high_win_buy", "ec_high_ret_entry", "ec_strong_bull_mom"))
+                else ("bear" if any(flags.get(k, False) for k in ("ec_high_win_sell", "ec_high_ret_exit")) else "neutral")
+            ),
+            "enabledInChart": "exceed_charge" in enabled_sub_types,
         },
     ]
 

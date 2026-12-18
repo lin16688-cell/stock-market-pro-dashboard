@@ -783,6 +783,24 @@ const SCREENER_CONDITION_GROUPS = [
       { key: 'rsmacd_bear', label: '觸發空頭動能組合', tone: 'bear' },
     ],
   },
+  {
+    id: 'exceed_charge', title: '副圖 · 充能爆發指標 (EXCEED CHARGE)', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'exceed_charge'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'exceed_charge');
+      return sl ? `期${sl.ecLength ?? 20} · 均${sl.ecMaLength ?? 20} · 壓(${sl.ecKcMultLow ?? 2}/${sl.ecKcMultMid ?? 1.5}/${sl.ecKcMultHigh ?? 1})` : '期20 · 均20 · 壓(2/1.5/1)';
+    },
+    items: [
+      { key: 'ec_high_win_buy', label: '高勝率買點 (壓縮釋放/破動能均線)', tone: 'bull' },
+      { key: 'ec_high_ret_entry', label: '高報酬進場點 (動能翻揚/空翻多卡位)', tone: 'bull' },
+      { key: 'ec_sqz_release', label: '擠壓釋放 (能量壓縮結束爆發)', tone: 'bull' },
+      { key: 'ec_sqz_high', label: '極壓蓄勢 (壓縮等級3)', tone: 'bull' },
+      { key: 'ec_sqz_any', label: '擠壓蓄勢中 (微/中/極壓)', tone: 'bull' },
+      { key: 'ec_strong_bull_mom', label: '強多動能 (深紅柱擴張)', tone: 'bull' },
+      { key: 'ec_high_win_sell', label: '高勝率賣點 (高檔連弱鎖利)', tone: 'bear' },
+      { key: 'ec_high_ret_exit', label: '高報酬出場點 (跌破動能均線)', tone: 'bear' },
+    ],
+  },
 ];
 
 const SCREENER_COND_LABEL_MAP = (() => {

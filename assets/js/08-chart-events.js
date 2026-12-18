@@ -1249,6 +1249,38 @@ function buildSubchartsStatusData(item, prevItem, dec) {
       } else {
         pushSub(label, slot.rsOscNegDnColor || '#10b981', `OSC負發散 · RSI短 ${rShort}${rLongMaTxt}${condNote}`, 'text-terminal-down font-semibold', '下跌動能擴大，嚴控風險保守觀望', 'text-emerald-200', -2);
       }
+      return;
+    }
+
+    if (slot.type === 'exceed_charge') {
+      const label = `${pref}充能爆發(${slot.ecLength ?? 20})`;
+      if (!sd || sd.mom == null) {
+        pushSub(label, slot.ecStrongBullColor || '#ef4444', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const momTxt = `${sd.mom.toFixed(2)}${fmtDeltaTri(sd.mom, pSd?.mom)}`;
+      const sqzMap = { 0: '無壓縮', 1: '微壓', 2: '中壓', 3: '極壓' };
+      const sqzTag = sd.sqzRelease ? '◆擠壓釋放' : (sqzMap[sd.sqzLevel ?? 0] || '無壓縮');
+      if (sd.highWinBuy) {
+        pushSub(label, slot.ecHwBuyColor || '#facc15', `▲高勝率買點 · 動能 ${momTxt} · ${sqzTag}`, 'text-yellow-300 font-semibold', '壓縮釋放或突破動能均線且站上均線，高勝率順勢偏多買點', 'text-yellow-200', 2);
+      } else if (sd.highRetEntry) {
+        pushSub(label, slot.ecHrEntryColor || '#f472b6', `◆高報酬進場 · 動能 ${momTxt} · ${sqzTag}`, 'text-pink-300 font-semibold', '動能翻揚／空翻多轉折提早卡位，分批布局並嚴守停損', 'text-pink-200', 2);
+      } else if (sd.highWinSell) {
+        pushSub(label, slot.ecHwSellColor || '#38bdf8', `▼高勝率賣點 · 動能 ${momTxt} · ${sqzTag}`, 'text-sky-300 font-semibold', '高檔連續出現弱多動能柱，建議分批獲利了結鎖利', 'text-sky-200', -2);
+      } else if (sd.highRetExit) {
+        pushSub(label, slot.ecHrExitColor || '#a3e635', `●高報酬出場 · 動能 ${momTxt} · ${sqzTag}`, 'text-lime-300 font-semibold', '多頭動能高檔回落跌破動能均線，波段獲利出場避險', 'text-lime-200', -2);
+      } else if (sd.sqzRelease) {
+        const bullRel = sd.mom >= (pSd?.mom ?? sd.mom);
+        pushSub(label, slot.ecSqzRelColor || '#38bdf8', `◆擠壓釋放 · 動能 ${momTxt}`, bullRel ? 'text-terminal-up font-semibold' : 'text-terminal-down font-semibold', bullRel ? '能量壓縮釋放且動能向上，留意爆發方向順勢切入' : '能量壓縮釋放但動能偏弱，提防向下變盤風險', bullRel ? 'text-rose-200' : 'text-emerald-200', bullRel ? 1 : -1);
+      } else if (sd.momType === 1) {
+        pushSub(label, slot.ecStrongBullColor || '#ef4444', `強多動能 · ${momTxt} · ${sqzTag}`, 'text-terminal-up font-semibold', '深紅強多動能擴張，多頭續抱操作', 'text-rose-200', 2);
+      } else if (sd.momType === 2) {
+        pushSub(label, slot.ecWeakBullColor || '#fca5a5', `弱多動能 · ${momTxt} · ${sqzTag}`, 'text-amber-300', '多頭動能收斂趨緩，留意高檔獲利調節', 'text-amber-200', 0);
+      } else if (sd.momType === 4) {
+        pushSub(label, slot.ecWeakBearColor || '#86efac', `弱空收斂 · ${momTxt} · ${sqzTag}`, 'text-cyan-300', '空方動能收斂止穩，觀察翻正轉折訊號', 'text-cyan-200', 0);
+      } else {
+        pushSub(label, slot.ecStrongBearColor || '#10b981', `強空動能 · ${momTxt} · ${sqzTag}`, 'text-terminal-down font-semibold', '深綠強空動能擴大，保守觀望嚴控風險', 'text-emerald-200', -2);
+      }
     }
   });
 

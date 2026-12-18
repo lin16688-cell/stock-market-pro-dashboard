@@ -126,6 +126,59 @@ const DEFAULT_SUB_SLOT = () => ({
   rsStrongBullSize: 7,
   rsCondEnabled: {},
   rsCondColors: {},
+  // 充能爆發指標 (EXCEED CHARGE: TTM Squeeze Pro 三級擠壓 + 四色動能柱 + 動能均線 + 四組買賣點)
+  ecLength: 20,
+  ecMaLength: 20,
+  ecKcMultLow: 2.0,
+  ecKcMultMid: 1.5,
+  ecKcMultHigh: 1.0,
+  ecMinSqzLevel: 1,
+  ecMinSqzBars: 1,
+  ecReleaseWindow: 8,
+  ecHighWinExitBars: 2,
+  ecFontSize: 10,
+  ecShowMom: true,
+  ecShowMomMA: true,
+  ecShowSqueeze: true,
+  ecShowSignals: true,
+  ecShowHwBuy: true,
+  ecShowHwSell: true,
+  ecShowHrEntry: true,
+  ecShowHrExit: true,
+  ecStrongBullColor: '#ef4444',
+  ecWeakBullColor: '#fca5a5',
+  ecStrongBearColor: '#10b981',
+  ecWeakBearColor: '#86efac',
+  ecMomMaColor: '#ffffff',
+  ecMomMaWidth: 1.4,
+  ecMomMaStyle: 'dashed',
+  ecZeroColor: '#64748b',
+  ecZeroWidth: 1.0,
+  ecZeroStyle: 'dashed',
+  ecSqzLowColor: '#22c55e',
+  ecSqzLowSize: 5,
+  ecSqzLowShape: 'dot',
+  ecSqzMidColor: '#facc15',
+  ecSqzMidSize: 6,
+  ecSqzMidShape: 'dot',
+  ecSqzHighColor: '#ef4444',
+  ecSqzHighSize: 7,
+  ecSqzHighShape: 'dot',
+  ecSqzRelColor: '#38bdf8',
+  ecSqzRelSize: 8,
+  ecSqzRelShape: 'diamond',
+  ecHwBuyColor: '#facc15',
+  ecHwBuySize: 8,
+  ecHwBuyShape: 'triangle_up',
+  ecHwSellColor: '#38bdf8',
+  ecHwSellSize: 8,
+  ecHwSellShape: 'triangle_dn',
+  ecHrEntryColor: '#f472b6',
+  ecHrEntrySize: 7,
+  ecHrEntryShape: 'diamond',
+  ecHrExitColor: '#a3e635',
+  ecHrExitSize: 7,
+  ecHrExitShape: 'circle',
 });
 
 // 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
@@ -568,7 +621,7 @@ const state = {
   subSlots: (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-      if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
+      if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge'].includes(s.type))) {
         return saved.map((s, i) => {
           const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
           if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';
