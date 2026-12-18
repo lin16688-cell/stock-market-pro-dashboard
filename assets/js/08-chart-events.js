@@ -441,86 +441,83 @@ function computeTradeSignalDecision(item, prevItem) {
     }
   });
 
-  // 高檔過熱濾網（如 RSI短 >= 85，避免追高在波段頂點）
-  const isOverheatedHigh = shortRsiVal !== null && shortRsiVal >= 85;
-  // 空頭架構中的跌深反彈（收紅K 且 短RSI明顯翻揚 或 OSC負值收斂）→ 逢反彈「賣出」而非恐慌「出清」
-  const isBearReboundBounce = isRedK && (
-    hasOscNegShrink ||
-    (shortRsiVal !== null && prevShortRsiVal !== null && shortRsiVal > prevShortRsiVal + 5)
-  );
-  // 多頭高檔長黑K反轉下殺（黑K ＋ 短RSI明顯跌落）→ 獲利退場轉「空手」
-  const isHighBlackKDrop = isBlackK && blackKRsiDrop && (
-    prevShortRsiVal === null || (prevShortRsiVal - shortRsiVal) >= 3
-  );
-
-  const flatCutoff = Math.round((scoreCfg.tWeak + scoreCfg.tNeutral) / 2);
-  const summaryMeta = `河流:${riverLabel} ｜ ${bestLabel} ｜ 評分:${score}`;
+  const summaryMeta = `評分:${score} ｜ 河流:${riverLabel} ｜ ${bestLabel}`;
   let key = 'watch';
   let reason = summaryMeta;
 
-  // 1. 賣出（空頭趨勢中的反彈逢高賣出／跌破防線或高檔賣訊）
-  if (
-    ((riverBearPress || (bestBelow && bestSlopeDown) || score <= scoreCfg.tWeak) && isBearReboundBounce) ||
-    (bestJustLost && (subBearDom || blackKRsiDrop || bestSlopeDown)) ||
-    (hasActiveExitSignal && (bestSlopeDown || bestBelow || blackKRsiDrop || score < scoreCfg.tBuy)) ||
-    (bestBelow && score >= scoreCfg.tWeak + 1 && score < scoreCfg.tNeutral && isRedK)
-  ) {
-    key = 'sell';
-    reason = isBearReboundBounce
-      ? `空頭趨勢反彈逢高賣出（${summaryMeta}）`
-      : `跌破防線或高檔轉弱賣出（${summaryMeta}）`;
+  // 核心一致原則：以「交易綜合評分」為主軸，嚴格對齊「河流圖多空」＋「自動最佳均線(站上/跌破 & 向上/向下)」
+  // 1. 買進區（score >= tBuy）：絕不跳空手/出清；符合多河＋站上最佳均線且向上＋無黑K轉弱風控才給「買進」，否則降一階「觀望」
+  if (score >= scoreCfg.tBuy) {
+    if (
+      riverPriceBull &&
+      bestAbove &&
+      bestSlopeUp &&
+      subNotBear &&
+      !blackKRsiDrop &&
+      !bearPullback &&
+      !hasActiveExitSignal &&
+      !hasActiveClearSignal
+    ) {
+      key = 'buy';
+      reason = `高勝率多方共振（${summaryMeta}）`;
+    } else {
+      key = 'watch';
+      const why = !bestAbove
+        ? `股價仍在${bestMaModeName}之下`
+        : (!bestSlopeUp
+          ? `${bestMaModeName}仍向下彎`
+          : (!riverPriceBull
+            ? '河流圖尚未翻多'
+            : (blackKRsiDrop || bearPullback
+              ? '黑K短RSI轉弱風控'
+              : (hasActiveExitSignal || hasActiveClearSignal ? '副圖出現高檔賣訊' : '副圖尚未共振'))));
+      reason = `${why}，先觀望（${summaryMeta}）`;
+    }
   }
-  // 2. 出清（破支撐／空頭下殺發散，無反彈承接，全面停損清倉）
-  else if (
-    score <= scoreCfg.tWeak ||
-    (riverBearStrict && bestBelow && bestSlopeDown) ||
-    (riverBrokenBull && (subBearDom || hasOscNegExpand || score < scoreCfg.tNeutral)) ||
-    (hasActiveClearSignal && (bestBelow || riverBrokenBull || score < scoreCfg.tNeutral))
-  ) {
-    key = 'clear';
-    reason = `破撐轉空／下殺發散出清（${summaryMeta}）`;
+  // 2. 極弱區（score <= tWeak）：搭配跌破最佳均線或空河／破撐給「出清」；若仍站穩最佳均線向上則降為「賣出」
+  else if (score <= scoreCfg.tWeak) {
+    if (bestBelow || riverBearPress || riverBrokenBull || hasActiveClearSignal) {
+      key = 'clear';
+      reason = `評分極弱且結構偏空，建議出清（${summaryMeta}）`;
+    } else {
+      key = 'sell';
+      reason = `評分極弱（但尚未跌破${bestMaModeName}），先減碼賣出（${summaryMeta}）`;
+    }
   }
-  // 3. 空手（多頭高檔長黑K＋短RSI拐頭下殺退場，或空頭壓制區維持空手不接刀）
-  else if (
-    isHighBlackKDrop ||
-    bearPullback ||
-    (riverBearPress && bestBelow) ||
-    (bestBelow && bestSlopeDown && score < scoreCfg.tNeutral) ||
-    score <= flatCutoff
-  ) {
-    key = 'flat';
-    reason = isHighBlackKDrop
-      ? `高檔黑K短RSI轉弱、退場維持空手（${summaryMeta}）`
-      : `空頭結構壓制、維持空手（${summaryMeta}）`;
+  // 3. 偏空區（tWeak < score < tNeutral）：
+  //    - 跌破最佳均線且均線向下 ＋ 空河壓制 → 「空手」（空頭結構不進場）
+  //    - 仍站上最佳均線且均線向上且多河未破 → 「觀望」（不誤殺）
+  //    - 其餘（剛跌破最佳均線／破撐／偏空反彈）→ 「賣出」
+  else if (score < scoreCfg.tNeutral) {
+    if (hasActiveClearSignal && (bestBelow || riverBrokenBull)) {
+      key = 'clear';
+      reason = `偏空且觸發停利清倉訊號（${summaryMeta}）`;
+    } else if (bestBelow && bestSlopeDown && (riverBearPress || !hasRiver)) {
+      key = 'flat';
+      reason = `跌破${bestMaModeName}且均線向下＋空河壓制，維持空手（${summaryMeta}）`;
+    } else if (bestAbove && bestSlopeUp && riverPriceBull && !hasActiveExitSignal) {
+      key = 'watch';
+      reason = `評分偏弱但仍站穩${bestMaModeName}向上與多河，先觀望（${summaryMeta}）`;
+    } else {
+      key = 'sell';
+      reason = `偏空轉弱／跌破支撐，建議賣出（${summaryMeta}）`;
+    }
   }
-  // 4. 觀望（高檔過熱不追高，如 RSI短 >= 85，避免拉低勝率）
-  else if (isOverheatedHigh) {
-    key = 'watch';
-    reason = `高檔過熱(短RSI ${shortRsiVal.toFixed(1)})不追高、先觀望（${summaryMeta}）`;
-  }
-  // 5. 買進（高勝率核心共振：多頭河流站穩 ＋ 站上自動最佳均線且向上 ＋ 副圖未偏空 ＋ 評分達標 ＋ 未過熱未轉弱）
-  else if (
-    riverPriceBull &&
-    bestAbove &&
-    bestSlopeUp &&
-    subNotBear &&
-    score >= scoreCfg.tBuy &&
-    !blackKRsiDrop &&
-    !hasActiveExitSignal &&
-    !hasActiveClearSignal
-  ) {
-    key = 'buy';
-    reason = `高勝率多方起漲共振（${summaryMeta}）`;
-  }
-  // 6. 觀望（其餘多空拉鋸／河流未翻多／最佳均線仍下彎／副圖未共振）
+  // 4. 中性觀望區（tNeutral <= score < tBuy）：
+  //    - 若同時剛跌破最佳均線或副圖明確賣訊且結構偏弱 → 「賣出」
+  //    - 若已跌破最佳均線且均線向下且空河壓制 → 「空手」
+  //    - 其餘維持「觀望」
   else {
-    key = 'watch';
-    const watchHint = !riverPriceBull
-      ? '河流未翻多'
-      : (!bestAbove ? `未站上${bestMaModeName}`
-      : (!bestSlopeUp ? `${bestMaModeName}仍向下`
-      : (!subNotBear ? '副圖偏空未共振' : '多空拉鋸待確認')));
-    reason = `${watchHint}（${summaryMeta}）`;
+    if (bestBelow && bestSlopeDown && riverBearPress) {
+      key = 'flat';
+      reason = `跌破${bestMaModeName}下彎且空河壓制，維持空手（${summaryMeta}）`;
+    } else if ((bestJustLost || hasActiveExitSignal) && (bestBelow || bestSlopeDown || riverBrokenBull || subBearDom)) {
+      key = 'sell';
+      reason = `觸發轉弱賣訊／跌破${bestMaModeName}，建議賣出（${summaryMeta}）`;
+    } else {
+      key = 'watch';
+      reason = `多空拉鋸觀望（${summaryMeta}）`;
+    }
   }
 
   return { key, score, flData, subData, reason };
