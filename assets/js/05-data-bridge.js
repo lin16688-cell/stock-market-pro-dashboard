@@ -378,6 +378,109 @@ function mergeDailyKlineBars(baseBars, patchBars) {
   return merged;
 }
 
+function detectDailyKlineGaps(bars, expectedLatestDaily) {
+  if (!Array.isArray(bars) || !bars.length) {
+    return { hasGap: true, tailStale: true, internalGapDays: 0 };
+  }
+  const lastDate = String(bars[bars.length - 1]?.date || '');
+  const tailStale = Boolean(expectedLatestDaily && lastDate < expectedLatestDaily);
+  let internalGapDays = 0;
+  const tail = bars.slice(-30);
+  for (let i = 1; i < tail.length; i++) {
+    const t0 = Date.parse(String(tail[i - 1]?.date || '').slice(0, 10).replace(/\//g, '-') + 'T00:00:00Z');
+    const t1 = Date.parse(String(tail[i]?.date || '').slice(0, 10).replace(/\//g, '-') + 'T00:00:00Z');
+    if (Number.isFinite(t0) && Number.isFinite(t1)) {
+      const diffDays = Math.round((t1 - t0) / 86400000);
+      if (diffDays >= 6) internalGapDays = Math.max(internalGapDays, diffDays);
+    }
+  }
+  return { hasGap: tailStale || internalGapDays > 0, tailStale, internalGapDays };
+}
+
+function detectMinuteKlineGaps(bars, mins, stockId, isFut = false, isFutFull = false) {
+  const codeU = String(stockId || '').toUpperCase();
+  const isGlobal = !isFut && (codeU.startsWith('^') || codeU.includes('=') || codeU.includes('-USD') || Boolean(GLOBAL_QUOTES_META[stockId]));
+  if (isGlobal) return { hasGap: false, missing: 0 };
+  if (!Array.isArray(bars) || !bars.length) return { hasGap: true, missing: 1 };
+  const step = Math.max(1, Number(mins) || 5);
+  const twNow = new Date(Date.now() + 8 * 3600000);
+  const twDay = twNow.getUTCDay();
+  const twMin = twNow.getUTCHours() * 60 + twNow.getUTCMinutes();
+  const todayStr = twNow.toISOString().slice(0, 10).replace(/-/g, '/');
+  const lastD = String(bars[bars.length - 1]?.date || '');
+  let missing = 0;
+
+  if (twDay >= 1 && twDay <= 5) {
+    const inActiveSession = isFut
+      ? ((twMin >= 525 + step && twMin <= 825) || (isFutFull && (twMin >= 900 + step || twMin <= 300)))
+      : (twMin >= 540 + step && twMin <= 810);
+    if (inActiveSession) {
+      if (!lastD.startsWith(todayStr)) {
+        missing += 1;
+      } else if (lastD.length >= 16 && lastD[13] === ':') {
+        const lastMin = (parseInt(lastD.slice(11, 13), 10) || 0) * 60 + (parseInt(lastD.slice(14, 16), 10) || 0);
+        if ((twMin - lastMin) > (step + 2)) {
+          missing += Math.max(1, Math.floor((twMin - lastMin) / step) - 1);
+        }
+      }
+    }
+  }
+
+  const latestDay = lastD.slice(0, 10);
+  const dayBars = bars.filter(b => String(b?.date || '').startsWith(latestDay));
+  for (let i = 1; i < dayBars.length; i++) {
+    const d0 = String(dayBars[i - 1]?.date || '');
+    const d1 = String(dayBars[i]?.date || '');
+    if (d0.length < 16 || d1.length < 16) continue;
+    const t0 = (parseInt(d0.slice(11, 13), 10) || 0) * 60 + (parseInt(d0.slice(14, 16), 10) || 0);
+    const t1 = (parseInt(d1.slice(11, 13), 10) || 0) * 60 + (parseInt(d1.slice(14, 16), 10) || 0);
+    if (isFut && ((t0 <= 825 && t1 >= 900) || (t0 <= 300 && t1 >= 525))) continue;
+    if (!isFut && t0 >= 800 && t1 === 810) continue;
+    if ((t1 - t0) > step) {
+      missing += Math.floor((t1 - t0) / step) - 1;
+    }
+  }
+  return { hasGap: missing > 0, missing };
+}
+
+const _minuteGapHealCooldown = {};
+async function autoHealMinuteKlineGaps(stockId, market, mins, tf) {
+  const key = `${stockId}_${tf}_${mins}`;
+  const now = Date.now();
+  if (_minuteGapHealCooldown[key] && (now - _minuteGapHealCooldown[key]) < 15000) return 0;
+  _minuteGapHealCooldown[key] = now;
+  try {
+    const patchBars = await fetchCnyesIntradayKlineDirect(stockId, market, mins);
+    if (!Array.isArray(patchBars) || !patchBars.length) return 0;
+    if (stockId !== state.currentStockId || state.klineTimeframe !== tf) return 0;
+    const cur = Array.isArray(state.klineData) ? state.klineData : [];
+    const byDate = new Map(cur.map(b => [b.date, b]));
+    let added = 0;
+    for (const pb of patchBars) {
+      if (pb && pb.date && !byDate.has(pb.date)) {
+        byDate.set(pb.date, { ...pb, maValues: [null, null, null, null] });
+        added++;
+      }
+    }
+    if (added > 0) {
+      const merged = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+      for (let i = 0; i < merged.length; i++) {
+        merged[i].prevClose = i > 0 ? merged[i - 1].close : merged[i].open;
+      }
+      const wasAtEnd = state.viewEndIndex >= cur.length;
+      state.klineData = merged;
+      state.intradayKlineCache[key] = { ts: Date.now(), bars: merged };
+      if (wasAtEnd) state.viewEndIndex = merged.length;
+      recalculateIndicators();
+      updateChartTitleBadge();
+      renderMainFinancialChart();
+    }
+    return added;
+  } catch (_e) {
+    return 0;
+  }
+}
+
 async function fetchIntradayKlineWithFallback(stockId, market = 'tse', intervalMin = 5, signal = undefined, todayOnly = false) {
   const pref = state.preferredDataSource || 'auto';
   const forceDirect = pref === 'cnyes_direct' || pref === 'finmind';
@@ -569,14 +672,17 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
       }
     }
 
-    // 離線補缺口或手動切換鉅亨直連/FinMind：確保靜態日K過期時自動補齊缺漏交易日（如 12/08~12/18）
+    // 自動偵測日K遺漏（尾部過期或中段斷層，如 12/08~12/17）並立即以鉅亨直連／FinMind 補齊
+    const dailyGap = detectDailyKlineGaps(payload?.klineData, expectedLatestDaily);
     const curLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
-    const needDirectPatch = forceCnyesDirect || forceFinMind || !payload || !payload.klineData || !curLastDate || curLastDate < expectedLatestDaily;
+    const needDirectPatch = forceCnyesDirect || forceFinMind || !payload || !payload.klineData || dailyGap.hasGap;
     if (needDirectPatch && (reqSeq === state.loadSeq)) {
       const gapDays = (() => {
         if (!curLastDate) return 420;
         const t0 = Date.parse(curLastDate.replace(/\//g, '-') + 'T00:00:00Z');
-        return Number.isFinite(t0) ? Math.min(420, Math.max(45, Math.ceil((Date.now() - t0) / 86400000) + 14)) : 90;
+        const tailSpan = Number.isFinite(t0) ? Math.ceil((Date.now() - t0) / 86400000) + 14 : 90;
+        const internalSpan = dailyGap.internalGapDays > 0 ? (dailyGap.internalGapDays + 45) : 0;
+        return Math.min(420, Math.max(45, tailSpan, internalSpan));
       })();
       let directBars = [];
       let directSourceLabel = '';
@@ -1072,6 +1178,19 @@ async function applyKlineTimeframe() {
         }
       }
     }
+    if (series.length) {
+      const codeU_g = String(state.currentStockId || '').toUpperCase();
+      const sec_g = String(state.stockMeta?.sector || '');
+      const isFut_g = codeU_g.includes('*') || codeU_g.startsWith('FITX') || sec_g.includes('期貨');
+      const isFutFull_g = isFut_g && isFutFullSessionCode(state.currentStockId);
+      const minGap = detectMinuteKlineGaps(series, mins, state.currentStockId, isFut_g, isFutFull_g);
+      if (minGap.hasGap) {
+        const mkt_g = ['TAIEX', 'TPEX', '^TWII'].includes(codeU_g) || sec_g.includes('指數')
+          ? 'idx'
+          : (isFut_g ? 'fut' : (sec_g.includes('上櫃') ? 'otc' : (state.marketByCode[state.currentStockId]?.market || 'tse')));
+        setTimeout(() => { autoHealMinuteKlineGaps(state.currentStockId, mkt_g, mins, tf); }, 80);
+      }
+    }
     // 清理台股現貨／指數分線中的無效空窗平盤棒（如 13:27 集合競價無量平盤）與收盤後多餘棒（> 13:30，如 13:33），對齊 XQ 官方交易時段
     if (series.length) {
       const codeU_s = String(state.currentStockId || '').toUpperCase();
@@ -1515,6 +1634,7 @@ function applyLiveQuote(quote) {
             last.low = Math.min(last.low, quote.price);
             if (tickDeltaVol > 0) last.volume = (last.volume || 0) + tickDeltaVol;
           } else if (bk.fullKey > last.date) {
+            const prevFullDate = String(last.date || '');
             state.klineData.push({
               date: bk.fullKey,
               shortDate: bk.shortKey,
@@ -1528,6 +1648,16 @@ function applyLiveQuote(quote) {
             });
             if (wasAtEnd) state.viewEndIndex = state.klineData.length;
             updateChartTitleBadge();
+            // 若新進分K與前一根跳空超過 1 個週期（例如短暫斷線或喚醒），立即自動背景補齊中間缺漏分K
+            if (!isGlobalQuote && prevFullDate.length >= 16 && bk.fullKey.length >= 16 && prevFullDate.slice(0, 10) === bk.fullKey.slice(0, 10)) {
+              const tPrev = (parseInt(prevFullDate.slice(11, 13), 10) || 0) * 60 + (parseInt(prevFullDate.slice(14, 16), 10) || 0);
+              const tCur = (parseInt(bk.fullKey.slice(11, 13), 10) || 0) * 60 + (parseInt(bk.fullKey.slice(14, 16), 10) || 0);
+              const isNaturalFutBreak = isFutQuote && ((tPrev <= 825 && tCur >= 900) || (tPrev <= 300 && tCur >= 525));
+              if (!isNaturalFutBreak && (tCur - tPrev) > mins) {
+                const mktAuto = isFutQuote ? 'fut' : (['TAIEX', 'TPEX', '^TWII'].includes(String(state.currentStockId || '').toUpperCase()) ? 'idx' : (state.marketByCode[state.currentStockId]?.market || 'tse'));
+                autoHealMinuteKlineGaps(state.currentStockId, mktAuto, mins, tf);
+              }
+            }
           }
         }
       } else {

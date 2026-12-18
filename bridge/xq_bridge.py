@@ -586,6 +586,380 @@ def _fut_minute_slot(tot: int, m_step: int) -> int:
     return (tot // m_step) * m_step
 
 
+def _fetch_cnyes_fut_intraday_kline(interval_min: int = 5, include_night: bool = True) -> list[dict[str, Any]]:
+    """Fetch TAIFEX TXF current session 1m bars from cnyes and aggregate to aligned minute bars (night/day gap filler)."""
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_sec = int(time.time())
+    start_sec = now_sec - 2 * 86400
+    url = (
+        f"https://ws.api.cnyes.com/ws/api/v1/charting/history"
+        f"?symbol=TWF%3ATXF%3AFUTURES&resolution=1&from={now_sec}&to={start_sec}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return []
+    ts_arr = data.get("t") or []
+    o_arr = data.get("o") or []
+    h_arr = data.get("h") or []
+    l_arr = data.get("l") or []
+    c_arr = data.get("c") or []
+    v_arr = data.get("v") or []
+    if not ts_arr:
+        return []
+
+    rows: list[tuple[int, float, float, float, float, int]] = []
+    cutoff = now_sec + 60
+    for i, ts in enumerate(ts_arr):
+        if ts is None:
+            continue
+        ts_i = int(ts)
+        if ts_i > cutoff:
+            continue
+        o = o_arr[i] if i < len(o_arr) else None
+        h = h_arr[i] if i < len(h_arr) else None
+        l = l_arr[i] if i < len(l_arr) else None
+        c = c_arr[i] if i < len(c_arr) else None
+        v = v_arr[i] if i < len(v_arr) else 0
+        if None in (o, h, l, c) or float(c) <= 0:
+            continue
+        rows.append((ts_i, float(o), float(h), float(l), float(c), max(0, int(round(float(v or 0))))))
+    if not rows:
+        return []
+    rows.sort(key=lambda r: r[0])
+
+    m_step = max(1, int(interval_min or 5))
+    buckets: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for ts_i, o, h, l, c, v in rows:
+        dt_tw = dt.datetime.fromtimestamp(ts_i, tz_tw)
+        tot = dt_tw.hour * 60 + dt_tw.minute
+        is_day = 525 <= tot <= 825
+        is_night = tot >= 900 or tot <= 300
+        if not is_day and not (include_night and is_night):
+            continue
+        slot = _fut_minute_slot(tot, m_step)
+        bh, bm = divmod(slot, 60)
+        d_str = dt_tw.strftime("%Y/%m/%d")
+        key = f"{d_str} {bh:02d}:{bm:02d}"
+        ex = buckets.get(key)
+        if ex is None:
+            buckets[key] = {
+                "date": key,
+                "shortDate": f"{d_str[5:]} {bh:02d}:{bm:02d}",
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(c, 2),
+                "volume": v,
+                "session": "day" if is_day else "night",
+            }
+            order.append(key)
+        else:
+            ex["high"] = max(ex["high"], round(h, 2))
+            ex["low"] = min(ex["low"], round(l, 2))
+            ex["close"] = round(c, 2)
+            ex["volume"] += v
+    return [buckets[k] for k in order]
+
+
+def _to_cnyes_symbol(code: str, market: str = "tse") -> str | None:
+    cu = str(code or "").strip().upper()
+    if not cu:
+        return None
+    if cu in {"TAIEX", "^TWII"}:
+        return "TWS:TSE01:INDEX"
+    if cu in {"TPEX", "^TWOII"}:
+        return "TWS:OTC01:INDEX"
+    if market == "fut" or "*" in cu or cu.startswith("FITX"):
+        return "TWF:TXF:FUTURES"
+    global_map = {
+        "^DJI": "GI:DJI:INDEX", "^IXIC": "GI:IXIC:INDEX", "^NDX": "GI:NDX:INDEX",
+        "^GSPC": "GI:INX:INDEX", "^SOX": "GI:SOX:INDEX", "^N225": "GI:NKY:INDEX",
+        "^KS11": "GI:KOSPI:INDEX", "^HSI": "GI:HSI:INDEX",
+    }
+    if cu in global_map:
+        return global_map[cu]
+    if market == "global" or re.fullmatch(r"[A-Z]{1,5}(?:\.[A-Z])?", cu):
+        if cu.startswith("^") or "=" in cu or "-USD" in cu:
+            return None
+        return f"USS:{cu}:STOCK"
+    return f"TWS:{cu}:STOCK"
+
+
+def _fetch_cnyes_intraday_kline_generic(code: str, market: str = "tse", interval_min: int = 5) -> list[dict[str, Any]]:
+    """Fetch current-session 1m bars from cnyes for TW stocks/indices and aggregate into aligned minute bars."""
+    csym = _to_cnyes_symbol(code, market)
+    if not csym or csym == "TWF:TXF:FUTURES":
+        return []
+    is_idx = csym in {"TWS:TSE01:INDEX", "TWS:OTC01:INDEX"}
+    is_global = csym.startswith("GI:") or csym.startswith("USS:")
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_sec = int(time.time())
+    start_sec = now_sec - 2 * 86400
+    url = (
+        f"https://ws.api.cnyes.com/ws/api/v1/charting/history"
+        f"?symbol={urllib.parse.quote(csym)}&resolution=1&from={now_sec}&to={start_sec}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return []
+    ts_arr = data.get("t") or []
+    o_arr = data.get("o") or []
+    h_arr = data.get("h") or []
+    l_arr = data.get("l") or []
+    c_arr = data.get("c") or []
+    v_arr = data.get("v") or []
+    if not ts_arr:
+        return []
+    rows = []
+    cutoff = now_sec + 60
+    for i, ts in enumerate(ts_arr):
+        if ts is None:
+            continue
+        ts_i = int(ts)
+        if ts_i > cutoff:
+            continue
+        o = o_arr[i] if i < len(o_arr) else None
+        h = h_arr[i] if i < len(h_arr) else None
+        l = l_arr[i] if i < len(l_arr) else None
+        c = c_arr[i] if i < len(c_arr) else None
+        v = v_arr[i] if i < len(v_arr) else 0
+        if None in (o, h, l, c) or float(c) <= 0:
+            continue
+        vol_val = max(0, int(round(float(v or 0) / 1000.0))) if is_idx else max(0, int(round(float(v or 0))))
+        rows.append((ts_i, float(o), float(h), float(l), float(c), vol_val))
+    if not rows:
+        return []
+    rows.sort(key=lambda r: r[0])
+    m_step = max(1, int(interval_min or 5))
+    buckets: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for ts_i, o, h, l, c, v in rows:
+        dt_tw = dt.datetime.fromtimestamp(ts_i, tz_tw)
+        tot = dt_tw.hour * 60 + dt_tw.minute
+        if not is_global and (tot < 540 or tot > 810):
+            continue
+        slot = (tot // m_step) * m_step if is_global else (540 + ((tot - 540) // m_step) * m_step)
+        bh, bm = divmod(slot, 60)
+        d_str = dt_tw.strftime("%Y/%m/%d")
+        key = f"{d_str} {bh:02d}:{bm:02d}"
+        ex = buckets.get(key)
+        if ex is None:
+            buckets[key] = {
+                "date": key,
+                "shortDate": f"{d_str[5:]} {bh:02d}:{bm:02d}",
+                "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2),
+                "volume": v, "session": "day",
+            }
+            order.append(key)
+        else:
+            ex["high"] = max(ex["high"], round(h, 2))
+            ex["low"] = min(ex["low"], round(l, 2))
+            ex["close"] = round(c, 2)
+            ex["volume"] += v
+    return [buckets[k] for k in order]
+
+
+def _fetch_cnyes_daily_patch(code: str, market: str = "tse", days_back: int = 60) -> list[dict[str, Any]]:
+    """Fetch recent daily OHLCV bars from cnyes to heal missing daily K-bars."""
+    csym = _to_cnyes_symbol(code, market)
+    if not csym:
+        return []
+    is_idx = csym in {"TWS:TSE01:INDEX", "TWS:OTC01:INDEX"}
+    is_fut = csym == "TWF:TXF:FUTURES"
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_tw = dt.datetime.now(tz_tw)
+    today_str = now_tw.strftime("%Y/%m/%d")
+    max_allowed = _last_trading_date_str(is_fut=True, include_night=True) if is_fut else today_str
+    now_sec = int(time.time())
+    start_sec = now_sec - max(14, int(days_back)) * 86400
+    url = (
+        f"https://ws.api.cnyes.com/ws/api/v1/charting/history"
+        f"?symbol={urllib.parse.quote(csym)}&resolution=D&from={now_sec}&to={start_sec}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return []
+    ts_arr = data.get("t") or []
+    o_arr = data.get("o") or []
+    h_arr = data.get("h") or []
+    l_arr = data.get("l") or []
+    c_arr = data.get("c") or []
+    v_arr = data.get("v") or []
+    by_date: dict[str, dict[str, Any]] = {}
+    for i, ts in enumerate(ts_arr):
+        if ts is None:
+            continue
+        o = o_arr[i] if i < len(o_arr) else None
+        h = h_arr[i] if i < len(h_arr) else None
+        l = l_arr[i] if i < len(l_arr) else None
+        c = c_arr[i] if i < len(c_arr) else None
+        v = v_arr[i] if i < len(v_arr) else 0
+        if None in (o, h, l, c) or float(c) <= 0:
+            continue
+        d_str = dt.datetime.fromtimestamp(int(ts), tz_tw).strftime("%Y/%m/%d")
+        if d_str > max_allowed:
+            continue
+        vol_val = max(0, int(round(float(v or 0) / 1000.0))) if is_idx else max(0, int(round(float(v or 0))))
+        by_date[d_str] = {
+            "date": d_str,
+            "shortDate": d_str[5:],
+            "open": round(float(o), 2),
+            "high": round(float(h), 2),
+            "low": round(float(l), 2),
+            "close": round(float(c), 2),
+            "adjOpen": round(float(o), 2),
+            "adjHigh": round(float(h), 2),
+            "adjLow": round(float(l), 2),
+            "adjClose": round(float(c), 2),
+            "volume": vol_val,
+        }
+    return [by_date[d] for d in sorted(by_date.keys())]
+
+
+def _detect_and_heal_daily_gaps(
+    payload: dict[str, Any],
+    code: str,
+    market: str,
+    expected_date: str,
+    is_fut: bool,
+    is_global: bool,
+) -> dict[str, Any]:
+    """Auto-detect missing tail or internal daily K-bars and immediately heal via cnyes daily API."""
+    kd = payload.get("klineData") or []
+    if not kd:
+        return payload
+    last_date = str(kd[-1].get("date") or "")
+    tail_stale = bool(expected_date and last_date < expected_date)
+    internal_gap_days = 0
+    tail_slice = kd[-30:]
+    for i in range(1, len(tail_slice)):
+        try:
+            d0 = dt.datetime.strptime(str(tail_slice[i - 1]["date"])[:10], "%Y/%m/%d").date()
+            d1 = dt.datetime.strptime(str(tail_slice[i]["date"])[:10], "%Y/%m/%d").date()
+            diff = (d1 - d0).days
+            if diff >= 6:
+                internal_gap_days = max(internal_gap_days, diff)
+        except Exception:
+            continue
+    if not tail_stale and internal_gap_days == 0:
+        return payload
+    days_back = max(45, internal_gap_days + 30)
+    try:
+        patch_bars = _fetch_cnyes_daily_patch(code, market=market, days_back=days_back)
+    except Exception:
+        patch_bars = []
+    if not patch_bars:
+        return payload
+    by_date = {str(b["date"]): b for b in kd if b and b.get("date")}
+    healed = 0
+    for pb in patch_bars:
+        d_key = str(pb["date"])
+        if d_key not in by_date:
+            by_date[d_key] = pb
+            healed += 1
+    if healed > 0:
+        merged = [by_date[d] for d in sorted(by_date.keys())]
+        for idx in range(1, len(merged)):
+            if not merged[idx].get("prevClose"):
+                merged[idx]["prevClose"] = merged[idx - 1]["close"]
+            if not merged[idx].get("adjPrevClose"):
+                merged[idx]["adjPrevClose"] = merged[idx - 1].get("adjClose", merged[idx - 1]["close"])
+        payload = {**payload, "klineData": merged}
+        meta = dict(payload.get("meta") or {})
+        meta["gapCheck"] = {"detected": True, "healed": healed}
+        payload["meta"] = meta
+    return payload
+
+
+def _detect_minute_kline_gaps(
+    bars: list[dict[str, Any]],
+    interval_min: int,
+    is_fut: bool,
+    is_fut_full: bool,
+    is_global: bool,
+) -> dict[str, Any]:
+    """Detect tail staleness or internal missing slots on the latest trading session."""
+    if is_global:
+        return {"hasGap": False, "missing": 0, "reason": ""}
+    if not bars:
+        return {"hasGap": True, "missing": 1, "reason": "empty"}
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now_tw = dt.datetime.now(tz_tw)
+    today_str = now_tw.strftime("%Y/%m/%d")
+    now_tot = now_tw.hour * 60 + now_tw.minute
+    m_step = max(1, int(interval_min or 5))
+    last_d = str(bars[-1].get("date") or "")
+    missing = 0
+    reasons: list[str] = []
+
+    # 1. Check active-session tail staleness
+    if now_tw.weekday() < 5:
+        if is_fut:
+            in_day = (8 * 60 + 45 + m_step) <= now_tot <= (13 * 60 + 45)
+            in_night = is_fut_full and ((15 * 60 + m_step) <= now_tot or now_tot <= (5 * 60))
+            if in_day or in_night:
+                if not last_d.startswith(today_str):
+                    missing += 1
+                    reasons.append("stale_date")
+                elif len(last_d) >= 16 and ":" in last_d[11:16]:
+                    lh, lm = int(last_d[11:13]), int(last_d[14:16])
+                    if (now_tot - (lh * 60 + lm)) > (m_step + 2):
+                        missing += max(1, (now_tot - (lh * 60 + lm)) // m_step - 1)
+                        reasons.append("stale_tail")
+        else:
+            if (9 * 60 + m_step) <= now_tot <= (13 * 60 + 30):
+                if not last_d.startswith(today_str):
+                    missing += 1
+                    reasons.append("stale_date")
+                elif len(last_d) >= 16 and ":" in last_d[11:16]:
+                    lh, lm = int(last_d[11:13]), int(last_d[14:16])
+                    if (now_tot - (lh * 60 + lm)) > (m_step + 2):
+                        missing += max(1, (now_tot - (lh * 60 + lm)) // m_step - 1)
+                        reasons.append("stale_tail")
+
+    # 2. Check internal missing slots on the latest day's continuous session
+    latest_day = last_d[:10]
+    day_bars = [b for b in bars if str(b.get("date") or "").startswith(latest_day)]
+    for i in range(1, len(day_bars)):
+        d0 = str(day_bars[i - 1].get("date") or "")
+        d1 = str(day_bars[i].get("date") or "")
+        if len(d0) < 16 or len(d1) < 16:
+            continue
+        t0 = int(d0[11:13]) * 60 + int(d0[14:16])
+        t1 = int(d1[11:13]) * 60 + int(d1[14:16])
+        # Skip natural day->night break (13:45 -> 15:00) or night->day break (05:00 -> 08:45)
+        if is_fut and ((t0 <= 825 and t1 >= 900) or (t0 <= 300 and t1 >= 525)):
+            continue
+        # Skip natural TW cash closing call auction (13:25~13:29 no trades -> 13:30 close print)
+        if not is_fut and t0 >= 800 and t1 == 810:
+            continue
+        diff = t1 - t0
+        if diff > m_step:
+            missing += (diff // m_step) - 1
+            if "internal_gap" not in reasons:
+                reasons.append("internal_gap")
+    return {"hasGap": missing > 0, "missing": missing, "reason": ",".join(reasons)}
+
+
 def _last_trading_date_str(is_fut: bool = False, include_night: bool = True) -> str:
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
@@ -2132,6 +2506,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         today_only=today_only,
                         include_night=is_fut_full,
                     )
+                    # 補齊期貨夜盤／日盤缺漏分K（例如 TAIFEX 夜盤尚未更新或電腦較晚開機時，以鉅亨 TWF:TXF:FUTURES 1分K補齊）
+                    try:
+                        cnyes_fut_bars = _fetch_cnyes_fut_intraday_kline(
+                            interval_min=interval_min,
+                            include_night=is_fut_full,
+                        )
+                        if cnyes_fut_bars:
+                            by_fd = {b["date"]: b for b in bars}
+                            for cb in cnyes_fut_bars:
+                                if cb["date"] not in by_fd:
+                                    by_fd[cb["date"]] = cb
+                            bars = [by_fd[k] for k in sorted(by_fd.keys())]
+                            for idx, b in enumerate(bars):
+                                b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
+                    except Exception:
+                        pass
                 else:
                     spot_sym = "TXF-S" if code.upper() in {"TAIEX", "^TWII"} else ("GTF-S" if code.upper() in {"TPEX", "^TWOII"} else None)
                     try:
@@ -2181,12 +2571,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         slot = _fut_minute_slot(tot, m_step) if is_fut else (9 * 60 + ((max(0, tot - 9 * 60)) // m_step) * m_step)
                         bh, bm = divmod(slot, 60)
                         raw_d = str(t.get("rawDate") or "").strip()[:10]
-                        if len(raw_d) == 10 and "/" in raw_d:
-                            tick_date = raw_d
-                        elif is_fut and hh_i >= 15:
+                        if is_fut and hh_i >= 15:
+                            # 期貨夜盤 (15:00~23:59) 一律使用真實日曆日期，避免 XQ 結算交易日 (如週一 12/21) 造成時間軸跳日斷層
                             tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now >= 1430 else prev_trade_date
                         elif is_fut and hh_i < 6:
                             tick_date = now_tw.strftime("%Y/%m/%d") if hhmm_now < 1430 else prev_night_next_date
+                        elif len(raw_d) == 10 and "/" in raw_d:
+                            tick_date = raw_d
                         else:
                             tick_date = trade_date
                         if not is_fut and tick_date == now_tw.strftime("%Y/%m/%d") and tot > (now_tw.hour * 60 + now_tw.minute + 1):
@@ -2229,8 +2620,37 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     is_intraday=True,
                     source="intraday_kline",
                 )
-                body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars, "gatewayVerified": True}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                should_cache_mk = bool(bars)
+                # 自動偵測分K遺漏並即時補齊（涵蓋現貨／指數／期貨）
+                gap_before = _detect_minute_kline_gaps(bars, interval_min, is_fut, is_fut_full, market == "global")
+                healed_count = 0
+                if gap_before["hasGap"] and market != "global":
+                    try:
+                        patch_m = (
+                            _fetch_cnyes_fut_intraday_kline(interval_min=interval_min, include_night=is_fut_full)
+                            if is_fut
+                            else _fetch_cnyes_intraday_kline_generic(code=code, market=market, interval_min=interval_min)
+                        )
+                        if patch_m:
+                            by_md = {b["date"]: b for b in bars}
+                            for pb in patch_m:
+                                if pb["date"] not in by_md:
+                                    by_md[pb["date"]] = pb
+                                    healed_count += 1
+                            if healed_count > 0:
+                                bars = [by_md[k] for k in sorted(by_md.keys())]
+                                for idx, b in enumerate(bars):
+                                    b["prevClose"] = bars[idx - 1]["close"] if idx > 0 else b["open"]
+                    except Exception:
+                        pass
+                gap_after = _detect_minute_kline_gaps(bars, interval_min, is_fut, is_fut_full, market == "global")
+                gap_meta = {
+                    "detected": bool(gap_before["hasGap"]),
+                    "healed": healed_count,
+                    "remaining": int(gap_after["missing"]),
+                    "reason": gap_before["reason"],
+                }
+                body_bytes = json.dumps({"code": code, "interval": interval_min, "bars": bars, "gatewayVerified": True, "gapCheck": gap_meta}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                should_cache_mk = bool(bars) and not gap_after["hasGap"]
                 if should_cache_mk and not is_fut and market != "global":
                     now_tw_ck = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
                     now_tot_ck = now_tw_ck.hour * 60 + now_tw_ck.minute
@@ -2519,6 +2939,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                         except Exception:
                                             pass
                                 if str(kd[-1].get("date", "")) >= expected_date:
+                                    p_obj = _detect_and_heal_daily_gaps(p_obj, code, market, expected_date, is_fut, is_global)
                                     with BridgeHandler._resp_cache_lock:
                                         if len(BridgeHandler._hist_payload_cache) >= 32:
                                             oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
@@ -2553,6 +2974,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         if clean_kd:
                             payload["klineData"] = clean_kd
                     if payload.get("klineData"):
+                        payload = _detect_and_heal_daily_gaps(payload, code, market, expected_date, is_fut, is_global)
                         with BridgeHandler._resp_cache_lock:
                             if len(BridgeHandler._hist_payload_cache) >= 32:
                                 oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
@@ -2562,7 +2984,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(merged_payload)
                 except Exception as err:  # noqa: BLE001
                     if stale_fallback is not None:
-                        merged_stale = _merge_today_live_bar(stale_fallback, code, market, self.store)
+                        stale_healed = _detect_and_heal_daily_gaps(stale_fallback, code, market, expected_date, is_fut, is_global)
+                        merged_stale = _merge_today_live_bar(stale_healed, code, market, self.store)
                         self._send_json(merged_stale)
                     else:
                         self._send_json({"error": f"Failed to fetch {code}: {err}"}, status=502)
