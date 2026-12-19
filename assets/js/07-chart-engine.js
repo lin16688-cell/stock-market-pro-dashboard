@@ -895,7 +895,7 @@ function renderMainFinancialChart() {
       const curSec = String(state.stockMeta?.sector || '');
       data.forEach((d, i) => {
         const x = getX(i);
-        const isUp = d.close >= d.prevClose;
+        const isUp = d.close !== d.open ? (d.close > d.open) : (d.close >= d.prevClose);
         const limSt = isDailyLimitCheck ? getTwLimitState(d.close, d.prevClose, state.currentStockId, '', curSec) : null;
         const color = limSt === 'up' ? lampUpCol : (limSt === 'down' ? lampDnCol : (isUp ? '#ef4444' : '#10b981'));
 
