@@ -870,8 +870,17 @@ function updateTradeSignalBadgeUI() {
     badge.style.clipPath = '';
   }
 
-  // 套用位置：桌機／平板橫向 (>=1024px) 套用比例自適應全視窗座標；手機／平板直向 (<1024px) 自動收回頂部列不擋畫面（保留原存檔座標不覆蓋）
-  const useFloatingPos = Boolean(cfg.pos && Number.isFinite(cfg.pos.x) && Number.isFinite(cfg.pos.y) && (window.innerWidth >= 1024 || state.layoutEditMode));
+  // 套用位置：與頂部所有卡片同步自適應規則
+  // - 僅在桌機寬螢幕 (>=1280px) 且頂部處於自訂自由座標模式（或正在解鎖編輯）時套用浮動座標
+  // - 視窗縮窄 (<1280px)、平板橫/直向、手機、或頂部切換為自適應流式排版時，自動收回 #tradeSignalBadgeHome 跟隨整體自適應排列（保留原存檔座標不覆蓋）
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const useFloatingPos = Boolean(
+    cfg.pos &&
+    Number.isFinite(cfg.pos.x) &&
+    Number.isFinite(cfg.pos.y) &&
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode))
+  );
   if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
