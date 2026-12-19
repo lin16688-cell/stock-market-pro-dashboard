@@ -732,6 +732,7 @@ function initTradeSignalBadgeDrag() {
 
   let dragState = null;
   const onPointerDown = (e) => {
+    if (!state.layoutEditMode) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     if (e.target && e.target.closest('button')) return;
     const rect = badge.getBoundingClientRect();
@@ -788,6 +789,7 @@ function initTradeSignalBadgeDrag() {
   badge.addEventListener('pointerup', finishDrag);
   badge.addEventListener('pointercancel', finishDrag);
   badge.addEventListener('dblclick', (e) => {
+    if (!state.layoutEditMode) return;
     if (e.target && e.target.closest('button')) return;
     e.stopPropagation();
     resetTradeSignalBadgePos();
@@ -876,9 +878,20 @@ function updateTradeSignalBadgeUI() {
     badge.style.top = '';
   }
 
+  // 鎖定／解鎖狀態比照其他卡片（僅於解除「版面鎖定」時可自由拖曳移動）
+  const isUnlocked = Boolean(state.layoutEditMode);
+  badge.classList.toggle('cursor-move', isUnlocked);
+  badge.classList.toggle('cursor-default', !isUnlocked);
+  badge.classList.toggle('touch-none', isUnlocked);
+  badge.style.outline = isUnlocked ? '2px dashed rgba(251, 191, 36, 0.9)' : '';
+  badge.style.outlineOffset = isUnlocked ? '2px' : '';
+
   const flCnt = decRes.flData ? `旗艦 ${decRes.flData.bullCnt}多/${decRes.flData.bearCnt}空` : '';
   const subCnt = decRes.subData ? `副圖 ${decRes.subData.bullCnt}多/${decRes.subData.bearCnt}空` : '';
-  badge.title = `【${st.label}】${decRes.reason}${flCnt ? ' · ' + flCnt : ''}${subCnt ? ' · ' + subCnt : ''}\n按住拖曳可全視窗自由移動；點 ⚙ 自訂外觀；雙擊還原頂部位置`;
+  const lockHint = isUnlocked
+    ? '已解鎖：按住拖曳可全視窗自由移動；雙擊還原頂部位置；點 ⚙ 自訂外觀'
+    : '位置已鎖定（解除右上「版面鎖定」後可自由移動）；點 ⚙ 自訂外觀';
+  badge.title = `【${st.label}】${decRes.reason}${flCnt ? ' · ' + flCnt : ''}${subCnt ? ' · ' + subCnt : ''}\n${lockHint}`;
 }
 
 function openTradeSignalBadgeModal() {
@@ -998,7 +1011,7 @@ function renderTradeSignalBadgeModalBody() {
           </label>
           <div class="flex flex-col justify-end text-[10px] text-slate-400">
             <span>位置：${cfg.pos ? `自訂 (${cfg.pos.x}, ${cfg.pos.y})` : '頂部預設區'}</span>
-            <span class="text-sky-300/90">直接按住訊號框拖曳移動</span>
+            <span class="text-sky-300/90">解除右上「版面鎖定」後可拖曳移動</span>
           </div>
         </div>
       </div>

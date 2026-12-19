@@ -1476,6 +1476,9 @@ function toggleLayoutEditMode(forceState) {
       if (state.headerFreeCoords) {
         localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
       }
+      if (state.tradeSignalBadgeCfg) {
+        localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(state.tradeSignalBadgeCfg));
+      }
       scheduleSyncSettingsToBridge(true);
     } catch (_e) {}
   }
