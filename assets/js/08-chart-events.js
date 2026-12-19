@@ -305,11 +305,12 @@ function getDefaultTradeSignalBadgeCfg() {
     showScore: false,
     pos: null,
     styles: {
-      buy:   { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
-      sell:  { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
-      watch: { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
-      flat:  { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
-      clear: { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
+      buy:     { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
+      rebound: { label: '反彈', bg: '#0284c7', border: '#ffffff', text: '#ffffff' },
+      sell:    { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
+      watch:   { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
+      flat:    { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
+      clear:   { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
     },
   };
 }
@@ -585,6 +586,9 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       reason = pat3kBull
         ? `高勝率多方共振＋看多3K「${pat3k.name}」確認（${summaryMeta}）`
         : `高勝率多方共振（${summaryMeta}）`;
+    } else if (pat3kBull && (!bestAbove || !bestSlopeUp || !riverPriceBull)) {
+      key = 'rebound';
+      reason = `出現看多3K「${pat3k.name}」但大趨勢尚未完全翻多，屬反彈格局（${summaryMeta}）`;
     } else {
       key = 'watch';
       const why = !bestAbove
@@ -599,11 +603,11 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       reason = `${why}，先觀望（${summaryMeta}）`;
     }
   }
-  // 2. 極弱區（score <= tWeak）：搭配跌破最佳均線或空河／破撐／看空3K給「出清」；若出現看多3K反轉且未破均線則降為賣出／觀望
+  // 2. 極弱區（score <= tWeak）：低檔出現看多3K反轉型態 → 「反彈」；其餘結構偏空給「出清」
   else if (score <= scoreCfg.tWeak) {
-    if (pat3kBull && bestAbove) {
-      key = 'watch';
-      reason = `低檔出現看多3K「${pat3k.name}」且守住${bestMaModeName}，先觀望止跌（${summaryMeta}）`;
+    if (pat3kBull) {
+      key = 'rebound';
+      reason = `低檔出現看多3K「${pat3k.name}」止跌反彈（遇壓調節、嚴守停損｜${summaryMeta}）`;
     } else if (bestBelow || riverBearPress || riverBrokenBull || hasActiveClearSignal || pat3kBear) {
       key = 'clear';
       reason = pat3kBear
@@ -616,8 +620,8 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   }
   // 3. 偏空區（tWeak < score < tNeutral）：
   //    - 看空3K＋破最佳均線下彎＋空河壓制 → 「出清」
+  //    - 出現看多3K反轉（晨星/三內升/三外升/紅三兵）→ 「反彈」（空頭架構中的跌深反彈，短線留意遇壓調節）
   //    - 破最佳均線下彎＋空河壓制 → 「空手」
-  //    - 出現看多3K反轉（晨星/三內升/三外升/紅三兵）且未全面空排壓制 → 「觀望」煞車不殺低
   //    - 其餘 → 「賣出」
   else if (score < scoreCfg.tNeutral) {
     if ((hasActiveClearSignal && (bestBelow || riverBrokenBull)) || (pat3kBear && bestBelow && bestSlopeDown && riverBearPress)) {
@@ -625,9 +629,9 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       reason = pat3kBear
         ? `偏空且觸發看空3K「${pat3k.name}」跌破${bestMaModeName}，建議出清（${summaryMeta}）`
         : `偏空且觸發停利清倉訊號（${summaryMeta}）`;
-    } else if (pat3kBull && !(bestBelow && bestSlopeDown && riverBearPress)) {
-      key = 'watch';
-      reason = `偏空區出現看多3K「${pat3k.name}」煞車反轉，先觀望待確認（${summaryMeta}）`;
+    } else if (pat3kBull) {
+      key = 'rebound';
+      reason = `偏空區出現看多3K「${pat3k.name}」反彈訊號（未翻多前逢壓留意｜${summaryMeta}）`;
     } else if (bestBelow && bestSlopeDown && (riverBearPress || !hasRiver)) {
       key = 'flat';
       reason = `跌破${bestMaModeName}且均線向下＋空河壓制，維持空手（${summaryMeta}）`;
@@ -643,12 +647,16 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   }
   // 4. 中性觀望區（tNeutral <= score < tBuy）：
   //    - 看多3K（紅三兵/晨星/三內升/三外升）＋ 多河站穩 ＋ 站上最佳均線且向上 ＋ 副圖未偏空 → 順勢升級「買進」
-  //    - 看空3K（黑三兵/夜星/三內降/三外降）→ 依結構提示「賣出」或「空手」
+  //    - 看多3K 但河流未翻多／未站上最佳均線／均線仍下彎 → 「反彈」
+  //    - 看空3K（黑三兵/夜星/三內降/三外降）→ 依結構提示「賣出」或「出清」
   //    - 其餘維持「觀望」
   else {
     if (pat3kBull && riverPriceBull && bestAbove && bestSlopeUp && subNotBear && !blackKRsiDrop && !hasActiveExitSignal && !hasActiveClearSignal) {
       key = 'buy';
       reason = `看多3K「${pat3k.name}」確認轉強＋多河與${bestMaModeName}向上，建議買進（${summaryMeta}）`;
+    } else if (pat3kBull) {
+      key = 'rebound';
+      reason = `出現看多3K「${pat3k.name}」展開反彈（待站穩${bestMaModeName}與多河確認轉買｜${summaryMeta}）`;
     } else if (bestBelow && bestSlopeDown && riverBearPress) {
       key = pat3kBear ? 'clear' : 'flat';
       reason = pat3kBear
@@ -661,9 +669,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
         : `觸發轉弱賣訊／跌破${bestMaModeName}，建議賣出（${summaryMeta}）`;
     } else {
       key = 'watch';
-      reason = pat3kBull
-        ? `出現看多3K「${pat3k.name}」，待站穩${bestMaModeName}與多河確認（${summaryMeta}）`
-        : `多空拉鋸觀望（${summaryMeta}）`;
+      reason = `多空拉鋸觀望（${summaryMeta}）`;
     }
   }
 
@@ -877,7 +883,8 @@ function renderTradeSignalBadgeModalBody() {
   if (!body) return;
   const cfg = getTradeSignalBadgeCfg();
   const stateList = [
-    ['buy', '買進 (強勢多方)'],
+    ['buy', '買進 (強勢多方共振)'],
+    ['rebound', '反彈 (看多3K／未翻多反彈)'],
     ['sell', '賣出 (偏空／出場)'],
     ['watch', '觀望 (震盪／風控)'],
     ['flat', '空手 (空方壓制)'],
@@ -940,7 +947,7 @@ function renderTradeSignalBadgeModalBody() {
       </div>
 
       <div class="bg-terminal-bg/70 border border-terminal-border rounded-lg p-2.5 space-y-1.5">
-        <div class="text-sky-300 font-semibold">五種提醒訊號顏色與文字自訂</div>
+        <div class="text-sky-300 font-semibold">六種提醒訊號顏色與文字自訂</div>
         ${stateList.map(([k, desc]) => {
           const s = cfg.styles[k];
           return `

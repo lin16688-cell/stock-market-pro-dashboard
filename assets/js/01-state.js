@@ -723,11 +723,12 @@ const state = {
       showScore: false,
       pos: null,             // null = 頂部預設位置; { x, y } = 全視窗自由定位
       styles: {
-        buy:   { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
-        sell:  { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
-        watch: { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
-        flat:  { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
-        clear: { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
+        buy:     { label: '買進', bg: '#dc2626', border: '#ffffff', text: '#ffffff' },
+        rebound: { label: '反彈', bg: '#0284c7', border: '#ffffff', text: '#ffffff' },
+        sell:    { label: '賣出', bg: '#16a34a', border: '#ffffff', text: '#ffffff' },
+        watch:   { label: '觀望', bg: '#facc15', border: '#ffffff', text: '#1d4ed8' },
+        flat:    { label: '空手', bg: '#ffffff', border: '#16a34a', text: '#0f172a' },
+        clear:   { label: '出清', bg: '#064e3b', border: '#ffffff', text: '#ffffff' },
       },
     };
     try {
