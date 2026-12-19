@@ -520,6 +520,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   let prevShortRsiVal = null;
   let hasOscNegExpand = false; // RS-MACD 負值發散 (oscType === 6)
   let hasOscNegShrink = false; // RS-MACD 負值收斂 (oscType === 5)
+  let hasSubReboundSignal = false; // 副圖明確觸發「反彈」(RS-MACD ▲反彈 / 寶塔反彈)
   let hasActiveExitSignal = false;
   let hasActiveClearSignal = false;
   (state.subSlots || []).forEach((slot, sIdx) => {
@@ -534,6 +535,9 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       }
       if (sd.oscType === 6) hasOscNegExpand = true;
       if (sd.oscType === 5) hasOscNegShrink = true;
+      if (sd.isRebound && !sd.isStrongBull && !sd.isPullbackRally && !sd.isRally && !sd.isLaunch) {
+        hasSubReboundSignal = true;
+      }
     } else if (slot.type === 'bbp_rsi') {
       if (shortRsiVal === null && Number.isFinite(sd.rsi1)) {
         shortRsiVal = sd.rsi1;
@@ -548,6 +552,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       }
     } else if (slot.type === 'tower') {
       if (sd.state === 'take_profit' || sd.isTakeProfit) hasActiveClearSignal = true;
+      if (sd.state === 'rebound' || sd.isRebound) hasSubReboundSignal = true;
     } else if (slot.type === 'exceed_charge') {
       if (sd.highWinSell || sd.highRetExit) hasActiveExitSignal = true;
     }
@@ -556,10 +561,27 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   const pat3k = detectThreeCandlePattern(prev2Item, prevItem, item);
   const pat3kBull = pat3k?.side === 'bull';
   const pat3kBear = pat3k?.side === 'bear';
+  const pat3kRebound = Boolean(
+    pat3k && (
+      ['morning_star', 'three_inside_up', 'three_outside_up'].includes(pat3k.key) ||
+      (pat3k.key === 'three_white_soldiers' && (!riverPriceBull || bestBelow || bestSlopeDown || score < scoreCfg.tBuy))
+    )
+  );
   const patTag = pat3k ? ` ｜ 3K:${pat3k.name}(${pat3kBull ? '看多' : '看空'})` : '';
   const summaryMeta = `評分:${score} ｜ 河流:${riverLabel} ｜ ${bestLabel}${patTag}`;
   let key = 'watch';
   let reason = summaryMeta;
+
+  // 0. 最高優先：「反彈」條件成立時，不論多頭／空頭一律優先顯示「反彈」
+  //    (3K 反轉反彈型態：晨星／三內升／三外升／未翻多紅三兵，或副圖明確觸發 ▲反彈／寶塔反彈)
+  if (pat3kRebound || hasSubReboundSignal) {
+    key = 'rebound';
+    const rbSrc = pat3kRebound
+      ? `3K「${pat3k.name}」反轉反彈`
+      : '副圖觸發反彈訊號';
+    reason = `${rbSrc}（不論多空優先顯示反彈｜${summaryMeta}）`;
+    return { key, score, flData, subData, pat3k, reason };
+  }
 
   // 核心一致原則：以「交易綜合評分」為主軸，嚴格對齊「河流圖多空」＋「自動最佳均線(站上/跌破 & 向上/向下)」＋「3根K線多空型態」
   // 1. 買進區（score >= tBuy）：絕不跳空手；若出現看空3K型態（黑三兵/夜星/三內降/三外降）立即降為觀望（破線則賣出）
