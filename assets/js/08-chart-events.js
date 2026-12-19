@@ -405,6 +405,16 @@ function detectThreeCandlePattern(b1, b2, b3) {
   ) {
     return { key: 'bottom_rebound_3k', name: '低檔連紅反彈', side: 'bull', type: '止跌反彈', desc: '黑K後低檔收紅+第3根紅K強拉突破首根開盤' };
   }
+  // 6. 長紅吞雙黑反彈（連2根黑K／低位停頓星線 → 第3根中長紅K強勢吞噬突破前2根實體上緣，如 1519 12/14~12/16）
+  if (
+    k1.isBlack &&
+    (k2.isBlack || k2.body <= k2.range * 0.25) && k2.c <= k1.o * 1.003 &&
+    k3.isRed && (k3.body / k3.range) >= 0.45 &&
+    k3.body > k1.body && k3.body > k2.body &&
+    k3.c > Math.max(k1.top, k2.top)
+  ) {
+    return { key: 'bull_engulf_2black_3k', name: '長紅吞雙黑反彈', side: 'bull', type: '吞噬反彈', desc: '連2黑K停頓+第3根長紅強勢吞噬突破前2根高點' };
+  }
 
   // --- 跌勢型態（看空） ---
   // 1. 黑三兵 / 三隻烏鴉 (Three Black Crows)
@@ -571,7 +581,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   const pat3kBear = pat3k?.side === 'bear';
   const pat3kRebound = Boolean(
     pat3k && (
-      ['morning_star', 'three_inside_up', 'three_outside_up', 'bottom_rebound_3k'].includes(pat3k.key) ||
+      ['morning_star', 'three_inside_up', 'three_outside_up', 'bottom_rebound_3k', 'bull_engulf_2black_3k'].includes(pat3k.key) ||
       (pat3k.key === 'three_white_soldiers' && (!riverPriceBull || bestBelow || bestSlopeDown || score < scoreCfg.tBuy))
     )
   );
