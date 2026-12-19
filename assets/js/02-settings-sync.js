@@ -270,11 +270,16 @@ function cPx(cardKey, basePx) {
 }
 
 function applyCardFontScaleUI(cardKey) {
-  const scale = getCardFontScale(cardKey);
+  const rawScale = getCardFontScale(cardKey);
+  // 小螢幕（手機／平板直向）自動溫和限縮顯示字級，不更動使用者原存檔字級（回桌機或重設預設即還原）
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+  const effScale = vw < 768
+    ? Math.max(0.85, Math.min(1.05, rawScale))
+    : (vw < 1024 ? Math.max(0.85, Math.min(1.15, rawScale)) : rawScale);
   const cardEl = document.querySelector(`[data-fs-card="${cardKey}"]`);
-  if (cardEl) cardEl.style.setProperty('--fs', String(scale));
+  if (cardEl) cardEl.style.setProperty('--fs', String(effScale));
   document.querySelectorAll(`[data-fs-badge="${cardKey}"]`).forEach(badge => {
-    const pct = Math.round(scale * 100);
+    const pct = Math.round(rawScale * 100);
     badge.textContent = `${pct}%`;
     const alwaysShow = badge.hasAttribute('data-fs-badge-always');
     badge.classList.toggle('hidden', !alwaysShow && pct === 100);

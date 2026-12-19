@@ -818,6 +818,9 @@ function saveAsNewDefaultPreset() {
     headerFreeCoords: state.headerFreeCoords ? JSON.parse(JSON.stringify(state.headerFreeCoords)) : null,
     lockBtnPos: typeof loadLayoutLockBtnPos === 'function' ? loadLayoutLockBtnPos() : null,
     elementStyles: JSON.parse(JSON.stringify(state.elementStyles || {})),
+    tradeScoreCfg: state.tradeScoreCfg ? JSON.parse(JSON.stringify(state.tradeScoreCfg)) : null,
+    tradeSignalBadgeCfg: state.tradeSignalBadgeCfg ? JSON.parse(JSON.stringify(state.tradeSignalBadgeCfg)) : null,
+    crosshairTooltipPos: state.crosshairTooltipPos ? JSON.parse(JSON.stringify(state.crosshairTooltipPos)) : null,
     priceAdjustMode: state.priceAdjustMode || 'raw',
     visibleBarsMap,
   };
@@ -882,6 +885,22 @@ function resetAllIndicatorParams(forceFactory = false) {
       state.elementStyles = JSON.parse(JSON.stringify(customPreset.elementStyles));
       localStorage.setItem('dashboard_element_styles_v1', JSON.stringify(state.elementStyles));
       if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
+    }
+    if (customPreset.tradeScoreCfg && typeof customPreset.tradeScoreCfg === 'object') {
+      state.tradeScoreCfg = typeof normalizeTradeScoreCfg === 'function'
+        ? normalizeTradeScoreCfg(customPreset.tradeScoreCfg)
+        : JSON.parse(JSON.stringify(customPreset.tradeScoreCfg));
+      localStorage.setItem('trade_score_cfg_v1', JSON.stringify(state.tradeScoreCfg));
+    }
+    if (customPreset.tradeSignalBadgeCfg && typeof customPreset.tradeSignalBadgeCfg === 'object') {
+      state.tradeSignalBadgeCfg = JSON.parse(JSON.stringify(customPreset.tradeSignalBadgeCfg));
+      localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(state.tradeSignalBadgeCfg));
+      if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+    }
+    if (customPreset.crosshairTooltipPos !== undefined) {
+      state.crosshairTooltipPos = customPreset.crosshairTooltipPos ? JSON.parse(JSON.stringify(customPreset.crosshairTooltipPos)) : null;
+      if (state.crosshairTooltipPos) localStorage.setItem('crosshair_tooltip_pos_v1', JSON.stringify(state.crosshairTooltipPos));
+      else localStorage.removeItem('crosshair_tooltip_pos_v1');
     }
     if (customPreset.priceAdjustMode) {
       state.priceAdjustMode = customPreset.priceAdjustMode;

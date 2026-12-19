@@ -769,7 +769,16 @@ function initTradeSignalBadgeDrag() {
     badge.style.left = `${Math.round(nx)}px`;
     badge.style.top = `${Math.round(ny)}px`;
     const cfg = getTradeSignalBadgeCfg();
-    cfg.pos = { x: Math.round(nx), y: Math.round(ny) };
+    const spanX = Math.max(1, maxX - 4);
+    const spanY = Math.max(1, maxY - 4);
+    cfg.pos = {
+      x: Math.round(nx),
+      y: Math.round(ny),
+      rx: Number(((nx - 4) / spanX).toFixed(4)),
+      ry: Number(((ny - 4) / spanY).toFixed(4)),
+      savedW: window.innerWidth,
+      savedH: window.innerHeight,
+    };
     state.tradeSignalBadgeCfg = cfg;
   };
 
@@ -861,15 +870,24 @@ function updateTradeSignalBadgeUI() {
     badge.style.clipPath = '';
   }
 
-  // 套用位置：自訂全視窗座標 OR 頂部預設位置
-  if (cfg.pos && Number.isFinite(cfg.pos.x) && Number.isFinite(cfg.pos.y)) {
+  // 套用位置：桌機／平板橫向 (>=1024px) 套用比例自適應全視窗座標；手機／平板直向 (<1024px) 自動收回頂部列不擋畫面（保留原存檔座標不覆蓋）
+  const useFloatingPos = Boolean(cfg.pos && Number.isFinite(cfg.pos.x) && Number.isFinite(cfg.pos.y) && (window.innerWidth >= 1024 || state.layoutEditMode));
+  if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
     badge.style.zIndex = '9975';
     const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
     const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 32) - 4);
-    badge.style.left = `${Math.round(Math.max(4, Math.min(cfg.pos.x, maxX)))}px`;
-    badge.style.top = `${Math.round(Math.max(4, Math.min(cfg.pos.y, maxY)))}px`;
+    const sameVp = Number.isFinite(Number(cfg.pos.savedW)) && Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 4
+      && Math.abs(window.innerHeight - Number(cfg.pos.savedH || 0)) <= 4;
+    const tx = (!sameVp && Number.isFinite(Number(cfg.pos.rx)))
+      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.rx))) * Math.max(0, maxX - 4))
+      : cfg.pos.x;
+    const ty = (!sameVp && Number.isFinite(Number(cfg.pos.ry)))
+      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.ry))) * Math.max(0, maxY - 4))
+      : cfg.pos.y;
+    badge.style.left = `${Math.round(Math.max(4, Math.min(tx, maxX)))}px`;
+    badge.style.top = `${Math.round(Math.max(4, Math.min(ty, maxY)))}px`;
   } else {
     if (home && badge.parentElement !== home) home.appendChild(badge);
     badge.style.position = '';
@@ -2112,13 +2130,15 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
     }
   }
   const pos = state.crosshairTooltipPos;
-  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+  const isMobileVp = window.innerWidth < 768;
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && !isMobileVp) {
     if (tooltip.parentElement !== document.body) {
       document.body.appendChild(tooltip);
     }
     tooltip.style.position = 'fixed';
     tooltip.style.zIndex = '9980';
     tooltip.style.maxHeight = 'calc(100vh - 16px)';
+    tooltip.style.maxWidth = '';
     const maxX = Math.max(4, window.innerWidth - Math.max(tooltip.offsetWidth, 120) - 4);
     const maxY = Math.max(4, window.innerHeight - Math.min(tooltip.offsetHeight || 80, 120) - 4);
     const clampedX = Math.max(4, Math.min(pos.x, maxX));
@@ -2133,7 +2153,8 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
   }
   tooltip.style.position = '';
   tooltip.style.zIndex = '';
-  tooltip.style.maxHeight = '';
+  tooltip.style.maxHeight = isMobileVp ? '62vh' : '';
+  tooltip.style.maxWidth = isMobileVp ? 'calc(100vw - 16px)' : '';
   tooltip.style.top = '';
   if (relX < plotW * 0.45) {
     tooltip.style.left = 'auto';

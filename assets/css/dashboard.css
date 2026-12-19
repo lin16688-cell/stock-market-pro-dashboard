@@ -620,6 +620,30 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
     top: auto !important;
   }
 }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  /* 平板橫向 / 窄版桌機視窗：確保主圖與右側三卡有充足高度不垂直擠壓 */
+  #freeCardStage {
+    min-height: max(680px, calc(100vh - 115px)) !important;
+  }
+}
+@media (max-width: 767px) {
+  /* 手機直向／窄視窗：圖表工具列與訊號徽章自適應換行、零水平溢位 */
+  #leftChartSection {
+    min-height: 460px !important;
+  }
+  #leftChartSection #chartContainer {
+    min-height: 360px !important;
+  }
+  #tradeSignalBadge {
+    font-size: 13px !important;
+    min-width: 74px !important;
+    padding: 3px 10px !important;
+  }
+  #crosshairTooltip {
+    max-width: calc(100vw - 16px) !important;
+    max-height: 62vh !important;
+  }
+}
 
 /* ==================== 主圖卡片 全框（全畫面）／原框 切換模式 ==================== */
 body.main-chart-fullscreen {

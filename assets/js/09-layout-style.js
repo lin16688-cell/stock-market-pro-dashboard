@@ -1763,12 +1763,22 @@ function initWidgetLayoutDragSystem() {
     }
   };
 
-  window.addEventListener('pointerup', finishWidgetDrag);
-  window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
-  window.addEventListener('resize', () => {
+  let _adaptiveResizeTimer = null;
+  const applyResponsiveAdaptiveLayout = () => {
     applyFreeCardRects();
     applyHeaderFreeCoords();
-  });
+    if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+    if (typeof applyAllCardFontScales === 'function') applyAllCardFontScales();
+    if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+    clearTimeout(_adaptiveResizeTimer);
+    _adaptiveResizeTimer = setTimeout(() => {
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+    }, 110);
+  };
+  window.addEventListener('pointerup', finishWidgetDrag);
+  window.addEventListener('pointercancel', () => cleanupActiveWidgetDrag());
+  window.addEventListener('resize', applyResponsiveAdaptiveLayout);
+  window.addEventListener('orientationchange', () => setTimeout(applyResponsiveAdaptiveLayout, 180));
 }
 
 
