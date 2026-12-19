@@ -106,10 +106,12 @@
             </div>
           </div>
 
-          <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌 + 漲停/跌停亮燈) -->
+          <!-- 6. 即時成交價與漲跌幅 (台股紅漲綠跌 + 漲停/跌停亮燈，採零位移浮貼徽章不擠壓鄰近卡片) -->
           <div data-layout-item="hdr-price" class="flex items-center gap-2 shrink-0">
-            <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-slate-200 tabular-nums tracking-tight transition-colors">-</span>
-            <span id="hdrLimitBadge" class="hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0"></span>
+            <div class="relative inline-flex items-center">
+              <span id="hdrPrice" class="font-mono text-xl sm:text-2xl font-bold text-slate-200 tabular-nums tracking-tight px-1.5 py-0.5 rounded-md transition-colors">-</span>
+              <span id="hdrLimitBadge" class="hidden"></span>
+            </div>
             <div class="flex flex-col font-mono text-[11px] font-semibold tabular-nums leading-tight">
               <span id="hdrChange" class="text-slate-200 flex items-center gap-0.5">-</span>
               <span id="hdrChangePct" class="text-slate-400">(-)</span>
@@ -1116,9 +1118,9 @@
   <script src="./assets/js/04-quotes-screener.js?v=20261218c"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261219a"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261219b"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261220a"></script>
   <script src="./assets/js/08-chart-events.js?v=20261219r"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261219b"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261220a"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261214a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">

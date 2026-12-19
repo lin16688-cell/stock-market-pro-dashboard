@@ -1110,8 +1110,9 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 防重疊自動偵測：非編輯且非拖曳狀態下，若任意兩個頂部元件出現重疊（如不同寬度螢幕開啟），自動改為流式換行排版確保零重疊
-  if (!state.layoutEditMode && !isActivelyDraggingHdr && placedBoxes.length >= 2) {
+  // 防重疊自動偵測：桌機寬度 (>=1280px) 尊重使用者自訂固定座標，不因漲跌停亮燈或價量位數微幅變寬而解散自訂位置；
+  // 僅在螢幕縮窄 (<1180px) 且出現嚴重重疊時才自動改為流式換行排版
+  if (!state.layoutEditMode && !isActivelyDraggingHdr && zoneW < 1180 && placedBoxes.length >= 2) {
     let hasCollision = false;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
@@ -1119,7 +1120,7 @@ function applyHeaderFreeCoords() {
         const b = placedBoxes[j];
         const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
         const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
-        if (ox > 4 && oy > 4) {
+        if (ox > 40 && oy > 16) {
           hasCollision = true;
           break;
         }

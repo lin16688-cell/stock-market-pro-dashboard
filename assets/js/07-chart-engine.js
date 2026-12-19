@@ -73,14 +73,14 @@ function updateHeaderAndSidePanels() {
 
     hdrPrice.textContent = fmtNum(curPrice, dec);
     const priceLampCls = curLimitSt === 'up' ? 'limit-lamp-up' : (curLimitSt === 'down' ? 'limit-lamp-down' : colorClass);
-    hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight transition-colors ${priceLampCls}`;
+    hdrPrice.className = `font-mono text-xl sm:text-2xl font-bold tabular-nums tracking-tight px-1.5 py-0.5 rounded-md transition-colors ${priceLampCls}`;
     if (hdrLimitBadge) {
       if (curLimitSt === 'up') {
         hdrLimitBadge.innerHTML = '<span>●</span><span>漲停</span>';
-        hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-up';
+        hdrLimitBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded text-[10px] leading-none font-bold tracking-wide whitespace-nowrap shadow limit-lamp-pill-up';
       } else if (curLimitSt === 'down') {
         hdrLimitBadge.innerHTML = '<span>●</span><span>跌停</span>';
-        hdrLimitBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold tracking-wide shrink-0 limit-lamp-pill-down';
+        hdrLimitBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded text-[10px] leading-none font-bold tracking-wide whitespace-nowrap shadow limit-lamp-pill-down';
       } else {
         hdrLimitBadge.innerHTML = '';
         hdrLimitBadge.className = 'hidden';
