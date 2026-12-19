@@ -580,9 +580,8 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   let key = 'watch';
   let reason = summaryMeta;
 
-  // 0. 最高優先：「反彈」條件成立時，不論多頭／空頭一律優先顯示「反彈」
-  //    (3K 反轉反彈型態：晨星／三內升／三外升／未翻多紅三兵，或副圖明確觸發 ▲反彈／寶塔反彈)
-  if (pat3kRebound || hasSubReboundSignal) {
+  // 0. 最高優先：「反彈」條件成立時，不論多頭／空頭一律優先顯示「反彈」（但交易綜合評分 >= 90 分時維持原評斷建議，不受反彈限制）
+  if (score < 90 && (pat3kRebound || hasSubReboundSignal)) {
     key = 'rebound';
     const rbSrc = pat3kRebound
       ? `3K「${pat3k.name}」反轉反彈`
@@ -616,7 +615,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       reason = pat3kBull
         ? `高勝率多方共振＋看多3K「${pat3k.name}」確認（${summaryMeta}）`
         : `高勝率多方共振（${summaryMeta}）`;
-    } else if (pat3kBull && (!bestAbove || !bestSlopeUp || !riverPriceBull)) {
+    } else if (score < 90 && pat3kBull && (!bestAbove || !bestSlopeUp || !riverPriceBull)) {
       key = 'rebound';
       reason = `出現看多3K「${pat3k.name}」但大趨勢尚未完全翻多，屬反彈格局（${summaryMeta}）`;
     } else {
