@@ -338,7 +338,107 @@ function hexToRgbaSafe(hex, alpha = 0.85) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-function computeTradeSignalDecision(item, prevItem) {
+function detectThreeCandlePattern(b1, b2, b3) {
+  if (!b1 || !b2 || !b3) return null;
+  const parseBar = (b) => {
+    const o = Number(b.open ?? b.close ?? 0);
+    const h = Number(b.high ?? Math.max(o, b.close ?? o));
+    const l = Number(b.low ?? Math.min(o, b.close ?? o));
+    const c = Number(b.close ?? o);
+    const body = Math.abs(c - o);
+    const range = Math.max(1e-9, h - l);
+    const upper = Math.max(0, h - Math.max(o, c));
+    const lower = Math.max(0, Math.min(o, c) - l);
+    const isRed = c > o;
+    const isBlack = c < o;
+    return { o, h, l, c, body, range, upper, lower, isRed, isBlack, mid: (o + c) / 2, top: Math.max(o, c), bot: Math.min(o, c) };
+  };
+  const k1 = parseBar(b1), k2 = parseBar(b2), k3 = parseBar(b3);
+  if (!(k1.c > 0 && k2.c > 0 && k3.c > 0)) return null;
+  const avgRange = (k1.range + k2.range + k3.range) / 3;
+  const isMedLong = (k) => k.body > 0 && (k.body / k.range) >= 0.45 && k.body >= avgRange * 0.4;
+
+  // --- 漲勢型態（看多） ---
+  // 1. 紅三兵 (Three White Soldiers)
+  if (
+    k1.isRed && k2.isRed && k3.isRed &&
+    isMedLong(k1) && isMedLong(k2) && isMedLong(k3) &&
+    k1.upper <= k1.body * 0.45 && k2.upper <= k2.body * 0.45 && k3.upper <= k3.body * 0.45 &&
+    k2.o >= k1.o && k2.o <= k1.c * 1.003 &&
+    k3.o >= k2.o && k3.o <= k2.c * 1.003 &&
+    k2.c > k1.c && k3.c > k2.c
+  ) {
+    return { key: 'three_white_soldiers', name: '紅三兵', side: 'bull', type: '動能延續', desc: '連3紅K實體推升創高' };
+  }
+  // 2. 晨星 (Morning Star)
+  if (
+    k1.isBlack && isMedLong(k1) &&
+    k2.body <= k1.body * 0.42 &&
+    k2.top <= k1.c * 1.004 &&
+    k3.isRed && k3.body >= k1.body * 0.4 &&
+    k3.c >= k1.mid
+  ) {
+    return { key: 'morning_star', name: '晨星', side: 'bull', type: '星形反轉', desc: '長黑+低位十字/小實體+長紅深入半數' };
+  }
+  // 3. 三內升 (Three Inside Up)
+  if (
+    k1.isBlack && (k1.body / k1.range) >= 0.4 &&
+    k2.isRed && k2.o >= k1.c && k2.c <= k1.o && k2.body < k1.body * 0.85 &&
+    k3.isRed && k3.c > k1.o
+  ) {
+    return { key: 'three_inside_up', name: '三內升', side: 'bull', type: '母子確認', desc: '多頭母子煞車+第3根突破首根開盤' };
+  }
+  // 4. 三外升 (Three Outside Up)
+  if (
+    k1.isBlack && k1.body > 0 &&
+    k2.isRed && k2.o <= k1.c && k2.c >= k1.o && k2.body > k1.body &&
+    k3.isRed && k3.c > k2.c
+  ) {
+    return { key: 'three_outside_up', name: '三外升', side: 'bull', type: '吞噬確認', desc: '多頭吞噬逆轉+第3根續創新高' };
+  }
+
+  // --- 跌勢型態（看空） ---
+  // 1. 黑三兵 / 三隻烏鴉 (Three Black Crows)
+  if (
+    k1.isBlack && k2.isBlack && k3.isBlack &&
+    isMedLong(k1) && isMedLong(k2) && isMedLong(k3) &&
+    k1.lower <= k1.body * 0.45 && k2.lower <= k2.body * 0.45 && k3.lower <= k3.body * 0.45 &&
+    k2.o <= k1.o && k2.o >= k1.c * 0.997 &&
+    k3.o <= k2.o && k3.o >= k2.c * 0.997 &&
+    k2.c < k1.c && k3.c < k2.c
+  ) {
+    return { key: 'three_black_crows', name: '黑三兵', side: 'bear', type: '動能延續', desc: '連3黑K賣壓沉重創低' };
+  }
+  // 2. 夜星 / 黃昏之星 (Evening Star)
+  if (
+    k1.isRed && isMedLong(k1) &&
+    k2.body <= k1.body * 0.42 &&
+    k2.bot >= k1.c * 0.996 &&
+    k3.isBlack && k3.body >= k1.body * 0.4 &&
+    k3.c <= k1.mid
+  ) {
+    return { key: 'evening_star', name: '夜星', side: 'bear', type: '星形反轉', desc: '長紅+高位十字/小實體+長黑破半數' };
+  }
+  // 3. 三內降 (Three Inside Down)
+  if (
+    k1.isRed && (k1.body / k1.range) >= 0.4 &&
+    k2.isBlack && k2.o <= k1.c && k2.c >= k1.o && k2.body < k1.body * 0.85 &&
+    k3.isBlack && k3.c < k1.o
+  ) {
+    return { key: 'three_inside_down', name: '三內降', side: 'bear', type: '母子確認', desc: '空頭母子煞車+第3根跌破首根開盤' };
+  }
+  // 4. 三外降 (Three Outside Down)
+  if (
+    k1.isRed && k1.body > 0 &&
+    k2.isBlack && k2.o >= k1.c && k2.c <= k1.o && k2.body > k1.body &&
+    k3.isBlack && k3.c < k2.c
+  ) {
+    return { key: 'three_outside_down', name: '三外降', side: 'bear', type: '吞噬確認', desc: '空頭吞噬逆轉+第3根續創新低' };
+  }
+  return null;
+}
+
+function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   if (!item) return { key: 'watch', score: 50, flData: null, subData: null, reason: '等待K線資料' };
   const codeU = String(state.currentStockId || '').toUpperCase();
   const sec = String(state.stockMeta?.sector || '');
@@ -452,14 +552,26 @@ function computeTradeSignalDecision(item, prevItem) {
     }
   });
 
-  const summaryMeta = `評分:${score} ｜ 河流:${riverLabel} ｜ ${bestLabel}`;
+  const pat3k = detectThreeCandlePattern(prev2Item, prevItem, item);
+  const pat3kBull = pat3k?.side === 'bull';
+  const pat3kBear = pat3k?.side === 'bear';
+  const patTag = pat3k ? ` ｜ 3K:${pat3k.name}(${pat3kBull ? '看多' : '看空'})` : '';
+  const summaryMeta = `評分:${score} ｜ 河流:${riverLabel} ｜ ${bestLabel}${patTag}`;
   let key = 'watch';
   let reason = summaryMeta;
 
-  // 核心一致原則：以「交易綜合評分」為主軸，嚴格對齊「河流圖多空」＋「自動最佳均線(站上/跌破 & 向上/向下)」
-  // 1. 買進區（score >= tBuy）：絕不跳空手/出清；符合多河＋站上最佳均線且向上＋無黑K轉弱風控才給「買進」，否則降一階「觀望」
+  // 核心一致原則：以「交易綜合評分」為主軸，嚴格對齊「河流圖多空」＋「自動最佳均線(站上/跌破 & 向上/向下)」＋「3根K線多空型態」
+  // 1. 買進區（score >= tBuy）：絕不跳空手；若出現看空3K型態（黑三兵/夜星/三內降/三外降）立即降為觀望（破線則賣出）
   if (score >= scoreCfg.tBuy) {
-    if (
+    if (pat3kBear) {
+      if (bestBelow || riverBrokenBull || subBearDom) {
+        key = 'sell';
+        reason = `高檔出現看空3K「${pat3k.name}」且轉弱，建議賣出（${summaryMeta}）`;
+      } else {
+        key = 'watch';
+        reason = `高檔出現看空3K「${pat3k.name}」反轉警戒，先觀望（${summaryMeta}）`;
+      }
+    } else if (
       riverPriceBull &&
       bestAbove &&
       bestSlopeUp &&
@@ -470,7 +582,9 @@ function computeTradeSignalDecision(item, prevItem) {
       !hasActiveClearSignal
     ) {
       key = 'buy';
-      reason = `高勝率多方共振（${summaryMeta}）`;
+      reason = pat3kBull
+        ? `高勝率多方共振＋看多3K「${pat3k.name}」確認（${summaryMeta}）`
+        : `高勝率多方共振（${summaryMeta}）`;
     } else {
       key = 'watch';
       const why = !bestAbove
@@ -485,53 +599,75 @@ function computeTradeSignalDecision(item, prevItem) {
       reason = `${why}，先觀望（${summaryMeta}）`;
     }
   }
-  // 2. 極弱區（score <= tWeak）：搭配跌破最佳均線或空河／破撐給「出清」；若仍站穩最佳均線向上則降為「賣出」
+  // 2. 極弱區（score <= tWeak）：搭配跌破最佳均線或空河／破撐／看空3K給「出清」；若出現看多3K反轉且未破均線則降為賣出／觀望
   else if (score <= scoreCfg.tWeak) {
-    if (bestBelow || riverBearPress || riverBrokenBull || hasActiveClearSignal) {
+    if (pat3kBull && bestAbove) {
+      key = 'watch';
+      reason = `低檔出現看多3K「${pat3k.name}」且守住${bestMaModeName}，先觀望止跌（${summaryMeta}）`;
+    } else if (bestBelow || riverBearPress || riverBrokenBull || hasActiveClearSignal || pat3kBear) {
       key = 'clear';
-      reason = `評分極弱且結構偏空，建議出清（${summaryMeta}）`;
+      reason = pat3kBear
+        ? `評分極弱＋看空3K「${pat3k.name}」確認空頭主跌，建議出清（${summaryMeta}）`
+        : `評分極弱且結構偏空，建議出清（${summaryMeta}）`;
     } else {
       key = 'sell';
       reason = `評分極弱（但尚未跌破${bestMaModeName}），先減碼賣出（${summaryMeta}）`;
     }
   }
   // 3. 偏空區（tWeak < score < tNeutral）：
-  //    - 跌破最佳均線且均線向下 ＋ 空河壓制 → 「空手」（空頭結構不進場）
-  //    - 仍站上最佳均線且均線向上且多河未破 → 「觀望」（不誤殺）
-  //    - 其餘（剛跌破最佳均線／破撐／偏空反彈）→ 「賣出」
+  //    - 看空3K＋破最佳均線下彎＋空河壓制 → 「出清」
+  //    - 破最佳均線下彎＋空河壓制 → 「空手」
+  //    - 出現看多3K反轉（晨星/三內升/三外升/紅三兵）且未全面空排壓制 → 「觀望」煞車不殺低
+  //    - 其餘 → 「賣出」
   else if (score < scoreCfg.tNeutral) {
-    if (hasActiveClearSignal && (bestBelow || riverBrokenBull)) {
+    if ((hasActiveClearSignal && (bestBelow || riverBrokenBull)) || (pat3kBear && bestBelow && bestSlopeDown && riverBearPress)) {
       key = 'clear';
-      reason = `偏空且觸發停利清倉訊號（${summaryMeta}）`;
+      reason = pat3kBear
+        ? `偏空且觸發看空3K「${pat3k.name}」跌破${bestMaModeName}，建議出清（${summaryMeta}）`
+        : `偏空且觸發停利清倉訊號（${summaryMeta}）`;
+    } else if (pat3kBull && !(bestBelow && bestSlopeDown && riverBearPress)) {
+      key = 'watch';
+      reason = `偏空區出現看多3K「${pat3k.name}」煞車反轉，先觀望待確認（${summaryMeta}）`;
     } else if (bestBelow && bestSlopeDown && (riverBearPress || !hasRiver)) {
       key = 'flat';
       reason = `跌破${bestMaModeName}且均線向下＋空河壓制，維持空手（${summaryMeta}）`;
-    } else if (bestAbove && bestSlopeUp && riverPriceBull && !hasActiveExitSignal) {
+    } else if (bestAbove && bestSlopeUp && riverPriceBull && !hasActiveExitSignal && !pat3kBear) {
       key = 'watch';
       reason = `評分偏弱但仍站穩${bestMaModeName}向上與多河，先觀望（${summaryMeta}）`;
     } else {
       key = 'sell';
-      reason = `偏空轉弱／跌破支撐，建議賣出（${summaryMeta}）`;
+      reason = pat3kBear
+        ? `偏空＋看空3K「${pat3k.name}」確認轉弱，建議賣出（${summaryMeta}）`
+        : `偏空轉弱／跌破支撐，建議賣出（${summaryMeta}）`;
     }
   }
   // 4. 中性觀望區（tNeutral <= score < tBuy）：
-  //    - 若同時剛跌破最佳均線或副圖明確賣訊且結構偏弱 → 「賣出」
-  //    - 若已跌破最佳均線且均線向下且空河壓制 → 「空手」
+  //    - 看多3K（紅三兵/晨星/三內升/三外升）＋ 多河站穩 ＋ 站上最佳均線且向上 ＋ 副圖未偏空 → 順勢升級「買進」
+  //    - 看空3K（黑三兵/夜星/三內降/三外降）→ 依結構提示「賣出」或「空手」
   //    - 其餘維持「觀望」
   else {
-    if (bestBelow && bestSlopeDown && riverBearPress) {
-      key = 'flat';
-      reason = `跌破${bestMaModeName}下彎且空河壓制，維持空手（${summaryMeta}）`;
-    } else if ((bestJustLost || hasActiveExitSignal) && (bestBelow || bestSlopeDown || riverBrokenBull || subBearDom)) {
+    if (pat3kBull && riverPriceBull && bestAbove && bestSlopeUp && subNotBear && !blackKRsiDrop && !hasActiveExitSignal && !hasActiveClearSignal) {
+      key = 'buy';
+      reason = `看多3K「${pat3k.name}」確認轉強＋多河與${bestMaModeName}向上，建議買進（${summaryMeta}）`;
+    } else if (bestBelow && bestSlopeDown && riverBearPress) {
+      key = pat3kBear ? 'clear' : 'flat';
+      reason = pat3kBear
+        ? `跌破${bestMaModeName}下彎＋空河＋看空3K「${pat3k.name}」，建議出清（${summaryMeta}）`
+        : `跌破${bestMaModeName}下彎且空河壓制，維持空手（${summaryMeta}）`;
+    } else if (pat3kBear || ((bestJustLost || hasActiveExitSignal) && (bestBelow || bestSlopeDown || riverBrokenBull || subBearDom))) {
       key = 'sell';
-      reason = `觸發轉弱賣訊／跌破${bestMaModeName}，建議賣出（${summaryMeta}）`;
+      reason = pat3kBear
+        ? `出現看空3K「${pat3k.name}」反轉訊號，建議賣出（${summaryMeta}）`
+        : `觸發轉弱賣訊／跌破${bestMaModeName}，建議賣出（${summaryMeta}）`;
     } else {
       key = 'watch';
-      reason = `多空拉鋸觀望（${summaryMeta}）`;
+      reason = pat3kBull
+        ? `出現看多3K「${pat3k.name}」，待站穩${bestMaModeName}與多河確認（${summaryMeta}）`
+        : `多空拉鋸觀望（${summaryMeta}）`;
     }
   }
 
-  return { key, score, flData, subData, reason };
+  return { key, score, flData, subData, pat3k, reason };
 }
 
 function initTradeSignalBadgeDrag() {
@@ -621,7 +757,8 @@ function updateTradeSignalBadgeUI() {
   const idx = resolveActiveKlineFullIndex();
   const item = idx >= 0 ? arr[idx] : null;
   const prevItem = idx > 0 ? arr[idx - 1] : null;
-  const decRes = computeTradeSignalDecision(item, prevItem);
+  const prev2Item = idx > 1 ? arr[idx - 2] : null;
+  const decRes = computeTradeSignalDecision(item, prevItem, prev2Item);
   const st = cfg.styles[decRes.key] || cfg.styles.watch;
 
   txtEl.textContent = st.label || '觀望';
@@ -928,7 +1065,7 @@ function renderTradeScoreSettingsBody() {
   `;
 }
 
-function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
+function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut, prev2Item = null) {
   const prevBase = item.prevClose || item.open || item.close || 1;
   const chg = item.close - prevBase;
   const codeU = String(state.currentStockId || '').toUpperCase();
@@ -1131,6 +1268,10 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
   const biasHint = biasPct >= 5 ? '偏熱' : (biasPct <= -5 ? '超跌' : '');
   const biasCls = biasPct >= 0 ? 'text-rose-300' : 'text-emerald-300';
 
+  const pat3k = detectThreeCandlePattern(prev2Item, prevItem, item);
+  const pat3kHtml = pat3k
+    ? `<div class="text-[10px] flex items-center justify-between gap-2"><span class="text-slate-500">3K多空型態:</span><span class="${pat3k.side === 'bull' ? 'text-terminal-up' : 'text-terminal-down'} font-semibold">${pat3k.name}（${pat3k.type} · ${pat3k.desc}）</span></div>`
+    : '';
   return `
     <div class="border-t border-slate-800 pt-1.5 mt-1.5 space-y-1 text-[10px] leading-snug font-sans">
       <div class="flex items-center justify-between gap-2">
@@ -1141,6 +1282,7 @@ function buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut) {
         <span class="${posCls} truncate">${posText}</span>
         <span class="font-mono ${biasCls} shrink-0">${shortMa.label}乖離${biasPct >= 0 ? '+' : ''}${biasPct.toFixed(1)}%${biasTri}${biasHint ? `(${biasHint})` : ''}</span>
       </div>
+      ${pat3kHtml}
       ${actionHtml ? `<div class="text-[10px] flex flex-wrap items-center gap-x-1"><span class="text-slate-500">均線互動:</span>${actionHtml}</div>` : ''}
     </div>
   `;
@@ -2059,7 +2201,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
     const nextTtBody = `
       ${buildTradeScoreHtml(flData, subData, prevScore, item, prevItem)}
-      ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut)}
+      ${buildPriceAndMaSummaryHtml(item, prevItem, dec, ttIsGlobal, ttIsFut, prevPrevItem)}
       ${flData.html}
       ${subData.html}
     `;
