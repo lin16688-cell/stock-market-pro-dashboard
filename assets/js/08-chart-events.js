@@ -826,13 +826,21 @@ function updateTradeSignalBadgeUI() {
     }
   }
 
-  // 套用外觀：圖框／大小／顏色／框形／字型大小／透框
+  // 套用外觀：圖框／大小／顏色／框形／字型大小／白邊框漸層透光質感
   badge.style.backgroundColor = hexToRgbaSafe(st.bg, cfg.bgOpacity);
-  badge.style.backdropFilter = 'blur(4px)';
+  badge.style.backgroundImage = 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 38%, rgba(255,255,255,0.0) 62%, rgba(255,255,255,0.22) 100%)';
+  badge.style.backdropFilter = 'blur(8px) saturate(1.25)';
   badge.style.color = st.text;
-  badge.style.borderColor = st.border;
+  badge.style.borderColor = hexToRgbaSafe(st.border, 0.78);
   badge.style.borderWidth = `${Math.max(1, Math.min(5, Number(cfg.borderWidth) || 2))}px`;
   badge.style.borderStyle = ['solid', 'dashed', 'double'].includes(cfg.borderStyle) ? cfg.borderStyle : 'solid';
+  badge.style.boxShadow = [
+    `0 0 12px ${hexToRgbaSafe(st.border, 0.42)}`,
+    `0 0 4px ${hexToRgbaSafe(st.border, 0.65)}`,
+    'inset 0 1px 1.5px rgba(255,255,255,0.78)',
+    'inset 0 -1px 2px rgba(255,255,255,0.24)',
+    '0 4px 14px rgba(0,0,0,0.45)',
+  ].join(', ');
   badge.style.fontSize = `${Math.max(11, Math.min(36, Number(cfg.fontSize) || 16))}px`;
   badge.style.minWidth = `${Math.max(60, Math.min(260, Number(cfg.minWidth) || 96))}px`;
   badge.style.padding = `${Math.max(2, Math.min(22, Number(cfg.padY) || 5))}px ${Math.max(6, Math.min(44, Number(cfg.padX) || 16))}px`;
