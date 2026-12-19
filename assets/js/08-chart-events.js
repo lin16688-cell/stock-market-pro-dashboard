@@ -3777,45 +3777,10 @@ function bindEvents() {
       mainCanvas.dispatchEvent(new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY }));
       return;
     }
+    // 觸控全頁自由滑動模式：非繪圖／非拖曳分隔線時，單指滑動完全不呼叫 preventDefault()，
+    // 交由平板／手機瀏覽器原生上下左右斜向自由滑動整張畫面（K線左右平移請用雙指平行左右滑動，點按仍可定位十字座標）
     if (touchStartMeta) {
-      const rawDx = t.clientX - touchStartMeta.x;
-      const rawDy = t.clientY - touchStartMeta.y;
-      const absDx = Math.abs(rawDx);
-      const absDy = Math.abs(rawDy);
-
-      if (touchStartMeta.gesture === 'undecided' && Math.hypot(rawDx, rawDy) >= 6) {
-        const canTimelinePan = state.chartMode === 'kline' && state.klineData.length > state.visibleCount;
-        if (absDx > absDy * 1.1) {
-          touchStartMeta.gesture = canTimelinePan ? 'pan' : 'crosshair';
-        } else {
-          touchStartMeta.gesture = 'scroll';
-        }
-      }
-
-      if (touchStartMeta.gesture === 'pan') {
-        if (e.cancelable) e.preventDefault();
-        const stepX = state.lastMainScale?.stepX || Math.max(2, (mainCanvas.getBoundingClientRect().width - 80) / Math.max(1, state.visibleCount));
-        const barDelta = Math.round(rawDx / Math.max(1.5, stepX));
-        const maxEnd = state.klineData.length;
-        const minEnd = Math.min(maxEnd, state.visibleCount);
-        const nextEnd = Math.max(minEnd, Math.min(maxEnd, touchStartMeta.origEnd - barDelta));
-        if (nextEnd !== state.viewEndIndex) {
-          state.viewEndIndex = nextEnd;
-          touchStartMeta.panned = true;
-          const sliderEl = document.getElementById('timeSlider');
-          if (sliderEl && maxEnd > minEnd) {
-            sliderEl.value = Math.round(((nextEnd - minEnd) / (maxEnd - minEnd)) * 100);
-          }
-          if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
-          else renderMainFinancialChart();
-        }
-      } else if (touchStartMeta.gesture === 'crosshair') {
-        if (e.cancelable) e.preventDefault();
-        handlePointerMove(t.clientX, false, t.clientY);
-      }
-      // gesture === 'scroll' 時不攔截，交由手機／平板原生順暢上下捲動頁面
-    } else {
-      handlePointerMove(t.clientX, false, t.clientY);
+      touchStartMeta.gesture = 'scroll';
     }
   }, { passive: false });
 
