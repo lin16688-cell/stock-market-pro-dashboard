@@ -34,7 +34,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261219a" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261219b" />
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-clip flex flex-col selection:bg-blue-500/30">
 
@@ -449,7 +449,13 @@
 
         <!-- 浮動十字準線即時數據面板 (Tooltip) -->
         <div id="crosshairTooltip" class="hidden pointer-events-none absolute top-2 sm:top-3 left-2 sm:left-3 z-20 bg-[#0b0e14] border border-slate-600/90 rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[225px] sm:min-w-[285px] max-w-[330px] sm:max-w-[395px] max-h-[calc(100%-12px)] overflow-y-auto">
-          <div id="ttDate" class="text-slate-200 font-bold border-b border-terminal-border pb-1 mb-1">2026/11/24</div>
+          <div id="ttHeader" class="flex items-center justify-between gap-2 border-b border-terminal-border pb-1 mb-1">
+            <div id="ttDate" class="text-slate-200 font-bold truncate">2026/11/24</div>
+            <div class="flex items-center gap-1 shrink-0 pointer-events-auto">
+              <button id="ttCollapseBtn" type="button" onclick="event.stopPropagation(); toggleCrosshairTooltipCollapse();" title="收合／展開說明內容" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px] leading-none cursor-pointer">▾收合</button>
+              <button id="ttCloseBtn" type="button" onclick="event.stopPropagation(); closeCrosshairTooltipAndUnlock();" title="關閉說明並解除十字固定" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-rose-600/80 text-slate-300 hover:text-white border border-slate-700 text-[10px] leading-none cursor-pointer">✕</button>
+            </div>
+          </div>
           <div id="ttBody" class="space-y-0.5 tabular-nums"></div>
         </div>
       </div>
@@ -1111,7 +1117,7 @@
   <script src="./assets/js/05-data-bridge.js?v=20261219a"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261219b"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261219p"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261219q"></script>
   <script src="./assets/js/09-layout-style.js?v=20261219b"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261214a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">

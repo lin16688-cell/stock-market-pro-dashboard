@@ -2116,11 +2116,70 @@ function buildSubchartsStatusAndAdviceHtml(item, prevItem, dec) {
   return buildSubchartsStatusData(item, prevItem, dec).html;
 }
 
+function toggleCrosshairTooltipCollapse(forceVal = null) {
+  const next = typeof forceVal === 'boolean' ? forceVal : !Boolean(state.crosshairTooltipCollapsed);
+  state.crosshairTooltipCollapsed = next;
+  try { localStorage.setItem('crosshair_tooltip_collapsed_v1', next ? '1' : '0'); } catch (_e) {}
+  applyCrosshairTooltipCollapseUI();
+}
+
+function applyCrosshairTooltipCollapseUI() {
+  const tooltip = document.getElementById('crosshairTooltip');
+  const body = document.getElementById('ttBody');
+  const btn = document.getElementById('ttCollapseBtn');
+  const collapsed = Boolean(state.crosshairTooltipCollapsed);
+  if (body) body.classList.toggle('hidden', collapsed);
+  if (btn) btn.textContent = collapsed ? '▸展開' : '▾收合';
+  if (tooltip && tooltip.classList.contains('tt-docked-mobile')) {
+    tooltip.style.maxHeight = collapsed ? '' : '240px';
+  }
+}
+
+function closeCrosshairTooltipAndUnlock() {
+  state.crosshairLocked = false;
+  state.crosshairAnchor = null;
+  state.hoverIndex = null;
+  const tooltip = document.getElementById('crosshairTooltip');
+  if (tooltip) tooltip.classList.add('hidden');
+  if (typeof updateCrosshairLockBtnUI === 'function') updateCrosshairLockBtnUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
 function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
   if (!tooltip) return;
-  if (!tooltip._origParent && tooltip.parentElement && tooltip.parentElement !== document.body) {
+  if (!tooltip._origParent && tooltip.parentElement && tooltip.parentElement !== document.body && tooltip.parentElement.id !== 'leftChartSection') {
     tooltip._origParent = tooltip.parentElement;
   }
+  if (state.crosshairTooltipCollapsed === undefined) {
+    try {
+      const savedCol = localStorage.getItem('crosshair_tooltip_collapsed_v1');
+      state.crosshairTooltipCollapsed = savedCol === '1';
+    } catch (_e) {
+      state.crosshairTooltipCollapsed = false;
+    }
+  }
+  applyCrosshairTooltipCollapseUI();
+
+  // 平板直向／手機觸控螢幕 (< 1024px)：自動停靠於主圖正下方（捲動控制列上方），完全不遮擋主圖與副圖 K 線！
+  const isCompactDock = window.innerWidth < 1024;
+  const leftSec = document.getElementById('leftChartSection');
+  const scrollBar = document.getElementById('scrollControlBar');
+  if (isCompactDock && leftSec && scrollBar) {
+    if (tooltip.parentElement !== leftSec) {
+      leftSec.insertBefore(tooltip, scrollBar);
+    }
+    tooltip.classList.add('tt-docked-mobile');
+    tooltip.style.position = 'static';
+    tooltip.style.left = '';
+    tooltip.style.right = '';
+    tooltip.style.top = '';
+    tooltip.style.zIndex = '';
+    tooltip.style.maxWidth = '100%';
+    tooltip.style.maxHeight = state.crosshairTooltipCollapsed ? '' : '240px';
+    return;
+  }
+
+  tooltip.classList.remove('tt-docked-mobile');
   if (state.crosshairTooltipPos === undefined) {
     try {
       const saved = JSON.parse(localStorage.getItem('crosshair_tooltip_pos_v1') || 'null');
@@ -2130,8 +2189,7 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
     }
   }
   const pos = state.crosshairTooltipPos;
-  const isMobileVp = window.innerWidth < 768;
-  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && !isMobileVp) {
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
     if (tooltip.parentElement !== document.body) {
       document.body.appendChild(tooltip);
     }
@@ -2153,8 +2211,8 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
   }
   tooltip.style.position = '';
   tooltip.style.zIndex = '';
-  tooltip.style.maxHeight = isMobileVp ? '62vh' : '';
-  tooltip.style.maxWidth = isMobileVp ? 'calc(100vw - 16px)' : '';
+  tooltip.style.maxHeight = '';
+  tooltip.style.maxWidth = '';
   tooltip.style.top = '';
   if (relX < plotW * 0.45) {
     tooltip.style.left = 'auto';
@@ -2167,9 +2225,9 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
 
 function initCrosshairTooltipDrag() {
   const tooltip = document.getElementById('crosshairTooltip');
-  const handle = document.getElementById('ttDate');
+  const handle = document.getElementById('ttHeader') || document.getElementById('ttDate');
   if (!tooltip || !handle || tooltip.dataset.dragBound === '1') return;
-  if (!tooltip._origParent && tooltip.parentElement && tooltip.parentElement !== document.body) {
+  if (!tooltip._origParent && tooltip.parentElement && tooltip.parentElement !== document.body && tooltip.parentElement.id !== 'leftChartSection') {
     tooltip._origParent = tooltip.parentElement;
   }
   tooltip.dataset.dragBound = '1';
@@ -2179,9 +2237,10 @@ function initCrosshairTooltipDrag() {
   let dragState = null;
 
   const onPointerDown = (e) => {
+    if (window.innerWidth < 1024) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     if (e.target && e.target.closest('button, a, input, select, textarea')) return;
-    const onHeader = Boolean(e.target && e.target.closest('#ttDate'));
+    const onHeader = Boolean(e.target && e.target.closest('#ttHeader, #ttDate'));
     // 觸控裝置由標題列拖曳（保留卡片內文垂直捲動）；滑鼠可由卡片任意非按鈕處拖曳
     if (e.pointerType !== 'mouse' && !onHeader) return;
     const tRect = tooltip.getBoundingClientRect();

@@ -644,6 +644,19 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
     max-height: 62vh !important;
   }
 }
+#crosshairTooltip.tt-docked-mobile {
+  position: static !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  pointer-events: auto !important;
+}
 
 /* ==================== 主圖卡片 全框（全畫面）／原框 切換模式 ==================== */
 body.main-chart-fullscreen {
