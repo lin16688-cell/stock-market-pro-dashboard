@@ -1364,6 +1364,7 @@ function updateTradeSignalBadgeUI() {
     ? '已解鎖：按住拖曳可全視窗自由移動；雙擊還原頂部位置；點 ⚙ 切換模式與自訂外觀'
     : '位置已鎖定（解除右上「版面鎖定」後可自由移動）；點 ⚙ 切換策略模式與自訂外觀';
   badge.title = `【${st.label}｜${modeMeta.shortName}】${decRes.reason}${flCnt ? ' · ' + flCnt : ''}${subCnt ? ' · ' + subCnt : ''}\n${lockHint}`;
+  if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
 }
 
 function setTradeSignalStrategyMode(mode) {
@@ -1604,6 +1605,396 @@ function renderTradeSignalBadgeModalBody() {
               </div>
             </div>`;
         }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 網頁版本資訊卡片（可自由設定字型／卡片大小／位置／顏色，並檢視可回復歷史版本）
+// ============================================================================
+const APP_VERSION_INFO = {
+  current: '26.12.21v1.3.0',
+  date: '2026/12/21',
+  summary: '新增可自訂版本資訊卡片 ＋ 波段鎖利終極進化 S5/S2',
+  history: [
+    { ver: '26.12.21v1.3.0', date: '2026/12/21', note: '新增網頁版本資訊卡片（可自訂字型／卡片大小／位置／顏色）' },
+    { ver: '26.12.20v1.2.0', date: '2026/12/20', note: '波段鎖利升級終極進化 S5/S2（雙階梯呼吸鎖利、長河連3日防洗盤）' },
+    { ver: '26.12.20v1.1.0', date: '2026/12/20', note: '投資建議三模式一鍵切換初版（標準／波段鎖利／保守分批）' },
+    { ver: 'v1.0.0',         date: '2026/12/20', note: '勝率優化改造前之原版穩定基準' },
+  ],
+};
+
+function getDefaultVersionInfoBadgeCfg() {
+  return {
+    enabled: true,
+    prefix: 'VER',
+    showDate: false,
+    fontFamily: 'mono',    // 'mono' | 'sans' | 'serif'
+    fontSize: 11,
+    minWidth: 112,
+    padX: 10,
+    padY: 4,
+    shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
+    borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
+    borderWidth: 1,
+    bg: '#0f172a',
+    bgOpacity: 0.9,
+    border: '#38bdf8',
+    text: '#e0f2fe',
+    pos: null,
+  };
+}
+
+function getVersionInfoBadgeCfg() {
+  const def = getDefaultVersionInfoBadgeCfg();
+  if (!state.versionInfoBadgeCfg) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('version_info_badge_cfg_v1') || 'null');
+      if (saved && typeof saved === 'object') state.versionInfoBadgeCfg = saved;
+    } catch (_e) {}
+  }
+  const cur = state.versionInfoBadgeCfg || {};
+  return { ...def, ...cur };
+}
+
+function saveVersionInfoBadgeCfg(nextCfg) {
+  state.versionInfoBadgeCfg = nextCfg;
+  try { localStorage.setItem('version_info_badge_cfg_v1', JSON.stringify(nextCfg)); } catch (_e) {}
+  updateVersionInfoBadgeUI();
+}
+
+function initVersionInfoBadgeDrag() {
+  const badge = document.getElementById('versionInfoBadge');
+  if (!badge || badge.dataset.dragBound === '1') return;
+  badge.dataset.dragBound = '1';
+
+  let dragState = null;
+  const onPointerDown = (e) => {
+    if (!state.layoutEditMode) return;
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target && e.target.closest('button')) return;
+    const rect = badge.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      moved: false,
+    };
+    e.stopPropagation();
+    try { badge.setPointerCapture(e.pointerId); } catch (_e) {}
+  };
+
+  const onPointerMove = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
+    dragState.moved = true;
+    e.preventDefault();
+    e.stopPropagation();
+    if (badge.parentElement !== document.body) {
+      document.body.appendChild(badge);
+      try { badge.setPointerCapture(e.pointerId); } catch (_e) {}
+    }
+    badge.style.position = 'fixed';
+    badge.style.zIndex = '9974';
+    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
+    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 26) - 4);
+    const nx = Math.max(4, Math.min(dragState.startLeft + dx, maxX));
+    const ny = Math.max(4, Math.min(dragState.startTop + dy, maxY));
+    badge.style.left = `${Math.round(nx)}px`;
+    badge.style.top = `${Math.round(ny)}px`;
+    const cfg = getVersionInfoBadgeCfg();
+    const spanX = Math.max(1, maxX - 4);
+    const spanY = Math.max(1, maxY - 4);
+    cfg.pos = {
+      x: Math.round(nx),
+      y: Math.round(ny),
+      rx: Number(((nx - 4) / spanX).toFixed(4)),
+      ry: Number(((ny - 4) / spanY).toFixed(4)),
+      savedW: window.innerWidth,
+      savedH: window.innerHeight,
+    };
+    state.versionInfoBadgeCfg = cfg;
+  };
+
+  const finishDrag = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    try { badge.releasePointerCapture(e.pointerId); } catch (_e) {}
+    dragState = null;
+    if (wasMoved && state.versionInfoBadgeCfg?.pos) {
+      e.stopPropagation();
+      try { localStorage.setItem('version_info_badge_cfg_v1', JSON.stringify(state.versionInfoBadgeCfg)); } catch (_e) {}
+    }
+  };
+
+  badge.addEventListener('pointerdown', onPointerDown);
+  badge.addEventListener('pointermove', onPointerMove);
+  badge.addEventListener('pointerup', finishDrag);
+  badge.addEventListener('pointercancel', finishDrag);
+  badge.addEventListener('dblclick', (e) => {
+    if (!state.layoutEditMode) return;
+    if (e.target && e.target.closest('button')) return;
+    e.stopPropagation();
+    resetVersionInfoBadgePos();
+  });
+}
+
+function updateVersionInfoBadgeUI() {
+  const badge = document.getElementById('versionInfoBadge');
+  const home = document.getElementById('versionInfoBadgeHome');
+  const txtEl = document.getElementById('versionInfoBadgeText');
+  if (!badge || !txtEl) return;
+  initVersionInfoBadgeDrag();
+  const cfg = getVersionInfoBadgeCfg();
+  if (cfg.enabled === false) {
+    badge.classList.add('hidden');
+    return;
+  }
+  badge.classList.remove('hidden');
+
+  const prefix = String(cfg.prefix ?? '').trim();
+  const datePart = cfg.showDate ? ` · ${APP_VERSION_INFO.date}` : '';
+  txtEl.textContent = `${prefix ? prefix + ' ' : ''}${APP_VERSION_INFO.current}${datePart}`;
+
+  // 外觀套用：字型／卡片大小／顏色／框線／框形
+  badge.style.fontFamily = cfg.fontFamily === 'sans'
+    ? '"Inter", "Microsoft JhengHei", system-ui, sans-serif'
+    : (cfg.fontFamily === 'serif'
+      ? '"Noto Serif TC", Georgia, serif'
+      : 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace');
+  badge.style.fontSize = `${Math.max(9, Math.min(28, Number(cfg.fontSize) || 11))}px`;
+  badge.style.minWidth = `${Math.max(60, Math.min(280, Number(cfg.minWidth) || 112))}px`;
+  badge.style.padding = `${Math.max(2, Math.min(20, Number(cfg.padY) || 4))}px ${Math.max(4, Math.min(40, Number(cfg.padX) || 10))}px`;
+  badge.style.backgroundColor = hexToRgbaSafe(cfg.bg, cfg.bgOpacity);
+  badge.style.color = cfg.text || '#e0f2fe';
+  badge.style.borderColor = hexToRgbaSafe(cfg.border, 0.85);
+  badge.style.borderWidth = `${Math.max(1, Math.min(5, Number(cfg.borderWidth) || 1))}px`;
+  badge.style.borderStyle = ['solid', 'dashed', 'double'].includes(cfg.borderStyle) ? cfg.borderStyle : 'solid';
+  badge.style.backdropFilter = 'blur(6px)';
+
+  if (cfg.shape === 'square') {
+    badge.style.borderRadius = '0px';
+    badge.style.clipPath = '';
+  } else if (cfg.shape === 'pill') {
+    badge.style.borderRadius = '9999px';
+    badge.style.clipPath = '';
+  } else if (cfg.shape === 'chamfer') {
+    badge.style.borderRadius = '2px';
+    badge.style.clipPath = 'polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%)';
+  } else {
+    badge.style.borderRadius = '6px';
+    badge.style.clipPath = '';
+  }
+
+  // 位置套用：比照其他卡片（桌機寬螢幕自由定位 / 窄螢幕自動收回頂部自適應）
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const useFloatingPos = Boolean(
+    cfg.pos &&
+    Number.isFinite(cfg.pos.x) &&
+    Number.isFinite(cfg.pos.y) &&
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode))
+  );
+  if (useFloatingPos) {
+    if (badge.parentElement !== document.body) document.body.appendChild(badge);
+    badge.style.position = 'fixed';
+    badge.style.zIndex = '9974';
+    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
+    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 26) - 4);
+    const sameVp = Number.isFinite(Number(cfg.pos.savedW)) && Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 4
+      && Math.abs(window.innerHeight - Number(cfg.pos.savedH || 0)) <= 4;
+    const tx = (!sameVp && Number.isFinite(Number(cfg.pos.rx)))
+      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.rx))) * Math.max(0, maxX - 4))
+      : cfg.pos.x;
+    const ty = (!sameVp && Number.isFinite(Number(cfg.pos.ry)))
+      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.ry))) * Math.max(0, maxY - 4))
+      : cfg.pos.y;
+    badge.style.left = `${Math.round(Math.max(4, Math.min(tx, maxX)))}px`;
+    badge.style.top = `${Math.round(Math.max(4, Math.min(ty, maxY)))}px`;
+  } else {
+    if (home && badge.parentElement !== home) home.appendChild(badge);
+    badge.style.position = '';
+    badge.style.zIndex = '';
+    badge.style.left = '';
+    badge.style.top = '';
+  }
+
+  const isUnlocked = Boolean(state.layoutEditMode);
+  badge.classList.toggle('cursor-move', isUnlocked);
+  badge.classList.toggle('cursor-default', !isUnlocked);
+  badge.classList.toggle('touch-none', isUnlocked);
+  badge.style.outline = isUnlocked ? '2px dashed rgba(34, 211, 238, 0.9)' : '';
+  badge.style.outlineOffset = isUnlocked ? '2px' : '';
+  const lockHint = isUnlocked
+    ? '已解鎖：按住拖曳可自由移動；雙擊還原頂部位置；點 ⚙ 自訂外觀與查看歷史版本'
+    : '位置已鎖定（解除右上「版面鎖定」後可自由移動）；點 ⚙ 自訂字型/大小/位置/顏色';
+  badge.title = `目前版本：${APP_VERSION_INFO.current} (${APP_VERSION_INFO.date})\n${APP_VERSION_INFO.summary}\n${lockHint}`;
+}
+
+function openVersionInfoModal() {
+  const modal = document.getElementById('versionInfoModal');
+  if (!modal) return;
+  renderVersionInfoModalBody();
+  modal.classList.remove('hidden');
+}
+
+function closeVersionInfoModal() {
+  document.getElementById('versionInfoModal')?.classList.add('hidden');
+}
+
+function updateVersionInfoBadgeField(field, val) {
+  const cfg = getVersionInfoBadgeCfg();
+  if (field === 'enabled' || field === 'showDate') {
+    cfg[field] = Boolean(val);
+  } else if (field === 'prefix' || field === 'fontFamily' || field === 'shape' || field === 'borderStyle' || field === 'bg' || field === 'border' || field === 'text') {
+    cfg[field] = String(val);
+  } else if (field === 'bgOpacity') {
+    const f = parseFloat(val);
+    if (Number.isFinite(f)) cfg.bgOpacity = Math.max(0.2, Math.min(1, f));
+  } else {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    const limits = {
+      fontSize: [9, 28], minWidth: [60, 280], padX: [4, 40], padY: [2, 20], borderWidth: [1, 5],
+    }[field] || [0, 999];
+    cfg[field] = Math.max(limits[0], Math.min(limits[1], n));
+  }
+  saveVersionInfoBadgeCfg(cfg);
+  renderVersionInfoModalBody();
+}
+
+function resetVersionInfoBadgePos() {
+  const cfg = getVersionInfoBadgeCfg();
+  cfg.pos = null;
+  saveVersionInfoBadgeCfg(cfg);
+  renderVersionInfoModalBody();
+}
+
+function resetVersionInfoBadgeCfg() {
+  const prevPos = state.versionInfoBadgeCfg?.pos || null;
+  const def = getDefaultVersionInfoBadgeCfg();
+  def.pos = prevPos;
+  saveVersionInfoBadgeCfg(def);
+  renderVersionInfoModalBody();
+}
+
+function copyVersionTagText(ver, btnEl) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ver);
+    }
+  } catch (_e) {}
+  if (btnEl) {
+    const orig = btnEl.textContent;
+    btnEl.textContent = '已複製 ✓';
+    setTimeout(() => { btnEl.textContent = orig; }, 1100);
+  }
+}
+
+function renderVersionInfoModalBody() {
+  const body = document.getElementById('versionInfoModalBody');
+  if (!body) return;
+  const cfg = getVersionInfoBadgeCfg();
+  const esc = (s) => String(s ?? '').replace(/"/g, '&quot;');
+  body.innerHTML = `
+    <div class="space-y-2.5">
+      <div class="bg-slate-900/90 border border-cyan-500/45 rounded-lg p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-cyan-300 font-bold">目前線上版本</span>
+          <span class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono font-bold">${APP_VERSION_INFO.current}</span>
+        </div>
+        <div class="text-[10.5px] text-slate-300">${APP_VERSION_INFO.summary}（${APP_VERSION_INFO.date}）</div>
+        <div class="pt-1.5 border-t border-terminal-border/70 space-y-1">
+          <div class="text-[10px] text-slate-400">可回復之歷史版本編號（點擊右側可複製版本號）：</div>
+          ${APP_VERSION_INFO.history.map((h, i) => `
+            <div class="flex items-center justify-between gap-2 py-0.5 text-[10px] border-b border-terminal-border/40 last:border-b-0">
+              <div class="min-w-0 flex items-center gap-1.5">
+                <span class="font-mono font-bold ${i === 0 ? 'text-cyan-300' : 'text-amber-300'} shrink-0">${h.ver}</span>
+                <span class="text-slate-400 truncate">${h.note}</span>
+              </div>
+              <button type="button" onclick="copyVersionTagText('${h.ver}', this)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 shrink-0 cursor-pointer">複製</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-terminal-bg/80 border border-terminal-border rounded-lg px-2.5 py-2">
+        <label class="flex items-center gap-1.5 cursor-pointer text-slate-200 font-semibold">
+          <input type="checkbox" ${cfg.enabled !== false ? 'checked' : ''} onchange="updateVersionInfoBadgeField('enabled', this.checked)" class="accent-cyan-400 rounded">
+          <span>顯示版本資訊卡片</span>
+        </label>
+        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+          <input type="checkbox" ${cfg.showDate ? 'checked' : ''} onchange="updateVersionInfoBadgeField('showDate', this.checked)" class="accent-amber-400 rounded">
+          <span>同步顯示日期</span>
+        </label>
+      </div>
+
+      <div class="bg-terminal-bg/70 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-cyan-300 font-semibold">字型、卡片大小、框形與位置</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>前綴文字</span>
+            <input type="text" maxlength="8" value="${esc(cfg.prefix)}" oninput="updateVersionInfoBadgeField('prefix', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型樣式</span>
+            <select onchange="updateVersionInfoBadgeField('fontFamily', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white">
+              <option value="mono" ${cfg.fontFamily === 'mono' ? 'selected' : ''}>等寬字體</option>
+              <option value="sans" ${cfg.fontFamily === 'sans' ? 'selected' : ''}>黑體無襯線</option>
+              <option value="serif" ${cfg.fontFamily === 'serif' ? 'selected' : ''}>明體襯線</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型大小 (px)</span>
+            <input type="number" min="9" max="28" value="${cfg.fontSize}" oninput="updateVersionInfoBadgeField('fontSize', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>卡片寬度 (px)</span>
+            <input type="number" min="60" max="280" step="4" value="${cfg.minWidth}" oninput="updateVersionInfoBadgeField('minWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>左右內距 (px)</span>
+            <input type="number" min="4" max="40" value="${cfg.padX}" oninput="updateVersionInfoBadgeField('padX', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>上下內距 (px)</span>
+            <input type="number" min="2" max="20" value="${cfg.padY}" oninput="updateVersionInfoBadgeField('padY', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>卡片框形</span>
+            <select onchange="updateVersionInfoBadgeField('shape', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white">
+              <option value="rect" ${cfg.shape === 'rect' ? 'selected' : ''}>微圓角矩形</option>
+              <option value="square" ${cfg.shape === 'square' ? 'selected' : ''}>方角矩形</option>
+              <option value="pill" ${cfg.shape === 'pill' ? 'selected' : ''}>膠囊圓形</option>
+              <option value="chamfer" ${cfg.shape === 'chamfer' ? 'selected' : ''}>斜角徽章</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線樣式</span>
+            <select onchange="updateVersionInfoBadgeField('borderStyle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white">
+              <option value="solid" ${cfg.borderStyle === 'solid' ? 'selected' : ''}>實線框</option>
+              <option value="dashed" ${cfg.borderStyle === 'dashed' ? 'selected' : ''}>虛線框</option>
+              <option value="double" ${cfg.borderStyle === 'double' ? 'selected' : ''}>雙線框</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (px)</span>
+            <input type="number" min="1" max="5" value="${cfg.borderWidth}" onchange="updateVersionInfoBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+        </div>
+
+        <div class="pt-2 border-t border-terminal-border/60 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          <div class="flex items-center gap-3 text-slate-200">
+            <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${cfg.bg}" oninput="updateVersionInfoBadgeField('bg', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>底色</span></label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${cfg.border}" oninput="updateVersionInfoBadgeField('border', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>邊框色</span></label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${cfg.text}" oninput="updateVersionInfoBadgeField('text', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>文字色</span></label>
+          </div>
+          <label class="flex items-center gap-1.5 text-slate-400 font-mono">
+            <span>透明度 ${Math.round(cfg.bgOpacity * 100)}%</span>
+            <input type="range" min="0.2" max="1" step="0.05" value="${cfg.bgOpacity}" oninput="updateVersionInfoBadgeField('bgOpacity', this.value)" class="w-20 accent-cyan-400">
+          </label>
+        </div>
+
+        <div class="pt-1 text-[10px] text-slate-400 flex items-center justify-between gap-2">
+          <span>目前位置：${cfg.pos ? `自訂 (${cfg.pos.x}, ${cfg.pos.y})` : '頂部預設區'}</span>
+          <span class="text-cyan-300/90">解除右上「版面鎖定」後可拖曳至任意位置</span>
+        </div>
       </div>
     </div>
   `;

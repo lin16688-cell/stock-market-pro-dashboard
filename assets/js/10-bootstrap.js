@@ -290,6 +290,7 @@ async function bootstrapDashboardApp() {
   renderAllCharts();
   switchInstCardMode(state.instCardMode);
   connectLiveBridge();
+  if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
   if (typeof ensureTaiexRegimeLoaded === 'function') ensureTaiexRegimeLoaded();
   if (typeof DashboardCore !== 'undefined') {
     DashboardCore.emit('dashboard:ready', { stockId: state.currentStockId });
