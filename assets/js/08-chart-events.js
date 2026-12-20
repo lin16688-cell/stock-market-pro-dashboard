@@ -294,10 +294,11 @@ function refreshCrosshairTooltipNow() {
 function getDefaultTradeSignalBadgeCfg() {
   return {
     enabled: true,
-    strategyMode: 'standard',  // 'standard' (標準模式) | 'swing_lock' (波段鎖利·終極B) | 'conservative_split' (保守分批·終極D)
+    strategyMode: 'standard',  // 'standard' (標準模式) | 'swing_lock' (波段鎖利·終極進化S5/S2) | 'conservative_split' (保守分批·終極D)
     enableMarketFilter: true,  // 大盤季線濾網 (TAIEX >= 60MA 或 個股綜合評分 >= 85)
-    enableBreathLock: true,    // 呼吸式移動鎖利 (5%~12% 回吐 3% 鎖利，>=12% 放寬連 2 日破線抱大波段)
-    hardStopPct: 7,            // 極端黑天鵝硬停損 (%)
+    enableBreathLock: true,    // 雙階梯呼吸式鎖利 (2.5~6%回吐1.5% / 6~14%回吐3% / >=14%抱大波段)
+    enableEcPosFilter: true,   // 充能爆發正動能濾網 (開啟=S5 73.7%勝率 / 關閉=S2 37.3%高報酬)
+    hardStopPct: 8,            // 極端黑天鵝硬停損 (%)
     shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
     borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
     borderWidth: 2,
@@ -336,6 +337,7 @@ function getTradeSignalBadgeCfg() {
     strategyMode: mode,
     enableMarketFilter: cur.enableMarketFilter !== false,
     enableBreathLock: cur.enableBreathLock !== false,
+    enableEcPosFilter: cur.enableEcPosFilter !== false,
     hardStopPct: Number.isFinite(hs) ? Math.max(3, Math.min(15, hs)) : def.hardStopPct,
     styles,
   };
@@ -451,14 +453,18 @@ function getTaiexRegimeForDate(dateStr) {
   return reg.latest || null;
 }
 
-function getTradeSignalStrategyMeta(mode) {
+function getTradeSignalStrategyMeta(mode, cfgOverride = null) {
   if (mode === 'swing_lock') {
+    const cfg = cfgOverride || getTradeSignalBadgeCfg();
+    const isS5 = cfg.enableEcPosFilter !== false;
     return {
       mode: 'swing_lock',
-      name: '波段鎖利模式（終極 B）',
-      shortName: '波段鎖利',
-      badgeTag: '波段',
-      summary: '大盤濾網 ＋ 呼吸式鎖利（5%～12%回吐3%鎖勝、≥12%抱大波段）＋ 連2日防洗盤 ＋ 硬停損',
+      name: isS5 ? '波段鎖利·終極進化 S5' : '波段鎖利·終極進化 S2',
+      shortName: isS5 ? '終極進化S5' : '終極進化S2',
+      badgeTag: isS5 ? 'S5' : 'S2',
+      summary: isS5
+        ? '大盤濾網＋充能正動能＋雙階梯呼吸鎖利(2.5~6%/6~14%/≥14%放飛)＋守長河連3日＋硬停損'
+        : '大盤濾網＋雙階梯呼吸鎖利(2.5~6%/6~14%/≥14%放飛)＋守長河連3日＋硬停損',
     };
   }
   if (mode === 'conservative_split') {
@@ -477,6 +483,45 @@ function getTradeSignalStrategyMeta(mode) {
     badgeTag: '',
     summary: '單日旗艦指標＋副圖＋綜合評分＋3K型態即時評斷（不含大盤濾網與波段鎖利）',
   };
+}
+
+// 即時計算單根充能爆發動能值（優先讀取已啟用副圖，未開啟時自動以標準 20 期線性迴歸公式補算）
+function getExceedChargeMomAt(arr, idx) {
+  const item = arr?.[idx];
+  if (!item) return null;
+  const slots = state.subSlots || [];
+  for (let sIdx = 0; sIdx < slots.length; sIdx++) {
+    if (slots[sIdx]?.enabled && slots[sIdx]?.type === 'exceed_charge') {
+      const m = item.subData?.[sIdx]?.mom;
+      if (Number.isFinite(m)) return m;
+    }
+  }
+  const len = 20;
+  if (idx < len * 2 - 2) return null;
+  // 計算最近 len 根的 diff = close - (donchianMid + sma20)/2，並求線性迴歸端點值
+  let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+  for (let j = 0; j < len; j++) {
+    const k = idx - (len - 1) + j;
+    let hi = -Infinity, lo = Infinity, cSum = 0;
+    for (let m = k - len + 1; m <= k; m++) {
+      const b = arr[m];
+      if (!b) return null;
+      if (b.high > hi) hi = b.high;
+      if (b.low < lo) lo = b.low;
+      cSum += b.close;
+    }
+    const mid = (((hi + lo) / 2) + (cSum / len)) / 2;
+    const y = arr[k].close - mid;
+    sumX += j;
+    sumY += y;
+    sumXY += j * y;
+    sumXX += j * j;
+  }
+  const denom = len * sumXX - sumX * sumX;
+  if (Math.abs(denom) < 1e-12) return 0;
+  const slope = (len * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / len;
+  return intercept + slope * (len - 1);
 }
 
 function hexToRgbaSafe(hex, alpha = 0.85) {
@@ -909,7 +954,7 @@ function computeTradeSignalDecisionAt(fullIdx) {
   const taiexVer = state._taiexRegime?.latest ? `${state._taiexRegime.latest.date}:${state._taiexRegime.latest.aboveMa60 ? 1 : 0}` : 'none';
   const cacheKey = [
     codeU, state.klineTimeframe || '1D', arr.length, lastBar?.date, lastBar?.close,
-    mode, cfg.enableMarketFilter ? 1 : 0, cfg.enableBreathLock ? 1 : 0, cfg.hardStopPct,
+    mode, cfg.enableMarketFilter ? 1 : 0, cfg.enableBreathLock ? 1 : 0, cfg.enableEcPosFilter ? 1 : 0, cfg.hardStopPct,
     fCfg.bestMaOptMode, fCfg.enableBestAutoMA ? 1 : 0, fCfg.enableRiverModule ? 1 : 0,
     subSig, scCfg.flagshipWeight, scCfg.tBuy, scCfg.tNeutral, scCfg.tWeak, taiexVer
   ].join('|');
@@ -920,6 +965,9 @@ function computeTradeSignalDecisionAt(fullIdx) {
     const results = new Array(arr.length);
     let pos = null;
     let breakCnt = 0;
+    const isSwingEvo = mode === 'swing_lock';
+    const meta = getTradeSignalStrategyMeta(mode, cfg);
+    const needBreakDays = isSwingEvo ? 3 : 2;
 
     for (let i = scanStart; i < arr.length; i++) {
       const item = arr[i];
@@ -930,13 +978,15 @@ function computeTradeSignalDecisionAt(fullIdx) {
       const close = Number(item?.close ?? 0);
       const bmVal = (fCfg.enableSystem && fCfg.enableBestAutoMA && fl?.bestMa && Number.isFinite(fl.bestMa.val)) ? fl.bestMa.val : null;
       const bmAbove = bmVal === null ? true : (close >= bmVal);
-      const riverBelowLong = Boolean(fCfg.enableSystem && fCfg.enableRiverModule && Number.isFinite(fl.lLower) && close < fl.lLower);
+      const hasRiver = Boolean(fCfg.enableSystem && fCfg.enableRiverModule && Number.isFinite(fl.lLower));
+      const riverBelowLong = hasRiver && close < fl.lLower;
       const mktReg = (!isGlobal && cfg.enableMarketFilter) ? getTaiexRegimeForDate(item?.date) : null;
       const mktBull = !mktReg || mktReg.aboveMa60;
+      const ecMom = isSwingEvo && cfg.enableEcPosFilter ? getExceedChargeMomAt(arr, i) : null;
 
       let key = base.key;
       let reason = base.reason;
-      let strategyTag = getTradeSignalStrategyMeta(mode).badgeTag;
+      let strategyTag = meta.badgeTag;
       let actionNote = '';
       let posInfo = null;
 
@@ -947,11 +997,16 @@ function computeTradeSignalDecisionAt(fullIdx) {
             strategyTag = '濾網';
             actionNote = `大盤濾網攔截（加權指數 ${fmtNum(mktReg.close, 0)} < 季線 ${fmtNum(mktReg.ma60, 0)} 且個股評分 ${base.score} < 85），暫轉觀望`;
             reason = `${actionNote} ｜ ${base.reason}`;
+          } else if (isSwingEvo && cfg.enableEcPosFilter && ecMom !== null && ecMom < 0) {
+            key = 'watch';
+            strategyTag = '動能待正';
+            actionNote = `充能正動能濾網(S5)：充能動能 ${ecMom.toFixed(2)} < 0 尚未翻正，暫轉觀望`;
+            reason = `${actionNote} ｜ ${base.reason}`;
           } else {
             pos = { entryPx: close, peakPx: close, entryDate: item?.date || '', partialTaken: false, weight: 1.0 };
             breakCnt = 0;
-            strategyTag = mode === 'swing_lock' ? '波段進' : '分批進';
-            actionNote = `${getTradeSignalStrategyMeta(mode).shortName}進場（成本 ${fmtNum(close, 2)}）`;
+            strategyTag = isSwingEvo ? (cfg.enableEcPosFilter ? 'S5進' : 'S2進') : '分批進';
+            actionNote = `${meta.shortName}進場（成本 ${fmtNum(close, 2)}）`;
             posInfo = { inPos: true, entryPx: close, retPct: 0, peakRetPct: 0, weight: 1.0, breakCnt: 0, partialTaken: false };
           }
         }
@@ -959,7 +1014,10 @@ function computeTradeSignalDecisionAt(fullIdx) {
         if (close > pos.peakPx) pos.peakPx = close;
         const retPct = pos.entryPx > 0 ? ((close - pos.entryPx) / pos.entryPx * 100) : 0;
         const peakRetPct = pos.entryPx > 0 ? ((pos.peakPx - pos.entryPx) / pos.entryPx * 100) : 0;
-        const brk = !bmAbove || base.key === 'clear' || riverBelowLong;
+        // 終極進化 S5/S2：出場改守「長河下緣（或極弱出清且破最佳均線）連 3 日」，避開短線 MA 洗盤
+        const brk = isSwingEvo
+          ? (hasRiver ? (riverBelowLong || (base.key === 'clear' && !bmAbove)) : (!bmAbove || base.key === 'clear'))
+          : (!bmAbove || base.key === 'clear' || riverBelowLong);
         breakCnt = brk ? (breakCnt + 1) : 0;
 
         // 1. 極端黑天鵝硬停損
@@ -972,26 +1030,41 @@ function computeTradeSignalDecisionAt(fullIdx) {
           pos = null;
           breakCnt = 0;
         }
-        // 2. 波段鎖利模式（終極 B）：呼吸式移動鎖利（5%~12% 回吐 3% 鎖勝；≥12% 解除窄鎖利抱大波段）
+        // 2. 終極進化 S5/S2：雙階梯呼吸式移動鎖利（2.5~6%回吐1.5%鎖勝 / 6~14%回吐3%鎖利 / ≥14%放飛大波段）
         else if (
-          mode === 'swing_lock' &&
+          isSwingEvo &&
           cfg.enableBreathLock &&
-          peakRetPct >= 5 && peakRetPct < 12 &&
-          retPct <= Math.max(0.8, peakRetPct - 3)
+          peakRetPct >= 2.5 && peakRetPct < 6 &&
+          retPct <= Math.max(0.4, peakRetPct - 1.5)
         ) {
           key = 'sell';
-          strategyTag = '呼吸鎖利';
-          actionNote = `呼吸式鎖利出場（高點 +${peakRetPct.toFixed(1)}% 回吐至 +${retPct.toFixed(1)}%，保住獲利）`;
+          strategyTag = '微利鎖勝';
+          actionNote = `第1階呼吸鎖勝（高點 +${peakRetPct.toFixed(1)}% 回吐至 +${retPct.toFixed(1)}%，將小賺鎖成勝單）`;
+          reason = `${actionNote} ｜ ${base.reason}`;
+          posInfo = { inPos: false, exited: true, entryPx: pos.entryPx, retPct, peakRetPct, weight: pos.weight, breakCnt, partialTaken: pos.partialTaken };
+          pos = null;
+          breakCnt = 0;
+        } else if (
+          isSwingEvo &&
+          cfg.enableBreathLock &&
+          peakRetPct >= 6 && peakRetPct < 14 &&
+          retPct <= Math.max(2.0, peakRetPct - 3.0)
+        ) {
+          key = 'sell';
+          strategyTag = '中波鎖利';
+          actionNote = `第2階呼吸鎖利（高點 +${peakRetPct.toFixed(1)}% 回吐至 +${retPct.toFixed(1)}%，鎖住波段利潤）`;
           reason = `${actionNote} ｜ ${base.reason}`;
           posInfo = { inPos: false, exited: true, entryPx: pos.entryPx, retPct, peakRetPct, weight: pos.weight, breakCnt, partialTaken: pos.partialTaken };
           pos = null;
           breakCnt = 0;
         }
-        // 3. 連 2 日破線防洗盤確認出場
-        else if (breakCnt >= 2) {
+        // 3. 連 N 日破線防洗盤確認出場（S5/S2 守長河連3日；保守分批守連2日）
+        else if (breakCnt >= needBreakDays) {
           key = base.key === 'clear' ? 'clear' : 'sell';
-          strategyTag = '破線確認';
-          actionNote = `連2日跌破最佳均線／長河確認出場（損益 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%）`;
+          strategyTag = isSwingEvo ? '破長河出' : '破線確認';
+          actionNote = isSwingEvo
+            ? `連3日跌破長河下緣確認出場（損益 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%）`
+            : `連2日跌破最佳均線／長河確認出場（損益 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%）`;
           reason = `${actionNote} ｜ ${base.reason}`;
           posInfo = { inPos: false, exited: true, entryPx: pos.entryPx, retPct, peakRetPct, weight: pos.weight, breakCnt, partialTaken: pos.partialTaken };
           pos = null;
@@ -1007,21 +1080,24 @@ function computeTradeSignalDecisionAt(fullIdx) {
           reason = `${actionNote} ｜ ${base.reason}`;
           posInfo = { inPos: true, entryPx: pos.entryPx, retPct, peakRetPct, weight: 0.5, breakCnt, partialTaken: true };
         }
-        // 5. 持倉續抱（第 1 日破線暫緩防洗盤，或主升段續抱）
+        // 5. 持倉續抱（未達連 N 日破線前防洗盤緩衝，或 ≥14% 大波段放飛）
         else {
-          if (breakCnt === 1 && ['sell', 'clear', 'flat'].includes(base.key)) {
+          if (breakCnt > 0 && breakCnt < needBreakDays && ['sell', 'clear', 'flat'].includes(base.key)) {
             key = 'watch';
-            strategyTag = '防洗續抱';
-            actionNote = `防洗盤緩衝（破線第1日未確認，持倉 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%，明日續破再出）`;
+            strategyTag = `防洗${breakCnt}/${needBreakDays}`;
+            actionNote = `防洗盤緩衝（破線第 ${breakCnt}/${needBreakDays} 日未確認，持倉 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%）`;
             reason = `${actionNote} ｜ ${base.reason}`;
           } else if (['sell', 'flat'].includes(base.key)) {
             key = 'watch';
-            strategyTag = peakRetPct >= 12 && mode === 'swing_lock' ? '大波段' : (pos.partialTaken ? '餘半抱' : '續抱');
-            actionNote = `${mode === 'swing_lock' && peakRetPct >= 12 ? '已進≥12%大波段保護區放寬續抱' : '波段續抱中'}（成本 ${fmtNum(pos.entryPx, 2)} · 損益 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}% · 高點 +${peakRetPct.toFixed(1)}%）`;
+            strategyTag = (peakRetPct >= 14 && isSwingEvo) ? '大波段' : (pos.partialTaken ? '餘半抱' : '續抱');
+            actionNote = `${isSwingEvo && peakRetPct >= 14 ? '已進 ≥14% 主升段放飛區續抱' : '波段續抱中'}（成本 ${fmtNum(pos.entryPx, 2)} · 損益 ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}% · 高點 +${peakRetPct.toFixed(1)}%）`;
             reason = `${actionNote} ｜ ${base.reason}`;
           } else {
-            strategyTag = peakRetPct >= 12 && mode === 'swing_lock' ? '大波段' : (pos.partialTaken ? '餘半抱' : (mode === 'swing_lock' ? '波段' : '分批'));
-            actionNote = `持倉${pos.partialTaken ? '(餘50%)' : ''} ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%（高點 +${peakRetPct.toFixed(1)}%${mode === 'swing_lock' && cfg.enableBreathLock && peakRetPct >= 5 && peakRetPct < 12 ? ' · 呼吸鎖利警戒區' : ''}）`;
+            strategyTag = (peakRetPct >= 14 && isSwingEvo) ? '大波段' : (pos.partialTaken ? '餘半抱' : meta.badgeTag);
+            const tierHint = isSwingEvo && cfg.enableBreathLock
+              ? (peakRetPct >= 14 ? ' · 主升段放飛區' : (peakRetPct >= 6 ? ' · 第2階鎖利警戒' : (peakRetPct >= 2.5 ? ' · 第1階微利保護' : '')))
+              : '';
+            actionNote = `持倉${pos.partialTaken ? '(餘50%)' : ''} ${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%（高點 +${peakRetPct.toFixed(1)}%${tierHint}）`;
           }
           posInfo = { inPos: true, entryPx: pos.entryPx, retPct, peakRetPct, weight: pos.weight, breakCnt, partialTaken: pos.partialTaken };
         }
@@ -1297,8 +1373,10 @@ function setTradeSignalStrategyMode(mode) {
   if (valid === 'swing_lock') {
     cfg.enableMarketFilter = true;
     cfg.enableBreathLock = true;
+    cfg.hardStopPct = 8;
   } else if (valid === 'conservative_split') {
     cfg.enableMarketFilter = true;
+    cfg.hardStopPct = 7;
   }
   saveTradeSignalBadgeCfg(cfg);
   renderTradeSignalBadgeModalBody();
@@ -1318,7 +1396,7 @@ function closeTradeSignalBadgeModal() {
 
 function updateTradeSignalBadgeField(field, val) {
   const cfg = getTradeSignalBadgeCfg();
-  if (field === 'enabled' || field === 'showScore' || field === 'enableMarketFilter' || field === 'enableBreathLock') {
+  if (field === 'enabled' || field === 'showScore' || field === 'enableMarketFilter' || field === 'enableBreathLock' || field === 'enableEcPosFilter') {
     cfg[field] = Boolean(val);
   } else if (field === 'shape' || field === 'borderStyle' || field === 'strategyMode') {
     cfg[field] = String(val);
@@ -1381,10 +1459,12 @@ function renderTradeSignalBadgeModalBody() {
     },
     {
       id: 'swing_lock',
-      title: '波段鎖利模式',
-      tag: '終極 B ★推薦',
-      desc: '大盤濾網 ＋ 呼吸式鎖利（5~12%回吐3%鎖勝、≥12%抱大波段）＋ 連2日防洗盤',
-      stats: '實測：勝率 50.5% · 年均 +30.2%',
+      title: '波段鎖利模式（終極進化 S5/S2）',
+      tag: cfg.enableEcPosFilter ? 'S5 · 73.7%勝率 ★推薦' : 'S2 · +37.3%報酬 ★推薦',
+      desc: '大盤濾網 ＋ 雙階梯呼吸鎖利（2.5~6%回吐1.5% / 6~14%回吐3% / ≥14%放飛）＋ 守長河連3日防洗盤',
+      stats: cfg.enableEcPosFilter
+        ? '目前 S5（含充能正動能）：勝率 73.7% · 單筆 +7.65% · 年均 +33.9% · 回撤 16.9%'
+        : '目前 S2（不限充能動能）：勝率 69.0% · 單筆 +7.25% · 年均 +37.3% · 盈虧比 2.48',
     },
     {
       id: 'conservative_split',
@@ -1437,9 +1517,13 @@ function renderTradeSignalBadgeModalBody() {
             <span>大盤季線濾網（加權&lt;60MA僅放行≥85分）</span>
           </label>
           ${cfg.strategyMode === 'swing_lock' ? `
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-amber-200">
+            <input type="checkbox" ${cfg.enableEcPosFilter ? 'checked' : ''} onchange="updateTradeSignalBadgeField('enableEcPosFilter', this.checked)" class="accent-rose-400 rounded">
+            <span>充能正動能共振（勾=S5 73.7%勝率 ／ 關=S2 +37.3%報酬）</span>
+          </label>
           <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
             <input type="checkbox" ${cfg.enableBreathLock ? 'checked' : ''} onchange="updateTradeSignalBadgeField('enableBreathLock', this.checked)" class="accent-amber-400 rounded">
-            <span>呼吸式鎖利（5~12%回吐3%鎖勝）</span>
+            <span>雙階梯呼吸鎖利（2.5~6% / 6~14% / ≥14%放飛）</span>
           </label>` : ''}
           <label class="inline-flex items-center gap-1 text-slate-300 font-mono">
             <span>硬停損</span>
