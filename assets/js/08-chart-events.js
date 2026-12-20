@@ -301,7 +301,8 @@ function getDefaultTradeSignalBadgeCfg() {
     hardStopPct: 8,            // 極端黑天鵝硬停損 (%)
     shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
     borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
-    borderWidth: 2,
+    borderWidth: 3,
+    glowIntensity: 80,     // 霓虹內外光暈強度 (0~100%)
     bgOpacity: 0.85,
     fontSize: 16,
     minWidth: 96,
@@ -1281,21 +1282,28 @@ function updateTradeSignalBadgeUI() {
     }
   }
 
-  // 套用外觀：圖框／大小／顏色／框形／字型大小／白邊框漸層透光質感
+  // 套用外觀：圖框／大小／顏色／框形／字型大小／霓虹燈內外雙層光暈透感
+  const bw = Math.max(1, Math.min(12, Number(cfg.borderWidth) || 3));
+  const glowPct = Number.isFinite(Number(cfg.glowIntensity)) ? Math.max(0, Math.min(100, Number(cfg.glowIntensity))) : 80;
+  const g = (glowPct / 100) * (0.85 + bw * 0.08);
   badge.style.backgroundColor = hexToRgbaSafe(st.bg, cfg.bgOpacity);
-  badge.style.backgroundImage = 'linear-gradient(135deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 38%, rgba(255,255,255,0.0) 62%, rgba(255,255,255,0.22) 100%)';
-  badge.style.backdropFilter = 'blur(8px) saturate(1.25)';
+  badge.style.backgroundImage = 'linear-gradient(135deg, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0.08) 38%, rgba(255,255,255,0.0) 62%, rgba(255,255,255,0.22) 100%)';
+  badge.style.backdropFilter = 'blur(8px) saturate(1.3)';
   badge.style.color = st.text;
-  badge.style.borderColor = hexToRgbaSafe(st.border, 0.78);
-  badge.style.borderWidth = `${Math.max(1, Math.min(5, Number(cfg.borderWidth) || 2))}px`;
+  badge.style.borderColor = hexToRgbaSafe(st.border, 0.92);
+  badge.style.borderWidth = `${bw}px`;
   badge.style.borderStyle = ['solid', 'dashed', 'double'].includes(cfg.borderStyle) ? cfg.borderStyle : 'solid';
-  badge.style.boxShadow = [
-    `0 0 12px ${hexToRgbaSafe(st.border, 0.42)}`,
-    `0 0 4px ${hexToRgbaSafe(st.border, 0.65)}`,
-    'inset 0 1px 1.5px rgba(255,255,255,0.78)',
-    'inset 0 -1px 2px rgba(255,255,255,0.24)',
-    '0 4px 14px rgba(0,0,0,0.45)',
-  ].join(', ');
+  badge.style.boxShadow = g > 0.01
+    ? [
+        `0 0 ${Math.round(5 + 3 * g)}px ${hexToRgbaSafe(st.border, Math.min(1, 0.92 * g))}`,
+        `0 0 ${Math.round(12 + 10 * g)}px ${hexToRgbaSafe(st.border, Math.min(1, 0.68 * g))}`,
+        `0 0 ${Math.round(22 + 18 * g)}px ${hexToRgbaSafe(st.border, Math.min(1, 0.38 * g))}`,
+        `inset 0 0 ${Math.round(6 + 7 * g)}px ${hexToRgbaSafe(st.border, Math.min(1, 0.72 * g))}`,
+        `inset 0 0 ${Math.round(14 + 12 * g)}px ${hexToRgbaSafe(st.border, Math.min(1, 0.34 * g))}`,
+        'inset 0 1px 2px rgba(255,255,255,0.82)',
+        '0 4px 16px rgba(0,0,0,0.48)',
+      ].join(', ')
+    : 'inset 0 1px 1.5px rgba(255,255,255,0.65), 0 4px 14px rgba(0,0,0,0.45)';
   badge.style.fontSize = `${Math.max(11, Math.min(36, Number(cfg.fontSize) || 16))}px`;
   badge.style.minWidth = `${Math.max(60, Math.min(260, Number(cfg.minWidth) || 96))}px`;
   badge.style.padding = `${Math.max(2, Math.min(22, Number(cfg.padY) || 5))}px ${Math.max(6, Math.min(44, Number(cfg.padX) || 16))}px`;
@@ -1411,7 +1419,7 @@ function updateTradeSignalBadgeField(field, val) {
     const n = parseInt(val, 10);
     if (!Number.isFinite(n)) return;
     const limits = {
-      borderWidth: [1, 5], fontSize: [11, 36], minWidth: [60, 260], padX: [6, 44], padY: [2, 22],
+      borderWidth: [1, 12], glowIntensity: [0, 100], fontSize: [11, 36], minWidth: [60, 260], padX: [6, 44], padY: [2, 22],
     }[field] || [0, 999];
     cfg[field] = Math.max(limits[0], Math.min(limits[1], n));
   }
@@ -1563,8 +1571,11 @@ function renderTradeSignalBadgeModalBody() {
               <option value="double" ${cfg.borderStyle === 'double' ? 'selected' : ''}>雙線框</option>
             </select>
           </label>
-          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (px)</span>
-            <input type="number" min="1" max="5" value="${cfg.borderWidth}" onchange="updateTradeSignalBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (1~12px)</span>
+            <input type="number" min="1" max="12" value="${cfg.borderWidth}" oninput="updateTradeSignalBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>霓虹內外光暈 (${Math.round(Number(cfg.glowIntensity ?? 80))}%)</span>
+            <input type="range" min="0" max="100" step="5" value="${Number(cfg.glowIntensity ?? 80)}" oninput="updateTradeSignalBadgeField('glowIntensity', this.value)" class="accent-cyan-400 mt-1">
           </label>
           <label class="flex flex-col gap-0.5 text-slate-400"><span>字型大小 (px)</span>
             <input type="number" min="11" max="36" value="${cfg.fontSize}" oninput="updateTradeSignalBadgeField('fontSize', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
@@ -1637,7 +1648,8 @@ function getDefaultVersionInfoBadgeCfg() {
     padY: 4,
     shape: 'rect',         // 'rect' | 'square' | 'pill' | 'chamfer'
     borderStyle: 'solid',  // 'solid' | 'dashed' | 'double'
-    borderWidth: 1,
+    borderWidth: 2,
+    glowIntensity: 75,     // 霓虹內外光暈強度 (0~100%)
     bg: '#0f172a',
     bgOpacity: 0.9,
     border: '#38bdf8',
@@ -1770,12 +1782,28 @@ function updateVersionInfoBadgeUI() {
   badge.style.fontSize = `${Math.max(9, Math.min(28, Number(cfg.fontSize) || 11))}px`;
   badge.style.minWidth = `${Math.max(60, Math.min(280, Number(cfg.minWidth) || 112))}px`;
   badge.style.padding = `${Math.max(2, Math.min(20, Number(cfg.padY) || 4))}px ${Math.max(4, Math.min(40, Number(cfg.padX) || 10))}px`;
+  const vbw = Math.max(1, Math.min(12, Number(cfg.borderWidth) || 2));
+  const vGlowPct = Number.isFinite(Number(cfg.glowIntensity)) ? Math.max(0, Math.min(100, Number(cfg.glowIntensity))) : 75;
+  const vg = (vGlowPct / 100) * (0.85 + vbw * 0.08);
+  const vBorderCol = cfg.border || '#38bdf8';
   badge.style.backgroundColor = hexToRgbaSafe(cfg.bg, cfg.bgOpacity);
+  badge.style.backgroundImage = 'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 45%, rgba(255,255,255,0.16) 100%)';
   badge.style.color = cfg.text || '#e0f2fe';
-  badge.style.borderColor = hexToRgbaSafe(cfg.border, 0.85);
-  badge.style.borderWidth = `${Math.max(1, Math.min(5, Number(cfg.borderWidth) || 1))}px`;
+  badge.style.borderColor = hexToRgbaSafe(vBorderCol, 0.92);
+  badge.style.borderWidth = `${vbw}px`;
   badge.style.borderStyle = ['solid', 'dashed', 'double'].includes(cfg.borderStyle) ? cfg.borderStyle : 'solid';
-  badge.style.backdropFilter = 'blur(6px)';
+  badge.style.backdropFilter = 'blur(8px) saturate(1.25)';
+  badge.style.boxShadow = vg > 0.01
+    ? [
+        `0 0 ${Math.round(5 + 3 * vg)}px ${hexToRgbaSafe(vBorderCol, Math.min(1, 0.9 * vg))}`,
+        `0 0 ${Math.round(12 + 10 * vg)}px ${hexToRgbaSafe(vBorderCol, Math.min(1, 0.65 * vg))}`,
+        `0 0 ${Math.round(20 + 16 * vg)}px ${hexToRgbaSafe(vBorderCol, Math.min(1, 0.35 * vg))}`,
+        `inset 0 0 ${Math.round(6 + 6 * vg)}px ${hexToRgbaSafe(vBorderCol, Math.min(1, 0.68 * vg))}`,
+        `inset 0 0 ${Math.round(12 + 10 * vg)}px ${hexToRgbaSafe(vBorderCol, Math.min(1, 0.30 * vg))}`,
+        'inset 0 1px 1.5px rgba(255,255,255,0.75)',
+        '0 3px 12px rgba(0,0,0,0.42)',
+      ].join(', ')
+    : '0 3px 10px rgba(0,0,0,0.4)';
 
   if (cfg.shape === 'square') {
     badge.style.borderRadius = '0px';
@@ -1860,7 +1888,7 @@ function updateVersionInfoBadgeField(field, val) {
     const n = parseInt(val, 10);
     if (!Number.isFinite(n)) return;
     const limits = {
-      fontSize: [9, 28], minWidth: [60, 280], padX: [4, 40], padY: [2, 20], borderWidth: [1, 5],
+      fontSize: [9, 28], minWidth: [60, 280], padX: [4, 40], padY: [2, 20], borderWidth: [1, 12], glowIntensity: [0, 100],
     }[field] || [0, 999];
     cfg[field] = Math.max(limits[0], Math.min(limits[1], n));
   }
@@ -1974,8 +2002,11 @@ function renderVersionInfoModalBody() {
               <option value="double" ${cfg.borderStyle === 'double' ? 'selected' : ''}>雙線框</option>
             </select>
           </label>
-          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (px)</span>
-            <input type="number" min="1" max="5" value="${cfg.borderWidth}" onchange="updateVersionInfoBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (1~12px)</span>
+            <input type="number" min="1" max="12" value="${cfg.borderWidth}" oninput="updateVersionInfoBadgeField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>霓虹內外光暈 (${Math.round(Number(cfg.glowIntensity ?? 75))}%)</span>
+            <input type="range" min="0" max="100" step="5" value="${Number(cfg.glowIntensity ?? 75)}" oninput="updateVersionInfoBadgeField('glowIntensity', this.value)" class="accent-cyan-400 mt-1">
           </label>
         </div>
 
