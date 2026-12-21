@@ -1995,9 +1995,9 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
   const rowCls = 'flex items-center gap-2';
   const swatches = ['#ef4444', '#10b981', '#facc15', '#38bdf8', '#f8fafc', '#94a3b8'];
   menu.innerHTML = `
-    <div class="flex items-center justify-between border-b border-terminal-border/70 pb-1.5 mb-2">
-      <span class="font-bold text-sky-300">🎨 字／框樣式調整</span>
-      <button type="button" data-es-act="close" class="px-1.5 text-slate-400 hover:text-white">✕</button>
+    <div data-es-drag="1" title="按住拖曳可自由移動此調整框位置" class="flex items-center justify-between border-b border-terminal-border/70 pb-1.5 mb-2 cursor-move touch-none select-none">
+      <span class="font-bold text-sky-300">⋮⋮ 🎨 字／框樣式調整</span>
+      <button type="button" data-es-act="close" class="px-1.5 text-slate-400 hover:text-white cursor-pointer">✕</button>
     </div>
     <div class="space-y-1.5 ${textSel ? '' : 'opacity-40 pointer-events-none'}">
       <div class="text-[10px] text-terminal-muted truncate">字：${describeStyleTarget(textEl)}</div>
@@ -2179,6 +2179,36 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
       }
     });
   });
+
+  const dragBar = menu.querySelector('[data-es-drag="1"]');
+  if (dragBar) {
+    let esDrag = null;
+    dragBar.addEventListener('pointerdown', (e) => {
+      if (e.target && e.target.closest('button')) return;
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      const rect = menu.getBoundingClientRect();
+      esDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, sl: rect.left, st: rect.top };
+      e.preventDefault();
+      e.stopPropagation();
+      try { dragBar.setPointerCapture(e.pointerId); } catch (_e) {}
+    });
+    dragBar.addEventListener('pointermove', (e) => {
+      if (!esDrag || e.pointerId !== esDrag.id) return;
+      const maxX = Math.max(8, window.innerWidth - (menu.offsetWidth || 288) - 8);
+      const maxY = Math.max(8, window.innerHeight - (menu.offsetHeight || 320) - 8);
+      const nx = Math.max(8, Math.min(maxX, esDrag.sl + (e.clientX - esDrag.sx)));
+      const ny = Math.max(8, Math.min(maxY, esDrag.st + (e.clientY - esDrag.sy)));
+      menu.style.left = `${Math.round(nx)}px`;
+      menu.style.top = `${Math.round(ny)}px`;
+    });
+    const endEsDrag = (e) => {
+      if (!esDrag || e.pointerId !== esDrag.id) return;
+      try { dragBar.releasePointerCapture(e.pointerId); } catch (_e) {}
+      esDrag = null;
+    };
+    dragBar.addEventListener('pointerup', endEsDrag);
+    dragBar.addEventListener('pointercancel', endEsDrag);
+  }
 
   menu.classList.remove('hidden');
   const mw = menu.offsetWidth || 288;
