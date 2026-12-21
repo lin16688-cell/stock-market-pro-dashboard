@@ -2137,8 +2137,8 @@ function renderSmartScreenerList() {
     const tip = `${lbl}（評分 ${r.tradeAdviceScore ?? '-'} · 觸發 ${trigTime || '-'}）${r.tradeAdviceReason ? '：' + r.tradeAdviceReason : ''}\n雙擊滑鼠左鍵開啟此股觸發紀錄視窗`;
     return `
       <span title="${tip.replace(/"/g, '&quot;')}" class="inline-flex flex-col items-end leading-none shrink-0">
-        <span class="px-1.5 py-0.2 rounded border text-[9.5px] font-extrabold leading-tight ${pillCls}">${lbl}</span>
-        ${trigTime ? `<span class="text-[8.5px] font-mono text-slate-400 mt-0.5 tabular-nums">${trigTime}</span>` : ''}
+        <span data-style-group="sc-advice-pill" data-style-label="智慧選股 · 即時建議徽章" class="px-1.5 py-0.2 rounded border text-[9.5px] font-extrabold leading-tight ${pillCls}">${lbl}</span>
+        ${trigTime ? `<span data-style-group="sc-trigger-time" data-style-label="智慧選股 · 觸發日期/時間" class="text-[8.5px] font-mono text-slate-400 mt-0.5 tabular-nums">${trigTime}</span>` : ''}
       </span>`;
   };
   const headerBarHtml = (showTradeAdviceCol && !isBt)
@@ -2162,7 +2162,7 @@ function renderSmartScreenerList() {
         : 'bg-slate-800 text-slate-300 border-slate-700');
     const scoreStr = r.aiScore > 0 ? `+${r.aiScore}` : `${r.aiScore}`;
     const tagList = (r.matchedConditions && r.matchedConditions.length ? r.matchedConditions : (r.aiScore >= 0 ? r.bullTags : r.bearTags) || []).slice(0, 4);
-    const tagsHtml = tagList.map(t => `<span class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[96px]">${t}</span>`).join('');
+    const tagsHtml = tagList.map(t => `<span data-style-group="sc-cond-tag" data-style-label="智慧選股 · 條件標籤" class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[96px]">${t}</span>`).join('');
 
     if (isBt && r.backtest) {
       const bt = r.backtest;
@@ -2224,22 +2224,22 @@ function renderSmartScreenerList() {
     const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
     const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
     return `
-      <div onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" ondblclick="event.stopPropagation(); openTradeAdviceHistoryModal('${r.code}', '${r.market || 'tse'}', '${safeName}');" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'} · 雙擊開啟觸發紀錄視窗)" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+      <div data-style-group="sc-row" data-style-label="智慧選股 · 個股列框" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" ondblclick="event.stopPropagation(); openTradeAdviceHistoryModal('${r.code}', '${r.market || 'tse'}', '${safeName}');" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'} · 雙擊開啟觸發紀錄視窗)" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center justify-between gap-1.5 tabular-nums">
           <div class="flex items-center gap-1.5 truncate min-w-0">
             <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
             ${limDot}
-            <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
-            <span class="text-slate-200 truncate">${r.name}</span>
-            <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
+            <span data-style-group="sc-code" data-style-label="智慧選股 · 股票代號" class="font-mono font-bold text-white shrink-0">${r.code}</span>
+            <span data-style-group="sc-name" data-style-label="智慧選股 · 股票名稱" class="text-slate-200 truncate">${r.name}</span>
+            <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
             ${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}
-            <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
-            <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+            <span data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.5rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
+            <span data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
           </div>
         </div>
-        ${(tagsHtml || r.pat3kName) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
+        ${(tagsHtml || r.pat3kName) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
@@ -3040,22 +3040,22 @@ function renderTradeAdviceHistoryModalBody() {
     flat: 'bg-white/95 text-slate-900 border-emerald-500',
   };
   const labelMap = { buy: '買進', rebound: '反彈', sell: '賣出', watch: '觀望', flat: '空手', clear: '出清' };
-  const pill = (k, lbl) => `<span class="px-1.5 py-0.2 rounded border font-extrabold text-[0.82em] leading-tight shrink-0 ${badgeClsMap[k] || badgeClsMap.watch}">${lbl || labelMap[k] || k}</span>`;
+  const pill = (k, lbl) => `<span data-style-group="ta-pill" data-style-label="觸發紀錄 · 建議徽章" class="px-1.5 py-0.2 rounded border font-extrabold text-[0.82em] leading-tight shrink-0 ${badgeClsMap[k] || badgeClsMap.watch}">${lbl || labelMap[k] || k}</span>`;
 
   // 1. 本機即時監控累積觸發紀錄
   const logMap = _loadTradeAdviceLogMap();
   const liveLogs = Array.isArray(logMap[target.code]) ? logMap[target.code] : [];
   const liveHtml = liveLogs.length
     ? liveLogs.map(ev => `
-        <div class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/25 border border-white/10">
+        <div data-style-group="ta-row" data-style-label="觸發紀錄 · 紀錄列框" class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/25 border border-white/10">
           <div class="flex items-center gap-1.5 flex-wrap min-w-0">
             ${pill(ev.key, ev.label)}
-            <span class="font-mono opacity-90 shrink-0">${ev.trigTime || ev.time}</span>
-            <span class="px-1 rounded bg-slate-800/90 text-amber-300 font-mono text-[0.82em]">${ev.tf || '日K'}</span>
-            ${ev.pat3kName ? `<span class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${ev.pat3kName}</span>` : ''}
-            <span class="opacity-85 truncate">${ev.reason || ''}</span>
+            <span data-style-group="ta-time" data-style-label="觸發紀錄 · 觸發日期/時間" class="font-mono opacity-90 shrink-0">${ev.trigTime || ev.time}</span>
+            <span data-style-group="ta-tf" data-style-label="觸發紀錄 · 週期標籤" class="px-1 rounded bg-slate-800/90 text-amber-300 font-mono text-[0.82em]">${ev.tf || '日K'}</span>
+            ${ev.pat3kName ? `<span data-style-group="ta-pat3k" data-style-label="觸發紀錄 · 3K型態" class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${ev.pat3kName}</span>` : ''}
+            <span data-style-group="ta-reason" data-style-label="觸發紀錄 · 觸發原因" class="opacity-85 truncate">${ev.reason || ''}</span>
           </div>
-          <div class="font-mono text-right shrink-0 tabular-nums">
+          <div data-style-group="ta-price" data-style-label="觸發紀錄 · 價格與評分" class="font-mono text-right shrink-0 tabular-nums">
             <span class="font-bold">${ev.price != null ? fmtNum(ev.price, 2) : '-'}</span>
             ${ev.score != null ? `<span class="ml-1 opacity-75 text-[0.85em]">${ev.score}分</span>` : ''}
           </div>
@@ -3094,15 +3094,15 @@ function renderTradeAdviceHistoryModalBody() {
     ? '<div class="opacity-70 py-2 text-center">正在背景載入此股 K 線以回溯近 60 根歷史觸發紀錄…</div>'
     : (histRows.length
       ? histRows.map(h => `
-          <div class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/20 border border-white/10">
+          <div data-style-group="ta-row" data-style-label="觸發紀錄 · 紀錄列框" class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/20 border border-white/10">
             <div class="flex items-center gap-1.5 flex-wrap min-w-0">
               ${pill(h.key, h.label)}
-              <span class="font-mono opacity-95 shrink-0">${h.date}</span>
-              ${h.tag ? `<span class="px-1 rounded bg-sky-500/20 text-sky-200 font-mono text-[0.82em]">${h.tag}</span>` : ''}
-              ${h.pat3k ? `<span class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${h.pat3k}</span>` : ''}
-              <span class="opacity-80 truncate">${h.reason}</span>
+              <span data-style-group="ta-time" data-style-label="觸發紀錄 · 觸發日期/時間" class="font-mono opacity-95 shrink-0">${h.date}</span>
+              ${h.tag ? `<span data-style-group="ta-tf" data-style-label="觸發紀錄 · 週期/模式標籤" class="px-1 rounded bg-sky-500/20 text-sky-200 font-mono text-[0.82em]">${h.tag}</span>` : ''}
+              ${h.pat3k ? `<span data-style-group="ta-pat3k" data-style-label="觸發紀錄 · 3K型態" class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${h.pat3k}</span>` : ''}
+              <span data-style-group="ta-reason" data-style-label="觸發紀錄 · 觸發原因" class="opacity-80 truncate">${h.reason}</span>
             </div>
-            <div class="font-mono text-right shrink-0 tabular-nums">
+            <div data-style-group="ta-price" data-style-label="觸發紀錄 · 價格與評分" class="font-mono text-right shrink-0 tabular-nums">
               <span class="font-bold">${fmtNum(h.price, 2)}</span>
               <span class="ml-1 opacity-75 text-[0.85em]">${h.score}分</span>
             </div>

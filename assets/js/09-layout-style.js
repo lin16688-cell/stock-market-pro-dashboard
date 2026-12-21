@@ -1797,6 +1797,8 @@ function rgbToHex(rgb) {
 
 function buildStableSelector(el) {
   if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return null;
+  const sg = el.getAttribute('data-style-group');
+  if (sg) return `[data-style-group="${CSS.escape(sg)}"]`;
   const parts = [];
   let cur = el;
   while (cur && cur.nodeType === 1 && cur !== document.body) {
@@ -1890,12 +1892,19 @@ function scheduleElementStyleRedraw() {
 
 function describeStyleTarget(el) {
   if (!el) return '-';
+  const sgLabel = el.getAttribute && el.getAttribute('data-style-label');
+  if (sgLabel) return `【批次同類】${sgLabel}`;
   const txt = String(el.innerText || el.value || el.textContent || '').replace(/\s+/g, ' ').trim();
   const snippet = txt.length > 14 ? `${txt.slice(0, 14)}…` : txt;
   return snippet ? `「${snippet}」` : `<${el.tagName.toLowerCase()}>`;
 }
 
 function findStyleBoxElement(textEl) {
+  if (textEl && textEl.getAttribute && textEl.getAttribute('data-style-group')) {
+    const parentBox = textEl.parentElement?.closest?.('[data-style-box-group]');
+    if (parentBox) return parentBox;
+    return textEl;
+  }
   let cur = textEl;
   while (cur && cur !== document.body) {
     if (cur.matches('[data-free-card], [data-layout-item], #headerMetricsCard')) return cur;
@@ -2034,14 +2043,22 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
     <div class="mt-1.5 text-[9px] text-terminal-muted">提示：股名／報價列右鍵為關注選單，可點其中「🎨」或按住 Shift＋右鍵直接開啟此選單</div>
   `;
 
-  const highlight = (el, color) => {
+  const highlight = (el, color, batchSel = null) => {
     if (!el) return;
+    if (batchSel && batchSel.startsWith('[data-style-group=')) {
+      document.querySelectorAll(batchSel).forEach((node) => {
+        node.classList.add('el-style-highlight');
+        node.style.outline = `1.5px dashed ${color}`;
+        node.style.outlineOffset = '1px';
+      });
+      return;
+    }
     el.classList.add('el-style-highlight');
     el.style.outline = `1.5px dashed ${color}`;
     el.style.outlineOffset = '2px';
   };
-  highlight(boxEl, 'rgba(56,189,248,0.9)');
-  if (textEl !== boxEl) highlight(textEl, 'rgba(250,204,21,0.9)');
+  highlight(boxEl, 'rgba(56,189,248,0.9)', boxSel);
+  if (textEl !== boxEl) highlight(textEl, 'rgba(250,204,21,0.9)', textSel);
 
   const applyText = (field, val) => {
     if (!textSel) return;
@@ -2173,7 +2190,7 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
 function initElementStyleContextMenu() {
   if (initElementStyleContextMenu._inited) return;
   initElementStyleContextMenu._inited = true;
-  const inScope = (t) => Boolean(t && t.closest && t.closest('header, #dashboardMainGrid') && !t.closest('#elementStyleMenu, #stockContextMenu'));
+  const inScope = (t) => Boolean(t && t.closest && t.closest('header, #dashboardMainGrid, #tradeAdviceHistoryModal') && !t.closest('#elementStyleMenu, #stockContextMenu'));
 
   // Shift + 右鍵：任何位置強制開啟樣式選單（含已有其他右鍵功能的股名/報價列）
   document.addEventListener('contextmenu', (e) => {
