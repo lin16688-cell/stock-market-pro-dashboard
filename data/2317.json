@@ -5,9 +5,9 @@
     "market": "tse",
     "sector": "上市 · 其他電子",
     "enName": "HON HAI · 鴻海精密工業",
-    "pe": "13.5x",
-    "yieldRate": "3.22%",
-    "pb": "1.58x",
+    "pe": "13.8x",
+    "yieldRate": "3.14%",
+    "pb": "1.62x",
     "marginLimit": 3518936,
     "marginBalance": 42876,
     "marginChange": -1328,
@@ -54,7 +54,7 @@
       3.01
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-18T21:26:25+08:00"
+    "updatedAt": "2026-12-21T17:29:29+08:00"
   },
   "klineData": [
     {
@@ -4236,17 +4236,20 @@
       "volume": 53052,
       "amount": 11713935244,
       "prevClose": 216.0
+    },
+    {
+      "date": "2026/12/21",
+      "shortDate": "12/21",
+      "open": 222.0,
+      "high": 228.0,
+      "low": 220.0,
+      "close": 228.0,
+      "volume": 33285,
+      "amount": 7499914302,
+      "prevClose": 222.5
     }
   ],
   "inst40Data": [
-    {
-      "date": "10/22",
-      "fullDate": "2026/10/22",
-      "foreign": 1739,
-      "trust": -256,
-      "dealer": 432,
-      "total": 1915
-    },
     {
       "date": "10/27",
       "fullDate": "2026/10/27",
@@ -4558,6 +4561,14 @@
       "trust": 13272,
       "dealer": 358,
       "total": 16522
+    },
+    {
+      "date": "12/21",
+      "fullDate": "2026/12/21",
+      "foreign": -3283,
+      "trust": 10793,
+      "dealer": 914,
+      "total": 8424
     }
   ],
   "margin20Data": [
