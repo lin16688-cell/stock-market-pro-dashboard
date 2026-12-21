@@ -2341,6 +2341,9 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
           const curItemCnt = nextGrp ? nextGrp.items.filter(x => x.kind === 'item').length : 0;
           showActionToast(`已重新抓取 XQ 報價組合（共 ${data.groups.length} 組 · ${nextGrp?.name || ''} ${curItemCnt} 檔）`);
         }
+        if ((['cnyes_direct', 'finmind'].includes(state.preferredDataSource) || state.bridgeReachable === false) && typeof pollDirectCnyesQuoteFallback === 'function') {
+          pollDirectCnyesQuoteFallback(state.currentStockId);
+        }
         return;
       }
     }
@@ -2363,6 +2366,7 @@ async function loadXqGroups(forceRefresh = false, silent = false) {
       selEl.innerHTML = cached.map((g, i) => `<option value="${i}">${g.name} (離線快取)</option>`).join('');
       selEl.value = String(state.selectedXqGroupIdx);
       renderXqGroupList();
+      if (typeof pollDirectCnyesQuoteFallback === 'function') pollDirectCnyesQuoteFallback(state.currentStockId);
       return;
     }
   } catch (_e) {}
@@ -2388,6 +2392,9 @@ function selectXqGroup(idxStr) {
   state.selectedXqGroupIdx = Math.max(0, parseInt(idxStr, 10) || 0);
   localStorage.setItem('last_xq_group_idx_v1', String(state.selectedXqGroupIdx));
   renderXqGroupList();
+  if ((['cnyes_direct', 'finmind'].includes(state.preferredDataSource) || state.bridgeReachable === false) && typeof pollDirectCnyesQuoteFallback === 'function') {
+    pollDirectCnyesQuoteFallback(state.currentStockId);
+  }
 }
 
 function resetCurrentXqGroupOrder() {

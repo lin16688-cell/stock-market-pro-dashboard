@@ -484,12 +484,12 @@ async function autoHealMinuteKlineGaps(stockId, market, mins, tf) {
 async function fetchIntradayKlineWithFallback(stockId, market = 'tse', intervalMin = 5, signal = undefined, todayOnly = false) {
   const pref = state.preferredDataSource || 'auto';
   const forceDirect = pref === 'cnyes_direct' || pref === 'finmind';
-  const skipBridge = forceDirect || (pref !== 'xq_bridge' && state.bridgeReachable === false && window.location.hostname.endsWith('github.io'));
-  if (!skipBridge) {
+
+  const fetchBridgeMinuteBars = async (timeoutMs) => {
+    if (!state.bridgeUrl) return [];
     const ctrl = new AbortController();
     const onAbort = () => ctrl.abort();
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    const timeoutMs = (pref === 'xq_bridge') ? 10000 : (state.bridgeReachable === false ? 1500 : 10000);
     const tid = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const qToday = todayOnly ? '&today_only=1' : '';
@@ -499,15 +499,42 @@ async function fetchIntradayKlineWithFallback(stockId, market = 'tse', intervalM
       );
       if (resp.ok) {
         const pl = await resp.json();
-        if (pl && Array.isArray(pl.bars) && pl.bars.length) {
-          return pl.bars;
-        }
+        if (pl && Array.isArray(pl.bars) && pl.bars.length) return pl.bars;
       }
     } catch (_e) {
     } finally {
       clearTimeout(tid);
       if (signal) signal.removeEventListener('abort', onAbort);
     }
+    return [];
+  };
+
+  if (forceDirect) {
+    // 鉅亨公開 API 的 1m/5m 僅提供當日盤中分K；若本機/遠端 Bridge 可連線（無須開啟 XQ），同步抓取多日歷史分K並以鉅亨當日即時分K覆蓋最新進度
+    const canPullHist = Boolean(state.bridgeUrl) && !todayOnly && !(state.bridgeReachable === false && window.location.hostname.endsWith('github.io'));
+    const [histBars, directBars] = await Promise.all([
+      canPullHist ? fetchBridgeMinuteBars(4500) : Promise.resolve([]),
+      fetchCnyesIntradayKlineDirect(stockId, market, intervalMin, signal),
+    ]);
+    if (histBars.length && directBars.length) {
+      const byDate = new Map(histBars.map(b => [b.date, b]));
+      for (const db of directBars) {
+        if (db && db.date) byDate.set(db.date, db);
+      }
+      const merged = Array.from(byDate.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      for (let i = 0; i < merged.length; i++) {
+        merged[i].prevClose = i > 0 ? merged[i - 1].close : merged[i].open;
+      }
+      return merged;
+    }
+    return directBars.length ? directBars : histBars;
+  }
+
+  const skipBridge = pref !== 'xq_bridge' && state.bridgeReachable === false && window.location.hostname.endsWith('github.io');
+  if (!skipBridge) {
+    const timeoutMs = (pref === 'xq_bridge') ? 10000 : (state.bridgeReachable === false ? 1500 : 10000);
+    const bridgeBars = await fetchBridgeMinuteBars(timeoutMs);
+    if (bridgeBars.length) return bridgeBars;
   }
   return await fetchCnyesIntradayKlineDirect(stockId, market, intervalMin, signal);
 }
@@ -1787,21 +1814,64 @@ let _directCnyesInFlight = false;
 async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
   if (_directCnyesInFlight || !stockId) return false;
   const csym = mapStockIdToCnyesSymbol(stockId);
-  if (!csym) return false;
   _directCnyesInFlight = true;
   try {
-    const reqSyms = Array.from(new Set([csym, 'TWS:TSE01:INDEX', 'TWS:OTC01:INDEX', 'TWF:TXF:FUTURES']));
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 4500);
-    const resp = await fetch(`https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${reqSyms.join(',')}`, {
-      signal: ctrl.signal,
-      cache: 'no-store',
-    });
-    clearTimeout(tid);
-    if (!resp.ok) return false;
-    const json = await resp.json();
-    const items = Array.isArray(json?.data) ? json.data : [];
+    // 同步收集：目前主圖標的 ＋ 指數／台指期 ＋ 目前「XQ報價組合」全部個股 ＋「我的關注」個股
+    const symToCodes = new Map();
+    const addTarget = (code) => {
+      const c = String(code || '').trim();
+      if (!c) return;
+      const s = mapStockIdToCnyesSymbol(c);
+      if (!s) return;
+      if (!symToCodes.has(s)) symToCodes.set(s, new Set());
+      symToCodes.get(s).add(c);
+    };
+    addTarget(stockId);
+    addTarget('TAIEX');
+    addTarget('TPEx');
+    addTarget('FITXN*1');
+
+    const activeGrp = state.xqGroups?.[state.selectedXqGroupIdx];
+    if (activeGrp && Array.isArray(activeGrp.items)) {
+      for (const row of activeGrp.items) {
+        if (row && row.kind === 'item' && row.code) addTarget(row.code);
+      }
+    }
+    if (Array.isArray(state.watchlist)) {
+      for (const w of state.watchlist) {
+        if (w && w.code) addTarget(w.code);
+      }
+    }
+
+    const allSyms = Array.from(symToCodes.keys());
+    if (!allSyms.length) return false;
+
+    // 分批並行向鉅亨網批次報價 API 查詢（每批最多 35 檔，兼顧速度與 URL 長度上限）
+    const chunks = [];
+    for (let i = 0; i < allSyms.length; i += 35) {
+      chunks.push(allSyms.slice(i, i + 35));
+    }
+    const batchResults = await Promise.all(chunks.map(async (chunk) => {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const resp = await fetch(`https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${chunk.join(',')}`, {
+          signal: ctrl.signal,
+          cache: 'no-store',
+        });
+        if (!resp.ok) return [];
+        const json = await resp.json();
+        return Array.isArray(json?.data) ? json.data : [];
+      } catch (_e) {
+        return [];
+      } finally {
+        clearTimeout(tid);
+      }
+    }));
+
+    const items = batchResults.flat();
     if (!items.length) return false;
+
     const nowTw = new Date(Date.now() + 8 * 3600000);
     const hhmmNow = nowTw.getUTCHours() * 100 + nowTw.getUTCMinutes();
     const twDateStr = nowTw.toISOString().slice(0, 10).replace(/-/g, '/');
@@ -1815,17 +1885,13 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
       }
       return d.toISOString().slice(0, 10).replace(/-/g, '/');
     })();
-    const revMap = new Map([
-      ['TWS:TSE01:INDEX', 'TAIEX'],
-      ['TWS:OTC01:INDEX', 'TPEx'],
-      ['TWF:TXF:FUTURES', 'FITXN*1'],
-      [csym, stockId],
-    ]);
+
     let matchedCur = false;
+    const changedCodes = new Set();
     for (const it of items) {
       const symKey = String(it['0'] || '');
-      const code = revMap.get(symKey);
-      if (!code || it['6'] == null || Number(it['6']) <= 0) continue;
+      const codes = symToCodes.get(symKey);
+      if (!codes || it['6'] == null || Number(it['6']) <= 0) continue;
       const px = Number(it['6']);
       const prev = Number(it['21'] ?? px);
       const op = Number(it['19'] ?? px);
@@ -1836,24 +1902,52 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
       const ts = Number(it['200007'] || 0);
       const dtObj = ts > 1e9 ? new Date(ts * 1000) : new Date();
       const tStr = dtObj.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false });
-      const dStr = code === 'FITXN*1' ? futDateStr : dtObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
-      const qObj = {
-        code,
-        name: String(it['200009'] || code),
-        price: px,
-        open: op,
-        high: hi,
-        low: lo,
-        prevClose: prev,
-        volume: vol,
-        amount: amtYuan,
-        time: tStr,
-        date: dStr || twDateStr,
-        source: 'cnyes_browser',
-      };
-      state.liveQuotesMap[code] = qObj;
-      if (code === state.currentStockId) matchedCur = true;
+      for (const code of codes) {
+        const dStr = code === 'FITXN*1' ? futDateStr : dtObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }).replace(/-/g, '/');
+        const prevQ = state.liveQuotesMap[code];
+        const qObj = {
+          code,
+          name: String(it['200009'] || code),
+          price: px,
+          open: op,
+          high: hi,
+          low: lo,
+          prevClose: prev,
+          volume: vol,
+          amount: amtYuan,
+          time: tStr,
+          date: dStr || twDateStr,
+          source: 'cnyes_browser',
+        };
+        if (
+          !prevQ ||
+          prevQ.price !== qObj.price ||
+          prevQ.volume !== qObj.volume ||
+          prevQ.prevClose !== qObj.prevClose ||
+          prevQ.date !== qObj.date
+        ) {
+          changedCodes.add(code);
+        }
+        state.liveQuotesMap[code] = qObj;
+        if (code === state.currentStockId) matchedCur = true;
+      }
     }
+
+    if (changedCodes.size) {
+      if (state.instCardMode === 'xq_groups') {
+        if (typeof patchXqGroupListQuotes === 'function') patchXqGroupListQuotes(changedCodes);
+        else if (typeof renderXqGroupList === 'function') renderXqGroupList();
+      } else if (state.instCardMode === 'watchlist' && typeof renderInstCardWatchlist === 'function') {
+        renderInstCardWatchlist();
+      } else if (state.instCardMode === 'screener' && state.screenerLastResult && typeof renderSmartScreenerList === 'function') {
+        const nowSc = Date.now();
+        if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
+          state._lastScreenerLivePatchTs = nowSc;
+          renderSmartScreenerList();
+        }
+      }
+    }
+
     if (!state.bridgeStatus?.ddeConnected && (!state.bridgeStatus?.updatedAt || (Date.now() - _lastBridgeMsgTs > 8000))) {
       state.bridgeStatus = {
         ...(state.bridgeStatus || {}),
@@ -1867,7 +1961,7 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
     } else {
       updateDataSourceBadge();
     }
-    return matchedCur;
+    return matchedCur || changedCodes.size > 0;
   } catch (_e) {
     return false;
   } finally {
