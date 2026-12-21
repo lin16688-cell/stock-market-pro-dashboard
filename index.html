@@ -1139,11 +1139,36 @@
     </div>
   </div>
 
+  <!-- 個股「即時買入/賣出建議」觸發紀錄浮動視窗（雙擊個股開啟，可自由拖曳與設定視窗大小/字型大小/顏色） -->
+  <div id="tradeAdviceHistoryModal" class="hidden fixed inset-0 z-[10005] bg-black/55 backdrop-blur-[1px] pointer-events-auto" onclick="if(event.target===this) closeTradeAdviceHistoryModal()">
+    <div id="tradeAdviceHistoryWin" class="fixed rounded-xl shadow-2xl flex flex-col overflow-hidden" style="left:50%; top:50%; transform:translate(-50%,-50%); width:560px; height:480px; max-width:96vw; max-height:90vh; resize:both; min-width:340px; min-height:240px;">
+      <div id="tradeAdviceHistoryHeader" class="px-3.5 py-2 border-b border-terminal-border flex items-center justify-between gap-2 cursor-move select-none shrink-0 bg-black/25">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
+          <span id="tradeAdviceHistoryTitle" class="font-bold truncate">即時買入/賣出建議 · 觸發紀錄</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0 text-[11px]">
+          <button type="button" onclick="event.stopPropagation(); toggleTradeAdviceModalStyleBar()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 cursor-pointer">⚙ 視窗樣式</button>
+          <button type="button" onclick="event.stopPropagation(); closeTradeAdviceHistoryModal()" class="px-2 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer">✕</button>
+        </div>
+      </div>
+      <div id="tradeAdviceHistoryStyleBar" class="hidden px-3 py-2 border-b border-terminal-border/80 bg-black/30 text-[10.5px] shrink-0 space-y-1.5"></div>
+      <div id="tradeAdviceHistoryBody" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5"></div>
+      <div class="px-3 py-1.5 border-t border-terminal-border bg-black/25 flex items-center justify-between gap-2 text-[10.5px] shrink-0">
+        <span class="text-slate-400 truncate">拖曳標題列可移動 · 拖曳右下角或點「⚙ 視窗樣式」可調大小/字型/顏色</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="clearCurrentStockTradeAdviceLog()" class="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 cursor-pointer">清除此股即時紀錄</button>
+          <button type="button" onclick="closeTradeAdviceHistoryModal()" class="px-2.5 py-0.5 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold cursor-pointer">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
   <script src="./assets/js/01-state.js?v=20261219b"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261221a"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261221g"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261219b"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261221e"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261221g"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261221c"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261220a"></script>

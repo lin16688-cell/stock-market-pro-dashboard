@@ -1579,6 +1579,9 @@ async function runSmartScreener(forceRun = true) {
         renderInvestReportUI();
       } else {
         state.screenerLastResult = data;
+        if (!data.backtestDate && Array.isArray(data.items) && data.items.length) {
+          recordScreenerTradeAdviceLogs(data.items, data.timeframeLabel || effTfLbl, data.updatedAt || '');
+        }
         renderSmartScreenerList();
         if (data.backtestDate) {
           loadBacktestHistoryFromBridge();
@@ -2130,14 +2133,19 @@ function renderSmartScreenerList() {
       flat: 'bg-white/95 text-slate-900 border-emerald-500',
     };
     const pillCls = clsMap[k] || clsMap.watch;
-    const tip = `${lbl}（評分 ${r.tradeAdviceScore ?? '-'}）${r.tradeAdviceReason ? '：' + r.tradeAdviceReason : ''}`;
-    return `<span title="${tip.replace(/"/g, '&quot;')}" class="px-1.5 py-0.2 rounded border text-[9.5px] font-extrabold leading-tight shrink-0 ${pillCls}">${lbl}</span>`;
+    const trigTime = String(r.tradeAdviceTriggerTime || (String(r.lastDate || '').length >= 16 ? String(r.lastDate).slice(5, 16) : String(r.lastDate || '').slice(5, 10)) || '').trim();
+    const tip = `${lbl}（評分 ${r.tradeAdviceScore ?? '-'} · 觸發 ${trigTime || '-'}）${r.tradeAdviceReason ? '：' + r.tradeAdviceReason : ''}\n雙擊滑鼠左鍵開啟此股觸發紀錄視窗`;
+    return `
+      <span title="${tip.replace(/"/g, '&quot;')}" class="inline-flex flex-col items-end leading-none shrink-0">
+        <span class="px-1.5 py-0.2 rounded border text-[9.5px] font-extrabold leading-tight ${pillCls}">${lbl}</span>
+        ${trigTime ? `<span class="text-[8.5px] font-mono text-slate-400 mt-0.5 tabular-nums">${trigTime}</span>` : ''}
+      </span>`;
   };
   const headerBarHtml = (showTradeAdviceCol && !isBt)
     ? `<div class="sticky top-0 z-10 flex items-center justify-between px-1.5 py-0.5 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
-         <span>代號 / 名稱 / AI評分</span>
+         <span>代號 / 名稱（雙擊看觸發紀錄）</span>
          <div class="flex items-center gap-2 shrink-0">
-           <span class="text-cyan-300 font-semibold">即時買入/賣出建議</span>
+           <span class="text-cyan-300 font-semibold">即時建議 / 觸發時間</span>
            <span class="min-w-[3.5rem] text-right">現價</span>
            <span class="min-w-[3.5rem] text-right">漲幅%</span>
          </div>
@@ -2216,7 +2224,7 @@ function renderSmartScreenerList() {
     const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
     const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
     return `
-      <div onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'})" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+      <div onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" ondblclick="event.stopPropagation(); openTradeAdviceHistoryModal('${r.code}', '${r.market || 'tse'}', '${safeName}');" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'} · 雙擊開啟觸發紀錄視窗)" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center justify-between gap-1.5 tabular-nums">
           <div class="flex items-center gap-1.5 truncate min-w-0">
             <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
@@ -2737,4 +2745,383 @@ function renderSpecialQuotesBody() {
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+}
+
+// ============================================================================
+// 個股「即時買入/賣出建議」觸發紀錄管理與可自訂浮動視窗（雙擊個股開啟）
+// ============================================================================
+const TRADE_ADVICE_LOG_STORAGE_KEY = 'screener_trade_advice_log_v1';
+const TRADE_ADVICE_MODAL_CFG_KEY = 'trade_advice_modal_cfg_v1';
+
+function _loadTradeAdviceLogMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRADE_ADVICE_LOG_STORAGE_KEY) || '{}');
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function _saveTradeAdviceLogMap(mapObj) {
+  try {
+    localStorage.setItem(TRADE_ADVICE_LOG_STORAGE_KEY, JSON.stringify(mapObj));
+  } catch (_e) {}
+}
+
+function recordScreenerTradeAdviceLogs(items, tfLabel = '日K', updatedAt = '') {
+  if (!Array.isArray(items) || !items.length) return;
+  const mapObj = _loadTradeAdviceLogMap();
+  const nowTw = new Date(Date.now() + 8 * 3600000);
+  const nowStr = `${String(nowTw.getUTCMonth() + 1).padStart(2, '0')}/${String(nowTw.getUTCDate()).padStart(2, '0')} ${updatedAt || nowTw.toISOString().slice(11, 19)}`;
+  let changed = false;
+
+  for (const r of items) {
+    if (!r || !r.code || !r.tradeAdviceKey) continue;
+    const code = String(r.code);
+    const list = Array.isArray(mapObj[code]) ? mapObj[code] : [];
+    const trigTime = String(r.tradeAdviceTriggerTime || (String(r.lastDate || '').length >= 16 ? String(r.lastDate).slice(5, 16) : String(r.lastDate || '').slice(5, 10)) || nowStr);
+    const prev = list[0];
+    const isDup = Boolean(
+      prev &&
+      prev.key === r.tradeAdviceKey &&
+      prev.barDate === String(r.lastDate || '') &&
+      prev.tf === tfLabel &&
+      Number(prev.score) === Number(r.tradeAdviceScore)
+    );
+    if (!isDup) {
+      list.unshift({
+        time: nowStr,
+        trigTime,
+        barDate: String(r.lastDate || ''),
+        tf: tfLabel,
+        key: r.tradeAdviceKey,
+        label: r.tradeAdviceLabel || r.tradeAdviceKey,
+        score: r.tradeAdviceScore ?? null,
+        price: r.price ?? null,
+        changePct: r.changePct ?? null,
+        pat3kName: r.pat3kName || '',
+        reason: r.tradeAdviceReason || '',
+      });
+      mapObj[code] = list.slice(0, 50);
+      changed = true;
+    }
+  }
+  if (changed) {
+    // 僅保留最近活躍的 150 檔避免 localStorage 膨脹
+    const keys = Object.keys(mapObj);
+    if (keys.length > 150) {
+      keys.slice(0, keys.length - 150).forEach(k => delete mapObj[k]);
+    }
+    _saveTradeAdviceLogMap(mapObj);
+    if (state._tradeAdviceModalStock && !document.getElementById('tradeAdviceHistoryModal')?.classList.contains('hidden')) {
+      renderTradeAdviceHistoryModalBody();
+    }
+  }
+}
+
+function getDefaultTradeAdviceModalCfg() {
+  return {
+    width: 560,
+    height: 480,
+    fontSize: 12,
+    bg: '#0f172a',
+    border: '#38bdf8',
+    titleColor: '#7dd3fc',
+    textColor: '#e2e8f0',
+    pos: null,
+  };
+}
+
+function getTradeAdviceModalCfg() {
+  const def = getDefaultTradeAdviceModalCfg();
+  if (!state.tradeAdviceModalCfg) {
+    try {
+      const s = JSON.parse(localStorage.getItem(TRADE_ADVICE_MODAL_CFG_KEY) || 'null');
+      if (s && typeof s === 'object') state.tradeAdviceModalCfg = s;
+    } catch (_e) {}
+  }
+  return { ...def, ...(state.tradeAdviceModalCfg || {}) };
+}
+
+function saveTradeAdviceModalCfg(cfg) {
+  state.tradeAdviceModalCfg = cfg;
+  try { localStorage.setItem(TRADE_ADVICE_MODAL_CFG_KEY, JSON.stringify(cfg)); } catch (_e) {}
+  applyTradeAdviceModalStyle();
+}
+
+function applyTradeAdviceModalStyle() {
+  const win = document.getElementById('tradeAdviceHistoryWin');
+  const titleEl = document.getElementById('tradeAdviceHistoryTitle');
+  const bodyEl = document.getElementById('tradeAdviceHistoryBody');
+  if (!win) return;
+  const cfg = getTradeAdviceModalCfg();
+  const w = Math.max(340, Math.min(1000, Number(cfg.width) || 560));
+  const h = Math.max(240, Math.min(820, Number(cfg.height) || 480));
+  const fs = Math.max(10, Math.min(22, Number(cfg.fontSize) || 12));
+
+  win.style.width = `${w}px`;
+  win.style.height = `${h}px`;
+  win.style.backgroundColor = cfg.bg || '#0f172a';
+  win.style.border = `2px solid ${cfg.border || '#38bdf8'}`;
+  win.style.color = cfg.textColor || '#e2e8f0';
+  win.style.fontSize = `${fs}px`;
+  if (titleEl) titleEl.style.color = cfg.titleColor || '#7dd3fc';
+  if (bodyEl) bodyEl.style.fontSize = `${fs}px`;
+
+  if (cfg.pos && Number.isFinite(cfg.pos.x) && Number.isFinite(cfg.pos.y)) {
+    const maxX = Math.max(8, window.innerWidth - Math.min(w, window.innerWidth - 16) - 8);
+    const maxY = Math.max(8, window.innerHeight - Math.min(h, window.innerHeight - 16) - 8);
+    win.style.transform = '';
+    win.style.left = `${Math.round(Math.max(8, Math.min(cfg.pos.x, maxX)))}px`;
+    win.style.top = `${Math.round(Math.max(8, Math.min(cfg.pos.y, maxY)))}px`;
+  } else {
+    win.style.left = '50%';
+    win.style.top = '50%';
+    win.style.transform = 'translate(-50%, -50%)';
+  }
+}
+
+function initTradeAdviceModalDragAndResize() {
+  const win = document.getElementById('tradeAdviceHistoryWin');
+  const header = document.getElementById('tradeAdviceHistoryHeader');
+  if (!win || !header || win.dataset.dragInit === '1') return;
+  win.dataset.dragInit = '1';
+
+  let drag = null;
+  header.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest('button')) return;
+    const rect = win.getBoundingClientRect();
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, sl: rect.left, st: rect.top };
+    win.style.transform = '';
+    win.style.left = `${Math.round(rect.left)}px`;
+    win.style.top = `${Math.round(rect.top)}px`;
+    try { header.setPointerCapture(e.pointerId); } catch (_e) {}
+  });
+  header.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const maxX = Math.max(8, window.innerWidth - win.offsetWidth - 8);
+    const maxY = Math.max(8, window.innerHeight - win.offsetHeight - 8);
+    const nx = Math.max(8, Math.min(maxX, drag.sl + (e.clientX - drag.sx)));
+    const ny = Math.max(8, Math.min(maxY, drag.st + (e.clientY - drag.sy)));
+    win.style.left = `${Math.round(nx)}px`;
+    win.style.top = `${Math.round(ny)}px`;
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    try { header.releasePointerCapture(e.pointerId); } catch (_e) {}
+    const rect = win.getBoundingClientRect();
+    const cfg = getTradeAdviceModalCfg();
+    cfg.pos = { x: Math.round(rect.left), y: Math.round(rect.top) };
+    saveTradeAdviceModalCfg(cfg);
+    drag = null;
+  };
+  header.addEventListener('pointerup', endDrag);
+  header.addEventListener('pointercancel', endDrag);
+
+  if (typeof ResizeObserver !== 'undefined') {
+    let rzTimer = null;
+    const ro = new ResizeObserver(() => {
+      if (document.getElementById('tradeAdviceHistoryModal')?.classList.contains('hidden')) return;
+      clearTimeout(rzTimer);
+      rzTimer = setTimeout(() => {
+        const w = Math.round(win.offsetWidth);
+        const h = Math.round(win.offsetHeight);
+        if (w >= 340 && h >= 240) {
+          const cfg = getTradeAdviceModalCfg();
+          if (Math.abs(cfg.width - w) > 2 || Math.abs(cfg.height - h) > 2) {
+            cfg.width = w;
+            cfg.height = h;
+            state.tradeAdviceModalCfg = cfg;
+            try { localStorage.setItem(TRADE_ADVICE_MODAL_CFG_KEY, JSON.stringify(cfg)); } catch (_e) {}
+            const bar = document.getElementById('tradeAdviceHistoryStyleBar');
+            if (bar && !bar.classList.contains('hidden')) renderTradeAdviceModalStyleBar();
+          }
+        }
+      }, 250);
+    });
+    ro.observe(win);
+  }
+}
+
+function toggleTradeAdviceModalStyleBar() {
+  const bar = document.getElementById('tradeAdviceHistoryStyleBar');
+  if (!bar) return;
+  bar.classList.toggle('hidden');
+  if (!bar.classList.contains('hidden')) renderTradeAdviceModalStyleBar();
+}
+
+function renderTradeAdviceModalStyleBar() {
+  const bar = document.getElementById('tradeAdviceHistoryStyleBar');
+  if (!bar) return;
+  const cfg = getTradeAdviceModalCfg();
+  bar.innerHTML = `
+    <div class="flex flex-wrap items-center gap-2 font-mono">
+      <label class="inline-flex items-center gap-1 text-slate-300"><span>寬</span>
+        <input type="number" min="340" max="1000" step="20" value="${cfg.width}" oninput="updateTradeAdviceModalCfgField('width', this.value)" class="w-16 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-white">
+      </label>
+      <label class="inline-flex items-center gap-1 text-slate-300"><span>高</span>
+        <input type="number" min="240" max="820" step="20" value="${cfg.height}" oninput="updateTradeAdviceModalCfgField('height', this.value)" class="w-16 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-white">
+      </label>
+      <label class="inline-flex items-center gap-1 text-slate-300"><span>字型</span>
+        <input type="number" min="10" max="22" step="1" value="${cfg.fontSize}" oninput="updateTradeAdviceModalCfgField('fontSize', this.value)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-white">px
+      </label>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="color" value="${cfg.bg}" oninput="updateTradeAdviceModalCfgField('bg', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>底色</span></label>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="color" value="${cfg.border}" oninput="updateTradeAdviceModalCfgField('border', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>邊框</span></label>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="color" value="${cfg.titleColor}" oninput="updateTradeAdviceModalCfgField('titleColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>標題</span></label>
+      <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200"><input type="color" value="${cfg.textColor}" oninput="updateTradeAdviceModalCfgField('textColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>文字</span></label>
+      <button type="button" onclick="resetTradeAdviceModalCfg()" class="ml-auto px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 cursor-pointer">↺ 恢復預設</button>
+    </div>
+  `;
+}
+
+function updateTradeAdviceModalCfgField(field, val) {
+  const cfg = getTradeAdviceModalCfg();
+  if (field === 'bg' || field === 'border' || field === 'titleColor' || field === 'textColor') {
+    cfg[field] = String(val);
+  } else {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    const lim = { width: [340, 1000], height: [240, 820], fontSize: [10, 22] }[field] || [0, 9999];
+    cfg[field] = Math.max(lim[0], Math.min(lim[1], n));
+  }
+  saveTradeAdviceModalCfg(cfg);
+}
+
+function resetTradeAdviceModalCfg() {
+  saveTradeAdviceModalCfg(getDefaultTradeAdviceModalCfg());
+  renderTradeAdviceModalStyleBar();
+}
+
+function clearCurrentStockTradeAdviceLog() {
+  const target = state._tradeAdviceModalStock;
+  if (!target?.code) return;
+  const mapObj = _loadTradeAdviceLogMap();
+  delete mapObj[target.code];
+  _saveTradeAdviceLogMap(mapObj);
+  renderTradeAdviceHistoryModalBody();
+}
+
+function openTradeAdviceHistoryModal(code, market = 'tse', name = '') {
+  const modal = document.getElementById('tradeAdviceHistoryModal');
+  if (!modal) return;
+  state._tradeAdviceModalStock = { code: String(code), market: String(market || 'tse'), name: String(name || code) };
+  initTradeAdviceModalDragAndResize();
+  applyTradeAdviceModalStyle();
+  modal.classList.remove('hidden');
+  renderTradeAdviceHistoryModalBody();
+
+  // 若主圖尚未載入此個股，背景載入完畢後自動補齊該股近 60 根 K 棒之歷史觸發紀錄
+  if (state.currentStockId !== String(code) && typeof selectMarketStock === 'function') {
+    Promise.resolve(selectMarketStock(String(code), String(market || 'tse'), String(name || code))).then(() => {
+      if (state._tradeAdviceModalStock?.code === String(code) && !modal.classList.contains('hidden')) {
+        renderTradeAdviceHistoryModalBody();
+      }
+    }).catch(() => {});
+  }
+}
+
+function closeTradeAdviceHistoryModal() {
+  document.getElementById('tradeAdviceHistoryModal')?.classList.add('hidden');
+}
+
+function renderTradeAdviceHistoryModalBody() {
+  const titleEl = document.getElementById('tradeAdviceHistoryTitle');
+  const bodyEl = document.getElementById('tradeAdviceHistoryBody');
+  const target = state._tradeAdviceModalStock;
+  if (!bodyEl || !target) return;
+  if (titleEl) titleEl.textContent = `${target.code} ${target.name} · 即時買入/賣出建議觸發紀錄`;
+
+  const badgeClsMap = {
+    buy: 'bg-red-600/90 text-white border-white/80',
+    rebound: 'bg-sky-600/90 text-white border-white/80',
+    sell: 'bg-emerald-600/90 text-white border-white/80',
+    clear: 'bg-emerald-950 text-white border-white/75',
+    watch: 'bg-yellow-400/90 text-blue-800 border-white/80',
+    flat: 'bg-white/95 text-slate-900 border-emerald-500',
+  };
+  const labelMap = { buy: '買進', rebound: '反彈', sell: '賣出', watch: '觀望', flat: '空手', clear: '出清' };
+  const pill = (k, lbl) => `<span class="px-1.5 py-0.2 rounded border font-extrabold text-[0.82em] leading-tight shrink-0 ${badgeClsMap[k] || badgeClsMap.watch}">${lbl || labelMap[k] || k}</span>`;
+
+  // 1. 本機即時監控累積觸發紀錄
+  const logMap = _loadTradeAdviceLogMap();
+  const liveLogs = Array.isArray(logMap[target.code]) ? logMap[target.code] : [];
+  const liveHtml = liveLogs.length
+    ? liveLogs.map(ev => `
+        <div class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/25 border border-white/10">
+          <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+            ${pill(ev.key, ev.label)}
+            <span class="font-mono opacity-90 shrink-0">${ev.trigTime || ev.time}</span>
+            <span class="px-1 rounded bg-slate-800/90 text-amber-300 font-mono text-[0.82em]">${ev.tf || '日K'}</span>
+            ${ev.pat3kName ? `<span class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${ev.pat3kName}</span>` : ''}
+            <span class="opacity-85 truncate">${ev.reason || ''}</span>
+          </div>
+          <div class="font-mono text-right shrink-0 tabular-nums">
+            <span class="font-bold">${ev.price != null ? fmtNum(ev.price, 2) : '-'}</span>
+            ${ev.score != null ? `<span class="ml-1 opacity-75 text-[0.85em]">${ev.score}分</span>` : ''}
+          </div>
+        </div>
+      `).join('')
+    : '<div class="opacity-65 py-2 text-center">尚無即時輪詢累積紀錄（於即時智慧選股掃描觸發後將自動寫入）</div>';
+
+  // 2. 若主圖正是此個股，掃描近 60 根 K 棒之真實「買進／反彈／賣出／出清」歷史觸發點
+  let histRows = [];
+  if (state.currentStockId === target.code && Array.isArray(state.klineData) && state.klineData.length && typeof computeTradeSignalDecisionAt === 'function') {
+    const arr = state.klineData;
+    const startI = Math.max(0, arr.length - 60);
+    let prevKey = '';
+    for (let i = startI; i < arr.length; i++) {
+      const dec = computeTradeSignalDecisionAt(i);
+      const k = dec?.key || 'watch';
+      if (['buy', 'rebound', 'sell', 'clear'].includes(k) && k !== prevKey) {
+        const b = arr[i];
+        histRows.push({
+          date: b.date,
+          price: b.close,
+          key: k,
+          label: labelMap[k] || k,
+          score: dec.score,
+          tag: dec.strategyTag || '',
+          pat3k: dec.pat3k?.name || '',
+          reason: dec.actionNote || dec.reason || '',
+        });
+      }
+      prevKey = k;
+    }
+    histRows.reverse();
+  }
+  const curTfLbl = SCREENER_TF_LABELS[state.klineTimeframe || '1D'] || state.klineTimeframe || '日K';
+  const histHtml = state.currentStockId !== target.code
+    ? '<div class="opacity-70 py-2 text-center">正在背景載入此股 K 線以回溯近 60 根歷史觸發紀錄…</div>'
+    : (histRows.length
+      ? histRows.map(h => `
+          <div class="flex items-start justify-between gap-2 py-1.5 px-2 rounded bg-black/20 border border-white/10">
+            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+              ${pill(h.key, h.label)}
+              <span class="font-mono opacity-95 shrink-0">${h.date}</span>
+              ${h.tag ? `<span class="px-1 rounded bg-sky-500/20 text-sky-200 font-mono text-[0.82em]">${h.tag}</span>` : ''}
+              ${h.pat3k ? `<span class="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[0.82em]">3K:${h.pat3k}</span>` : ''}
+              <span class="opacity-80 truncate">${h.reason}</span>
+            </div>
+            <div class="font-mono text-right shrink-0 tabular-nums">
+              <span class="font-bold">${fmtNum(h.price, 2)}</span>
+              <span class="ml-1 opacity-75 text-[0.85em]">${h.score}分</span>
+            </div>
+          </div>
+        `).join('')
+      : '<div class="opacity-65 py-2 text-center">近 60 根 K 棒內無觸發買進／反彈／賣出／出清轉折</div>');
+
+  bodyEl.innerHTML = `
+    <div class="space-y-1.5">
+      <div class="font-bold opacity-90 flex items-center justify-between">
+        <span>⚡ 即時智慧選股觸發紀錄（共 ${liveLogs.length} 筆）</span>
+      </div>
+      <div class="space-y-1">${liveHtml}</div>
+    </div>
+    <div class="space-y-1.5 pt-2 border-t border-white/15">
+      <div class="font-bold opacity-90 flex items-center justify-between">
+        <span>📈 主圖近 60 根 ${curTfLbl} 投資建議轉折紀錄（共 ${histRows.length} 筆）</span>
+      </div>
+      <div class="space-y-1">${histHtml}</div>
+    </div>
+  `;
 }

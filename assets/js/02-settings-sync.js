@@ -17,6 +17,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'trade_score_cfg_v1',
   'trade_signal_badge_cfg_v1',
   'version_info_badge_cfg_v1',
+  'trade_advice_modal_cfg_v1',
   'dashboard_layout_ratios_v1',
   'inst_card_mode_v1',
   'last_xq_group_idx_v1',

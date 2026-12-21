@@ -4604,6 +4604,15 @@ def run_smart_screener(
                     "isWin": None,
                 }
 
+        raw_last_date = str(last.get("date") or "").strip()
+        q_time_str = str(lq.get("time") or "").strip()[:5]
+        if len(raw_last_date) >= 16:
+            trigger_dt_display = raw_last_date[5:16]
+        elif raw_last_date:
+            trigger_dt_display = f"{raw_last_date[5:10]} {q_time_str}".strip() if q_time_str else raw_last_date[5:10]
+        else:
+            trigger_dt_display = ""
+
         item_obj: dict[str, Any] = {
             "code": code,
             "name": sym["name"],
@@ -4628,6 +4637,7 @@ def run_smart_screener(
             "tradeAdviceLabel": trade_advice["label"],
             "tradeAdviceScore": trade_advice["score"],
             "tradeAdviceReason": trade_advice["reason"],
+            "tradeAdviceTriggerTime": trigger_dt_display,
             "pat3kName": trade_advice["pat3kName"],
         }
         if bt_info is not None:
