@@ -698,8 +698,9 @@
                 <option value="3m">3分K</option>
                 <option value="follow">跟隨主圖</option>
               </select>
-              <select id="screenerRealtimeDir" onchange="setSmartScreenerRealtimeDir(this.value)" title="即時智慧選股篩選方向" class="hidden bg-terminal-bg border border-cyan-500/45 rounded px-1 py-0.5 text-[10px] text-cyan-300 focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <select id="screenerRealtimeDir" onchange="setSmartScreenerRealtimeDir(this.value)" title="即時智慧選股篩選方向（含「即時買入/賣出建議」，以投資建議之買進／反彈條件觸發為基準）" class="hidden bg-terminal-bg border border-cyan-500/45 rounded px-1 py-0.5 text-[10px] text-cyan-300 focus:outline-none focus:border-cyan-400 cursor-pointer">
                 <option value="buy">即時買進</option>
+                <option value="trade_advice">即時買入/賣出建議</option>
                 <option value="sell">即時賣出</option>
                 <option value="both">多空全選</option>
               </select>
@@ -1142,7 +1143,7 @@
   <script src="./assets/js/01-state.js?v=20261219b"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261221a"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261219b"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261221c"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261221e"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261221c"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261220a"></script>

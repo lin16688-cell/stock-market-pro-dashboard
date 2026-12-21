@@ -4042,6 +4042,306 @@ def run_investment_report(
     return result
 
 
+def _detect_three_candle_pattern(bars: list[dict[str, Any]]) -> dict[str, str] | None:
+    """Exact parity with frontend detectThreeCandlePattern() in 08-chart-events.js."""
+    if not bars or len(bars) < 3:
+        return None
+    b1, b2, b3 = bars[-3], bars[-2], bars[-1]
+
+    def _parse(b: dict[str, Any]) -> dict[str, Any]:
+        o = float(b.get("open", b.get("close", 0.0)) or 0.0)
+        c = float(b.get("close", o) or o)
+        h = float(b.get("high", max(o, c)) or max(o, c))
+        l = float(b.get("low", min(o, c)) or min(o, c))
+        body = abs(c - o)
+        rng = max(1e-9, h - l)
+        upper = max(0.0, h - max(o, c))
+        lower = max(0.0, min(o, c) - l)
+        return {
+            "o": o, "h": h, "l": l, "c": c,
+            "body": body, "range": rng, "upper": upper, "lower": lower,
+            "isRed": c > o, "isBlack": c < o,
+            "mid": (o + c) / 2.0, "top": max(o, c), "bot": min(o, c),
+            "prevClose": b.get("prevClose"),
+        }
+
+    k1, k2, k3 = _parse(b1), _parse(b2), _parse(b3)
+    if not (k1["c"] > 0 and k2["c"] > 0 and k3["c"] > 0):
+        return None
+    avg_rng = (k1["range"] + k2["range"] + k3["range"]) / 3.0
+
+    def _med_long(k: dict[str, Any]) -> bool:
+        return k["body"] > 0 and (k["body"] / k["range"]) >= 0.45 and k["body"] >= avg_rng * 0.4
+
+    # --- 漲勢／反彈 3K 型態 ---
+    if (
+        k1["isRed"] and k2["isRed"] and k3["isRed"]
+        and _med_long(k1) and _med_long(k2) and _med_long(k3)
+        and k1["upper"] <= k1["body"] * 0.45 and k2["upper"] <= k2["body"] * 0.45 and k3["upper"] <= k3["body"] * 0.45
+        and k1["o"] <= k2["o"] <= k1["c"] * 1.003
+        and k2["o"] <= k3["o"] <= k2["c"] * 1.003
+        and k2["c"] > k1["c"] and k3["c"] > k2["c"]
+    ):
+        return {"key": "three_white_soldiers", "name": "紅三兵", "side": "bull"}
+
+    if (
+        k1["isBlack"] and _med_long(k1)
+        and k2["body"] <= k1["body"] * 0.42
+        and k2["top"] <= k1["c"] * 1.004
+        and k3["isRed"] and k3["body"] >= k1["body"] * 0.4
+        and k3["c"] >= k1["mid"]
+    ):
+        return {"key": "morning_star", "name": "晨星", "side": "bull"}
+
+    if (
+        k1["isBlack"] and (k1["body"] / k1["range"]) >= 0.4
+        and k2["isRed"] and k2["o"] >= k1["c"] and k2["c"] <= k1["o"] and k2["body"] < k1["body"] * 0.85
+        and k3["isRed"] and k3["c"] > k1["o"]
+    ):
+        return {"key": "three_inside_up", "name": "三內升", "side": "bull"}
+
+    if (
+        k1["isBlack"] and k1["body"] > 0
+        and k2["isRed"] and k2["o"] <= k1["c"] and k2["c"] >= k1["o"] and k2["body"] > k1["body"]
+        and k3["isRed"] and k3["c"] > k2["c"]
+    ):
+        return {"key": "three_outside_up", "name": "三外升", "side": "bull"}
+
+    if (
+        k1["isBlack"] and k1["body"] > 0
+        and k2["isRed"] and k2["body"] > 0 and k2["o"] <= k1["c"] * 1.004 and k2["c"] <= k1["o"] * 1.005
+        and k3["isRed"] and k3["body"] > 0 and k3["c"] > k2["c"] and k3["c"] >= k1["o"]
+    ):
+        return {"key": "bottom_rebound_3k", "name": "低檔連紅反彈", "side": "bull"}
+
+    if (
+        k1["isBlack"]
+        and (k2["isBlack"] or k2["body"] <= k2["range"] * 0.25) and k2["c"] <= k1["o"] * 1.003
+        and k3["isRed"] and (k3["body"] / k3["range"]) >= 0.45
+        and k3["body"] > k1["body"] and k3["body"] > k2["body"]
+        and k3["c"] > max(k1["top"], k2["top"])
+    ):
+        return {"key": "bull_engulf_2black_3k", "name": "長紅吞雙黑反彈", "side": "bull"}
+
+    k1_prev_c = k1.get("prevClose")
+    k1_bull_or_lu = k1["isRed"] or (k1["c"] >= k1["o"] and k1_prev_c is not None and float(k1_prev_c) > 0 and k1["c"] > float(k1_prev_c))
+    if (
+        k1_bull_or_lu
+        and k2["isBlack"] and k2["body"] > 0 and k2["c"] < k1["c"]
+        and k3["isRed"] and k3["body"] > 0 and (k3["body"] / k3["range"]) >= 0.4
+        and k3["c"] > k2["c"] and k3["c"] >= k2["mid"]
+    ):
+        return {"key": "red_black_red_rebound_3k", "name": "紅黑紅反彈", "side": "bull"}
+
+    # --- 跌勢 3K 型態 ---
+    if (
+        k1["isBlack"] and k2["isBlack"] and k3["isBlack"]
+        and _med_long(k1) and _med_long(k2) and _med_long(k3)
+        and k1["lower"] <= k1["body"] * 0.45 and k2["lower"] <= k2["body"] * 0.45 and k3["lower"] <= k3["body"] * 0.45
+        and k1["o"] >= k2["o"] >= k1["c"] * 0.997
+        and k2["o"] >= k3["o"] >= k2["c"] * 0.997
+        and k2["c"] < k1["c"] and k3["c"] < k2["c"]
+    ):
+        return {"key": "three_black_crows", "name": "黑三兵", "side": "bear"}
+
+    if (
+        k1["isRed"] and _med_long(k1)
+        and k2["body"] <= k1["body"] * 0.42
+        and k2["bot"] >= k1["c"] * 0.996
+        and k3["isBlack"] and k3["body"] >= k1["body"] * 0.4
+        and k3["c"] <= k1["mid"]
+    ):
+        return {"key": "evening_star", "name": "夜星", "side": "bear"}
+
+    if (
+        k1["isRed"] and (k1["body"] / k1["range"]) >= 0.4
+        and k2["isBlack"] and k2["o"] <= k1["c"] and k2["c"] >= k1["o"] and k2["body"] < k1["body"] * 0.85
+        and k3["isBlack"] and k3["c"] < k1["o"]
+    ):
+        return {"key": "three_inside_down", "name": "三內降", "side": "bear"}
+
+    if (
+        k1["isRed"] and k1["body"] > 0
+        and k2["isBlack"] and k2["o"] >= k1["c"] and k2["c"] <= k1["o"] and k2["body"] > k1["body"]
+        and k3["isBlack"] and k3["c"] < k2["c"]
+    ):
+        return {"key": "three_outside_down", "name": "三外降", "side": "bear"}
+
+    return None
+
+
+_TRADE_ADVICE_LABELS: dict[str, str] = {
+    "buy": "買進",
+    "rebound": "反彈",
+    "sell": "賣出",
+    "watch": "觀望",
+    "flat": "空手",
+    "clear": "出清",
+}
+
+
+def _evaluate_trade_advice_signal(
+    bars: list[dict[str, Any]],
+    flags: dict[str, bool],
+    active_mods: set[str],
+    ai: dict[str, Any],
+) -> dict[str, Any]:
+    """Compute frontend-aligned「投資建議」trigger (買進/反彈/賣出/觀望/空手/出清)."""
+    # 1. 計算 0~100 綜合評分 (對齊前端 60% 旗艦 + 40% 副圖)
+    fl_pairs = [
+        ("st", "st_bull", "st_bear"),
+        ("kdj", "kdj_above_target", "kdj_below_target"),
+        ("us", "us_bull", "us_bear"),
+        ("wma", "wma_cond_bull", "wma_cond_bear"),
+        ("river", "river_bull", "river_bear"),
+        ("atr", "atr_bull", "atr_bear"),
+        ("bestma", "bestma_above", "bestma_below"),
+    ]
+    sub_pairs = [
+        ("tower", "tower_red", "tower_green"),
+        ("bbp_rsi", "bbp_sync_bull", "bbp_exit_sell"),
+        ("rs_macd", "rsmacd_bull", "rsmacd_bear"),
+        ("exceed_charge", "ec_strong_bull_mom", "ec_high_ret_exit"),
+        ("macd", "macd_bull", "macd_bear"),
+        ("rsi", "rsi_bull", "rsi_overbought"),
+    ]
+    fl_bull = fl_bear = fl_tot = 0
+    for mod, bk, sk in fl_pairs:
+        if mod in active_mods:
+            fl_tot += 1
+            if flags.get(bk):
+                fl_bull += 1
+            elif flags.get(sk):
+                fl_bear += 1
+    sub_bull = sub_bear = sub_tot = 0
+    for mod, bk, sk in sub_pairs:
+        if mod in active_mods:
+            sub_tot += 1
+            if flags.get(bk):
+                sub_bull += 1
+            elif flags.get(sk):
+                sub_bear += 1
+
+    if fl_tot > 0 and sub_tot > 0:
+        fl_w, sub_w = 60.0, 40.0
+    elif fl_tot > 0:
+        fl_w, sub_w = 100.0, 0.0
+    elif sub_tot > 0:
+        fl_w, sub_w = 0.0, 100.0
+    else:
+        fl_w, sub_w = 0.0, 0.0
+
+    fl_sc = (fl_w * (0.5 + 0.5 * ((fl_bull - fl_bear) / fl_tot))) if fl_tot > 0 else 0.0
+    sub_sc = (sub_w * (0.5 + 0.5 * ((sub_bull - sub_bear) / sub_tot))) if sub_tot > 0 else 0.0
+    score = int(max(0, min(100, round(fl_sc + sub_sc)))) if (fl_tot + sub_tot) > 0 else max(0, min(100, int(round(50 + float(ai.get("aiScore", 0)) * 0.5))))
+
+    has_river = "river" in active_mods
+    river_bull = (not has_river) or bool(flags.get("river_bull"))
+    river_bear = has_river and bool(flags.get("river_bear"))
+    has_bestma = "bestma" in active_mods and (flags.get("bestma_above") is not None)
+    best_above = (not has_bestma) or bool(flags.get("bestma_above"))
+    best_below = has_bestma and (not bool(flags.get("bestma_above")))
+    sub_not_bear = (sub_tot == 0) or (sub_bull >= sub_bear)
+    sub_bear_dom = (sub_tot > 0) and (sub_bear > sub_bull)
+
+    has_exit_sig = bool(flags.get("ec_high_win_sell") or flags.get("ec_high_ret_exit"))
+    has_clear_sig = bool(flags.get("tower_take_profit"))
+    has_sub_rebound = bool(
+        flags.get("rsmacd_rebound")
+        and not flags.get("rsmacd_strong_bull")
+        and not flags.get("rsmacd_pullback_rally")
+        and not flags.get("rsmacd_rally")
+        and not flags.get("rsmacd_launch")
+    )
+
+    pat3k = _detect_three_candle_pattern(bars)
+    pat_key = pat3k["key"] if pat3k else ""
+    pat_name = pat3k["name"] if pat3k else ""
+    pat_bull = bool(pat3k and pat3k["side"] == "bull")
+    pat_bear = bool(pat3k and pat3k["side"] == "bear")
+    pat_rebound = bool(
+        pat3k and (
+            pat_key in (
+                "morning_star", "three_inside_up", "three_outside_up",
+                "bottom_rebound_3k", "bull_engulf_2black_3k", "red_black_red_rebound_3k",
+            )
+            or (pat_key == "three_white_soldiers" and (not river_bull or best_below or score < 60))
+        )
+    )
+
+    key = "watch"
+    reason = f"評分 {score}"
+
+    # 0. 最高優先：「反彈」條件（評分 >= 90 不受反彈限制）
+    if score < 90 and (pat_rebound or has_sub_rebound):
+        key = "rebound"
+        reason = f"3K「{pat_name}」反彈" if pat_rebound else "副圖觸發反彈訊號"
+    # 1. 買進區 (score >= 60)
+    elif score >= 60:
+        if pat_bear:
+            key = "sell" if (best_below or sub_bear_dom) else "watch"
+            reason = f"高檔看空3K「{pat_name}」"
+        elif river_bull and best_above and sub_not_bear and not has_exit_sig and not has_clear_sig:
+            key = "buy"
+            reason = f"多方共振＋3K「{pat_name}」" if pat_bull else "多方共振（河流＋最佳均線站穩）"
+        elif score < 90 and pat_bull:
+            key = "rebound"
+            reason = f"看多3K「{pat_name}」反彈"
+        else:
+            key = "watch"
+            reason = "未站穩最佳均線／河流，先觀望"
+    # 2. 極弱區 (score <= 30)
+    elif score <= 30:
+        if pat_bull:
+            key = "rebound"
+            reason = f"低檔看多3K「{pat_name}」反彈"
+        elif best_below or river_bear or has_clear_sig or pat_bear:
+            key = "clear"
+            reason = f"極弱偏空出清（評分 {score}）"
+        else:
+            key = "sell"
+            reason = f"評分極弱減碼（評分 {score}）"
+    # 3. 偏空區 (30 < score < 50)
+    elif score < 50:
+        if (has_clear_sig and best_below) or (pat_bear and best_below and river_bear):
+            key = "clear"
+            reason = f"偏空出清（評分 {score}）"
+        elif pat_bull:
+            key = "rebound"
+            reason = f"偏空區看多3K「{pat_name}」反彈"
+        elif best_below and river_bear:
+            key = "flat"
+            reason = "空河破均線空手"
+        else:
+            key = "sell"
+            reason = f"偏空轉弱賣出（評分 {score}）"
+    # 4. 中性區 (50 <= score < 60)
+    else:
+        if pat_bull and river_bull and best_above and sub_not_bear and not has_exit_sig and not has_clear_sig:
+            key = "buy"
+            reason = f"看多3K「{pat_name}」確認轉買"
+        elif pat_bull:
+            key = "rebound"
+            reason = f"看多3K「{pat_name}」展開反彈"
+        elif best_below and river_bear:
+            key = "clear" if pat_bear else "flat"
+            reason = "跌破均線＋空河壓制"
+        elif pat_bear or (has_exit_sig and (best_below or sub_bear_dom)):
+            key = "sell"
+            reason = f"看空3K「{pat_name}」賣出" if pat_bear else "高檔賣訊轉弱"
+        else:
+            key = "watch"
+            reason = f"多空拉鋸觀望（評分 {score}）"
+
+    return {
+        "key": key,
+        "label": _TRADE_ADVICE_LABELS.get(key, "觀望"),
+        "score": score,
+        "reason": reason,
+        "pat3kName": pat_name,
+    }
+
+
 def run_smart_screener(
     req_body: dict[str, Any],
     live_quotes: dict[str, dict[str, Any]],
@@ -4140,7 +4440,7 @@ def run_smart_screener(
             if len(b_list) >= 3:
                 bars_by_code[c] = b_list
 
-    need_bestma = ("bestma" in active_mods) or any(c.startswith("bestma_") for c in conditions)
+    need_bestma = ("bestma" in active_mods) or (mode == "realtime_ai") or any(c.startswith("bestma_") for c in conditions)
     matched_items: list[dict[str, Any]] = []
     max_gap_days = 35 if effective_tf in ("1W", "1M") else 7
     scanned_valid = 0
@@ -4211,6 +4511,7 @@ def run_smart_screener(
             ma20_bias_pct=ma20_bias,
             upper_shadow_ratio=upper_sh,
         )
+        trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):
                 continue
@@ -4222,7 +4523,10 @@ def run_smart_screener(
             if apply_custom_with_ai and conditions and not cond_ok:
                 continue
         elif mode == "realtime_ai":
-            if realtime_dir == "sell":
+            if realtime_dir == "trade_advice":
+                if trade_advice["key"] not in ("buy", "rebound"):
+                    continue
+            elif realtime_dir == "sell":
                 if ai["aiAction"] not in ("strong_sell", "sell"):
                     continue
             elif realtime_dir == "both":
@@ -4239,7 +4543,7 @@ def run_smart_screener(
 
         bt_info: dict[str, Any] | None = None
         if backtest_date:
-            if mode == "ai_buy" or (mode == "realtime_ai" and realtime_dir == "buy"):
+            if mode == "ai_buy" or (mode == "realtime_ai" and realtime_dir in ("buy", "trade_advice")):
                 bt_dir = "long"
             elif mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
                 bt_dir = "short"
@@ -4320,6 +4624,11 @@ def run_smart_screener(
             "matchedConditions": cond_matched,
             "matchedCount": len(cond_matched),
             "bestMaPeriod": bma_meta.get("bestMaPeriod"),
+            "tradeAdviceKey": trade_advice["key"],
+            "tradeAdviceLabel": trade_advice["label"],
+            "tradeAdviceScore": trade_advice["score"],
+            "tradeAdviceReason": trade_advice["reason"],
+            "pat3kName": trade_advice["pat3kName"],
         }
         if bt_info is not None:
             item_obj["backtest"] = bt_info
@@ -4327,6 +4636,8 @@ def run_smart_screener(
 
     if mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
         matched_items.sort(key=lambda x: (x["aiScore"], -x["matchedCount"], -x["volume"]))
+    elif mode == "realtime_ai" and realtime_dir == "trade_advice":
+        matched_items.sort(key=lambda x: (0 if x.get("tradeAdviceKey") == "buy" else 1, -int(x.get("tradeAdviceScore") or 0), -x["aiScore"], -x["volume"]))
     elif mode == "realtime_ai" and realtime_dir == "both":
         matched_items.sort(key=lambda x: (-abs(x["aiScore"]), -x["aiScore"], -x["volume"]))
     elif mode == "custom":

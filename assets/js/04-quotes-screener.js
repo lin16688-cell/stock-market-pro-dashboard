@@ -886,7 +886,7 @@ function setSmartScreenerTimeframe(tf) {
 }
 
 function setSmartScreenerRealtimeDir(dir) {
-  state.smartScreener.realtimeDir = ['buy', 'sell', 'both'].includes(dir) ? dir : 'buy';
+  state.smartScreener.realtimeDir = ['buy', 'trade_advice', 'sell', 'both'].includes(dir) ? dir : 'buy';
   saveSmartScreenerConfig();
   syncScreenerControlsUI();
   runSmartScreener(true);
@@ -2030,7 +2030,9 @@ function renderSmartScreenerList() {
 
   if (statusEl) {
     const modStr = (res.activeModulesSummary || []).slice(0, 5).join('·');
-    const rtDirTxt = sc.realtimeDir === 'sell' ? '賣出' : (sc.realtimeDir === 'both' ? '多空' : '買進');
+    const rtDirTxt = sc.realtimeDir === 'trade_advice'
+      ? '即時買入/賣出建議(買進·反彈)'
+      : (sc.realtimeDir === 'sell' ? '賣出' : (sc.realtimeDir === 'both' ? '多空' : '買進'));
     const modeTxt = sc.mode === 'ai_buy'
       ? 'AI買進'
       : (sc.mode === 'ai_sell'
@@ -2114,7 +2116,34 @@ function renderSmartScreenerList() {
 
   const prevScrollTop = listEl.scrollTop;
   const uUnit = btSum?.horizonUnit || '日';
-  listEl.innerHTML = items.map(r => {
+  const showTradeAdviceCol = sc.mode === 'realtime_ai' || items.some(x => x.tradeAdviceKey);
+  const renderTradeAdvicePill = (r) => {
+    const k = String(r.tradeAdviceKey || '');
+    if (!k) return '';
+    const lbl = r.tradeAdviceLabel || { buy: '買進', rebound: '反彈', sell: '賣出', watch: '觀望', flat: '空手', clear: '出清' }[k] || '觀望';
+    const clsMap = {
+      buy: 'bg-red-600/90 text-white border-white/80 shadow-[0_0_6px_rgba(220,38,38,0.5)]',
+      rebound: 'bg-sky-600/90 text-white border-white/80 shadow-[0_0_6px_rgba(2,132,199,0.5)]',
+      sell: 'bg-emerald-600/90 text-white border-white/80',
+      clear: 'bg-emerald-950 text-white border-white/75',
+      watch: 'bg-yellow-400/90 text-blue-800 border-white/80',
+      flat: 'bg-white/95 text-slate-900 border-emerald-500',
+    };
+    const pillCls = clsMap[k] || clsMap.watch;
+    const tip = `${lbl}（評分 ${r.tradeAdviceScore ?? '-'}）${r.tradeAdviceReason ? '：' + r.tradeAdviceReason : ''}`;
+    return `<span title="${tip.replace(/"/g, '&quot;')}" class="px-1.5 py-0.2 rounded border text-[9.5px] font-extrabold leading-tight shrink-0 ${pillCls}">${lbl}</span>`;
+  };
+  const headerBarHtml = (showTradeAdviceCol && !isBt)
+    ? `<div class="sticky top-0 z-10 flex items-center justify-between px-1.5 py-0.5 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
+         <span>代號 / 名稱 / AI評分</span>
+         <div class="flex items-center gap-2 shrink-0">
+           <span class="text-cyan-300 font-semibold">即時買入/賣出建議</span>
+           <span class="min-w-[3.5rem] text-right">現價</span>
+           <span class="min-w-[3.5rem] text-right">漲幅%</span>
+         </div>
+       </div>`
+    : '';
+  listEl.innerHTML = headerBarHtml + items.map(r => {
     const isCurrent = state.currentStockId === r.code;
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
     const isGlobal = r.market === 'global';
@@ -2197,11 +2226,12 @@ function renderSmartScreenerList() {
             <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+            ${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}
             <span class="${pCls} font-semibold min-w-[3.5rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
             <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
           </div>
         </div>
-        ${tagsHtml ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${tagsHtml}</div>` : ''}
+        ${(tagsHtml || r.pat3kName) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
