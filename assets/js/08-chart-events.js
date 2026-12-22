@@ -3144,7 +3144,9 @@ function applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight) {
   applyCrosshairTooltipCollapseUI();
 
   // 平板直向／手機觸控螢幕 (< 1024px)：自動停靠於主圖正下方（捲動控制列上方），完全不遮擋主圖與副圖 K 線！
-  const isCompactDock = window.innerWidth < 1024;
+  // 分割子視窗（iframe 寬度通常 < 1024px）必須維持懸浮覆蓋，禁止靜態停靠導致畫布高度劇烈跳動與十字線失效
+  const isSplitChild = (typeof isSplitChildWindow === 'function' && isSplitChildWindow()) || document.documentElement.classList.contains('split-child-mode');
+  const isCompactDock = !isSplitChild && window.innerWidth < 1024;
   const leftSec = document.getElementById('leftChartSection');
   const scrollBar = document.getElementById('scrollControlBar');
   if (isCompactDock && leftSec && scrollBar) {
@@ -3220,7 +3222,8 @@ function initCrosshairTooltipDrag() {
   let dragState = null;
 
   const onPointerDown = (e) => {
-    if (window.innerWidth < 1024) return;
+    const isSplitChild = (typeof isSplitChildWindow === 'function' && isSplitChildWindow()) || document.documentElement.classList.contains('split-child-mode');
+    if (!isSplitChild && window.innerWidth < 1024) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     if (e.target && e.target.closest('button, a, input, select, textarea')) return;
     const onHeader = Boolean(e.target && e.target.closest('#ttHeader, #ttDate'));
@@ -3325,6 +3328,23 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
 
     let resolvedIdx = Number.isInteger(fullIdx) && fullIdx >= 0 ? fullIdx : state.klineData.indexOf(item);
     if (resolvedIdx < 0 && item.date) resolvedIdx = state.klineData.findIndex(d => d.date === item.date);
+
+    const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
+    if (!state._applyingSplitSyncCrosshair && typeof broadcastSplitSyncCrosshair === 'function') {
+      broadcastSplitSyncCrosshair(item.date);
+    }
+
+    // 同根 K 棒滑鼠僅上下微移時直接命中快取，跳過重算所有旗艦/副圖/評分 HTML，消除多視窗同步卡頓
+    const subSig = (state.subSlots || []).map(s => (s && s.enabled) ? s.type : '').join(',');
+    const ttComputeKey = `${state.currentStockId}|${tf}|${resolvedIdx}|${item.date}|${item.close}|${item.high}|${item.low}|${item.volume}|${state.crosshairLocked ? 1 : 0}|${state.tradeSignalBadgeCfg?.strategyMode || ''}|${subSig}`;
+    const ttDateEl = document.getElementById('ttDate');
+    const ttBodyEl = document.getElementById('ttBody');
+    if (ttDateEl && ttDateEl.textContent !== nextTtDate) ttDateEl.textContent = nextTtDate;
+    if (state._lastTooltipComputeKey === ttComputeKey && ttBodyEl && ttBodyEl.childElementCount > 0) {
+      return;
+    }
+    state._lastTooltipComputeKey = ttComputeKey;
+
     const prevItem = resolvedIdx > 0 ? state.klineData[resolvedIdx - 1] : null;
     const prevPrevItem = resolvedIdx > 1 ? state.klineData[resolvedIdx - 2] : null;
 
@@ -3338,8 +3358,6 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       prevScore = computeTradeScoreDetail(prevFlData, prevSubData, cfg).totalScore;
     }
 
-    const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
-    if (typeof broadcastSplitSyncCrosshair === 'function') broadcastSplitSyncCrosshair(item.date);
     const stratDec = resolvedIdx >= 0 ? computeTradeSignalDecisionAt(resolvedIdx) : null;
     const stratHtml = buildStrategyModeTooltipHtml(stratDec);
     const nextTtBody = `
@@ -3349,9 +3367,6 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       ${flData.html}
       ${subData.html}
     `;
-    const ttDateEl = document.getElementById('ttDate');
-    const ttBodyEl = document.getElementById('ttBody');
-    if (ttDateEl && ttDateEl.textContent !== nextTtDate) ttDateEl.textContent = nextTtDate;
     if (ttBodyEl && state._lastTooltipBodyHtml !== nextTtBody) {
       state._lastTooltipBodyHtml = nextTtBody;
       ttBodyEl.innerHTML = nextTtBody;
@@ -3905,8 +3920,10 @@ function bindEvents() {
       state.hoverIndex = null;
       state.hoverY = null;
       tooltip.classList.add('hidden');
+      if (typeof broadcastSplitSyncCrosshair === 'function') broadcastSplitSyncCrosshair('');
     }
-    renderMainFinancialChart();
+    if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+    else renderMainFinancialChart();
   });
   mainCanvas.addEventListener('dblclick', (e) => {
     if (state.drawTool === 'pointer') {

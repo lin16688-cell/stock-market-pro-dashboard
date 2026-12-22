@@ -219,8 +219,9 @@ function _applyPaneBorderStyle(el, borderCfg, shouldShow) {
   el.style.boxShadow = `inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 12px ${b.color}33`;
 }
 
-function _notifyAllChildPanes(msg) {
+function _notifyAllChildPanes(msg, excludePaneId = '') {
   document.querySelectorAll('#chartSplitContainer iframe[data-split-iframe]').forEach((ifr) => {
+    if (excludePaneId && ifr.dataset.splitIframe === excludePaneId) return;
     try {
       ifr.contentWindow?.postMessage(msg, window.location.origin);
     } catch (_e) {}
@@ -241,15 +242,115 @@ function broadcastSplitSyncTimeframe(tf) {
   _notifyAllChildPanes({ type: 'SPLIT_SYNC_TF', tf });
 }
 
-let _lastSplitCrosshairDate = '';
+function _findNearestKlineIndexByDate(arr, targetDate) {
+  if (!Array.isArray(arr) || !arr.length || !targetDate) return -1;
+  const target = String(targetDate);
+  // 1. O(1) 精準日期雜湊查找
+  if (typeof DashboardCore !== 'undefined' && DashboardCore.getKlineDateIndexMap) {
+    const map = DashboardCore.getKlineDateIndexMap(arr);
+    if (map && map.has(target)) return map.get(target);
+  }
+  // 2. 二分搜尋最接近之日期/時間（跨不同週期或少數缺棒時仍能流暢對齊）
+  let lo = 0, hi = arr.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const d = String(arr[mid]?.date || '');
+    if (d === target) return mid;
+    if (d < target) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const candA = Math.min(arr.length - 1, Math.max(0, hi));
+  const candB = Math.min(arr.length - 1, Math.max(0, lo));
+  if (candA === candB) return candA;
+  // 若僅日期前 10 碼相同（例如日K對分K），優先選同日最後一根或最接近棒
+  const tDay = target.slice(0, 10);
+  if (String(arr[candA]?.date || '').slice(0, 10) === tDay) return candA;
+  if (String(arr[candB]?.date || '').slice(0, 10) === tDay) return candB;
+  return candA;
+}
+
+function _applyIncomingSplitCrosshair(dateStr) {
+  if (state.crosshairLocked) return;
+  const arr = state.klineData || [];
+  if (!dateStr) {
+    if (state.hoverIndex !== null) {
+      state.hoverIndex = null;
+      state.hoverY = null;
+      const tt = document.getElementById('crosshairTooltip');
+      if (tt) tt.classList.add('hidden');
+      if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+      else if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+    }
+    return;
+  }
+  const idx = _findNearestKlineIndexByDate(arr, dateStr);
+  if (idx < 0) return;
+  const sc = state.lastMainScale;
+  const startIdx = sc ? sc.startIdx : Math.max(0, (state.viewEndIndex || arr.length) - (state.visibleCount || arr.length));
+  const dataLen = sc ? sc.dataLen : Math.max(0, Math.min(arr.length, state.viewEndIndex || arr.length) - startIdx);
+  const relIdx = idx - startIdx;
+  if (relIdx < 0 || relIdx >= dataLen) {
+    if (state.hoverIndex !== null) {
+      state.hoverIndex = null;
+      state.hoverY = null;
+      if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+      else if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+    }
+    return;
+  }
+  if (state.hoverIndex === relIdx && state.hoverY === null) return;
+  state._applyingSplitSyncCrosshair = true;
+  state.hoverIndex = relIdx;
+  state.hoverY = null;
+  if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();
+  else if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+  requestAnimationFrame(() => { state._applyingSplitSyncCrosshair = false; });
+}
+
+let _lastSplitCrosshairDate = null;
+let _splitCrosshairRaf = 0;
+let _pendingSplitCrosshairDate = null;
 function broadcastSplitSyncCrosshair(dateStr) {
-  if (isSplitChildWindow()) return;
-  const cfg = getSplitPaneCfg();
-  if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
+  if (state._applyingSplitSyncCrosshair) return;
   const d = String(dateStr || '');
   if (d === _lastSplitCrosshairDate) return;
-  _lastSplitCrosshairDate = d;
-  _notifyAllChildPanes({ type: 'SPLIT_SYNC_CROSSHAIR', date: d });
+  _pendingSplitCrosshairDate = d;
+  if (_splitCrosshairRaf) return;
+  _splitCrosshairRaf = requestAnimationFrame(() => {
+    _splitCrosshairRaf = 0;
+    const sendDate = _pendingSplitCrosshairDate;
+    if (sendDate === _lastSplitCrosshairDate) return;
+    _lastSplitCrosshairDate = sendDate;
+    if (isSplitChildWindow()) {
+      try {
+        window.parent?.postMessage({
+          type: 'SPLIT_CHILD_CROSSHAIR',
+          paneId: window.__SPLIT_PANE_ID || '',
+          date: sendDate,
+        }, window.location.origin);
+      } catch (_e) {}
+      return;
+    }
+    const cfg = getSplitPaneCfg();
+    if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
+    _notifyAllChildPanes({ type: 'SPLIT_SYNC_CROSSHAIR', date: sendDate });
+  });
+}
+
+// 主視窗監聽來自子視窗的雙向十字線同步訊息（轉發至主視窗與其他兄弟子視窗，rAF 節流零卡頓）
+if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
+  window.__SPLIT_PARENT_CROSSHAIR_BOUND = true;
+  window.addEventListener('message', (evt) => {
+    if (isSplitChildWindow()) return;
+    if (evt.origin !== window.location.origin) return;
+    const msg = evt.data;
+    if (!msg || msg.type !== 'SPLIT_CHILD_CROSSHAIR') return;
+    const cfg = getSplitPaneCfg();
+    if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
+    const d = String(msg.date || '');
+    _applyIncomingSplitCrosshair(d);
+    _notifyAllChildPanes({ type: 'SPLIT_SYNC_CROSSHAIR', date: d }, String(msg.paneId || ''));
+  });
 }
 
 function renderSplitPanesWorkspace() {
@@ -787,23 +888,7 @@ function initSplitChildPaneRuntime() {
         setKlineTimeframe(msg.tf);
       }
     } else if (msg.type === 'SPLIT_SYNC_CROSSHAIR') {
-      const arr = state.klineData || [];
-      if (!msg.date) {
-        if (!state.crosshairLocked) {
-          state.hoverIndex = null;
-          if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
-        }
-        return;
-      }
-      const idx = arr.findIndex(b => String(b?.date || '') === String(msg.date));
-      if (idx >= 0) {
-        const startIdx = state.lastMainScale?.startIdx ?? Math.max(0, (state.viewEndIndex || arr.length) - (state.visibleCount || arr.length));
-        const relIdx = idx - startIdx;
-        if (relIdx >= 0 && relIdx < (state.visibleCount || arr.length)) {
-          state.hoverIndex = relIdx;
-          if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
-        }
-      }
+      _applyIncomingSplitCrosshair(String(msg.date || ''));
     }
   });
 }
