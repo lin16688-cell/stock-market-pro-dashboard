@@ -292,6 +292,17 @@ async function bootstrapDashboardApp() {
   switchInstCardMode(state.instCardMode);
   connectLiveBridge();
   if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+  // 真實價量與字體縮放載入完成後再執行一次防重疊校正（避免開頁空白期誤判零碰撞）
+  requestAnimationFrame(() => {
+    if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+    if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
+    if (typeof renderAllCharts === 'function') renderAllCharts();
+  });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
+    }).catch(() => {});
+  }
   if (typeof renderSplitPanesWorkspace === 'function') renderSplitPanesWorkspace();
   if (typeof ensureTaiexRegimeLoaded === 'function') ensureTaiexRegimeLoaded();
   if (typeof DashboardCore !== 'undefined') {

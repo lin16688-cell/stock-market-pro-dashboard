@@ -19,11 +19,24 @@ const FREE_CARD_NAMES = {
   rightCard2: '三率/明細卡',
 };
 
+function isTouchTabletViewport() {
+  if (typeof window === 'undefined') return false;
+  const touchPts = Number(navigator?.maxTouchPoints || 0);
+  const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const anyCoarse = Boolean(window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches);
+  const dpr = Number(window.devicePixelRatio || 1);
+  // 偵測微軟 Surface Pro / Go、iPad、Android 平板（含 Windows 150%~200% DPI 縮放下的 1280~1480px 觸控螢幕）
+  if (coarse) return true;
+  if ((touchPts >= 2 || anyCoarse) && (window.innerWidth < 1500 || dpr >= 1.5)) return true;
+  return false;
+}
+
 function getDeviceLayoutProfile() {
   const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
   if (w < 768) return 'mobile';
   if (w < 1024) return 'tablet-portrait';
   if (w < 1280) return 'tablet-landscape';
+  if (isTouchTabletViewport()) return 'tablet-landscape';
   return 'desktop';
 }
 
@@ -1077,8 +1090,8 @@ function applyHeaderFreeCoords() {
   const validItemKeys = coords && typeof coords === 'object'
     ? Object.keys(coords).filter(k => !k.startsWith('_') && coords[k] && typeof coords[k] === 'object')
     : [];
-  // 手機／平板螢幕一律採用自動流式換行排版，確保所有頂部卡片永不重疊
-  if (profile !== 'desktop' || !validItemKeys.length) {
+  // 手機／平板螢幕（含微軟 Surface Pro 觸控平板）一律採用自動流式換行排版，確保所有頂部卡片與懸浮徽章永不堆疊重疊
+  if ((profile !== 'desktop' && !state.layoutEditMode) || !validItemKeys.length) {
     clearFreeMode();
     if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
     if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
@@ -1123,9 +1136,19 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 全寬度防重疊／防擠壓自動偵測（不限 1180px，涵蓋微軟 Surface 1280~1440px 平板與所有不同螢幕解析度）：
-  // 只要偵測到右緣擠壓或任意兩張頂部卡片重疊，立即切回零重疊流式換行排版（保留原桌機存檔座標不覆蓋）
+  // 全寬度防重疊／防擠壓自動偵測（涵蓋不同螢幕解析度、DPI 縮放與資料載入後卡片撐寬）：
+  // 同時將已浮動至 body 的買賣提示／版本資訊卡納入碰撞檢查，只要任兩張卡片重疊或被右緣擠壓，立即切回零重疊流式排版
   if (!state.layoutEditMode && !isActivelyDraggingHdr && placedBoxes.length >= 2) {
+    const zr = zoneEl.getBoundingClientRect();
+    ['tradeSignalBadge', 'versionInfoBadge'].forEach(bid => {
+      const bEl = document.getElementById(bid);
+      if (bEl && bEl.parentElement === document.body && !bEl.classList.contains('hidden')) {
+        const br = bEl.getBoundingClientRect();
+        if (br.width > 4 && br.height > 4 && br.bottom > zr.top && br.top < zr.bottom + 80) {
+          placedBoxes.push({ id: bid, x: br.left - zr.left, y: br.top - zr.top, r: br.right - zr.left, b: br.bottom - zr.top });
+        }
+      }
+    });
     let hasCollision = clampedCount > 0;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
