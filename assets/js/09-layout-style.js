@@ -1889,15 +1889,17 @@ function renderElementStyleSheet() {
       desktopBox.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
     }
     if (Number.isFinite(w) && w >= 10) {
-      if (sel === '#headerLayoutZone') {
+      if (sel === '#headerLayoutZone' || sel === 'header') {
         desktopBox.push('width: 100% !important; min-width: 0 !important; max-width: 100% !important;');
       } else {
         desktopBox.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: 100% !important;`);
-        desktopBoxRules.push(`${sel} > input, ${sel} > select { width: 100% !important; max-width: 100% !important; }`);
+        desktopBoxRules.push(`body[data-device-layout="desktop"] ${sel} > input, body[data-device-layout="desktop"] ${sel} > select { width: 100% !important; max-width: 100% !important; }`);
       }
     }
-    if (Number.isFinite(h) && h >= 10) desktopBox.push(`height: ${h}px !important; min-height: ${h}px !important;`);
-    if (desktopBox.length) desktopBoxRules.push(`${sel} { box-sizing: border-box !important; ${desktopBox.join(' ')} }`);
+    if (Number.isFinite(h) && h >= 10 && sel !== '#headerLayoutZone' && sel !== 'header') {
+      desktopBox.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+    }
+    if (desktopBox.length) desktopBoxRules.push(`body[data-device-layout="desktop"] ${sel} { box-sizing: border-box !important; ${desktopBox.join(' ')} }`);
     if (typeof s.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.borderColor)) {
       rules.push(`${sel} { box-sizing: border-box !important; border-color: ${s.borderColor} !important; border-style: solid !important; border-width: 1px !important; }`);
     }

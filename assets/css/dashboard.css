@@ -470,6 +470,11 @@ input[type=range]::-webkit-slider-runnable-track {
 }
 
 /* ==================== 跨裝置自適應防重疊排版 (桌機 / 平板 / 手機) ==================== */
+header,
+#headerLayoutZone:not(.header-free-mode) {
+  height: auto !important;
+  min-height: 0 !important;
+}
 body[data-device-layout="mobile"] [data-fs-card],
 body[data-device-layout="tablet-portrait"] [data-fs-card] {
   --fs: 1 !important;
