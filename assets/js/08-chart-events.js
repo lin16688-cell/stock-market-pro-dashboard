@@ -3333,11 +3333,16 @@ function initCrosshairTooltipDrag() {
 function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
   const tooltip = document.getElementById('crosshairTooltip');
   if (!tooltip || !item) return;
-  initCrosshairTooltipDrag();
-  tooltip.classList.remove('hidden');
-  tooltip.classList.toggle('pointer-events-none', !state.crosshairLocked);
-  tooltip.classList.toggle('pointer-events-auto', Boolean(state.crosshairLocked));
-  applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight);
+  const isChildPortal = typeof isSplitChildWindow === 'function' && isSplitChildWindow();
+  if (!isChildPortal) {
+    initCrosshairTooltipDrag();
+    tooltip.classList.remove('hidden');
+    tooltip.classList.toggle('pointer-events-none', !state.crosshairLocked);
+    tooltip.classList.toggle('pointer-events-auto', Boolean(state.crosshairLocked));
+    applyCrosshairTooltipPosition(tooltip, relX, plotW, padRight);
+  } else {
+    tooltip.classList.add('hidden');
+  }
 
   const ttCodeU = String(state.currentStockId || '').toUpperCase();
   const ttSec = String(state.stockMeta?.sector || '');
@@ -3372,7 +3377,6 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const ttDateEl = document.getElementById('ttDate');
     const ttBodyEl = document.getElementById('ttBody');
     if (ttDateEl && ttDateEl.textContent !== nextTtDate) ttDateEl.textContent = nextTtDate;
-    const isChildPortal = typeof isSplitChildWindow === 'function' && isSplitChildWindow();
     if (state._lastTooltipComputeKey === ttComputeKey && ttBodyEl && ttBodyEl.childElementCount > 0) {
       if (isChildPortal && typeof syncSplitChildTooltipToParent === 'function') {
         tooltip.classList.add('hidden');
@@ -3439,8 +3443,8 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
       ? '-'
       : `${avgDiffPct >= 0 ? '站上均價線' : '跌破均價線'} (${avgDiffPct >= 0 ? '+' : ''}${avgDiffPct.toFixed(2)}%${fmtSignTri(avgDiffPct)})`;
     const avgStateCls = avgDiffPct === null ? 'text-slate-400' : (avgDiffPct >= 0 ? 'text-terminal-up' : 'text-terminal-down');
-    document.getElementById('ttDate').textContent = `盤中 ${item.time}${lockBadge}`;
-    document.getElementById('ttBody').innerHTML = `
+    const intraDateTxt = `盤中 ${item.time}${lockBadge}`;
+    const intraBodyHtml = `
       <div class="flex justify-between gap-4"><span class="text-slate-400">成交價</span><span class="${cls} font-bold">${fmtNum(item.price, dec)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)${fmtSignTri(chg)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">均價線</span><span class="text-amber-400">${fmtNum(item.avgPrice, dec)}${fmtDeltaTri(item.avgPrice, prevIntraday?.avgPrice)}</span></div>
       <div class="flex justify-between gap-4"><span class="text-slate-400">分時量</span><span class="text-slate-200">${fmtNum(item.volume)}${ttUnit}${fmtDeltaTri(item.volume, prevIntraday?.volume)}</span></div>
@@ -3449,6 +3453,18 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
         <span class="${avgStateCls} font-semibold">${avgStateText}</span>
       </div>
     `;
+    document.getElementById('ttDate').textContent = intraDateTxt;
+    document.getElementById('ttBody').innerHTML = intraBodyHtml;
+    if (isChildPortal && typeof syncSplitChildTooltipToParent === 'function') {
+      syncSplitChildTooltipToParent({
+        visible: true,
+        dateText: intraDateTxt,
+        bodyHtml: intraBodyHtml,
+        locked: Boolean(state.crosshairLocked),
+        collapsed: Boolean(state.crosshairTooltipCollapsed),
+        relX, plotW, padRight,
+      });
+    }
   }
 }
 

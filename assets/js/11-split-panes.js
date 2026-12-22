@@ -2,6 +2,10 @@
 
 const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
 const SPLIT_MAX_PANES = 4;
+const SPLIT_PANE_RUNTIME_VER = '20261223d';
+const SPLIT_MSG_ORIGIN = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
+  ? window.location.origin
+  : '*';
 
 const SPLIT_BORDER_STYLES = [
   { value: 'solid',  label: '實線 (solid)' },
@@ -204,6 +208,7 @@ function _buildChildPaneUrl(pane) {
   const initTf = pane.timeframe || state.klineTimeframe || '1D';
   url.searchParams.set('initStock', initStock);
   url.searchParams.set('initTf', initTf);
+  url.searchParams.set('_sv', SPLIT_PANE_RUNTIME_VER);
   return url.toString();
 }
 
@@ -373,7 +378,7 @@ function syncSplitChildTooltipToParent(payload) {
     } else if (!msg.visible) {
       _lastSentChildTtHtml = '';
     }
-    window.parent?.postMessage(msg, window.location.origin);
+    window.parent?.postMessage(msg, SPLIT_MSG_ORIGIN);
   } catch (_e) {}
 }
 
@@ -419,7 +424,7 @@ function _getOrCreateSplitChildPortalTooltip(paneId) {
   const sendActionToChild = (action) => {
     const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
     try {
-      ifr?.contentWindow?.postMessage({ type: 'SPLIT_TOOLTIP_ACTION', action }, window.location.origin);
+      ifr?.contentWindow?.postMessage({ type: 'SPLIT_TOOLTIP_ACTION', action }, SPLIT_MSG_ORIGIN);
     } catch (_e) {}
   };
   el.querySelector('[data-pt-collapse]')?.addEventListener('click', (e) => {
@@ -566,7 +571,7 @@ if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
   window.__SPLIT_PARENT_CROSSHAIR_BOUND = true;
   window.addEventListener('message', (evt) => {
     if (isSplitChildWindow()) return;
-    if (evt.origin !== window.location.origin) return;
+    if (SPLIT_MSG_ORIGIN !== '*' && evt.origin !== SPLIT_MSG_ORIGIN) return;
     const msg = evt.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'SPLIT_CHILD_TOOLTIP') {
