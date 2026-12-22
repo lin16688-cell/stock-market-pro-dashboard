@@ -3155,6 +3155,7 @@ function closeCrosshairTooltipAndUnlock() {
   state.hoverIndex = null;
   const tooltip = document.getElementById('crosshairTooltip');
   if (tooltip) tooltip.classList.add('hidden');
+  if (typeof syncSplitChildTooltipToParent === 'function') syncSplitChildTooltipToParent({ visible: false });
   if (typeof updateCrosshairLockBtnUI === 'function') updateCrosshairLockBtnUI();
   if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
 }
@@ -3371,7 +3372,19 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     const ttDateEl = document.getElementById('ttDate');
     const ttBodyEl = document.getElementById('ttBody');
     if (ttDateEl && ttDateEl.textContent !== nextTtDate) ttDateEl.textContent = nextTtDate;
+    const isChildPortal = typeof isSplitChildWindow === 'function' && isSplitChildWindow();
     if (state._lastTooltipComputeKey === ttComputeKey && ttBodyEl && ttBodyEl.childElementCount > 0) {
+      if (isChildPortal && typeof syncSplitChildTooltipToParent === 'function') {
+        tooltip.classList.add('hidden');
+        syncSplitChildTooltipToParent({
+          visible: true,
+          dateText: nextTtDate,
+          bodyHtml: state._lastTooltipBodyHtml || ttBodyEl.innerHTML,
+          locked: Boolean(state.crosshairLocked),
+          collapsed: Boolean(state.crosshairTooltipCollapsed),
+          relX, plotW, padRight,
+        });
+      }
       return;
     }
     state._lastTooltipComputeKey = ttComputeKey;
@@ -3401,6 +3414,17 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     if (ttBodyEl && state._lastTooltipBodyHtml !== nextTtBody) {
       state._lastTooltipBodyHtml = nextTtBody;
       ttBodyEl.innerHTML = nextTtBody;
+    }
+    if (isChildPortal && typeof syncSplitChildTooltipToParent === 'function') {
+      tooltip.classList.add('hidden');
+      syncSplitChildTooltipToParent({
+        visible: true,
+        dateText: nextTtDate,
+        bodyHtml: nextTtBody,
+        locked: Boolean(state.crosshairLocked),
+        collapsed: Boolean(state.crosshairTooltipCollapsed),
+        relX, plotW, padRight,
+      });
     }
   } else {
     const prevBase = item.prevClose || item.price || 1;
@@ -3677,6 +3701,7 @@ function bindEvents() {
       state.hoverIndex = null;
       state.hoverY = null;
       tooltip.classList.add('hidden');
+      if (typeof syncSplitChildTooltipToParent === 'function') syncSplitChildTooltipToParent({ visible: false });
       renderMainFinancialChart();
       return;
     }
@@ -3951,6 +3976,7 @@ function bindEvents() {
       state.hoverIndex = null;
       state.hoverY = null;
       tooltip.classList.add('hidden');
+      if (typeof syncSplitChildTooltipToParent === 'function') syncSplitChildTooltipToParent({ visible: false });
       if (typeof broadcastSplitSyncCrosshair === 'function') broadcastSplitSyncCrosshair('');
     }
     if (typeof scheduleMainChartRender === 'function') scheduleMainChartRender();

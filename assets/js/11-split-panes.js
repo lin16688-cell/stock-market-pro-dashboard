@@ -348,14 +348,232 @@ function broadcastSplitSyncCrosshair(dateStr) {
   });
 }
 
-// 主視窗監聽來自子視窗的雙向十字線同步訊息（轉發至主視窗與其他兄弟子視窗，rAF 節流零卡頓）
+// 子視窗十字說明卡傳送至父視窗全視窗浮動層（不侷限於子視窗 iframe 邊界內）
+let _lastSentChildTtHtml = '';
+function syncSplitChildTooltipToParent(payload) {
+  if (!isSplitChildWindow()) return;
+  try {
+    const msg = {
+      type: 'SPLIT_CHILD_TOOLTIP',
+      paneId: window.__SPLIT_PANE_ID || 'child',
+      stockId: state.currentStockId || '',
+      visible: Boolean(payload?.visible),
+      locked: Boolean(payload?.locked),
+      collapsed: Boolean(payload?.collapsed),
+      dateText: payload?.dateText || '',
+      relX: Number(payload?.relX || 0),
+      plotW: Number(payload?.plotW || 0),
+      padRight: Number(payload?.padRight || 0),
+    };
+    if (msg.visible && typeof payload?.bodyHtml === 'string') {
+      if (payload.bodyHtml !== _lastSentChildTtHtml || payload.forceBody) {
+        _lastSentChildTtHtml = payload.bodyHtml;
+        msg.bodyHtml = payload.bodyHtml;
+      }
+    } else if (!msg.visible) {
+      _lastSentChildTtHtml = '';
+    }
+    window.parent?.postMessage(msg, window.location.origin);
+  } catch (_e) {}
+}
+
+function _removeSplitChildPortalTooltip(paneId) {
+  if (!paneId) return;
+  const el = document.getElementById(`splitChildTooltip_${paneId}`);
+  if (el) el.remove();
+}
+
+function _getOrCreateSplitChildPortalTooltip(paneId) {
+  const domId = `splitChildTooltip_${paneId}`;
+  let el = document.getElementById(domId);
+  if (el) return el;
+
+  const cfg = getSplitPaneCfg();
+  const pane = cfg.panes.find(p => p.id === paneId);
+  const paneColor = pane?.border?.color || '#1E88E5';
+  const paneLabel = pane?.label || paneId;
+  const posKey = `split_child_tooltip_pos_${paneId}_v1`;
+
+  el = document.createElement('div');
+  el.id = domId;
+  el.dataset.splitPortalTooltip = paneId;
+  el.className = 'hidden fixed z-[9982] bg-[#0b0e14] border rounded-lg p-2 sm:p-2.5 text-[11px] sm:text-xs font-mono shadow-2xl space-y-1 min-w-[225px] sm:min-w-[285px] max-w-[330px] sm:max-w-[395px] max-h-[calc(100vh-16px)] overflow-y-auto';
+  el.style.borderColor = paneColor;
+  el.style.boxShadow = `0 14px 36px rgba(0,0,0,0.82), 0 0 0 1px ${paneColor}66`;
+  el.innerHTML = `
+    <div data-pt-header="1" title="按住拖曳全視窗自由移動（不侷限於分割子視窗內；雙擊還原預設位置）" class="flex items-center justify-between gap-2 border-b border-terminal-border pb-1 mb-1 cursor-move select-none touch-none">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span data-pt-dot="1" class="w-2 h-2 rounded-full shrink-0" style="background:${paneColor}"></span>
+        <span data-pt-pane-lbl="1" class="px-1 py-0.2 rounded bg-slate-800 text-[9.5px] font-bold text-sky-200 border border-sky-500/40 shrink-0">${paneLabel}</span>
+        <div data-pt-date="1" class="text-slate-200 font-bold truncate"></div>
+      </div>
+      <div class="flex items-center gap-1 shrink-0 pointer-events-auto">
+        <button type="button" data-pt-collapse="1" title="收合／展開說明內容" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[10px] leading-none cursor-pointer">▾收合</button>
+        <button type="button" data-pt-close="1" title="關閉說明並解除十字固定" class="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-rose-600/80 text-slate-300 hover:text-white border border-slate-700 text-[10px] leading-none cursor-pointer">✕</button>
+      </div>
+    </div>
+    <div data-pt-body="1" class="space-y-0.5 tabular-nums"></div>
+  `;
+  document.body.appendChild(el);
+
+  const sendActionToChild = (action) => {
+    const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
+    try {
+      ifr?.contentWindow?.postMessage({ type: 'SPLIT_TOOLTIP_ACTION', action }, window.location.origin);
+    } catch (_e) {}
+  };
+  el.querySelector('[data-pt-collapse]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sendActionToChild('toggle_collapse');
+  });
+  el.querySelector('[data-pt-close]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    el.classList.add('hidden');
+    sendActionToChild('close_unlock');
+  });
+
+  const headerEl = el.querySelector('[data-pt-header]');
+  let dragState = null;
+  const setAllIframesPE = (enabled) => {
+    document.querySelectorAll('#chartSplitContainer iframe[data-split-iframe]').forEach((ifr) => {
+      ifr.style.pointerEvents = enabled ? '' : 'none';
+    });
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target && e.target.closest('button, a, input, select, textarea')) return;
+    const onHeader = Boolean(e.target && e.target.closest('[data-pt-header]'));
+    if (e.pointerType !== 'mouse' && !onHeader) return;
+    const r = el.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startLeft: r.left,
+      startTop: r.top,
+      moved: false,
+      captureEl: onHeader ? headerEl : el,
+    };
+    e.stopPropagation();
+    setAllIframesPE(false);
+    try { dragState.captureEl.setPointerCapture(e.pointerId); } catch (_e) {}
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) < 3) return;
+    dragState.moved = true;
+    e.preventDefault();
+    e.stopPropagation();
+    const maxX = Math.max(4, window.innerWidth - Math.max(el.offsetWidth, 120) - 4);
+    const maxY = Math.max(4, window.innerHeight - Math.min(el.offsetHeight || 80, 120) - 4);
+    const nx = Math.round(Math.max(4, Math.min(dragState.startLeft + dx, maxX)));
+    const ny = Math.round(Math.max(4, Math.min(dragState.startTop + dy, maxY)));
+    el.style.right = 'auto';
+    el.style.left = `${nx}px`;
+    el.style.top = `${ny}px`;
+    el._savedPos = { x: nx, y: ny };
+  });
+  const endDrag = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    try { dragState.captureEl.releasePointerCapture(e.pointerId); } catch (_e) {}
+    dragState = null;
+    setAllIframesPE(true);
+    if (wasMoved && el._savedPos) {
+      e.stopPropagation();
+      try { localStorage.setItem(posKey, JSON.stringify(el._savedPos)); } catch (_e) {}
+    }
+  };
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+  headerEl?.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    el._savedPos = null;
+    try { localStorage.removeItem(posKey); } catch (_e) {}
+    if (el._lastMsg) _renderSplitChildPortalTooltip(el._lastMsg);
+  });
+
+  return el;
+}
+
+function _renderSplitChildPortalTooltip(msg) {
+  const paneId = String(msg?.paneId || '');
+  if (!paneId) return;
+  if (!msg.visible) {
+    const ex = document.getElementById(`splitChildTooltip_${paneId}`);
+    if (ex) ex.classList.add('hidden');
+    return;
+  }
+  const el = _getOrCreateSplitChildPortalTooltip(paneId);
+  el._lastMsg = msg;
+  const cfg = getSplitPaneCfg();
+  const pane = cfg.panes.find(p => p.id === paneId);
+  const paneColor = pane?.border?.color || '#1E88E5';
+  el.style.borderColor = paneColor;
+  const dotEl = el.querySelector('[data-pt-dot]');
+  if (dotEl) dotEl.style.background = paneColor;
+  const lblEl = el.querySelector('[data-pt-pane-lbl]');
+  if (lblEl) lblEl.textContent = `${pane?.label || paneId}${msg.stockId ? ' · ' + msg.stockId : ''}`;
+
+  const dateEl = el.querySelector('[data-pt-date]');
+  if (dateEl && dateEl.textContent !== msg.dateText) dateEl.textContent = msg.dateText || '';
+  const bodyEl = el.querySelector('[data-pt-body]');
+  if (bodyEl && typeof msg.bodyHtml === 'string') {
+    bodyEl.innerHTML = msg.bodyHtml;
+  }
+  const collapsed = Boolean(msg.collapsed);
+  if (bodyEl) bodyEl.classList.toggle('hidden', collapsed);
+  const colBtn = el.querySelector('[data-pt-collapse]');
+  if (colBtn) colBtn.textContent = collapsed ? '▸展開' : '▾收合';
+
+  el.classList.remove('hidden');
+  el.classList.toggle('pointer-events-none', !msg.locked);
+  el.classList.toggle('pointer-events-auto', Boolean(msg.locked));
+
+  // 載入已存檔的全視窗自由位置（否則自動貼齊該子視窗左右側不遮擋游標）
+  const posKey = `split_child_tooltip_pos_${paneId}_v1`;
+  if (el._savedPos === undefined) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(posKey) || 'null');
+      el._savedPos = (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) ? saved : null;
+    } catch (_e) {
+      el._savedPos = null;
+    }
+  }
+  const maxX = Math.max(4, window.innerWidth - Math.max(el.offsetWidth, 160) - 4);
+  const maxY = Math.max(4, window.innerHeight - Math.min(el.offsetHeight || 100, 140) - 4);
+  if (el._savedPos && Number.isFinite(el._savedPos.x) && Number.isFinite(el._savedPos.y)) {
+    el.style.right = 'auto';
+    el.style.left = `${Math.round(Math.max(4, Math.min(el._savedPos.x, maxX)))}px`;
+    el.style.top = `${Math.round(Math.max(4, Math.min(el._savedPos.y, maxY)))}px`;
+  } else {
+    const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
+    const ir = ifr ? ifr.getBoundingClientRect() : { left: 16, top: 80, right: window.innerWidth - 16, width: window.innerWidth - 32 };
+    const cardW = Math.max(240, el.offsetWidth || 300);
+    const putRight = Number(msg.relX) < Number(msg.plotW || 400) * 0.45;
+    const rawX = putRight ? (ir.right - cardW - Number(msg.padRight || 54) - 12) : (ir.left + 12);
+    const rawY = ir.top + 48;
+    el.style.right = 'auto';
+    el.style.left = `${Math.round(Math.max(4, Math.min(rawX, maxX)))}px`;
+    el.style.top = `${Math.round(Math.max(4, Math.min(rawY, maxY)))}px`;
+  }
+}
+
+// 主視窗監聽來自子視窗的雙向十字線同步與全視窗說明卡訊息（rAF 節流零卡頓）
 if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
   window.__SPLIT_PARENT_CROSSHAIR_BOUND = true;
   window.addEventListener('message', (evt) => {
     if (isSplitChildWindow()) return;
     if (evt.origin !== window.location.origin) return;
     const msg = evt.data;
-    if (!msg || msg.type !== 'SPLIT_CHILD_CROSSHAIR') return;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'SPLIT_CHILD_TOOLTIP') {
+      _renderSplitChildPortalTooltip(msg);
+      return;
+    }
+    if (msg.type !== 'SPLIT_CHILD_CROSSHAIR') return;
     const cfg = getSplitPaneCfg();
     if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
     const d = String(msg.date || '');
@@ -429,12 +647,16 @@ function renderSplitPanesWorkspace() {
     primaryPaneEl.style.gridRow = '1';
   }
 
-  // 同步子視窗 DOM（保留已存在的 iframe 避免閃爍重載）
+  // 同步子視窗 DOM（保留已存在的 iframe 避免閃爍重載，並清理已移除視窗之全視窗說明卡）
   const wantedChildIds = new Set(cfg.panes.filter(p => !p.isPrimary).map(p => p.id));
   container.querySelectorAll('[data-split-child-pane]').forEach((node) => {
     if (!wantedChildIds.has(node.dataset.splitChildPane)) {
+      _removeSplitChildPortalTooltip(node.dataset.splitChildPane);
       node.remove();
     }
+  });
+  document.querySelectorAll('[data-split-portal-tooltip]').forEach((el) => {
+    if (!wantedChildIds.has(el.dataset.splitPortalTooltip)) el.remove();
   });
 
   cfg.panes.forEach((pane, paneIdx) => {
@@ -903,6 +1125,13 @@ function initSplitChildPaneRuntime() {
     } else if (msg.type === 'SPLIT_LIVE_SNAPSHOT' && msg.payload) {
       if (typeof handleBridgeSnapshotPayload === 'function') {
         handleBridgeSnapshotPayload(msg.payload);
+      }
+    } else if (msg.type === 'SPLIT_TOOLTIP_ACTION') {
+      if (msg.action === 'toggle_collapse' && typeof toggleCrosshairTooltipCollapse === 'function') {
+        toggleCrosshairTooltipCollapse();
+        if (typeof refreshCrosshairTooltipNow === 'function') refreshCrosshairTooltipNow();
+      } else if (msg.action === 'close_unlock' && typeof closeCrosshairTooltipAndUnlock === 'function') {
+        closeCrosshairTooltipAndUnlock();
       }
     }
   });
