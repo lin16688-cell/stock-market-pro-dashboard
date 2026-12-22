@@ -39,6 +39,7 @@ function getDefaultSplitPaneCfg() {
       timeframe: false,            // 預設獨立，可選同步週期
       crosshair: false,            // 預設獨立，可選同步十字線
     },
+    sizes: {},                     // 各排列與視窗數量組合之自由拖曳比例 { "horizontal_2": { cols:[50,50], rows:[100] } }
     panes: [
       {
         id: 'primary',
@@ -48,6 +49,76 @@ function getDefaultSplitPaneCfg() {
       },
     ],
   };
+}
+
+function _normalizeRatioArray(arr, count) {
+  if (count <= 1) return [100];
+  const eq = Array.from({ length: count }, () => Number((100 / count).toFixed(2)));
+  if (!Array.isArray(arr) || arr.length !== count) return eq;
+  const nums = arr.map(v => Number(v));
+  if (nums.some(v => !Number.isFinite(v) || v < 10)) return eq;
+  const sum = nums.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return eq;
+  return nums.map(v => Number(((v / sum) * 100).toFixed(2)));
+}
+
+function _getSplitGridDims(layout, total) {
+  if (total <= 1) return { cols: 1, rows: 1 };
+  if (layout === 'vertical') return { cols: 1, rows: total };
+  if (layout === 'grid' && total >= 3) return { cols: 2, rows: 2 };
+  const cols = total <= 2 ? 2 : (total === 3 ? 3 : 2);
+  const rows = total <= 3 ? 1 : 2;
+  return { cols, rows };
+}
+
+function _getSplitSizeBucketKey(layout, total) {
+  return `${layout}_${total}`;
+}
+
+function _getSplitTrackSizes(cfg) {
+  const total = cfg.panes.length;
+  const { cols, rows } = _getSplitGridDims(cfg.layout, total);
+  const key = _getSplitSizeBucketKey(cfg.layout, total);
+  const raw = (cfg.sizes && typeof cfg.sizes === 'object') ? cfg.sizes[key] : null;
+  return {
+    cols,
+    rows,
+    key,
+    colSizes: _normalizeRatioArray(raw?.cols, cols),
+    rowSizes: _normalizeRatioArray(raw?.rows, rows),
+  };
+}
+
+function _applySplitGridTemplates(container, colSizes, rowSizes) {
+  const splitterPx = 8;
+  if (colSizes.length <= 1) {
+    container.style.gridTemplateColumns = 'minmax(0, 1fr)';
+  } else {
+    const minW = colSizes.length >= 3 ? 130 : 160;
+    container.style.gridTemplateColumns = colSizes
+      .map(pct => `minmax(${minW}px, ${pct}fr)`)
+      .join(` ${splitterPx}px `);
+  }
+  if (rowSizes.length <= 1) {
+    container.style.gridTemplateRows = 'minmax(0, 1fr)';
+  } else {
+    const minH = rowSizes.length >= 3 ? 110 : 140;
+    container.style.gridTemplateRows = rowSizes
+      .map(pct => `minmax(${minH}px, ${pct}fr)`)
+      .join(` ${splitterPx}px `);
+  }
+}
+
+function resetSplitPaneSizes() {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  const key = _getSplitSizeBucketKey(cfg.layout, cfg.panes.length);
+  if (cfg.sizes && typeof cfg.sizes === 'object') {
+    delete cfg.sizes[key];
+  }
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  if (typeof showActionToast === 'function') showActionToast('已還原各視窗均分大小');
 }
 
 function normalizeSplitPaneCfg(raw) {
@@ -78,10 +149,22 @@ function normalizeSplitPaneCfg(raw) {
       timeframe: p.timeframe ? String(p.timeframe) : '',
       border: normalizeSplitBorder(p.border, false),
     }));
+  const rawSizes = (s.sizes && typeof s.sizes === 'object' && !Array.isArray(s.sizes)) ? s.sizes : {};
+  const sizes = {};
+  Object.keys(rawSizes).forEach((k) => {
+    const entry = rawSizes[k];
+    if (entry && typeof entry === 'object') {
+      sizes[k] = {
+        cols: Array.isArray(entry.cols) ? entry.cols.map(Number).filter(Number.isFinite) : [],
+        rows: Array.isArray(entry.rows) ? entry.rows.map(Number).filter(Number.isFinite) : [],
+      };
+    }
+  });
   return {
     layout,
     showBorderWhenSingle: Boolean(s.showBorderWhenSingle),
     sync,
+    sizes,
     panes: [primaryPane, ...childPanes],
   };
 }
@@ -212,30 +295,26 @@ function renderSplitPanesWorkspace() {
   _applyPaneBorderStyle(primaryPaneEl, primaryMeta.border, showBorders);
   primaryPaneEl.classList.toggle('rounded-lg', isSplit);
 
-  // 套用容器排列方式（左右並排 / 上下分割 / 自動網格）
+  // 套用容器排列方式（左右並排 / 上下分割 / 自動網格 + 自由拖曳分隔線調整視窗大小）
   container.classList.toggle('p-1', isSplit);
-  container.classList.toggle('gap-1.5', isSplit);
+  container.classList.remove('gap-1.5');
+  // 清除舊的拖曳分隔線，重新依最新視窗數建立
+  container.querySelectorAll('[data-split-resizer]').forEach((n) => n.remove());
+
+  const { cols, rows, key: sizeKey, colSizes, rowSizes } = _getSplitTrackSizes(cfg);
   if (!isSplit) {
     container.style.display = 'flex';
     container.style.flexDirection = 'column';
     container.style.gridTemplateColumns = '';
     container.style.gridTemplateRows = '';
+    primaryPaneEl.style.gridColumn = '';
+    primaryPaneEl.style.gridRow = '';
   } else {
     container.style.display = 'grid';
     container.style.flexDirection = '';
-    if (cfg.layout === 'vertical') {
-      container.style.gridTemplateColumns = 'minmax(0, 1fr)';
-      container.style.gridTemplateRows = `repeat(${total}, minmax(0, 1fr))`;
-    } else if (cfg.layout === 'grid' && total >= 3) {
-      container.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
-      container.style.gridTemplateRows = 'repeat(2, minmax(0, 1fr))';
-    } else {
-      // horizontal 或 2 窗 grid：左右並排
-      const cols = total <= 2 ? 2 : (total === 3 ? 3 : 2);
-      const rows = total <= 3 ? 1 : 2;
-      container.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-      container.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
-    }
+    _applySplitGridTemplates(container, colSizes, rowSizes);
+    primaryPaneEl.style.gridColumn = '1';
+    primaryPaneEl.style.gridRow = '1';
   }
 
   // 同步子視窗 DOM（保留已存在的 iframe 避免閃爍重載）
@@ -246,7 +325,7 @@ function renderSplitPanesWorkspace() {
     }
   });
 
-  cfg.panes.forEach((pane) => {
+  cfg.panes.forEach((pane, paneIdx) => {
     if (pane.isPrimary) return;
     let paneEl = container.querySelector(`[data-split-child-pane="${pane.id}"]`);
     if (!paneEl) {
@@ -269,16 +348,181 @@ function renderSplitPanesWorkspace() {
       `;
       container.appendChild(paneEl);
     }
+    if (isSplit) {
+      const cIdx = paneIdx % cols;
+      const rIdx = Math.floor(paneIdx / cols);
+      // 3 窗 2×2 網格時，第 3 窗橫跨底列全寬避免右下空白
+      if (cols === 2 && rows === 2 && total === 3 && paneIdx === 2) {
+        paneEl.style.gridColumn = '1 / -1';
+        paneEl.style.gridRow = '3';
+      } else {
+        paneEl.style.gridColumn = String(cIdx * 2 + 1);
+        paneEl.style.gridRow = String(rIdx * 2 + 1);
+      }
+    } else {
+      paneEl.style.gridColumn = '';
+      paneEl.style.gridRow = '';
+    }
     const dot = paneEl.querySelector(`[data-pane-dot="${pane.id}"]`);
     if (dot) dot.style.background = pane.border.color;
     _applyPaneBorderStyle(paneEl, pane.border, showBorders);
   });
+
+  // 建立自由拖曳分隔線（垂直 / 水平 / 2×2 四向十字交叉點）
+  if (isSplit) {
+    _mountSplitPaneResizers(container, cfg, sizeKey, cols, rows, total, colSizes, rowSizes);
+  }
 
   // 視窗尺寸改變後立即重繪主圖與通知子視窗自適應重繪
   requestAnimationFrame(() => {
     if (typeof renderAllCharts === 'function') renderAllCharts();
     _notifyAllChildPanes({ type: 'SPLIT_RESIZE' });
   });
+}
+
+function _mountSplitPaneResizers(container, cfg, sizeKey, cols, rows, total, initCols, initRows) {
+  let curCols = [...initCols];
+  let curRows = [...initRows];
+  const splitterPx = 8;
+
+  const setIframesPointerEvents = (enabled) => {
+    container.querySelectorAll('iframe[data-split-iframe]').forEach((ifr) => {
+      ifr.style.pointerEvents = enabled ? '' : 'none';
+    });
+  };
+
+  const showResizeHud = (text) => {
+    const hud = document.getElementById('layoutResizeHud');
+    if (!hud) return;
+    if (!text) {
+      hud.classList.add('hidden');
+      return;
+    }
+    hud.textContent = text;
+    hud.classList.remove('hidden');
+  };
+
+  let rafToken = 0;
+  const scheduleRedraw = () => {
+    if (rafToken) return;
+    rafToken = requestAnimationFrame(() => {
+      rafToken = 0;
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+      _notifyAllChildPanes({ type: 'SPLIT_RESIZE' });
+    });
+  };
+
+  const attachDrag = (handleEl, mode, colIdx, rowIdx) => {
+    handleEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetSplitPaneSizes();
+    });
+
+    handleEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = container.getBoundingClientRect();
+      const usableW = Math.max(200, rect.width - (cols - 1) * splitterPx - 8);
+      const usableH = Math.max(200, rect.height - (rows - 1) * splitterPx - 8);
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startCols = [...curCols];
+      const startRows = [...curRows];
+      const minColPct = cols >= 3 ? 16 : 20;
+      const minRowPct = rows >= 3 ? 16 : 20;
+
+      handleEl.setPointerCapture?.(e.pointerId);
+      handleEl.classList.add('bg-sky-400/50');
+      setIframesPointerEvents(false);
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = mode === 'both' ? 'move' : (mode === 'col' ? 'col-resize' : 'row-resize');
+
+      const onMove = (ev) => {
+        if (mode === 'col' || mode === 'both') {
+          const dxPct = ((ev.clientX - startX) / usableW) * 100;
+          const pairSum = startCols[colIdx] + startCols[colIdx + 1];
+          const nextA = Math.max(minColPct, Math.min(pairSum - minColPct, startCols[colIdx] + dxPct));
+          curCols[colIdx] = Number(nextA.toFixed(2));
+          curCols[colIdx + 1] = Number((pairSum - nextA).toFixed(2));
+        }
+        if (mode === 'row' || mode === 'both') {
+          const dyPct = ((ev.clientY - startY) / usableH) * 100;
+          const pairSum = startRows[rowIdx] + startRows[rowIdx + 1];
+          const nextA = Math.max(minRowPct, Math.min(pairSum - minRowPct, startRows[rowIdx] + dyPct));
+          curRows[rowIdx] = Number(nextA.toFixed(2));
+          curRows[rowIdx + 1] = Number((pairSum - nextA).toFixed(2));
+        }
+        _applySplitGridTemplates(container, curCols, curRows);
+        const colTxt = curCols.length > 1 ? `寬 ${curCols.map(v => `${Math.round(v)}%`).join(' : ')}` : '';
+        const rowTxt = curRows.length > 1 ? `高 ${curRows.map(v => `${Math.round(v)}%`).join(' : ')}` : '';
+        showResizeHud([colTxt, rowTxt].filter(Boolean).join(' ｜ '));
+        scheduleRedraw();
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        handleEl.classList.remove('bg-sky-400/50');
+        setIframesPointerEvents(true);
+        document.body.style.userSelect = '';
+        document.body.style.cursor = '';
+        showResizeHud('');
+        const latestCfg = getSplitPaneCfg();
+        if (!latestCfg.sizes || typeof latestCfg.sizes !== 'object') latestCfg.sizes = {};
+        latestCfg.sizes[sizeKey] = { cols: [...curCols], rows: [...curRows] };
+        saveSplitPaneCfg(latestCfg);
+        requestAnimationFrame(() => {
+          if (typeof renderAllCharts === 'function') renderAllCharts();
+          _notifyAllChildPanes({ type: 'SPLIT_RESIZE' });
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  };
+
+  // 垂直分隔線（調整左右視窗寬度）
+  for (let c = 0; c < cols - 1; c++) {
+    const bar = document.createElement('div');
+    bar.dataset.splitResizer = `col-${c}`;
+    bar.title = '左右拖曳自由調整視窗寬度（雙擊還原均分）';
+    bar.className = 'group relative flex items-center justify-center cursor-col-resize select-none touch-none hover:bg-sky-500/25 transition-colors rounded';
+    bar.style.gridColumn = String((c + 1) * 2);
+    bar.style.gridRow = (cols === 2 && rows === 2 && total === 3) ? '1 / 2' : '1 / -1';
+    bar.innerHTML = '<span class="w-1 h-12 rounded-full bg-slate-500/70 group-hover:bg-sky-300 group-hover:h-16 transition-all pointer-events-none"></span>';
+    attachDrag(bar, 'col', c, 0);
+    container.appendChild(bar);
+  }
+
+  // 水平分隔線（調整上下視窗高度）
+  for (let r = 0; r < rows - 1; r++) {
+    const bar = document.createElement('div');
+    bar.dataset.splitResizer = `row-${r}`;
+    bar.title = '上下拖曳自由調整視窗高度（雙擊還原均分）';
+    bar.className = 'group relative flex items-center justify-center cursor-row-resize select-none touch-none hover:bg-sky-500/25 transition-colors rounded';
+    bar.style.gridColumn = '1 / -1';
+    bar.style.gridRow = String((r + 1) * 2);
+    bar.innerHTML = '<span class="h-1 w-12 rounded-full bg-slate-500/70 group-hover:bg-sky-300 group-hover:w-16 transition-all pointer-events-none"></span>';
+    attachDrag(bar, 'row', 0, r);
+    container.appendChild(bar);
+  }
+
+  // 2×2 四窗中心交叉點（一次同時調整四窗寬高）
+  if (cols === 2 && rows === 2 && total === 4) {
+    const cross = document.createElement('div');
+    cross.dataset.splitResizer = 'cross-0-0';
+    cross.title = '拖曳中心點同時自由調整四視窗寬高（雙擊還原均分）';
+    cross.className = 'relative z-20 flex items-center justify-center cursor-move select-none touch-none rounded-full bg-slate-700/80 hover:bg-sky-400 transition-colors';
+    cross.style.gridColumn = '2';
+    cross.style.gridRow = '2';
+    attachDrag(cross, 'both', 0, 0);
+    container.appendChild(cross);
+  }
 }
 
 function addSplitPane() {
@@ -468,8 +712,10 @@ function renderSplitPaneModalBody() {
           <div class="flex items-center gap-1.5">
             <button type="button" onclick="addSplitPane()" ${cfg.panes.length >= SPLIT_MAX_PANES ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 border border-sky-400/60 font-bold cursor-pointer disabled:opacity-40">＋ 增加視窗</button>
             <button type="button" onclick="removeLastSplitPane()" ${!isSplit ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/50 font-bold cursor-pointer disabled:opacity-40">－ 減少視窗</button>
+            <button type="button" onclick="resetSplitPaneSizes()" ${!isSplit ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-400/40 font-semibold cursor-pointer disabled:opacity-40" title="將所有視窗恢復為均分比例">↺ 均分大小</button>
           </div>
         </div>
+        <div class="text-[10px] text-slate-400">提示：直接按住視窗之間的分隔線左右／上下拖曳，即可自由調整主視窗與新視窗大小（雙擊分隔線可還原均分）。</div>
         <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
           ${[
             ['horizontal', '◫ 左右並排'],
