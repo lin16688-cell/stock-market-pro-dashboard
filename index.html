@@ -36,24 +36,23 @@
   </script>
   <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261219c" />
   <style>
-    /* 分割子視窗精簡隔離模式（僅呈現精簡標的列＋完整主圖卡片，不顯示右側三卡與重複版面控制） */
-    body.split-child-mode { height: 100vh !important; overflow: hidden !important; }
-    body.split-child-mode #rightCard0,
-    body.split-child-mode #rightCard1,
-    body.split-child-mode #rightCard2,
-    body.split-child-mode #layoutLockBtnHome,
-    body.split-child-mode #versionInfoBadgeHome,
-    body.split-child-mode #splitPaneToolbarGroup,
-    body.split-child-mode #mainChartFullscreenBtn,
-    body.split-child-mode [data-layout-item="hdr-brand"],
-    body.split-child-mode [data-layout-item="hdr-watchlist"],
-    body.split-child-mode [data-layout-item="hdr-sector"],
-    body.split-child-mode [data-layout-item="hdr-metrics"] { display: none !important; }
-    body.split-child-mode header { padding: 3px 6px !important; }
-    body.split-child-mode #dashboardMainGrid { padding: 2px !important; max-width: none !important; flex: 1 1 0% !important; min-height: 0 !important; }
-    body.split-child-mode #freeCardStage { position: relative !important; display: flex !important; flex-direction: column !important; height: 100% !important; }
-    body.split-child-mode #leftChartSection { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; flex: 1 1 0% !important; border: 0 !important; border-radius: 0 !important; }
-    body.split-child-mode #chartContainer { flex: 1 1 0% !important; height: auto !important; min-height: 220px !important; }
+    /* 分割子視窗精簡隔離模式：完全隱藏頂部重複 header 與右側三卡，使子視窗顯示內容與格式 100% 對齊主視窗 */
+    html.split-child-mode,
+    html.split-child-mode body { height: 100vh !important; overflow: hidden !important; background: #131722 !important; }
+    html.split-child-mode body > header,
+    html.split-child-mode #rightCard0,
+    html.split-child-mode #rightCard1,
+    html.split-child-mode #rightCard2,
+    html.split-child-mode #layoutLockBtnHome,
+    html.split-child-mode #versionInfoBadgeHome,
+    html.split-child-mode #splitPaneToolbarGroup,
+    html.split-child-mode #mainChartFullscreenBtn,
+    html.split-child-mode #primaryPaneHeaderStrip,
+    html.split-child-mode #layoutEditBanner { display: none !important; }
+    html.split-child-mode #dashboardMainGrid { padding: 0 !important; margin: 0 !important; max-width: none !important; width: 100% !important; height: 100vh !important; flex: 1 1 0% !important; min-height: 0 !important; }
+    html.split-child-mode #freeCardStage { position: relative !important; display: flex !important; flex-direction: column !important; width: 100% !important; height: 100% !important; padding: 0 !important; gap: 0 !important; }
+    html.split-child-mode #leftChartSection { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; flex: 1 1 0% !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+    html.split-child-mode #chartContainer { flex: 1 1 0% !important; height: auto !important; min-height: 200px !important; }
   </style>
   <script>
     // 分割子視窗獨立 localStorage 命名空間：讀取時優先讀子窗獨立設定（否則繼承主視窗快照），寫入時絕不覆蓋主視窗設定
@@ -61,6 +60,7 @@
       try {
         var sp = new URLSearchParams(window.location.search);
         if (sp.get('splitPane') !== '1') return;
+        document.documentElement.classList.add('split-child-mode');
         var paneId = String(sp.get('paneId') || 'child').replace(/[^a-zA-Z0-9_-]/g, '');
         window.__IS_SPLIT_CHILD_PANE = true;
         window.__SPLIT_PANE_ID = paneId;
@@ -1272,7 +1272,7 @@
   <script src="./assets/js/07-chart-engine.js?v=20261220a"></script>
   <script src="./assets/js/08-chart-events.js?v=20261222a"></script>
   <script src="./assets/js/09-layout-style.js?v=20261221j"></script>
-  <script src="./assets/js/11-split-panes.js?v=20261222a"></script>
+  <script src="./assets/js/11-split-panes.js?v=20261222b"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261222a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">

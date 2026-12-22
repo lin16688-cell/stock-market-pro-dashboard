@@ -257,8 +257,8 @@ function renderSplitPanesWorkspace() {
         <div class="px-2 py-0.5 bg-[#0c111b] border-b border-terminal-border/80 flex items-center justify-between gap-1.5 text-[10px] shrink-0 select-none">
           <div class="flex items-center gap-1.5 min-w-0">
             <span data-pane-dot="${pane.id}" class="w-2 h-2 rounded-full shrink-0" style="background:${pane.border.color}"></span>
-            <span class="font-bold text-slate-200 truncate">${pane.label}</span>
-            <span class="text-slate-400 font-mono text-[9.5px] hidden sm:inline">獨立視窗</span>
+            <span class="font-bold text-slate-200 shrink-0">${pane.label}</span>
+            <input type="text" value="${pane.stock || state.currentStockId || 'TAIEX'}" placeholder="輸入代號按Enter" title="輸入台股代號或 TAIEX / FITXN*1 按 Enter 即可獨立切換此視窗標的" onkeydown="if(event.key==='Enter'){ switchSplitChildStock('${pane.id}', this.value); this.blur(); }" class="w-24 bg-terminal-bg border border-terminal-border focus:border-sky-400 rounded px-1.5 py-0 text-[10px] font-mono text-sky-200 focus:outline-none" />
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="openSplitPaneModal('${pane.id}')" title="設定此分割視窗外框樣式" class="px-1.5 py-0.2 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/40 cursor-pointer">⚙ 外框</button>
@@ -338,6 +338,27 @@ function removeLastSplitPane() {
   const lastChild = [...cfg.panes].reverse().find(p => !p.isPrimary);
   if (!lastChild) return false;
   return removeSplitPane(lastChild.id);
+}
+
+function switchSplitChildStock(paneId, rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) return;
+  const cfg = getSplitPaneCfg();
+  const pane = cfg.panes.find(p => p.id === paneId && !p.isPrimary);
+  if (pane) {
+    pane.stock = code;
+    saveSplitPaneCfg(cfg);
+  }
+  const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
+  const info = state.marketByCode?.[code] || {};
+  try {
+    ifr?.contentWindow?.postMessage({
+      type: 'SPLIT_SYNC_STOCK',
+      code,
+      market: info.market || '',
+      name: info.name || code,
+    }, window.location.origin);
+  } catch (_e) {}
 }
 
 function setSplitPaneLayout(layout) {
