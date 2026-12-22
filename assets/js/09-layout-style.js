@@ -19,16 +19,12 @@ const FREE_CARD_NAMES = {
   rightCard2: '三率/明細卡',
 };
 
-function isTouchTabletViewport() {
+function isPureTouchTabletViewport() {
   if (typeof window === 'undefined') return false;
-  const touchPts = Number(navigator?.maxTouchPoints || 0);
-  const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const anyCoarse = Boolean(window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches);
-  const dpr = Number(window.devicePixelRatio || 1);
-  // 偵測微軟 Surface Pro / Go、iPad、Android 平板（含 Windows 150%~200% DPI 縮放下的 1280~1480px 觸控螢幕）
-  if (coarse) return true;
-  if ((touchPts >= 2 || anyCoarse) && (window.innerWidth < 1500 || dpr >= 1.5)) return true;
-  return false;
+  const primaryCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const primaryFine = Boolean(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+  // 僅在「主輸入為觸控且無滑鼠精準指標」的純平板模式才視為平板，避免桌機／接鍵盤滑鼠筆電因觸控驅動或 150% DPI 被誤判
+  return primaryCoarse && !primaryFine && window.innerWidth < 1500;
 }
 
 function getDeviceLayoutProfile() {
@@ -36,7 +32,7 @@ function getDeviceLayoutProfile() {
   if (w < 768) return 'mobile';
   if (w < 1024) return 'tablet-portrait';
   if (w < 1280) return 'tablet-landscape';
-  if (isTouchTabletViewport()) return 'tablet-landscape';
+  if (isPureTouchTabletViewport()) return 'tablet-landscape';
   return 'desktop';
 }
 
@@ -1136,27 +1132,19 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 全寬度防重疊／防擠壓自動偵測（涵蓋不同螢幕解析度、DPI 縮放與資料載入後卡片撐寬）：
-  // 同時將已浮動至 body 的買賣提示／版本資訊卡納入碰撞檢查，只要任兩張卡片重疊或被右緣擠壓，立即切回零重疊流式排版
-  if (!state.layoutEditMode && !isActivelyDraggingHdr && placedBoxes.length >= 2) {
-    const zr = zoneEl.getBoundingClientRect();
-    ['tradeSignalBadge', 'versionInfoBadge'].forEach(bid => {
-      const bEl = document.getElementById(bid);
-      if (bEl && bEl.parentElement === document.body && !bEl.classList.contains('hidden')) {
-        const br = bEl.getBoundingClientRect();
-        if (br.width > 4 && br.height > 4 && br.bottom > zr.top && br.top < zr.bottom + 80) {
-          placedBoxes.push({ id: bid, x: br.left - zr.left, y: br.top - zr.top, r: br.right - zr.left, b: br.bottom - zr.top });
-        }
-      }
-    });
-    let hasCollision = clampedCount > 0;
+  // 僅在「跨裝置縮窄螢幕」（目前寬度比存檔寬度窄 60px 以上，或有 >=2 張卡片被右緣嚴重擠壓）時才啟動防重疊自動回退；
+  // 在原桌機寬度下完全尊重使用者親手排好的位置，按「完成鎖定」絕不擅自改動排版！
+  const savedZoneW = Number(coords._savedZoneW || 0);
+  const narrowedFromSaved = savedZoneW > 0 && zoneW < (savedZoneW - 60);
+  if (!state.layoutEditMode && !isActivelyDraggingHdr && (narrowedFromSaved || clampedCount >= 2) && placedBoxes.length >= 2) {
+    let hasCollision = clampedCount >= 2;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
       for (let j = i + 1; j < placedBoxes.length; j++) {
         const b = placedBoxes[j];
         const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
         const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
-        if (ox > 16 && oy > 10) {
+        if (ox > 28 && oy > 14) {
           hasCollision = true;
           break;
         }
@@ -1521,10 +1509,24 @@ function toggleLayoutEditMode(forceState) {
         localStorage.setItem('dashboard_widget_layout_v1', JSON.stringify(state.widgetLayoutOrders));
       }
       if (state.headerFreeCoords) {
+        const zEl = document.getElementById('headerLayoutZone');
+        const zw = zEl ? Math.round(zEl.clientWidth || zEl.getBoundingClientRect().width || 0) : 0;
+        if (zw >= 1000) state.headerFreeCoords._savedZoneW = zw;
         localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords));
       }
       if (state.tradeSignalBadgeCfg) {
+        if (state.tradeSignalBadgeCfg.pos && window.innerWidth >= 1024) {
+          state.tradeSignalBadgeCfg.pos.savedW = window.innerWidth;
+          state.tradeSignalBadgeCfg.pos.savedH = window.innerHeight;
+        }
         localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(state.tradeSignalBadgeCfg));
+      }
+      if (state.versionInfoBadgeCfg) {
+        if (state.versionInfoBadgeCfg.pos && window.innerWidth >= 1024) {
+          state.versionInfoBadgeCfg.pos.savedW = window.innerWidth;
+          state.versionInfoBadgeCfg.pos.savedH = window.innerHeight;
+        }
+        localStorage.setItem('version_info_badge_cfg_v1', JSON.stringify(state.versionInfoBadgeCfg));
       }
       scheduleSyncSettingsToBridge(true);
     } catch (_e) {}
