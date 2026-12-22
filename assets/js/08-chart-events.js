@@ -3335,6 +3335,7 @@ function updateCrosshairTooltipUI(item, relX, plotW, padRight, fullIdx = -1) {
     }
 
     const nextTtDate = `${item.date} (${tfTag})${lockBadge}`;
+    if (typeof broadcastSplitSyncCrosshair === 'function') broadcastSplitSyncCrosshair(item.date);
     const stratDec = resolvedIdx >= 0 ? computeTradeSignalDecisionAt(resolvedIdx) : null;
     const stratHtml = buildStrategyModeTooltipHtml(stratDec);
     const nextTtBody = `

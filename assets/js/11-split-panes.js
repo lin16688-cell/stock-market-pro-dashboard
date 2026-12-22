@@ -1,0 +1,542 @@
+/* Module: 11-split-panes.js — Multi-Window Split Chart Manager (Primary Protection, Customizable Borders, Isolated Child Panes, Optional Sync) */
+
+const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
+const SPLIT_MAX_PANES = 4;
+
+const SPLIT_BORDER_STYLES = [
+  { value: 'solid',  label: '實線 (solid)' },
+  { value: 'dashed', label: '虛線 (dashed)' },
+  { value: 'dotted', label: '點線 (dotted)' },
+  { value: 'double', label: '雙線 (double)' },
+];
+
+const SPLIT_COLOR_SWATCHES = ['#FF2D2D', '#1E88E5', '#F59E0B', '#06B6D4', '#10B981', '#A855F7', '#F43F5E', '#E2E8F0'];
+
+function getDefaultPrimaryBorder() {
+  return { color: '#FF2D2D', width: 3, style: 'solid' };
+}
+
+function getDefaultChildBorder() {
+  return { color: '#1E88E5', width: 3, style: 'solid' };
+}
+
+function normalizeSplitBorder(raw, isPrimary = false) {
+  const def = isPrimary ? getDefaultPrimaryBorder() : getDefaultChildBorder();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const color = /^#[0-9a-f]{6}$/i.test(String(s.color || '').trim()) ? String(s.color).trim() : def.color;
+  const wNum = Number(s.width);
+  const width = Number.isFinite(wNum) ? Math.max(1, Math.min(8, Math.round(wNum))) : def.width;
+  const style = ['solid', 'dashed', 'dotted', 'double'].includes(s.style) ? s.style : def.style;
+  return { color, width, style };
+}
+
+function getDefaultSplitPaneCfg() {
+  return {
+    layout: 'horizontal',          // 'horizontal' | 'vertical' | 'grid'
+    showBorderWhenSingle: false,   // 單視窗預設不顯示外框
+    sync: {
+      stock: false,                // 預設獨立，可選同步標的
+      timeframe: false,            // 預設獨立，可選同步週期
+      crosshair: false,            // 預設獨立，可選同步十字線
+    },
+    panes: [
+      {
+        id: 'primary',
+        isPrimary: true,           // 基礎主視窗保護旗標：不可刪除或關閉
+        label: '主視窗',
+        border: getDefaultPrimaryBorder(),
+      },
+    ],
+  };
+}
+
+function normalizeSplitPaneCfg(raw) {
+  const def = getDefaultSplitPaneCfg();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const layout = ['horizontal', 'vertical', 'grid'].includes(s.layout) ? s.layout : def.layout;
+  const sync = {
+    stock: Boolean(s.sync?.stock),
+    timeframe: Boolean(s.sync?.timeframe),
+    crosshair: Boolean(s.sync?.crosshair),
+  };
+  const rawPanes = Array.isArray(s.panes) ? s.panes : [];
+  const primaryRaw = rawPanes.find(p => p && (p.isPrimary || p.id === 'primary')) || {};
+  const primaryPane = {
+    id: 'primary',
+    isPrimary: true,
+    label: String(primaryRaw.label || '主視窗'),
+    border: normalizeSplitBorder(primaryRaw.border, true),
+  };
+  const childPanes = rawPanes
+    .filter(p => p && !p.isPrimary && p.id && p.id !== 'primary')
+    .slice(0, SPLIT_MAX_PANES - 1)
+    .map((p, idx) => ({
+      id: String(p.id),
+      isPrimary: false,
+      label: String(p.label || `視窗 ${idx + 2}`),
+      stock: p.stock ? String(p.stock) : '',
+      timeframe: p.timeframe ? String(p.timeframe) : '',
+      border: normalizeSplitBorder(p.border, false),
+    }));
+  return {
+    layout,
+    showBorderWhenSingle: Boolean(s.showBorderWhenSingle),
+    sync,
+    panes: [primaryPane, ...childPanes],
+  };
+}
+
+function isSplitChildWindow() {
+  try {
+    return new URLSearchParams(window.location.search).get('splitPane') === '1';
+  } catch (_e) {
+    return false;
+  }
+}
+
+function getSplitPaneCfg() {
+  if (!state.splitPaneCfg) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SPLIT_PANE_CFG_KEY) || 'null');
+      state.splitPaneCfg = normalizeSplitPaneCfg(saved);
+    } catch (_e) {
+      state.splitPaneCfg = getDefaultSplitPaneCfg();
+    }
+  }
+  return state.splitPaneCfg;
+}
+
+function saveSplitPaneCfg(nextCfg) {
+  state.splitPaneCfg = normalizeSplitPaneCfg(nextCfg);
+  try {
+    localStorage.setItem(SPLIT_PANE_CFG_KEY, JSON.stringify(state.splitPaneCfg));
+  } catch (_e) {}
+}
+
+function _buildChildPaneUrl(pane) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('splitPane', '1');
+  url.searchParams.set('paneId', pane.id);
+  const initStock = pane.stock || state.currentStockId || 'TAIEX';
+  const initTf = pane.timeframe || state.klineTimeframe || '1D';
+  url.searchParams.set('initStock', initStock);
+  url.searchParams.set('initTf', initTf);
+  return url.toString();
+}
+
+function _applyPaneBorderStyle(el, borderCfg, shouldShow) {
+  if (!el) return;
+  if (!shouldShow) {
+    el.style.border = '';
+    el.style.boxShadow = '';
+    return;
+  }
+  const b = normalizeSplitBorder(borderCfg, el.id === 'primaryChartPane');
+  el.style.border = `${b.width}px ${b.style} ${b.color}`;
+  el.style.boxShadow = `inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 12px ${b.color}33`;
+}
+
+function _notifyAllChildPanes(msg) {
+  document.querySelectorAll('#chartSplitContainer iframe[data-split-iframe]').forEach((ifr) => {
+    try {
+      ifr.contentWindow?.postMessage(msg, window.location.origin);
+    } catch (_e) {}
+  });
+}
+
+function broadcastSplitSyncStock(code, market, name) {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1 || !cfg.sync.stock) return;
+  _notifyAllChildPanes({ type: 'SPLIT_SYNC_STOCK', code, market, name });
+}
+
+function broadcastSplitSyncTimeframe(tf) {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1 || !cfg.sync.timeframe) return;
+  _notifyAllChildPanes({ type: 'SPLIT_SYNC_TF', tf });
+}
+
+let _lastSplitCrosshairDate = '';
+function broadcastSplitSyncCrosshair(dateStr) {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
+  const d = String(dateStr || '');
+  if (d === _lastSplitCrosshairDate) return;
+  _lastSplitCrosshairDate = d;
+  _notifyAllChildPanes({ type: 'SPLIT_SYNC_CROSSHAIR', date: d });
+}
+
+function renderSplitPanesWorkspace() {
+  if (isSplitChildWindow()) return;
+  const container = document.getElementById('chartSplitContainer');
+  const primaryPaneEl = document.getElementById('primaryChartPane');
+  const primaryStripEl = document.getElementById('primaryPaneHeaderStrip');
+  const removeBtn = document.getElementById('splitRemovePaneBtn');
+  const addBtn = document.getElementById('splitAddPaneBtn');
+  const countBadge = document.getElementById('splitPaneCountBadge');
+  if (!container || !primaryPaneEl) return;
+
+  const cfg = getSplitPaneCfg();
+  const total = cfg.panes.length;
+  const isSplit = total > 1;
+  const showBorders = isSplit || cfg.showBorderWhenSingle;
+
+  // 更新工具列「+視窗 / -視窗」按鈕狀態（主視窗永遠受保護，單視窗時停用 -視窗）
+  if (removeBtn) {
+    removeBtn.disabled = !isSplit;
+    removeBtn.classList.toggle('opacity-40', !isSplit);
+    removeBtn.classList.toggle('cursor-not-allowed', !isSplit);
+    removeBtn.classList.toggle('cursor-pointer', isSplit);
+  }
+  if (addBtn) {
+    const maxed = total >= SPLIT_MAX_PANES;
+    addBtn.disabled = maxed;
+    addBtn.classList.toggle('opacity-40', maxed);
+    addBtn.classList.toggle('cursor-not-allowed', maxed);
+  }
+  if (countBadge) {
+    countBadge.textContent = `${total}窗`;
+    countBadge.classList.toggle('hidden', !isSplit);
+  }
+
+  // 主視窗保護標題條：分割模式時顯示「🔒 主視窗」與外框按鈕，絕不顯示關閉鈕
+  if (primaryStripEl) {
+    primaryStripEl.classList.toggle('hidden', !isSplit);
+  }
+
+  // 套用主視窗外框
+  const primaryMeta = cfg.panes[0];
+  _applyPaneBorderStyle(primaryPaneEl, primaryMeta.border, showBorders);
+  primaryPaneEl.classList.toggle('rounded-lg', isSplit);
+
+  // 套用容器排列方式（左右並排 / 上下分割 / 自動網格）
+  container.classList.toggle('p-1', isSplit);
+  container.classList.toggle('gap-1.5', isSplit);
+  if (!isSplit) {
+    container.style.display = 'flex';
+    container.style.flexDirection = 'column';
+    container.style.gridTemplateColumns = '';
+    container.style.gridTemplateRows = '';
+  } else {
+    container.style.display = 'grid';
+    container.style.flexDirection = '';
+    if (cfg.layout === 'vertical') {
+      container.style.gridTemplateColumns = 'minmax(0, 1fr)';
+      container.style.gridTemplateRows = `repeat(${total}, minmax(0, 1fr))`;
+    } else if (cfg.layout === 'grid' && total >= 3) {
+      container.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+      container.style.gridTemplateRows = 'repeat(2, minmax(0, 1fr))';
+    } else {
+      // horizontal 或 2 窗 grid：左右並排
+      const cols = total <= 2 ? 2 : (total === 3 ? 3 : 2);
+      const rows = total <= 3 ? 1 : 2;
+      container.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      container.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    }
+  }
+
+  // 同步子視窗 DOM（保留已存在的 iframe 避免閃爍重載）
+  const wantedChildIds = new Set(cfg.panes.filter(p => !p.isPrimary).map(p => p.id));
+  container.querySelectorAll('[data-split-child-pane]').forEach((node) => {
+    if (!wantedChildIds.has(node.dataset.splitChildPane)) {
+      node.remove();
+    }
+  });
+
+  cfg.panes.forEach((pane) => {
+    if (pane.isPrimary) return;
+    let paneEl = container.querySelector(`[data-split-child-pane="${pane.id}"]`);
+    if (!paneEl) {
+      paneEl = document.createElement('div');
+      paneEl.dataset.splitChildPane = pane.id;
+      paneEl.className = 'relative flex flex-col min-w-0 min-h-0 overflow-hidden rounded-lg bg-terminal-panel';
+      paneEl.innerHTML = `
+        <div class="px-2 py-0.5 bg-[#0c111b] border-b border-terminal-border/80 flex items-center justify-between gap-1.5 text-[10px] shrink-0 select-none">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span data-pane-dot="${pane.id}" class="w-2 h-2 rounded-full shrink-0" style="background:${pane.border.color}"></span>
+            <span class="font-bold text-slate-200 truncate">${pane.label}</span>
+            <span class="text-slate-400 font-mono text-[9.5px] hidden sm:inline">獨立視窗</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="openSplitPaneModal('${pane.id}')" title="設定此分割視窗外框樣式" class="px-1.5 py-0.2 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/40 cursor-pointer">⚙ 外框</button>
+            <button type="button" onclick="removeSplitPane('${pane.id}')" title="移除此分割視窗" class="px-1.5 py-0.2 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/50 font-bold cursor-pointer">✕ 移除</button>
+          </div>
+        </div>
+        <iframe data-split-iframe="${pane.id}" src="${_buildChildPaneUrl(pane)}" class="w-full flex-1 min-h-0 border-0 bg-terminal-bg" loading="eager"></iframe>
+      `;
+      container.appendChild(paneEl);
+    }
+    const dot = paneEl.querySelector(`[data-pane-dot="${pane.id}"]`);
+    if (dot) dot.style.background = pane.border.color;
+    _applyPaneBorderStyle(paneEl, pane.border, showBorders);
+  });
+
+  // 視窗尺寸改變後立即重繪主圖與通知子視窗自適應重繪
+  requestAnimationFrame(() => {
+    if (typeof renderAllCharts === 'function') renderAllCharts();
+    _notifyAllChildPanes({ type: 'SPLIT_RESIZE' });
+  });
+}
+
+function addSplitPane() {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length >= SPLIT_MAX_PANES) {
+    if (typeof showActionToast === 'function') showActionToast(`最多同時分割 ${SPLIT_MAX_PANES} 個視窗`);
+    return;
+  }
+  let seq = cfg.panes.length + 1;
+  while (cfg.panes.some(p => p.id === `pane-${seq}`)) seq++;
+  // 繼承最後一個子視窗的外框樣式，若為首個新增視窗則採預設藍色粗框 (#1E88E5, 3px, solid)
+  const lastChild = [...cfg.panes].reverse().find(p => !p.isPrimary);
+  const nextBorder = lastChild ? normalizeSplitBorder(lastChild.border, false) : getDefaultChildBorder();
+  cfg.panes.push({
+    id: `pane-${seq}`,
+    isPrimary: false,
+    label: `視窗 ${seq}`,
+    stock: state.currentStockId || 'TAIEX',
+    timeframe: state.klineTimeframe || '1D',
+    border: nextBorder,
+  });
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  if (document.getElementById('splitPaneModal') && !document.getElementById('splitPaneModal').classList.contains('hidden')) {
+    renderSplitPaneModalBody();
+  }
+  if (typeof showActionToast === 'function') {
+    showActionToast(`已新增分割視窗（目前共 ${cfg.panes.length} 視窗）`);
+  }
+}
+
+function removeSplitPane(paneId) {
+  if (isSplitChildWindow()) return false;
+  const cfg = getSplitPaneCfg();
+  const target = cfg.panes.find(p => p.id === paneId);
+  // 主視窗防刪除保護：isPrimary === true 絕對不可刪除或關閉
+  if (!target || target.isPrimary) {
+    if (typeof showActionToast === 'function') showActionToast('主視窗為基礎視窗，不可移除或關閉');
+    return false;
+  }
+  cfg.panes = cfg.panes.filter(p => p.id !== paneId);
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  if (document.getElementById('splitPaneModal') && !document.getElementById('splitPaneModal').classList.contains('hidden')) {
+    renderSplitPaneModalBody();
+  }
+  if (typeof showActionToast === 'function') {
+    showActionToast(cfg.panes.length <= 1 ? '已還原為單一主視窗' : `已移除「${target.label}」（剩餘 ${cfg.panes.length} 視窗）`);
+  }
+  return true;
+}
+
+function removeLastSplitPane() {
+  if (isSplitChildWindow()) return false;
+  const cfg = getSplitPaneCfg();
+  const lastChild = [...cfg.panes].reverse().find(p => !p.isPrimary);
+  if (!lastChild) return false;
+  return removeSplitPane(lastChild.id);
+}
+
+function setSplitPaneLayout(layout) {
+  const cfg = getSplitPaneCfg();
+  cfg.layout = ['horizontal', 'vertical', 'grid'].includes(layout) ? layout : 'horizontal';
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  renderSplitPaneModalBody();
+}
+
+function toggleSplitSyncOption(field, checked) {
+  const cfg = getSplitPaneCfg();
+  if (field === 'showBorderWhenSingle') {
+    cfg.showBorderWhenSingle = Boolean(checked);
+  } else if (['stock', 'timeframe', 'crosshair'].includes(field)) {
+    cfg.sync[field] = Boolean(checked);
+  }
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  renderSplitPaneModalBody();
+}
+
+function updateSplitPaneBorderField(paneId, prop, val) {
+  const cfg = getSplitPaneCfg();
+  const targets = paneId === '__all_children__'
+    ? cfg.panes.filter(p => !p.isPrimary)
+    : cfg.panes.filter(p => p.id === paneId);
+  if (!targets.length) return;
+  for (const p of targets) {
+    p.border = normalizeSplitBorder({ ...p.border, [prop]: val }, p.isPrimary);
+  }
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  renderSplitPaneModalBody();
+}
+
+function resetSplitPaneBordersDefault() {
+  const cfg = getSplitPaneCfg();
+  cfg.panes.forEach((p) => {
+    p.border = p.isPrimary ? getDefaultPrimaryBorder() : getDefaultChildBorder();
+  });
+  saveSplitPaneCfg(cfg);
+  renderSplitPanesWorkspace();
+  renderSplitPaneModalBody();
+}
+
+function openSplitPaneModal(focusPaneId = '') {
+  if (isSplitChildWindow()) return;
+  const modal = document.getElementById('splitPaneModal');
+  if (!modal) return;
+  state._splitModalFocusId = focusPaneId || '';
+  renderSplitPaneModalBody();
+  modal.classList.remove('hidden');
+}
+
+function closeSplitPaneModal() {
+  document.getElementById('splitPaneModal')?.classList.add('hidden');
+}
+
+function renderSplitPaneModalBody() {
+  const body = document.getElementById('splitPaneModalBody');
+  if (!body) return;
+  const cfg = getSplitPaneCfg();
+  const isSplit = cfg.panes.length > 1;
+  const renderBorderRow = (pane) => {
+    const b = pane.border;
+    const isFocus = state._splitModalFocusId && state._splitModalFocusId === pane.id;
+    return `
+      <div class="rounded-lg p-2.5 border ${isFocus ? 'border-sky-400 bg-sky-950/35' : 'border-terminal-border bg-terminal-bg/75'} space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${b.color}"></span>
+            <span class="font-bold text-white">${pane.label}</span>
+            ${pane.isPrimary
+              ? '<span class="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[9.5px] font-mono">🔒 主視窗不可刪除</span>'
+              : `<button type="button" onclick="removeSplitPane('${pane.id}')" class="px-1.5 py-0.2 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[9.5px] cursor-pointer">✕ 移除此窗</button>`}
+          </div>
+          <span class="font-mono text-[10px] text-slate-400">${b.width}px · ${b.style} · ${b.color.toUpperCase()}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[10.5px]">
+          <label class="flex flex-col gap-1 text-slate-300">
+            <span>外框顏色</span>
+            <div class="flex items-center gap-1 flex-wrap">
+              <input type="color" value="${b.color}" oninput="updateSplitPaneBorderField('${pane.id}', 'color', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+              ${SPLIT_COLOR_SWATCHES.slice(0, 6).map(c => `<button type="button" onclick="updateSplitPaneBorderField('${pane.id}', 'color', '${c}')" class="w-4 h-4 rounded border border-white/30 cursor-pointer" style="background:${c}" title="${c}"></button>`).join('')}
+            </div>
+          </label>
+          <label class="flex flex-col gap-1 text-slate-300">
+            <span>線段粗細 (${b.width}px)</span>
+            <input type="range" min="1" max="8" step="1" value="${b.width}" oninput="updateSplitPaneBorderField('${pane.id}', 'width', this.value)" class="accent-sky-400 mt-1 cursor-pointer">
+          </label>
+          <label class="flex flex-col gap-1 text-slate-300">
+            <span>線段樣式</span>
+            <select onchange="updateSplitPaneBorderField('${pane.id}', 'style', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white cursor-pointer">
+              ${SPLIT_BORDER_STYLES.map(st => `<option value="${st.value}" ${b.style === st.value ? 'selected' : ''}>${st.label}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+      </div>`;
+  };
+
+  body.innerHTML = `
+    <div class="space-y-3">
+      <div class="bg-slate-900/90 border border-sky-500/40 rounded-lg p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-sky-300">視窗數量與排列方式（目前 ${cfg.panes.length} / ${SPLIT_MAX_PANES} 窗）</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="addSplitPane()" ${cfg.panes.length >= SPLIT_MAX_PANES ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 border border-sky-400/60 font-bold cursor-pointer disabled:opacity-40">＋ 增加視窗</button>
+            <button type="button" onclick="removeLastSplitPane()" ${!isSplit ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/50 font-bold cursor-pointer disabled:opacity-40">－ 減少視窗</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
+          ${[
+            ['horizontal', '◫ 左右並排'],
+            ['vertical',   '⬓ 上下分割'],
+            ['grid',       '⊞ 自動網格'],
+          ].map(([val, lbl]) => `
+            <button type="button" onclick="setSplitPaneLayout('${val}')" class="px-2 py-1.5 rounded border font-semibold cursor-pointer transition-colors ${cfg.layout === val ? 'bg-sky-500/25 border-sky-400 text-white' : 'bg-terminal-bg border-terminal-border text-slate-300 hover:border-slate-500'}">${lbl}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-terminal-bg/80 border border-terminal-border rounded-lg p-2.5 space-y-1.5">
+        <div class="font-semibold text-amber-300">與主視窗連動同步（預設各窗完全獨立）</div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-200">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" ${cfg.sync.stock ? 'checked' : ''} onchange="toggleSplitSyncOption('stock', this.checked)" class="accent-sky-400 rounded">
+            <span>同步標的</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" ${cfg.sync.timeframe ? 'checked' : ''} onchange="toggleSplitSyncOption('timeframe', this.checked)" class="accent-sky-400 rounded">
+            <span>同步週期</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" ${cfg.sync.crosshair ? 'checked' : ''} onchange="toggleSplitSyncOption('crosshair', this.checked)" class="accent-sky-400 rounded">
+            <span>同步十字線</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-400">
+            <input type="checkbox" ${cfg.showBorderWhenSingle ? 'checked' : ''} onchange="toggleSplitSyncOption('showBorderWhenSingle', this.checked)" class="accent-rose-400 rounded">
+            <span>單視窗亦顯示外框</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-cyan-300">各視窗辨識外框獨立設定（主紅／新增加藍）</span>
+          <button type="button" onclick="resetSplitPaneBordersDefault()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10px] cursor-pointer">↺ 恢復預設紅/藍外框</button>
+        </div>
+        ${cfg.panes.map(renderBorderRow).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 子視窗隔離模式初始化（?splitPane=1&paneId=xxx）：隱藏右側三卡、獨立命名空間、監聽主視窗同步訊息
+// ============================================================================
+function initSplitChildPaneRuntime() {
+  if (!isSplitChildWindow()) return;
+  document.body.classList.add('split-child-mode');
+  const params = new URLSearchParams(window.location.search);
+  const initStock = params.get('initStock');
+  const initTf = params.get('initTf');
+  if (initStock) state.currentStockId = initStock;
+  if (initTf) state.klineTimeframe = initTf;
+
+  window.addEventListener('message', (evt) => {
+    if (evt.origin !== window.location.origin) return;
+    const msg = evt.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'SPLIT_RESIZE') {
+      if (typeof renderAllCharts === 'function') renderAllCharts();
+    } else if (msg.type === 'SPLIT_SYNC_STOCK' && msg.code) {
+      if (msg.code !== state.currentStockId && typeof selectMarketStock === 'function') {
+        selectMarketStock(msg.code, msg.market || '', msg.name || '');
+      }
+    } else if (msg.type === 'SPLIT_SYNC_TF' && msg.tf) {
+      if (msg.tf !== state.klineTimeframe && typeof setKlineTimeframe === 'function') {
+        setKlineTimeframe(msg.tf);
+      }
+    } else if (msg.type === 'SPLIT_SYNC_CROSSHAIR') {
+      const arr = state.klineData || [];
+      if (!msg.date) {
+        if (!state.crosshairLocked) {
+          state.hoverIndex = null;
+          if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+        }
+        return;
+      }
+      const idx = arr.findIndex(b => String(b?.date || '') === String(msg.date));
+      if (idx >= 0) {
+        const startIdx = state.lastMainScale?.startIdx ?? Math.max(0, (state.viewEndIndex || arr.length) - (state.visibleCount || arr.length));
+        const relIdx = idx - startIdx;
+        if (relIdx >= 0 && relIdx < (state.visibleCount || arr.length)) {
+          state.hoverIndex = relIdx;
+          if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+        }
+      }
+    }
+  });
+}

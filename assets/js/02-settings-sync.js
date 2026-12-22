@@ -18,6 +18,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'trade_signal_badge_cfg_v1',
   'version_info_badge_cfg_v1',
   'trade_advice_modal_cfg_v1',
+  'chart_split_panes_cfg_v1',
   'dashboard_layout_ratios_v1',
   'inst_card_mode_v1',
   'last_xq_group_idx_v1',
@@ -76,6 +77,7 @@ function collectPersistedSettingsSnapshot() {
 }
 
 function scheduleSyncSettingsToBridge(immediate = false) {
+  if (window.__IS_SPLIT_CHILD_PANE) return;
   if (!_settingsHydrated || !state.bridgeUrl) return;
   if (!_settingsHydrationOk && !_localSettingsDirty) return;
   const sendNow = () => {

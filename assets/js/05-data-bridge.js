@@ -73,6 +73,7 @@ async function selectMarketStock(code, market, name) {
   document.getElementById('timeSlider').value = 100;
   updateHeaderAndSidePanels();
   renderAllCharts();
+  if (typeof broadcastSplitSyncStock === 'function') broadcastSplitSyncStock(code, market, name);
 }
 
 const CNYES_DIRECT_GLOBAL_MAP = {
@@ -1094,6 +1095,7 @@ async function setKlineTimeframe(tf) {
   renderTimeframeConfigUI();
   await applyKlineTimeframe();
   renderMainFinancialChart();
+  if (typeof broadcastSplitSyncTimeframe === 'function') broadcastSplitSyncTimeframe(tf);
   if (typeof DashboardCore !== 'undefined') {
     DashboardCore.emit('timeframe:changed', { stockId: state.currentStockId, timeframe: tf });
   }

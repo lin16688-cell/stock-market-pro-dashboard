@@ -35,6 +35,71 @@
     }
   </script>
   <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261219c" />
+  <style>
+    /* 分割子視窗精簡隔離模式（僅呈現精簡標的列＋完整主圖卡片，不顯示右側三卡與重複版面控制） */
+    body.split-child-mode { height: 100vh !important; overflow: hidden !important; }
+    body.split-child-mode #rightCard0,
+    body.split-child-mode #rightCard1,
+    body.split-child-mode #rightCard2,
+    body.split-child-mode #layoutLockBtnHome,
+    body.split-child-mode #versionInfoBadgeHome,
+    body.split-child-mode #splitPaneToolbarGroup,
+    body.split-child-mode #mainChartFullscreenBtn,
+    body.split-child-mode [data-layout-item="hdr-brand"],
+    body.split-child-mode [data-layout-item="hdr-watchlist"],
+    body.split-child-mode [data-layout-item="hdr-sector"],
+    body.split-child-mode [data-layout-item="hdr-metrics"] { display: none !important; }
+    body.split-child-mode header { padding: 3px 6px !important; }
+    body.split-child-mode #dashboardMainGrid { padding: 2px !important; max-width: none !important; flex: 1 1 0% !important; min-height: 0 !important; }
+    body.split-child-mode #freeCardStage { position: relative !important; display: flex !important; flex-direction: column !important; height: 100% !important; }
+    body.split-child-mode #leftChartSection { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; flex: 1 1 0% !important; border: 0 !important; border-radius: 0 !important; }
+    body.split-child-mode #chartContainer { flex: 1 1 0% !important; height: auto !important; min-height: 220px !important; }
+  </style>
+  <script>
+    // 分割子視窗獨立 localStorage 命名空間：讀取時優先讀子窗獨立設定（否則繼承主視窗快照），寫入時絕不覆蓋主視窗設定
+    (function () {
+      try {
+        var sp = new URLSearchParams(window.location.search);
+        if (sp.get('splitPane') !== '1') return;
+        var paneId = String(sp.get('paneId') || 'child').replace(/[^a-zA-Z0-9_-]/g, '');
+        window.__IS_SPLIT_CHILD_PANE = true;
+        window.__SPLIT_PANE_ID = paneId;
+        var nsPrefix = 'split_ns_' + paneId + '__';
+        var scopedKeys = new Set([
+          'last_view_stock_v1', 'last_chart_mode_v1', 'kline_tf_v1', 'kline_price_adjust_v1',
+          'kline_tf_configs_v3', 'last_crosshair_enabled_v1', 'last_visible_bars_by_tf_v1',
+          'last_view_end_offset_v1', 'ma_configs_v2', 'subchart_slots_v3', 'flagship_main_cfg_v1',
+          'chart_drawings_v1', 'dashboard_ui_view_state_v1', 'crosshair_tooltip_pos_v1',
+          'trade_signal_badge_cfg_v1', 'trade_score_cfg_v1'
+        ]);
+        var _get = Storage.prototype.getItem;
+        var _set = Storage.prototype.setItem;
+        var _rem = Storage.prototype.removeItem;
+        Storage.prototype.getItem = function (k) {
+          if (this === window.localStorage && scopedKeys.has(k)) {
+            var v = _get.call(this, nsPrefix + k);
+            if (v !== null) return v;
+          }
+          return _get.call(this, k);
+        };
+        Storage.prototype.setItem = function (k, v) {
+          if (this === window.localStorage && scopedKeys.has(k)) {
+            return _set.call(this, nsPrefix + k, v);
+          }
+          if (this === window.localStorage && (k === 'chart_split_panes_cfg_v1' || k === 'dashboard_settings_updated_at_v1')) {
+            return;
+          }
+          return _set.call(this, k, v);
+        };
+        Storage.prototype.removeItem = function (k) {
+          if (this === window.localStorage && scopedKeys.has(k)) {
+            return _rem.call(this, nsPrefix + k);
+          }
+          return _rem.call(this, k);
+        };
+      } catch (_e) {}
+    })();
+  </script>
 </head>
 <body class="desktop-viewport-lock min-h-screen w-full overflow-x-auto flex flex-col selection:bg-blue-500/30">
 
@@ -249,6 +314,18 @@
         </div>
       </div>
 
+      <!-- 多視窗分割容器（單視窗時完全透明零干擾；分割 >1 窗時啟用紅/藍辨識外框與自適應並排） -->
+      <div id="chartSplitContainer" class="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+        <div id="primaryChartPane" class="relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-terminal-panel">
+          <!-- 主視窗辨識標題條（僅在分割狀態顯示；主視窗受基礎保護不可移除） -->
+          <div id="primaryPaneHeaderStrip" class="hidden px-2 py-0.5 bg-[#1a0d12] border-b border-rose-500/40 flex items-center justify-between gap-1.5 text-[10px] shrink-0 select-none">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-[#FF2D2D] shrink-0"></span>
+              <span class="font-bold text-rose-200 truncate">🔒 主視窗（基礎保護・不可移除）</span>
+            </div>
+            <button type="button" onclick="openSplitPaneModal('primary')" title="調整主視窗外框顏色、粗細與線型" class="px-1.5 py-0.2 rounded bg-slate-800/90 hover:bg-slate-700 text-rose-200 border border-rose-500/45 cursor-pointer shrink-0">⚙ 主框樣式</button>
+          </div>
+
       <!-- 頂部 XQ 風雙列圖表資訊與週期工具列 -->
       <div data-layout-zone="chartHeaderCols" data-layout-axis="x" class="px-2 py-1 border-b border-terminal-border bg-[#0e121b] rounded-t-xl shrink-0 flex flex-col sm:flex-row items-stretch gap-1.5">
         <!-- 左側：日期＋星期幾框 (隨十字游標即時連動) -->
@@ -274,6 +351,11 @@
                 <button type="button" onclick="adjustCardFont('leftChartSection', -1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="縮小字型">－</button>
                 <button type="button" onclick="adjustCardFont('leftChartSection', 0)" data-fs-badge="leftChartSection" class="hidden px-1 py-0.5 text-amber-300 border-x border-terminal-border/70 font-mono" title="點擊還原預設大小">100%</button>
                 <button type="button" onclick="adjustCardFont('leftChartSection', 1)" class="px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" title="放大字型">＋</button>
+              </span>
+              <span id="splitPaneToolbarGroup" class="inline-flex items-center rounded border border-cyan-500/45 bg-[#0b0e14] overflow-hidden shrink-0 select-none text-[11px]" title="K線主圖分割視窗（增加/減少子視窗，主視窗受保護不可移除；可獨立調整紅/藍辨識外框）">
+                <button id="splitAddPaneBtn" type="button" onclick="addSplitPane()" title="新增分割視窗（完整複製工具列與指標，預設獨立狀態）" class="px-1.5 py-0.5 text-cyan-300 hover:bg-slate-800 hover:text-white font-semibold cursor-pointer whitespace-nowrap">+視窗</button>
+                <button id="splitRemovePaneBtn" type="button" onclick="removeLastSplitPane()" disabled title="移除最後一個新增的分割視窗（主視窗不可移除）" class="px-1.5 py-0.5 text-rose-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white font-semibold opacity-40 cursor-not-allowed whitespace-nowrap">-視窗</button>
+                <button type="button" onclick="openSplitPaneModal()" title="設定分割排列方式、同步選項與主/子視窗外框（顏色/粗細/線型）" class="px-1.5 py-0.5 text-amber-300 border-l border-terminal-border/70 hover:bg-slate-800 hover:text-white cursor-pointer whitespace-nowrap">⚙外框<span id="splitPaneCountBadge" class="hidden ml-1 px-1 rounded bg-cyan-500/25 text-cyan-200 font-mono text-[9.5px]">1窗</span></button>
               </span>
               <button id="mainChartFullscreenBtn" type="button" onclick="toggleMainChartFullscreen()" aria-pressed="false" title="主圖卡片以全畫面顯示（全框）" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/45 bg-[#0b0e14] hover:bg-slate-800 hover:border-sky-400 text-[11px] font-medium text-sky-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none active:scale-[0.97]">
                 <svg id="mainChartFsIcon" class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 9V4h5m11 5V4h-5M4 15v5h5m11-5v5h-5"></path></svg>
@@ -478,6 +560,8 @@
         <div class="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
           <button onclick="zoomChart(-20)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="放大 K 棒">＋ 放大</button>
           <button onclick="zoomChart(20)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="縮小檢視更多天數">－ 縮小</button>
+        </div>
+      </div>
         </div>
       </div>
     </section>
@@ -1164,17 +1248,32 @@
     </div>
   </div>
 
+  <!-- K線主圖分割視窗與外框設定彈窗 -->
+  <div id="splitPaneModal" class="hidden fixed inset-0 z-[10006] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3" onclick="if(event.target===this) closeSplitPaneModal()">
+    <div class="w-full max-w-[540px] rounded-xl bg-[#111520] border border-cyan-500/50 shadow-2xl overflow-hidden text-xs font-sans">
+      <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+        <span class="font-bold text-cyan-300 flex items-center gap-1.5">◫ 分割視窗管理與外框設定</span>
+        <button type="button" onclick="closeSplitPaneModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div id="splitPaneModalBody" class="p-3.5 space-y-3 max-h-[76vh] overflow-y-auto text-[11px]"></div>
+      <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-end gap-2 text-[11px]">
+        <button type="button" onclick="closeSplitPaneModal()" class="px-3 py-1 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold cursor-pointer">完成</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
   <script src="./assets/js/01-state.js?v=20261219b"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261221g"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261219b"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261222a"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261222a"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261221i"></script>
-  <script src="./assets/js/05-data-bridge.js?v=20261221c"></script>
+  <script src="./assets/js/05-data-bridge.js?v=20261222a"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261220a"></script>
-  <script src="./assets/js/08-chart-events.js?v=20261221k"></script>
+  <script src="./assets/js/08-chart-events.js?v=20261222a"></script>
   <script src="./assets/js/09-layout-style.js?v=20261221j"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261221a"></script>
+  <script src="./assets/js/11-split-panes.js?v=20261222a"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261222a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>

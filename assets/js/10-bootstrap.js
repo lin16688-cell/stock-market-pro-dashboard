@@ -230,6 +230,7 @@ document.addEventListener('visibilitychange', async () => {
 async function bootstrapDashboardApp() {
   if (window.__dashboardBootstrapped) return;
   window.__dashboardBootstrapped = true;
+  if (typeof initSplitChildPaneRuntime === 'function') initSplitChildPaneRuntime();
   await resolveSmartBridgeUrl();
   const initialTasks = state.bridgeReachable !== false
     ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
@@ -291,6 +292,7 @@ async function bootstrapDashboardApp() {
   switchInstCardMode(state.instCardMode);
   connectLiveBridge();
   if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+  if (typeof renderSplitPanesWorkspace === 'function') renderSplitPanesWorkspace();
   if (typeof ensureTaiexRegimeLoaded === 'function') ensureTaiexRegimeLoaded();
   if (typeof DashboardCore !== 'undefined') {
     DashboardCore.emit('dashboard:ready', { stockId: state.currentStockId });
