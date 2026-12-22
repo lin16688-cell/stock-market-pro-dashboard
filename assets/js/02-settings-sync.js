@@ -455,7 +455,9 @@ function reloadLiveSyncedSettingsPreserveView() {
 }
 
 let _rehydrateInFlight = false;
+let _lastAppliedRemoteSettingsTs = 0;
 async function rehydrateSettingsIfNewer() {
+  if (window.__IS_SPLIT_CHILD_PANE) return;
   if (!_settingsHydrated || !state.bridgeUrl || _rehydrateInFlight) return;
   if (_bridgeSyncTimer !== null || (Date.now() - _lastLocalEditTs) < 600) return;
   _rehydrateInFlight = true;
@@ -469,18 +471,23 @@ async function rehydrateSettingsIfNewer() {
     const data = await resp.json();
     const remoteTs = Number(data?.updatedAt || 0);
     const remoteSettings = data?.settings;
-    const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
+    const localTs = Math.max(_lastAppliedRemoteSettingsTs, Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0));
     if (remoteSettings && typeof remoteSettings === 'object') {
       _lastHydratedRemoteSettings = { ...remoteSettings };
       if (remoteTs > localTs) {
+        _lastAppliedRemoteSettingsTs = remoteTs;
+        let anyDiff = false;
         PERSISTED_SETTING_KEYS.forEach(k => {
           if (typeof remoteSettings[k] === 'string') {
+            if (localStorage.getItem(k) !== remoteSettings[k]) anyDiff = true;
             _origStorageSetItem(k, remoteSettings[k]);
           }
         });
         _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
-        reloadLiveSyncedSettingsPreserveView();
-        applySyncedIndicatorAndLayoutUI();
+        if (anyDiff) {
+          reloadLiveSyncedSettingsPreserveView();
+          applySyncedIndicatorAndLayoutUI();
+        }
       }
     }
   } catch (_e) {
@@ -489,13 +496,31 @@ async function rehydrateSettingsIfNewer() {
   }
 }
 
-// 同瀏覽器多分頁即時同步：任一分頁勾選或修改指標設定時，其餘分頁立即重算並重繪（維持各分頁當下檢視商品與週期）
+// 同瀏覽器多分頁即時同步：僅同步指標／版面等實質設定，排除分割子視窗與單純捲動/切換檢視鍵，並防抖避免畫面閃跳
+const STORAGE_SYNC_IGNORE_KEYS = new Set([
+  'dashboard_settings_updated_at_v1',
+  'last_view_stock_v1',
+  'last_chart_mode_v1',
+  'kline_tf_v1',
+  'last_view_end_offset_v1',
+  'last_visible_bars_by_tf_v1',
+  'stock_query_history_v1',
+  'dashboard_ui_view_state_v1',
+  'chart_split_panes_cfg_v1',
+  'last_xq_group_idx_v1',
+]);
+let _storageSyncDebounceTimer = null;
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (!e || !e.key) return;
-    if (e.key === 'dashboard_settings_updated_at_v1' || PERSISTED_SETTING_KEYS.has(e.key)) {
+    if (window.__IS_SPLIT_CHILD_PANE) return;
+    if (!e || !e.key || STORAGE_SYNC_IGNORE_KEYS.has(e.key)) return;
+    if (!PERSISTED_SETTING_KEYS.has(e.key)) return;
+    if (e.oldValue === e.newValue) return;
+    clearTimeout(_storageSyncDebounceTimer);
+    _storageSyncDebounceTimer = setTimeout(() => {
+      _storageSyncDebounceTimer = null;
       reloadLiveSyncedSettingsPreserveView();
       applySyncedIndicatorAndLayoutUI();
-    }
+    }, 350);
   });
 }

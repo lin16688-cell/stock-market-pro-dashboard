@@ -228,6 +228,17 @@ function _notifyAllChildPanes(msg, excludePaneId = '') {
   });
 }
 
+let _lastSplitLiveSnapTs = 0;
+function broadcastSplitLiveSnapshot(payload) {
+  if (isSplitChildWindow() || !payload) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1) return;
+  const now = Date.now();
+  if (now - _lastSplitLiveSnapTs < 450) return;
+  _lastSplitLiveSnapTs = now;
+  _notifyAllChildPanes({ type: 'SPLIT_LIVE_SNAPSHOT', payload });
+}
+
 function broadcastSplitSyncStock(code, market, name) {
   if (isSplitChildWindow()) return;
   const cfg = getSplitPaneCfg();
@@ -889,6 +900,10 @@ function initSplitChildPaneRuntime() {
       }
     } else if (msg.type === 'SPLIT_SYNC_CROSSHAIR') {
       _applyIncomingSplitCrosshair(String(msg.date || ''));
+    } else if (msg.type === 'SPLIT_LIVE_SNAPSHOT' && msg.payload) {
+      if (typeof handleBridgeSnapshotPayload === 'function') {
+        handleBridgeSnapshotPayload(msg.payload);
+      }
     }
   });
 }

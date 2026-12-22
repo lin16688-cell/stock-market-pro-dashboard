@@ -1758,10 +1758,15 @@ function handleBridgeSnapshotPayload(payload) {
   _remotePollFailCount = 0;
   state.bridgeReachable = true;
   state.bridgeStatus = payload.status || null;
-  const remoteSettingsTs = Number(payload.status?.settingsUpdatedAt || 0);
-  const localSettingsTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
-  if (remoteSettingsTs > localSettingsTs && typeof rehydrateSettingsIfNewer === 'function') {
-    rehydrateSettingsIfNewer();
+  if (!window.__IS_SPLIT_CHILD_PANE) {
+    const remoteSettingsTs = Number(payload.status?.settingsUpdatedAt || 0);
+    const localSettingsTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
+    if (remoteSettingsTs > localSettingsTs && typeof rehydrateSettingsIfNewer === 'function') {
+      rehydrateSettingsIfNewer();
+    }
+    if (typeof broadcastSplitLiveSnapshot === 'function') {
+      broadcastSplitLiveSnapshot(payload);
+    }
   }
   if (payload.quotes) {
     const changedCodes = new Set();
@@ -2047,6 +2052,12 @@ function connectLiveBridge() {
     updateDataSourceBadge();
     pollDirectCnyesQuoteFallback(state.currentStockId);
     scheduleDirectCnyesPoll();
+    return;
+  }
+
+  if (window.__IS_SPLIT_CHILD_PANE) {
+    // 分割子視窗由主視窗統一廣播即時報價（避免多窗開多條 SSE 撞到瀏覽器同源 6 連線上限造成逾時閃跳）
+    pollBridgeQuotesOnce(3500, false);
     return;
   }
 

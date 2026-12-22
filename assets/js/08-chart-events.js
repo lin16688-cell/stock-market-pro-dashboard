@@ -1264,6 +1264,29 @@ function updateTradeSignalBadgeUI() {
   const decRes = idx >= 0 ? computeTradeSignalDecisionAt(idx) : computeTradeSignalDecision(null, null, null);
   const st = cfg.styles[decRes.key] || cfg.styles.watch;
 
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
+  const useFloatingPos = Boolean(
+    cfg.pos &&
+    Number.isFinite(cfg.pos.x) &&
+    Number.isFinite(cfg.pos.y) &&
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
+  );
+  const isUnlocked = Boolean(state.layoutEditMode);
+  const fullSig = [
+    decRes.key, st.label, st.bg, st.border, st.text,
+    cfg.strategyMode, decRes.strategyTag || '', cfg.showScore ? decRes.score : '',
+    cfg.borderWidth, cfg.glowIntensity, cfg.bgOpacity, cfg.borderStyle, cfg.fontSize, cfg.minWidth, cfg.padX, cfg.padY, cfg.shape,
+    useFloatingPos ? `F:${cfg.pos.x},${cfg.pos.y},${cfg.pos.rx},${cfg.pos.ry}` : 'D',
+    window.innerWidth, window.innerHeight, isUnlocked ? 1 : 0, isHdrFreeMode ? 1 : 0,
+  ].join('|');
+  if (badge._lastFullSig === fullSig) {
+    if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+    return;
+  }
+  badge._lastFullSig = fullSig;
+
   txtEl.textContent = st.label || '觀望';
   if (modeTagEl) {
     if (cfg.strategyMode !== 'standard' && decRes.strategyTag) {
@@ -1322,18 +1345,7 @@ function updateTradeSignalBadgeUI() {
     badge.style.clipPath = '';
   }
 
-  // 套用位置：與頂部所有卡片同步自適應規則
-  // - 僅在解鎖編輯中，或桌機寬螢幕 (>=1280px) 且頂部處於固定自由座標模式且視窗寬度與存檔一致 (±80px) 時套用浮動座標
-  // - 視窗改變尺寸、縮窄、平板／手機、或頂部切換為自適應流式排版時，自動收回 #tradeSignalBadgeHome 跟隨整體自適應排列（保留原存檔座標不覆蓋）
-  const hdrZone = document.getElementById('headerLayoutZone');
-  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
-  const useFloatingPos = Boolean(
-    cfg.pos &&
-    Number.isFinite(cfg.pos.x) &&
-    Number.isFinite(cfg.pos.y) &&
-    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
-  );
+  // 套用位置：與頂部所有卡片同步自適應規則（已於上方計算 useFloatingPos 與簽章快取，避免重複 Reflow）
   if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
@@ -1359,7 +1371,6 @@ function updateTradeSignalBadgeUI() {
   }
 
   // 鎖定／解鎖狀態比照其他卡片（僅於解除「版面鎖定」時可自由拖曳移動）
-  const isUnlocked = Boolean(state.layoutEditMode);
   badge.classList.toggle('cursor-move', isUnlocked);
   badge.classList.toggle('cursor-default', !isUnlocked);
   badge.classList.toggle('touch-none', isUnlocked);
@@ -1778,6 +1789,26 @@ function updateVersionInfoBadgeUI() {
 
   const prefix = String(cfg.prefix ?? '').trim();
   const datePart = cfg.showDate ? ` · ${APP_VERSION_INFO.date}` : '';
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
+  const useFloatingPos = Boolean(
+    cfg.pos &&
+    Number.isFinite(cfg.pos.x) &&
+    Number.isFinite(cfg.pos.y) &&
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
+  );
+  const isUnlocked = Boolean(state.layoutEditMode);
+  const vFullSig = [
+    prefix, datePart, APP_VERSION_INFO.current,
+    cfg.fontFamily, cfg.fontSize, cfg.minWidth, cfg.padX, cfg.padY, cfg.borderWidth, cfg.glowIntensity,
+    cfg.bg, cfg.bgOpacity, cfg.border, cfg.text, cfg.borderStyle, cfg.shape,
+    useFloatingPos ? `F:${cfg.pos.x},${cfg.pos.y},${cfg.pos.rx},${cfg.pos.ry}` : 'D',
+    window.innerWidth, window.innerHeight, isUnlocked ? 1 : 0, isHdrFreeMode ? 1 : 0,
+  ].join('|');
+  if (badge._lastFullSig === vFullSig) return;
+  badge._lastFullSig = vFullSig;
+
   txtEl.textContent = `${prefix ? prefix + ' ' : ''}${APP_VERSION_INFO.current}${datePart}`;
 
   // 外觀套用：字型／卡片大小／顏色／框線／框形
@@ -1826,16 +1857,7 @@ function updateVersionInfoBadgeUI() {
     badge.style.clipPath = '';
   }
 
-  // 位置套用：比照其他卡片（桌機原寬度自由定位 / 視窗縮放或窄螢幕自動收回頂部自適應）
-  const hdrZone = document.getElementById('headerLayoutZone');
-  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
-  const useFloatingPos = Boolean(
-    cfg.pos &&
-    Number.isFinite(cfg.pos.x) &&
-    Number.isFinite(cfg.pos.y) &&
-    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
-  );
+  // 位置套用：比照其他卡片（已於上方計算 useFloatingPos 與簽章快取，避免重複 Reflow）
   if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
@@ -1860,7 +1882,6 @@ function updateVersionInfoBadgeUI() {
     badge.style.top = '';
   }
 
-  const isUnlocked = Boolean(state.layoutEditMode);
   badge.classList.toggle('cursor-move', isUnlocked);
   badge.classList.toggle('cursor-default', !isUnlocked);
   badge.classList.toggle('touch-none', isUnlocked);
