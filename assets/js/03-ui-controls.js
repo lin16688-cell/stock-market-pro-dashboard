@@ -1459,3 +1459,163 @@ function renderFlagshipDrawerUI() {
     </div>
   `;
 }
+
+// ============================================================================
+// 主圖顯示圖層獨立過濾開關（僅控制主圖畫面顯示與否，完全不影響底層指標運算、評分與買賣建議）
+// ============================================================================
+const MAIN_CHART_VIS_GROUPS = [
+  {
+    title: '均線與最佳均線',
+    color: 'text-amber-300',
+    items: [
+      { key: 'ma',          label: 'K線均線 (MA1~MA4)',        dot: '#f59e0b', isEnabled: () => (state.maConfigs || []).some(m => m.enabled) },
+      { key: 'bestMa',      label: '自動最佳均線（線條）',      dot: '#fbbf24', isEnabled: (c) => Boolean(c.enableSystem && c.enableBestAutoMA && c.bestMaShowLine !== false) },
+      { key: 'bestMaMarks', label: '最佳均線（↑箭頭／進出場）',  dot: '#ef4444', isEnabled: (c) => Boolean(c.enableSystem && c.enableBestAutoMA && (c.bestMaShowUpArrow || c.bestMaShowLongIn || c.bestMaShowLongOut || c.bestMaShowShortIn || c.bestMaShowShortOut)) },
+      { key: 'bestMaHud',   label: '最佳均線統計卡',            dot: '#fde047', isEnabled: (c) => Boolean(c.enableSystem && c.enableBestAutoMA && c.bestMaShowHud) },
+      { key: 'usMa',        label: 'US 濾波均線 (短/中/長)',    dot: '#38bdf8', isEnabled: (c) => Boolean(c.enableSystem && c.enableUSMA) },
+    ],
+  },
+  {
+    title: '雙河流與趨勢區塊',
+    color: 'text-emerald-300',
+    items: [
+      { key: 'riverFill',    label: '雙河流色帶（填色）',       dot: '#10b981', isEnabled: (c) => Boolean(c.enableSystem && c.enableRiverModule && c.showRiverFill) },
+      { key: 'riverLines',   label: '雙河流軌道線',             dot: '#38bdf8', isEnabled: (c) => Boolean(c.enableSystem && c.enableRiverModule && c.showRiverLines) },
+      { key: 'riverSignals', label: '雙河流買賣箭頭',           dot: '#ef4444', isEnabled: (c) => Boolean(c.enableSystem && c.enableRiverModule && c.showRiverSignals) },
+      { key: 'riverReso',    label: '多頻共振背景柱',           dot: '#a855f7', isEnabled: (c) => Boolean(c.enableSystem && c.enableRiverModule && Number(c.riverResoMode) > 0) },
+      { key: 'trendBlock',   label: '7大行情趨勢區塊',          dot: '#f97316', isEnabled: (c) => Boolean(c.enableSystem && c.enableTrendBlock) },
+    ],
+  },
+  {
+    title: '軌道、壓力支撐與共振標記',
+    color: 'text-cyan-300',
+    items: [
+      { key: 'superTrend', label: 'SuperTrend 趨勢線與訊號',   dot: '#22c55e', isEnabled: (c) => Boolean(c.enableSystem && c.enableST) },
+      { key: 'atrTrail',   label: 'ATR 動態軌道',              dot: '#f472b6', isEnabled: (c) => Boolean(c.enableSystem && c.enableATR_TS) },
+      { key: 'kdjLevels',  label: 'KDJ 對標壓力／波段K高低線',  dot: '#f59e0b', isEnabled: (c) => Boolean(c.enableSystem && c.enableKDJSwing) },
+      { key: 'kdjMarks',   label: 'KDJ 突破點／雙重突破箭頭',   dot: '#fde047', isEnabled: (c) => Boolean(c.enableSystem && c.enableKDJSwing && (c.showTargetBreak !== false || c.showDoubleBreak)) },
+      { key: 'wmaReso',    label: 'WMA 色塊共振標記',          dot: '#fb7185', isEnabled: (c) => Boolean(c.enableSystem && c.enableWMAReso) },
+      { key: 'stepLines',  label: '昨收強度步進線 (分線)',     dot: '#94a3b8', isEnabled: (c) => Boolean(c.enableSystem && c.enableStepLines) },
+      { key: 'mtf3K',      label: '3K 多週期進場線／狀態卡',   dot: '#22d3ee', isEnabled: (c) => Boolean(c.enableSystem && c.enableMtf3K) },
+    ],
+  },
+];
+
+function getMainChartVis() {
+  state.mainChartVis = normalizeMainChartVis(state.mainChartVis);
+  return state.mainChartVis;
+}
+
+function updateMainVisBtnBadge() {
+  const btn = document.getElementById('toggleMainVisBtn');
+  const lbl = document.getElementById('mainVisBtnLabel');
+  if (!btn || !lbl) return;
+  const vis = getMainChartVis();
+  const keys = Object.keys(vis);
+  const onCnt = keys.filter(k => vis[k]).length;
+  const isFiltered = onCnt < keys.length;
+  lbl.textContent = isFiltered ? `👁主圖顯示(${onCnt}/${keys.length})` : '👁主圖顯示';
+  btn.classList.toggle('bg-cyan-500/20', isFiltered);
+  btn.classList.toggle('border-cyan-400', isFiltered);
+  btn.classList.toggle('text-cyan-200', isFiltered);
+  btn.classList.toggle('bg-terminal-bg', !isFiltered);
+}
+
+function toggleMainVisDrawer() {
+  state.mainVisDrawerOpen = !state.mainVisDrawerOpen;
+  const drawer = document.getElementById('mainVisDrawer');
+  const arrow = document.getElementById('mainVisDrawerArrow');
+  if (!drawer) return;
+  if (state.mainVisDrawerOpen) {
+    drawer.classList.remove('hidden');
+    if (arrow) arrow.textContent = '▲';
+    renderMainVisDrawerUI();
+  } else {
+    drawer.classList.add('hidden');
+    if (arrow) arrow.textContent = '▼';
+  }
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function updateMainChartVis(key, checked) {
+  const vis = getMainChartVis();
+  if (!(key in vis)) return;
+  vis[key] = Boolean(checked);
+  state.mainChartVis = vis;
+  try { localStorage.setItem('main_chart_vis_cfg_v1', JSON.stringify(vis)); } catch (_e) {}
+  updateMainVisBtnBadge();
+  if (state.mainVisDrawerOpen) renderMainVisDrawerUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function applyMainChartVisPreset(preset) {
+  const base = DEFAULT_MAIN_CHART_VIS();
+  const keys = Object.keys(base);
+  if (preset === 'all') {
+    keys.forEach(k => { base[k] = true; });
+  } else if (preset === 'clean_kline') {
+    keys.forEach(k => { base[k] = false; });
+  } else if (preset === 'compact') {
+    keys.forEach(k => { base[k] = false; });
+    base.riverFill = true;
+    base.bestMa = true;
+    base.superTrend = true;
+  } else if (preset === 'river_ma') {
+    keys.forEach(k => { base[k] = false; });
+    base.ma = true;
+    base.bestMa = true;
+    base.riverFill = true;
+    base.riverLines = true;
+  }
+  state.mainChartVis = base;
+  try { localStorage.setItem('main_chart_vis_cfg_v1', JSON.stringify(base)); } catch (_e) {}
+  updateMainVisBtnBadge();
+  if (state.mainVisDrawerOpen) renderMainVisDrawerUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function renderMainVisDrawerUI() {
+  const box = document.getElementById('mainVisDrawer');
+  if (!box) return;
+  const vis = getMainChartVis();
+  const fCfg = state.flagshipCfg || {};
+  const keys = Object.keys(vis);
+  const onCnt = keys.filter(k => vis[k]).length;
+
+  box.innerHTML = `
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-cyan-500/25">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-cyan-300">👁 主圖顯示圖層開關（目前已顯示 ${onCnt} / ${keys.length} 項）</span>
+          <span class="text-[10.5px] text-slate-400">僅控制主圖畫面顯示；未勾選項目不繪製，但不影響「旗艦指標／最佳均線」運算、綜合評分與買賣建議</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <button type="button" onclick="applyMainChartVisPreset('all')" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/50 cursor-pointer">全部顯示</button>
+          <button type="button" onclick="applyMainChartVisPreset('compact')" class="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/50 cursor-pointer">精簡看盤(河流+最佳MA+ST)</button>
+          <button type="button" onclick="applyMainChartVisPreset('river_ma')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/50 cursor-pointer">僅河流+均線</button>
+          <button type="button" onclick="applyMainChartVisPreset('clean_kline')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer">純淨K線(全隱)</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-2">
+        ${MAIN_CHART_VIS_GROUPS.map(grp => `
+          <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2 space-y-1.5">
+            <div class="font-semibold ${grp.color} text-[11px]">${grp.title}</div>
+            <div class="flex flex-wrap gap-x-3 gap-y-1.5">
+              ${grp.items.map(it => {
+                const checked = vis[it.key] !== false;
+                const active = it.isEnabled(fCfg);
+                return `
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] ${checked ? 'text-slate-100' : 'text-slate-500'}">
+                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="updateMainChartVis('${it.key}', this.checked)" class="accent-cyan-400 rounded cursor-pointer">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background:${it.dot};opacity:${checked ? 1 : 0.35}"></span>
+                    <span>${it.label}</span>
+                    ${!active ? '<span class="text-[9.5px] px-1 rounded bg-slate-800 text-slate-500 border border-slate-700/70">未啟用</span>' : ''}
+                  </label>`;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}

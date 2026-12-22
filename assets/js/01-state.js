@@ -181,6 +181,37 @@ const DEFAULT_SUB_SLOT = () => ({
   ecHrExitShape: 'circle',
 });
 
+// 主圖指標「僅顯示層」獨立開關（不影響旗艦指標、自動最佳均線、均線等底層運算、綜合評分與買賣建議）
+const DEFAULT_MAIN_CHART_VIS = () => ({
+  ma: true,           // K線均線 (MA1~MA4)
+  bestMa: true,       // 自動最佳均線（線條）
+  bestMaMarks: true,  // 自動最佳均線（下方↑箭頭／進出場標記）
+  bestMaHud: true,    // 自動最佳均線（統計摘要卡）
+  usMa: true,         // US 濾波均線 (短/中/長)
+  riverFill: true,    // 雙河流色帶（填色）
+  riverLines: true,   // 雙河流上下軌道線
+  riverSignals: true, // 雙河流買賣共振箭頭
+  riverReso: true,    // 多頻共振背景柱
+  trendBlock: true,   // 7大行情趨勢區塊
+  superTrend: true,   // SuperTrend 趨勢線與訊號點
+  atrTrail: true,     // ATR 動態軌道
+  kdjLevels: true,    // KDJ 對標壓力／波段K高低線與標籤
+  kdjMarks: true,     // KDJ 突破點／雙重突破箭頭
+  wmaReso: true,      // WMA 色塊共振標記
+  stepLines: true,    // 昨收強度步進線（分線）
+  mtf3K: true,        // 3K 多週期進場線／訊號／狀態卡
+});
+
+function normalizeMainChartVis(raw) {
+  const def = DEFAULT_MAIN_CHART_VIS();
+  if (!raw || typeof raw !== 'object') return def;
+  const out = {};
+  Object.keys(def).forEach((k) => {
+    out[k] = raw[k] === undefined ? def[k] : Boolean(raw[k]);
+  });
+  return out;
+}
+
 // 主圖旗艦整合系統預設參數 (完全對齊 XQ 腳本 Plot1~Plot88 預設值)
 const DEFAULT_FLAGSHIP_CFG = () => ({
   enableSystem: true,
@@ -813,6 +844,13 @@ const state = {
   innerOuter: { inner: 0, outer: 0, lastVol: null, lastPrice: null },
   rightIntradayHoverIdx: null,
   drawDrawerOpen: false,
+  mainVisDrawerOpen: false,
+  mainChartVis: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('main_chart_vis_cfg_v1') || 'null');
+      return normalizeMainChartVis(saved);
+    } catch (_e) { return DEFAULT_MAIN_CHART_VIS(); }
+  })(),
   drawTool: 'pointer',
   drawColor: '#facc15',
   drawLineWidth: 2,

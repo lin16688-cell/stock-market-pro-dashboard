@@ -13,6 +13,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'ma_configs_v2',
   'subchart_slots_v3',
   'flagship_main_cfg_v1',
+  'main_chart_vis_cfg_v1',
   'limit_lamp_cfg_v1',
   'trade_score_cfg_v1',
   'trade_signal_badge_cfg_v1',

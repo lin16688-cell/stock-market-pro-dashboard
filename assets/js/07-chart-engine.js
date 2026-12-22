@@ -536,29 +536,34 @@ function renderMainFinancialChart() {
   if (state.chartMode === 'kline') {
     const fCfg = state.flagshipCfg;
     const fActive = Boolean(fCfg?.enableSystem);
+    const vis = (typeof getMainChartVis === 'function') ? getMainChartVis() : (state.mainChartVis || {});
+    const showLayer = (k) => vis[k] !== false;
+    if (typeof updateMainVisBtnBadge === 'function') updateMainVisBtnBadge();
     let minP = Infinity, maxP = -Infinity;
     data.forEach(d => {
       minP = Math.min(minP, d.low);
       maxP = Math.max(maxP, d.high);
-      d.maValues.forEach(mv => {
-        if (mv !== null) {
-          minP = Math.min(minP, mv);
-          maxP = Math.max(maxP, mv);
-        }
-      });
+      if (showLayer('ma')) {
+        d.maValues.forEach(mv => {
+          if (mv !== null) {
+            minP = Math.min(minP, mv);
+            maxP = Math.max(maxP, mv);
+          }
+        });
+      }
       if (fActive && d.flagship) {
         const fl = d.flagship;
-        if (fCfg.enableST && fl.stValue) { minP = Math.min(minP, fl.stValue); maxP = Math.max(maxP, fl.stValue); }
-        if (fCfg.enableATR_TS && fl.atrTrail) { minP = Math.min(minP, fl.atrTrail); maxP = Math.max(maxP, fl.atrTrail); }
-        if (fCfg.enableRiverModule && (fCfg.showRiverLines || fCfg.showRiverFill)) {
+        if (fCfg.enableST && showLayer('superTrend') && fl.stValue) { minP = Math.min(minP, fl.stValue); maxP = Math.max(maxP, fl.stValue); }
+        if (fCfg.enableATR_TS && showLayer('atrTrail') && fl.atrTrail) { minP = Math.min(minP, fl.atrTrail); maxP = Math.max(maxP, fl.atrTrail); }
+        if (fCfg.enableRiverModule && ((fCfg.showRiverLines && showLayer('riverLines')) || (fCfg.showRiverFill && showLayer('riverFill')))) {
           minP = Math.min(minP, fl.sLower, fl.lLower);
           maxP = Math.max(maxP, fl.sUpper, fl.lUpper);
         }
-        if (fCfg.enableUSMA) {
+        if (fCfg.enableUSMA && showLayer('usMa')) {
           minP = Math.min(minP, fl.usShort, fl.usMed, fl.usLong);
           maxP = Math.max(maxP, fl.usShort, fl.usMed, fl.usLong);
         }
-        if (fCfg.enableKDJSwing) {
+        if (fCfg.enableKDJSwing && showLayer('kdjLevels')) {
           const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
           const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
           if (fCfg.showTargetLine && fl.targetResistPrice > 0) {
@@ -574,7 +579,7 @@ function renderMainFinancialChart() {
             maxP = Math.max(maxP, fl.kLowPrice);
           }
         }
-        if (fCfg.enableMtf3K && fl.mtf3k) {
+        if (fCfg.enableMtf3K && showLayer('mtf3K') && fl.mtf3k) {
           const m3 = fl.mtf3k;
           const refMid = d.close || 1;
           const inBound = (v) => v > 0 && Math.abs(v - refMid) <= refMid * 0.18;
@@ -582,7 +587,7 @@ function renderMainFinancialChart() {
           if (fCfg.mtfShowT1 !== false && inBound(m3.lineT1)) { minP = Math.min(minP, m3.lineT1); maxP = Math.max(maxP, m3.lineT1); }
           if (fCfg.mtfShowT2 !== false && inBound(m3.lineT2)) { minP = Math.min(minP, m3.lineT2); maxP = Math.max(maxP, m3.lineT2); }
         }
-        if (fCfg.enableBestAutoMA && fCfg.bestMaShowLine !== false && fl.bestMa && Number.isFinite(fl.bestMa.val)) {
+        if (fCfg.enableBestAutoMA && showLayer('bestMa') && fCfg.bestMaShowLine !== false && fl.bestMa && Number.isFinite(fl.bestMa.val)) {
           minP = Math.min(minP, fl.bestMa.val);
           maxP = Math.max(maxP, fl.bestMa.val);
         }
@@ -593,7 +598,7 @@ function renderMainFinancialChart() {
     let bottomLaneCursor = mainTop + mainH - 3;
     const BOTTOM_LANE_GAP = 3;
     if (fActive) {
-      if (fCfg.enableBestAutoMA && fCfg.bestMaShowUpArrow) {
+      if (fCfg.enableBestAutoMA && fCfg.bestMaShowUpArrow && showLayer('bestMaMarks')) {
         const arrowSz = Math.max(6, Math.min(32, Number(fCfg.bestMaArrowSize) || 12));
         const arrowWt = Math.max(1, Math.min(6, Number(fCfg.bestMaArrowWeight) || 2));
         const padWt = Math.ceil(arrowWt * 0.5);
@@ -602,21 +607,21 @@ function renderMainFinancialChart() {
         bottomLanes.bestMaArrow = { top, bottom: bot, size: bot - top, weight: arrowWt };
         bottomLaneCursor = top - padWt - BOTTOM_LANE_GAP;
       }
-      if (fCfg.enableRiverModule && fCfg.showRiverSignals && Number(fCfg.plotPosMode) === 2) {
+      if (fCfg.enableRiverModule && fCfg.showRiverSignals && showLayer('riverSignals') && Number(fCfg.plotPosMode) === 2) {
         const h = 10;
         const bot = bottomLaneCursor;
         const top = Math.max(mainTop + 16, bot - h);
         bottomLanes.riverSig = { top, bottom: bot, midY: (top + bot) / 2 };
         bottomLaneCursor = top - BOTTOM_LANE_GAP;
       }
-      if (fCfg.enableTrendBlock && Number(fCfg.trendBlockMode) === 2) {
+      if (fCfg.enableTrendBlock && showLayer('trendBlock') && Number(fCfg.trendBlockMode) === 2) {
         const h = 6;
         const bot = bottomLaneCursor;
         const top = Math.max(mainTop + 10, bot - h);
         bottomLanes.trendBlock = { top, bottom: bot, height: 5 };
         bottomLaneCursor = top - BOTTOM_LANE_GAP;
       }
-      if (fCfg.enableRiverModule && Number(fCfg.riverResoMode) > 0 && Number(fCfg.resoBarHeightMode) === 2) {
+      if (fCfg.enableRiverModule && showLayer('riverReso') && Number(fCfg.riverResoMode) > 0 && Number(fCfg.resoBarHeightMode) === 2) {
         const usedH = Math.max(12, (mainTop + mainH - 2) - bottomLaneCursor);
         bottomLanes.riverReso = { top: Math.max(mainTop + 6, mainTop + mainH - 2 - usedH), height: usedH };
       }
@@ -650,7 +655,7 @@ function renderMainFinancialChart() {
       const riverStartIdx = displayLimit > 0 ? Math.max(0, data.length - displayLimit) : 0;
 
       // --- Layer 1: 共振背景柱 (Plot71~76) + 雙河流 7 大趨勢區塊 (Plot81~88) ---
-      if (fCfg.enableRiverModule && Number(fCfg.riverResoMode) > 0) {
+      if (fCfg.enableRiverModule && showLayer('riverReso') && Number(fCfg.riverResoMode) > 0) {
         const rm = Number(fCfg.riverResoMode);
         const resoColors = {
           d: fCfg.colResoDay, w: fCfg.colResoWeek, m: fCfg.colResoMonth,
@@ -683,7 +688,7 @@ function renderMainFinancialChart() {
         });
       }
 
-      if (fCfg.enableTrendBlock) {
+      if (fCfg.enableTrendBlock && showLayer('trendBlock')) {
         const tCols = [null, fCfg.colTrend1, fCfg.colTrend2, fCfg.colTrend3, fCfg.colTrend4, fCfg.colTrend5, fCfg.colTrend6, fCfg.colTrend7];
         const tbMode = Number(fCfg.trendBlockMode) || 1;
         const offPct = (Number(fCfg.trendOffsetPct) || 2.2) / 100;
@@ -710,7 +715,7 @@ function renderMainFinancialChart() {
       }
 
       // --- Layer 2: 雙均線河流圖 Fill 色帶 (壓在 K 棒底層，支援自訂透度) ---
-      if (fCfg.enableRiverModule && fCfg.showRiverFill && data.length > riverStartIdx + 1) {
+      if (fCfg.enableRiverModule && fCfg.showRiverFill && showLayer('riverFill') && data.length > riverStartIdx + 1) {
         const rMode = Number(fCfg.riverMode) || 1;
         const riverAlpha = Math.max(0.05, Math.min(0.95, Number(fCfg.riverFillAlpha ?? 0.24)));
         const drawBandSeg = (i0, i1, getTop, getBot, fillCol) => {
@@ -783,7 +788,7 @@ function renderMainFinancialChart() {
         ctx.restore();
       };
 
-      if (fCfg.enableST) {
+      if (fCfg.enableST && showLayer('superTrend')) {
         const stLw = Math.max(0.5, Math.min(8, Number(fCfg.stLineWidth) || 1.7));
         const stDash = getDrawingDashPattern(fCfg.stLineStyle || 'solid', stLw);
         drawFlagshipSegLine(d => d.flagship?.stValue, d => (d.flagship?.stTrend === 1 ? fCfg.colSTUp : fCfg.colSTDn), stLw, stDash);
@@ -806,7 +811,7 @@ function renderMainFinancialChart() {
         }
       }
 
-      if (fCfg.enableStepLines && String(state.klineTimeframe || '').endsWith('m')) {
+      if (fCfg.enableStepLines && showLayer('stepLines') && String(state.klineTimeframe || '').endsWith('m')) {
         const lastDay = data[data.length - 1]?.flagship?.curDay;
         const stepFilter = (d) => d.flagship && (fCfg.showHistoryStep || d.flagship.curDay === lastDay);
         drawFlagshipSegLine(d => stepFilter(d) ? d.flagship.stablePreClose : null, fCfg.colStepPreClose, 1.1, [4, 4]);
@@ -818,26 +823,26 @@ function renderMainFinancialChart() {
         });
       }
 
-      if (fCfg.enableUSMA) {
+      if (fCfg.enableUSMA && showLayer('usMa')) {
         drawFlagshipSegLine(d => d.flagship?.usShort, fCfg.colUSShort, 1.25);
         drawFlagshipSegLine(d => d.flagship?.usMed, fCfg.colUSMed, 1.35);
         drawFlagshipSegLine(d => d.flagship?.usLong, fCfg.colUSLong, 1.45);
       }
 
-      if (fCfg.enableRiverModule && fCfg.showRiverLines) {
+      if (fCfg.enableRiverModule && fCfg.showRiverLines && showLayer('riverLines')) {
         drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sUpper : null, fCfg.colRiverSUpper, 1.15);
         drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.sLower : null, fCfg.colRiverSLower, 1.15);
         drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lUpper : null, fCfg.colRiverLUpper, 1.25);
         drawFlagshipSegLine((d, i) => i >= riverStartIdx ? d.flagship?.lLower : null, fCfg.colRiverLLower, 1.25);
       }
 
-      if (fCfg.enableATR_TS) {
+      if (fCfg.enableATR_TS && showLayer('atrTrail')) {
         const atrLw = Math.max(0.5, Math.min(8, Number(fCfg.atrLineWidth) || 1.5));
         const atrDash = getDrawingDashPattern(fCfg.atrLineStyle || 'dashed', atrLw);
         drawFlagshipSegLine(d => d.flagship?.atrTrail, d => (d.flagship?.atrTrend === 1 ? fCfg.colATRUp : fCfg.colATRDn), atrLw, atrDash);
       }
 
-      if (fCfg.enableWMAReso) {
+      if (fCfg.enableWMAReso && showLayer('wmaReso')) {
         data.forEach((d, i) => {
           const fl = d.flagship;
           if (!fl) return;
@@ -852,7 +857,7 @@ function renderMainFinancialChart() {
       }
 
       // --- Layer 4: 雙河流買賣共振箭頭 (Plot68 / Plot69) ---
-      if (fCfg.enableRiverModule && fCfg.showRiverSignals) {
+      if (fCfg.enableRiverModule && fCfg.showRiverSignals && showLayer('riverSignals')) {
         const offPct = (Number(fCfg.offsetPercent) || 1.5) / 100;
         const posMode = Number(fCfg.plotPosMode) || 1;
         data.forEach((d, i) => {
@@ -936,15 +941,17 @@ function renderMainFinancialChart() {
     }
 
     // 繪製 4 條可自訂 MA 均線
-    state.maConfigs.forEach((maCfg, mIdx) => {
-      if (!maCfg.enabled) return;
-      drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
-    });
+    if (showLayer('ma')) {
+      state.maConfigs.forEach((maCfg, mIdx) => {
+        if (!maCfg.enabled) return;
+        drawSmoothLineFn(ctx, data, getX, getMainY, (d) => d.maValues[mIdx], maCfg.color, 1.35);
+      });
+    }
 
     // --- Layer 5.2: 模組七「最佳自動均線 V44」(可自訂線條顏色/粗細/樣式、下方「↑」提示、進出場標記與統計卡) ---
     if (fActive && fCfg.enableBestAutoMA) {
       // 1. 圖表均線（預設開啟）
-      if (fCfg.bestMaShowLine !== false) {
+      if (fCfg.bestMaShowLine !== false && showLayer('bestMa')) {
         const lw = Math.max(0.5, Math.min(8, Number(fCfg.bestMaLineWidth) || 2));
         const dashPat = getDrawingDashPattern(fCfg.bestMaLineStyle || 'solid', lw);
         ctx.save();
@@ -975,7 +982,7 @@ function renderMainFinancialChart() {
       }
 
       // 2. 當股價大於「最佳均線」時，在主圖下方標註符號「↑」（預設關閉，可自訂大小/粗細/顏色；採獨立底部軌道永不與買賣/趨勢標註重疊）
-      if (fCfg.bestMaShowUpArrow && bottomLanes.bestMaArrow) {
+      if (fCfg.bestMaShowUpArrow && showLayer('bestMaMarks') && bottomLanes.bestMaArrow) {
         const arrowCol = fCfg.colBestMaArrow || '#ef4444';
         const { top: topY, bottom: bottomY, size: arrowSz, weight: arrowWt } = bottomLanes.bestMaArrow;
         const headH = Math.max(3, Math.min(arrowSz * 0.45, arrowSz - 2));
@@ -1001,7 +1008,7 @@ function renderMainFinancialChart() {
       }
 
       // 3. 進出場訊號標記（預設全關閉）
-      if (fCfg.bestMaShowLongIn || fCfg.bestMaShowLongOut || fCfg.bestMaShowShortIn || fCfg.bestMaShowShortOut) {
+      if (showLayer('bestMaMarks') && (fCfg.bestMaShowLongIn || fCfg.bestMaShowLongOut || fCfg.bestMaShowShortIn || fCfg.bestMaShowShortOut)) {
         const r = Math.max(3.5, Math.min(6, stepX * 0.42));
         const drawTri = (x, y, dirUp, fillCol) => {
           ctx.save();
@@ -1037,7 +1044,7 @@ function renderMainFinancialChart() {
 
       // 4. 最佳均線統計摘要卡（預設關閉，開啟後可自由拖曳）
       const bma = state.bestAutoMAAnalysis;
-      if (fCfg.bestMaShowHud && bma && bma.chartMA > 0 && mainH >= 85) {
+      if (fCfg.bestMaShowHud && showLayer('bestMaHud') && bma && bma.chartMA > 0 && mainH >= 85) {
         const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
         const modeTxt = bma.chartModeOut === 2 ? '高原代表' : '單點最佳';
         const posTxt = bma.pos === 1 ? '持多' : (bma.pos === -1 ? '持空' : '空手');
@@ -1137,21 +1144,21 @@ function renderMainFinancialChart() {
 
       const levelTags = [];
 
-      if (fCfg.enableKDJSwing) {
+      if (fCfg.enableKDJSwing && (showLayer('kdjLevels') || showLayer('kdjMarks'))) {
         const showHighLine = fCfg.showSwingHigh !== undefined ? fCfg.showSwingHigh : (fCfg.showSwingHL !== false);
         const showLowLine = fCfg.showSwingLow !== undefined ? fCfg.showSwingLow : (fCfg.showSwingHL !== false);
 
-        const lastResist = fCfg.showTargetLine
+        const lastResist = (showLayer('kdjLevels') && fCfg.showTargetLine)
           ? drawFlagshipStepLevel(d => d.flagship?.targetResistPrice, fCfg.colTarget || '#f59e0b', 2.0, [7, 3])
           : null;
-        const lastKHigh = showHighLine
+        const lastKHigh = (showLayer('kdjLevels') && showHighLine)
           ? drawFlagshipStepLevel(d => d.flagship?.kHighPrice, fCfg.colSwingHigh || '#f87171', 1.9, [5, 2.5])
           : null;
-        const lastKLow = showLowLine
+        const lastKLow = (showLayer('kdjLevels') && showLowLine)
           ? drawFlagshipStepLevel(d => d.flagship?.kLowPrice, fCfg.colSwingLow || '#34d399', 1.9, [5, 2.5])
           : null;
 
-        if (fCfg.showTargetBreak !== false) {
+        if (showLayer('kdjMarks') && fCfg.showTargetBreak !== false) {
           const breakCol = fCfg.colTargetBreak || '#38bdf8';
           const rDot = Math.max(2.3, Math.min(3.6, stepX * 0.26));
           data.forEach((d, i) => {
@@ -1170,7 +1177,7 @@ function renderMainFinancialChart() {
           });
         }
 
-        if (fCfg.showDoubleBreak) {
+        if (showLayer('kdjMarks') && fCfg.showDoubleBreak) {
           const dbCol = fCfg.colDoubleBreak || '#fde047';
           data.forEach((d, i) => {
             const fl = d.flagship;
@@ -1199,7 +1206,7 @@ function renderMainFinancialChart() {
       }
 
       // --- 模組六：3K 多週期進場流程 (參考買點線 / T1 / T2 / 1D·1H·5M 訊號標註 / 3步驟狀態卡) ---
-      if (fCfg.enableMtf3K) {
+      if (fCfg.enableMtf3K && showLayer('mtf3K')) {
         const colBuy = fCfg.colMtfBuy || '#22d3ee';
         const colT1 = fCfg.colMtfT1 || '#facc15';
         const colT2 = fCfg.colMtfT2 || '#fb923c';

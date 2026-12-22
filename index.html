@@ -69,7 +69,7 @@
           'last_view_stock_v1', 'last_chart_mode_v1', 'kline_tf_v1', 'kline_price_adjust_v1',
           'kline_tf_configs_v3', 'last_crosshair_enabled_v1', 'last_visible_bars_by_tf_v1',
           'last_view_end_offset_v1', 'ma_configs_v2', 'subchart_slots_v3', 'flagship_main_cfg_v1',
-          'chart_drawings_v1', 'dashboard_ui_view_state_v1', 'crosshair_tooltip_pos_v1',
+          'main_chart_vis_cfg_v1', 'chart_drawings_v1', 'dashboard_ui_view_state_v1', 'crosshair_tooltip_pos_v1',
           'trade_signal_badge_cfg_v1', 'trade_score_cfg_v1'
         ]);
         var _get = Storage.prototype.getItem;
@@ -402,6 +402,10 @@
               <span>旗艦指標</span>
               <span id="flagshipDrawerArrow" class="text-[9px]">▼</span>
             </button>
+            <button id="toggleMainVisBtn" data-layout-item="ct-main-vis" onclick="toggleMainVisDrawer()" class="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-cyan-300 border border-cyan-500/45 transition-all whitespace-nowrap" title="獨立控制主圖上要顯示哪些指標圖層（不影響旗艦指標／最佳均線運算、綜合評分與買賣建議）">
+              <span id="mainVisBtnLabel">👁主圖顯示</span>
+              <span id="mainVisDrawerArrow" class="text-[9px]">▼</span>
+            </button>
             <button id="toggleParamPanelBtn" data-layout-item="ct-params" onclick="toggleParamDrawer()" class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-terminal-bg hover:bg-slate-800 text-sky-400 border border-sky-500/40 transition-all whitespace-nowrap" title="均線與副圖參數設定">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
               <span>均線/副圖</span>
@@ -461,6 +465,9 @@
 
       <!-- 可摺疊式「主圖旗艦指標系統 (全方位動能共振 + 雙均線河流圖 + ATR軌道 + 趨勢區塊)」設定抽屜 -->
       <div id="flagshipDrawer" class="hidden bg-[#0c1018] border-b border-amber-500/30 px-3 py-2 text-xs shrink-0 max-h-[44vh] overflow-y-auto"></div>
+
+      <!-- 可摺疊式「主圖顯示圖層過濾開關」（僅控制主圖畫面是否繪製，絕不影響底層指標運算／評分／買賣建議） -->
+      <div id="mainVisDrawer" class="hidden bg-[#0b111d] border-b border-cyan-500/35 px-3 py-2 text-xs shrink-0 max-h-[42vh] overflow-y-auto"></div>
 
       <!-- 可摺疊式「XQ 專業繪圖與圖形標記工具列」 -->
       <div id="drawToolbarDrawer" class="hidden bg-[#0e141f] border-b border-emerald-500/30 px-3 py-1.5 text-xs shrink-0 flex flex-col gap-1.5">
@@ -1263,13 +1270,13 @@
   </div>
 
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
-  <script src="./assets/js/01-state.js?v=20261219b"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261222a"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261222a"></script>
+  <script src="./assets/js/01-state.js?v=20261222d"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261222d"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261222d"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261221i"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261222a"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261222c"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261222d"></script>
   <script src="./assets/js/08-chart-events.js?v=20261222d"></script>
   <script src="./assets/js/09-layout-style.js?v=20261222c"></script>
   <script src="./assets/js/11-split-panes.js?v=20261222c"></script>
