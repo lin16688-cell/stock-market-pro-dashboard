@@ -9,7 +9,7 @@ body {
   font-family: 'Noto Sans TC', 'Inter', sans-serif;
   overflow-x: auto;
 }
-@media (min-width: 1280px) and (min-height: 760px) and (hover: hover) and (pointer: fine) {
+@media (min-width: 1500px) and (min-height: 820px) and (hover: hover) and (pointer: fine) {
   body.desktop-viewport-lock { height: 100vh; overflow: hidden; }
   #dashboardMainGrid.desktop-viewport-lock { min-height: 0; overflow: hidden; }
   #freeCardStage.desktop-viewport-lock { height: 100%; min-height: 0; }
@@ -623,10 +623,18 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
     top: auto !important;
   }
 }
-@media (min-width: 1024px) and (max-width: 1279px) {
-  /* 平板橫向 / 窄版桌機視窗：確保主圖與右側三卡有充足高度不垂直擠壓 */
+@media (min-width: 1024px) and (max-width: 1499px) {
+  /* 平板橫向（含微軟 Surface Pro / Go 等 Windows 平板 DPI 縮放）與筆電螢幕：確保主圖與右側三卡有充足高度且不垂直擠壓堆疊 */
   #freeCardStage {
-    min-height: max(680px, calc(100vh - 115px)) !important;
+    min-height: max(720px, calc(100vh - 130px)) !important;
+  }
+  #headerLayoutZone:not(.header-free-mode) {
+    justify-content: flex-start !important;
+  }
+  #headerLayoutZone:not(.header-free-mode) #headerMetricsCard {
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    max-width: 100% !important;
   }
 }
 @media (max-width: 767px) {

@@ -1266,7 +1266,11 @@ function updateTradeSignalBadgeUI() {
 
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
+  const nearSavedW = !cfg.pos || (
+    Number.isFinite(Number(cfg.pos.savedW))
+      ? Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80
+      : (Number(cfg.pos.x) <= window.innerWidth - 110)
+  );
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&
@@ -1792,7 +1796,11 @@ function updateVersionInfoBadgeUI() {
   const datePart = cfg.showDate ? ` · ${APP_VERSION_INFO.date}` : '';
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
+  const nearSavedW = !cfg.pos || (
+    Number.isFinite(Number(cfg.pos.savedW))
+      ? Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80
+      : (Number(cfg.pos.x) <= window.innerWidth - 110)
+  );
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&

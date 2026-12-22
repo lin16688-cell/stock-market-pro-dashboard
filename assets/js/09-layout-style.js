@@ -211,9 +211,11 @@ function applyFreeCardRects() {
 
   const hmCard = document.getElementById('headerMetricsCard');
   if (hmCard) {
+    const hdrZone = document.getElementById('headerLayoutZone');
+    const isHdrFree = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+    const zoneW = hdrZone?.clientWidth || window.innerWidth - 140;
     const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
-    if (isFullDesktop && Number.isFinite(hmWidth) && hmWidth >= 360) {
-      const zoneW = document.getElementById('headerLayoutZone')?.clientWidth || window.innerWidth - 140;
+    if (isFullDesktop && isHdrFree && Number.isFinite(hmWidth) && hmWidth >= 360 && hmWidth <= zoneW - 24) {
       const wp = Math.max(360, Math.min(Math.max(360, zoneW - 12), 1600, Math.round(hmWidth)));
       hmCard.style.minWidth = `${wp}px`;
       hmCard.style.width = `${wp}px`;
@@ -1078,6 +1080,10 @@ function applyHeaderFreeCoords() {
   // 手機／平板螢幕一律採用自動流式換行排版，確保所有頂部卡片永不重疊
   if (profile !== 'desktop' || !validItemKeys.length) {
     clearFreeMode();
+    if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+    if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+    if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+    if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
     return;
   }
 
@@ -1085,10 +1091,11 @@ function applyHeaderFreeCoords() {
   const zoneW = zoneEl.clientWidth || zoneEl.getBoundingClientRect().width;
   const isActivelyDraggingHdr = Boolean(_activeWidgetDrag && _activeWidgetDrag.isFreeHeader && _activeWidgetDrag.started);
 
-  // 若目前螢幕寬度小於存檔時寬度過多，且非正在拖曳中，先驗證套用座標是否會造成任意兩個頂部元件重疊
+  // 驗證套用座標是否會造成右緣擠壓（跨裝置不同解析度／微軟平板 DPI 縮放）或任意兩個頂部元件重疊
   let maxBottom = 40;
   let nextZ = Math.max(1, ...validItemKeys.map(k => Number(coords[k]?.z || 1))) + 1;
   const placedBoxes = [];
+  let clampedCount = 0;
 
   items.forEach(el => {
     const id = el.dataset.layoutItem;
@@ -1100,8 +1107,12 @@ function applyHeaderFreeCoords() {
     }
     const w = el.offsetWidth || 0;
     const h = el.offsetHeight || 0;
+    const rawX = Math.round(Number(pos.x));
     const maxX = Math.max(0, Math.round(zoneW - w));
-    const x = Math.max(0, Math.min(maxX, Math.round(Number(pos.x))));
+    if (w > 4 && el.offsetParent !== null && rawX > maxX + 16) {
+      clampedCount++;
+    }
+    const x = Math.max(0, Math.min(maxX, rawX));
     const y = Math.max(0, Math.min(320, Math.round(Number(pos.y))));
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
@@ -1112,18 +1123,17 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 防重疊自動偵測：當視窗寬度明顯縮窄（小於存檔寬度 60px 以上或 <1180px）且頂部卡片出現重疊時，自動切回流式換行排版（保留原存檔座標不覆蓋）
-  const savedZoneW = Number(coords._savedZoneW || 0);
-  const narrowedFromSaved = savedZoneW > 0 && zoneW < (savedZoneW - 60);
-  if (!state.layoutEditMode && !isActivelyDraggingHdr && (zoneW < 1180 || narrowedFromSaved) && placedBoxes.length >= 2) {
-    let hasCollision = false;
+  // 全寬度防重疊／防擠壓自動偵測（不限 1180px，涵蓋微軟 Surface 1280~1440px 平板與所有不同螢幕解析度）：
+  // 只要偵測到右緣擠壓或任意兩張頂部卡片重疊，立即切回零重疊流式換行排版（保留原桌機存檔座標不覆蓋）
+  if (!state.layoutEditMode && !isActivelyDraggingHdr && placedBoxes.length >= 2) {
+    let hasCollision = clampedCount > 0;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
       for (let j = i + 1; j < placedBoxes.length; j++) {
         const b = placedBoxes[j];
         const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
         const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
-        if (ox > 32 && oy > 14) {
+        if (ox > 16 && oy > 10) {
           hasCollision = true;
           break;
         }
@@ -1131,7 +1141,9 @@ function applyHeaderFreeCoords() {
     }
     if (hasCollision) {
       clearFreeMode();
+      if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
       if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+      if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
       if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
       return;
     }
@@ -1140,6 +1152,7 @@ function applyHeaderFreeCoords() {
   zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
   if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
   if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+  if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
   if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
 }
 
@@ -1257,7 +1270,10 @@ function applyLayoutLockBtnPos() {
   const home = document.getElementById('layoutLockBtnHome');
   if (!btn) return;
   const pos = loadLayoutLockBtnPos();
-  const useFloating = Boolean(pos && window.innerWidth >= 1024);
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const nearSavedW = !pos || !Number.isFinite(Number(pos.savedW)) || Math.abs(window.innerWidth - Number(pos.savedW)) <= 80;
+  const useFloating = Boolean(pos && (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW)));
   if (useFloating) {
     if (btn.parentElement !== document.body) {
       document.body.appendChild(btn);
