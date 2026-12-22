@@ -3661,9 +3661,17 @@ function refreshBestMaBadgeLayout() {
 
 function shouldFloatBestMaBadge(pos) {
   if (!pos || !Number.isFinite(Number(pos.rx)) || !Number.isFinite(Number(pos.ry))) return false;
-  // 手機／平板螢幕自動回歸圖例流式排版，防止浮動卡片壓住頂部選單或K線工具列
+  if (state.layoutEditMode) return true;
+  // 視窗縮放、平板／手機、或頂部處於自適應流式排版時，自動回歸圖例列跟隨自適應排列（不覆蓋原存檔座標，視窗恢復原寬度時自動還原）
   const profile = (typeof getDeviceLayoutProfile === 'function') ? getDeviceLayoutProfile() : (window.innerWidth >= 1280 ? 'desktop' : 'compact');
-  return profile === 'desktop';
+  if (profile !== 'desktop') return false;
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  if (!isHdrFreeMode) return false;
+  if (Number.isFinite(Number(pos.savedW)) && Math.abs(window.innerWidth - Number(pos.savedW)) > 80) {
+    return false;
+  }
+  return true;
 }
 
 function syncBestMaFloatingBadge(bm, dec, legendEl) {

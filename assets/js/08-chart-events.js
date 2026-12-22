@@ -1323,15 +1323,16 @@ function updateTradeSignalBadgeUI() {
   }
 
   // 套用位置：與頂部所有卡片同步自適應規則
-  // - 僅在桌機寬螢幕 (>=1280px) 且頂部處於自訂自由座標模式（或正在解鎖編輯）時套用浮動座標
-  // - 視窗縮窄 (<1280px)、平板橫/直向、手機、或頂部切換為自適應流式排版時，自動收回 #tradeSignalBadgeHome 跟隨整體自適應排列（保留原存檔座標不覆蓋）
+  // - 僅在解鎖編輯中，或桌機寬螢幕 (>=1280px) 且頂部處於固定自由座標模式且視窗寬度與存檔一致 (±80px) 時套用浮動座標
+  // - 視窗改變尺寸、縮窄、平板／手機、或頂部切換為自適應流式排版時，自動收回 #tradeSignalBadgeHome 跟隨整體自適應排列（保留原存檔座標不覆蓋）
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&
     Number.isFinite(cfg.pos.y) &&
-    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode))
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
   );
   if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
@@ -1823,14 +1824,15 @@ function updateVersionInfoBadgeUI() {
     badge.style.clipPath = '';
   }
 
-  // 位置套用：比照其他卡片（桌機寬螢幕自由定位 / 窄螢幕自動收回頂部自適應）
+  // 位置套用：比照其他卡片（桌機原寬度自由定位 / 視窗縮放或窄螢幕自動收回頂部自適應）
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+  const nearSavedW = !cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80;
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&
     Number.isFinite(cfg.pos.y) &&
-    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode))
+    (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW))
   );
   if (useFloatingPos) {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);

@@ -1005,6 +1005,8 @@ function initFreeCardWorkspace() {
       applyFreeCardRects();
       applyHeaderFreeCoords();
       if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+      if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+      if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
       requestAnimationFrame(() => renderAllCharts());
     }, 90);
   });
@@ -1110,9 +1112,10 @@ function applyHeaderFreeCoords() {
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 防重疊自動偵測：桌機寬度 (>=1280px) 尊重使用者自訂固定座標，不因漲跌停亮燈或價量位數微幅變寬而解散自訂位置；
-  // 僅在螢幕縮窄 (<1180px) 且出現嚴重重疊時才自動改為流式換行排版
-  if (!state.layoutEditMode && !isActivelyDraggingHdr && zoneW < 1180 && placedBoxes.length >= 2) {
+  // 防重疊自動偵測：當視窗寬度明顯縮窄（小於存檔寬度 60px 以上或 <1180px）且頂部卡片出現重疊時，自動切回流式換行排版（保留原存檔座標不覆蓋）
+  const savedZoneW = Number(coords._savedZoneW || 0);
+  const narrowedFromSaved = savedZoneW > 0 && zoneW < (savedZoneW - 60);
+  if (!state.layoutEditMode && !isActivelyDraggingHdr && (zoneW < 1180 || narrowedFromSaved) && placedBoxes.length >= 2) {
     let hasCollision = false;
     for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
       const a = placedBoxes[i];
@@ -1120,7 +1123,7 @@ function applyHeaderFreeCoords() {
         const b = placedBoxes[j];
         const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
         const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
-        if (ox > 40 && oy > 16) {
+        if (ox > 32 && oy > 14) {
           hasCollision = true;
           break;
         }
@@ -1128,12 +1131,16 @@ function applyHeaderFreeCoords() {
     }
     if (hasCollision) {
       clearFreeMode();
+      if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+      if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
       return;
     }
   }
 
   zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
   if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+  if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+  if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
 }
 
 function captureDefaultWidgetLayoutOrders() {
