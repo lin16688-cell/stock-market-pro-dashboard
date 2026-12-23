@@ -181,6 +181,25 @@ const DEFAULT_SUB_SLOT = () => ({
   ecHrExitShape: 'circle',
 });
 
+// 十字游標樣式預設值（顏色／鎖定顏色／線條樣式／粗細）
+const DEFAULT_CROSSHAIR_STYLE = () => ({
+  color: '#d1d4dc',
+  lockedColor: '#38bdf8',
+  lineStyle: 'dashed', // 'solid' | 'dashed' | 'dotted' | 'dashdot'
+  lineWidth: 1.0,
+});
+
+function normalizeCrosshairStyle(raw) {
+  const def = DEFAULT_CROSSHAIR_STYLE();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const color = /^#[0-9a-f]{6}$/i.test(String(s.color || '').trim()) ? String(s.color).trim() : def.color;
+  const lockedColor = /^#[0-9a-f]{6}$/i.test(String(s.lockedColor || '').trim()) ? String(s.lockedColor).trim() : def.lockedColor;
+  const lineStyle = ['solid', 'dashed', 'dotted', 'dashdot'].includes(s.lineStyle) ? s.lineStyle : def.lineStyle;
+  const wNum = Number(s.lineWidth);
+  const lineWidth = Number.isFinite(wNum) ? Math.max(0.5, Math.min(5, Math.round(wNum * 2) / 2)) : def.lineWidth;
+  return { color, lockedColor, lineStyle, lineWidth };
+}
+
 // 主圖指標「僅顯示層」獨立開關（不影響旗艦指標、自動最佳均線、均線等底層運算、綜合評分與買賣建議）
 const DEFAULT_MAIN_CHART_VIS = () => ({
   ma: true,           // K線均線 (MA1~MA4)
@@ -863,6 +882,12 @@ const state = {
   drawDragState: null,
   crosshairLocked: false,
   crosshairAnchor: null,
+  crosshairStyle: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('crosshair_style_cfg_v1') || 'null');
+      return normalizeCrosshairStyle(saved);
+    } catch (_e) { return DEFAULT_CROSSHAIR_STYLE(); }
+  })(),
   lastMainScale: null,
   chartDrawings: (() => {
     try {

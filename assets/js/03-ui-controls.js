@@ -764,6 +764,75 @@ async function updateTimeframeConfig(tf, field, val) {
   renderMainFinancialChart();
 }
 
+function renderCrosshairStyleConfigUI() {
+  const el = document.getElementById('crosshairStyleConfigContainer');
+  if (!el) return;
+  const st = (typeof normalizeCrosshairStyle === 'function')
+    ? normalizeCrosshairStyle(state.crosshairStyle)
+    : { color: '#d1d4dc', lockedColor: '#38bdf8', lineStyle: 'dashed', lineWidth: 1.0 };
+  const swatches = ['#d1d4dc', '#ffffff', '#facc15', '#38bdf8', '#ef4444', '#22c55e', '#f472b6'];
+  el.innerHTML = `
+    <span class="font-semibold text-cyan-300 flex items-center gap-1.5 shrink-0">
+      <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+      十字游標線條設定
+    </span>
+    <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer">
+      <span>顏色</span>
+      <input type="color" value="${st.color}" oninput="onCrosshairStyleChange('color', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" title="一般移動時十字游標顏色">
+    </label>
+    <div class="inline-flex items-center gap-1">
+      ${swatches.map(c => `<button type="button" onclick="onCrosshairStyleChange('color', '${c}')" class="w-3.5 h-3.5 rounded border ${st.color.toLowerCase() === c.toLowerCase() ? 'border-white ring-1 ring-sky-400' : 'border-white/25'} cursor-pointer" style="background:${c}" title="套用顏色 ${c}"></button>`).join('')}
+    </div>
+    <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer">
+      <span>鎖定色</span>
+      <input type="color" value="${st.lockedColor}" oninput="onCrosshairStyleChange('lockedColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer" title="左鍵固定十字游標時的顏色">
+    </label>
+    <label class="inline-flex items-center gap-1 text-slate-300">
+      <span>樣式</span>
+      <select onchange="onCrosshairStyleChange('lineStyle', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">
+        <option value="dashed" ${st.lineStyle === 'dashed' ? 'selected' : ''}>虛線</option>
+        <option value="solid" ${st.lineStyle === 'solid' ? 'selected' : ''}>實線</option>
+        <option value="dotted" ${st.lineStyle === 'dotted' ? 'selected' : ''}>點線</option>
+        <option value="dashdot" ${st.lineStyle === 'dashdot' ? 'selected' : ''}>點劃線</option>
+      </select>
+    </label>
+    <label class="inline-flex items-center gap-1 text-slate-300 font-mono">
+      <span>粗細</span>
+      <input type="number" min="0.5" max="5" step="0.5" value="${st.lineWidth}" oninput="onCrosshairStyleChange('lineWidth', this.value)" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+      <span class="text-slate-400">px</span>
+    </label>
+    <button type="button" onclick="resetCrosshairStyleDefault()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10.5px] cursor-pointer ml-auto">↺ 恢復預設</button>
+  `;
+}
+
+function onCrosshairStyleChange(field, val) {
+  const cur = (typeof normalizeCrosshairStyle === 'function')
+    ? normalizeCrosshairStyle(state.crosshairStyle)
+    : { color: '#d1d4dc', lockedColor: '#38bdf8', lineStyle: 'dashed', lineWidth: 1.0 };
+  if (field === 'lineWidth') {
+    const n = parseFloat(val);
+    if (!Number.isFinite(n)) return;
+    cur.lineWidth = Math.max(0.5, Math.min(5, Math.round(n * 2) / 2));
+  } else if (field === 'lineStyle') {
+    if (['solid', 'dashed', 'dotted', 'dashdot'].includes(val)) cur.lineStyle = val;
+  } else if (field === 'color' || field === 'lockedColor') {
+    if (/^#[0-9a-f]{6}$/i.test(String(val || '').trim())) cur[field] = String(val).trim();
+  }
+  state.crosshairStyle = cur;
+  try { localStorage.setItem('crosshair_style_cfg_v1', JSON.stringify(cur)); } catch (_e) {}
+  renderCrosshairStyleConfigUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function resetCrosshairStyleDefault() {
+  state.crosshairStyle = (typeof DEFAULT_CROSSHAIR_STYLE === 'function')
+    ? DEFAULT_CROSSHAIR_STYLE()
+    : { color: '#d1d4dc', lockedColor: '#38bdf8', lineStyle: 'dashed', lineWidth: 1.0 };
+  try { localStorage.setItem('crosshair_style_cfg_v1', JSON.stringify(state.crosshairStyle)); } catch (_e) {}
+  renderCrosshairStyleConfigUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
 function toggleResetPresetMenu(forceOrEvent = null) {
   const menu = document.getElementById('resetPresetMenu');
   if (!menu) return;

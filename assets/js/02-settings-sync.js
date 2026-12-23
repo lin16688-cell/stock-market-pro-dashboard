@@ -14,6 +14,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'subchart_slots_v3',
   'flagship_main_cfg_v1',
   'main_chart_vis_cfg_v1',
+  'crosshair_style_cfg_v1',
   'limit_lamp_cfg_v1',
   'trade_score_cfg_v1',
   'trade_signal_badge_cfg_v1',
@@ -196,6 +197,12 @@ function reloadStateFromLocalStorage() {
       if (!savedFlag._kdjXqParityV1 || !savedFlag._mtf3kStrictV2) {
         _origStorageSetItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       }
+    }
+  } catch (_e) {}
+  try {
+    const savedChStyle = JSON.parse(localStorage.getItem('crosshair_style_cfg_v1') || 'null');
+    if (savedChStyle && typeof savedChStyle === 'object' && typeof normalizeCrosshairStyle === 'function') {
+      state.crosshairStyle = normalizeCrosshairStyle(savedChStyle);
     }
   } catch (_e) {}
   try {
@@ -416,6 +423,7 @@ function applySyncedIndicatorAndLayoutUI() {
     if (typeof renderMAControlsUI === 'function') renderMAControlsUI();
     if (typeof renderSubSlotsUI === 'function') renderSubSlotsUI();
     if (typeof renderTimeframeConfigUI === 'function') renderTimeframeConfigUI();
+    if (typeof renderCrosshairStyleConfigUI === 'function') renderCrosshairStyleConfigUI();
   }
   if (!editingFlagDrawer && typeof renderFlagshipDrawerUI === 'function' && state.flagshipDrawerOpen) {
     const prevScroll = flagDrawerEl ? flagDrawerEl.scrollTop : 0;

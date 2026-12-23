@@ -3206,10 +3206,17 @@ function renderMainFinancialChart() {
       ? Math.max(hoveredPane.innerTop, Math.min(hoveredPane.innerTop + hoveredPane.innerH, state.hoverY))
       : defaultMainY;
 
+    const chStyle = (typeof normalizeCrosshairStyle === 'function')
+      ? normalizeCrosshairStyle(state.crosshairStyle)
+      : { color: '#d1d4dc', lockedColor: '#38bdf8', lineStyle: 'dashed', lineWidth: 1.0 };
+    const chLw = state.crosshairLocked ? Math.min(6, chStyle.lineWidth + 0.3) : chStyle.lineWidth;
+    const chDash = (typeof getDrawingDashPattern === 'function')
+      ? getDrawingDashPattern(chStyle.lineStyle, chLw)
+      : (chStyle.lineStyle === 'solid' ? [] : [4, 4]);
     ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = state.crosshairLocked ? 'rgba(56, 189, 248, 0.85)' : 'rgba(209, 212, 220, 0.68)';
-    ctx.lineWidth = state.crosshairLocked ? 1.3 : 1;
+    ctx.setLineDash(chDash);
+    ctx.strokeStyle = state.crosshairLocked ? chStyle.lockedColor : chStyle.color;
+    ctx.lineWidth = chLw;
     // 垂直十字線貫穿主圖與所有副圖
     ctx.beginPath();
     ctx.moveTo(cx, mainTop);

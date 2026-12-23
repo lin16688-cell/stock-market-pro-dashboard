@@ -249,6 +249,7 @@ async function bootstrapDashboardApp() {
   renderMAControlsUI();
   renderSubSlotsUI();
   renderTimeframeConfigUI();
+  if (typeof renderCrosshairStyleConfigUI === 'function') renderCrosshairStyleConfigUI();
   applySavedUiViewStatePreLoad();
   if (state.flagshipDrawerOpen) renderFlagshipDrawerUI();
   applyAllCardFontScales();
