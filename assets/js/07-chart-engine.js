@@ -1565,6 +1565,88 @@ function renderMainFinancialChart() {
       }
     }
 
+    // --- Layer 5.7: 螢幕顯示區間最高價與最低價自動標示（隨縮放／平移即時更新） ---
+    if (showLayer('visibleHL') && data.length >= 2) {
+      let hiIdx = 0;
+      let loIdx = 0;
+      for (let i = 1; i < data.length; i++) {
+        if (Number(data[i].high) >= Number(data[hiIdx].high)) hiIdx = i;
+        if (Number(data[i].low) <= Number(data[loIdx].low)) loIdx = i;
+      }
+      const codeUHL = String(state.currentStockId || '').toUpperCase();
+      const isGlobalHL = Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || (state.stockMeta?.sector || '').includes('國際') || codeUHL.startsWith('^') || codeUHL.includes('=') || codeUHL.includes('-USD');
+      const drawVisibleExtremeTag = (barIdx, priceVal, isHigh) => {
+        if (!Number.isFinite(priceVal)) return;
+        const dec = isGlobalHL ? getPriceDecimals(state.currentStockId, priceVal) : 2;
+        const ax = getX(barIdx);
+        const ay = getMainY(priceVal);
+        const col = isHigh ? '#ef4444' : '#10b981';
+        const txtCol = isHigh ? '#fecaca' : '#a7f3d0';
+        const label = `${isHigh ? '高' : '低'} ${fmtNum(priceVal, dec)}`;
+
+        ctx.save();
+        ctx.font = `bold ${cPx('leftChartSection', 10)}px "JetBrains Mono", "Noto Sans TC", monospace`;
+        const tw = ctx.measureText(label).width;
+        const pillW = Math.ceil(tw + 10);
+        const pillH = 16;
+        const tickLen = 14;
+        const canPlaceRight = (ax + tickLen + pillW + 4) <= (padLeft + plotW);
+        const dir = canPlaceRight ? 1 : -1;
+        const tipX = ax + dir * tickLen;
+        const pillX = canPlaceRight
+          ? Math.min(padLeft + plotW - pillW - 2, tipX)
+          : Math.max(padLeft + 2, tipX - pillW);
+        const minPy = mainTop + 2;
+        const maxPy = Math.max(minPy, mainTop + pricePlotH - pillH - 2);
+        const rawPy = isHigh ? (ay - pillH * 0.55) : (ay - pillH * 0.45);
+        const pillY = Math.max(minPy, Math.min(maxPy, rawPy));
+        const pillMidY = pillY + pillH / 2;
+
+        // 指向箭頭引線與高低點實心錨點
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(canPlaceRight ? pillX : (pillX + pillW), pillMidY);
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#0b0e14';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 圓角高對比標籤盒
+        const r = 3.5;
+        ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.moveTo(pillX + r, pillY);
+        ctx.lineTo(pillX + pillW - r, pillY);
+        ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + r);
+        ctx.lineTo(pillX + pillW, pillY + pillH - r);
+        ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH);
+        ctx.lineTo(pillX + r, pillY + pillH);
+        ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - r);
+        ctx.lineTo(pillX, pillY + r);
+        ctx.quadraticCurveTo(pillX, pillY, pillX + r, pillY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = txtCol;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, pillX + 5, pillMidY + 0.5);
+        ctx.restore();
+      };
+      drawVisibleExtremeTag(hiIdx, Number(data[hiIdx].high), true);
+      drawVisibleExtremeTag(loIdx, Number(data[loIdx].low), false);
+    }
+
     // --- Layer 5.8: 除權 / 除息 / 減資 / 分割小框標註（可自由拖曳移動、雙擊還原，並以虛線連至該 K 棒高點） ---
     const corpEvents = Array.isArray(state.corporateEvents) ? state.corporateEvents : [];
     if (corpEvents.length && data.length) {

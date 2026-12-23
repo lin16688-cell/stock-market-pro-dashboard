@@ -219,6 +219,7 @@ const DEFAULT_MAIN_CHART_VIS = () => ({
   wmaReso: true,      // WMA 色塊共振標記
   stepLines: true,    // 昨收強度步進線（分線）
   mtf3K: true,        // 3K 多週期進場線／訊號／狀態卡
+  visibleHL: true,    // 螢幕顯示區間最高價／最低價標示
 });
 
 function normalizeMainChartVis(raw) {
