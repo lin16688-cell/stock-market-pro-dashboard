@@ -1207,16 +1207,16 @@ function initTradeSignalBadgeDrag() {
     badge.style.left = `${Math.round(nx)}px`;
     badge.style.top = `${Math.round(ny)}px`;
     const cfg = getTradeSignalBadgeCfg();
-    const spanX = Math.max(1, maxX - 4);
-    const spanY = Math.max(1, maxY - 4);
-    cfg.pos = {
-      x: Math.round(nx),
-      y: Math.round(ny),
-      rx: Number(((nx - 4) / spanX).toFixed(4)),
-      ry: Number(((ny - 4) / spanY).toFixed(4)),
-      savedW: window.innerWidth,
-      savedH: window.innerHeight,
-    };
+    cfg.pos = (typeof encodeFloatingBadgePos === 'function')
+      ? encodeFloatingBadgePos(nx, ny, badge.offsetWidth || 100, badge.offsetHeight || 36)
+      : {
+          x: Math.round(nx),
+          y: Math.round(ny),
+          rx: Number(((nx - 4) / Math.max(1, maxX - 4)).toFixed(4)),
+          ry: Number(((ny - 4) / Math.max(1, maxY - 4)).toFixed(4)),
+          savedW: window.innerWidth,
+          savedH: window.innerHeight,
+        };
     state.tradeSignalBadgeCfg = cfg;
   };
 
@@ -1266,11 +1266,9 @@ function updateTradeSignalBadgeUI() {
 
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || (
-    Number.isFinite(Number(cfg.pos.savedW))
-      ? Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80
-      : (Number(cfg.pos.x) <= window.innerWidth - 110)
-  );
+  const nearSavedW = (typeof isFloatingBadgeNearSavedWidth === 'function')
+    ? isFloatingBadgeNearSavedWidth(cfg.pos)
+    : (!cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80);
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&
@@ -1354,18 +1352,13 @@ function updateTradeSignalBadgeUI() {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
     badge.style.zIndex = '9975';
-    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
-    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 32) - 4);
-    const sameVp = Number.isFinite(Number(cfg.pos.savedW)) && Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 4
-      && Math.abs(window.innerHeight - Number(cfg.pos.savedH || 0)) <= 4;
-    const tx = (!sameVp && Number.isFinite(Number(cfg.pos.rx)))
-      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.rx))) * Math.max(0, maxX - 4))
-      : cfg.pos.x;
-    const ty = (!sameVp && Number.isFinite(Number(cfg.pos.ry)))
-      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.ry))) * Math.max(0, maxY - 4))
-      : cfg.pos.y;
-    badge.style.left = `${Math.round(Math.max(4, Math.min(tx, maxX)))}px`;
-    badge.style.top = `${Math.round(Math.max(4, Math.min(ty, maxY)))}px`;
+    const bw = Math.max(badge.offsetWidth, 80);
+    const bh = Math.max(badge.offsetHeight, 32);
+    const resolved = (typeof resolveFloatingBadgeCoords === 'function')
+      ? resolveFloatingBadgeCoords(cfg.pos, bw, bh)
+      : { x: cfg.pos.x, y: cfg.pos.y };
+    badge.style.left = `${resolved.x}px`;
+    badge.style.top = `${resolved.y}px`;
   } else {
     if (home && badge.parentElement !== home) home.appendChild(badge);
     badge.style.position = '';
@@ -1747,16 +1740,16 @@ function initVersionInfoBadgeDrag() {
     badge.style.left = `${Math.round(nx)}px`;
     badge.style.top = `${Math.round(ny)}px`;
     const cfg = getVersionInfoBadgeCfg();
-    const spanX = Math.max(1, maxX - 4);
-    const spanY = Math.max(1, maxY - 4);
-    cfg.pos = {
-      x: Math.round(nx),
-      y: Math.round(ny),
-      rx: Number(((nx - 4) / spanX).toFixed(4)),
-      ry: Number(((ny - 4) / spanY).toFixed(4)),
-      savedW: window.innerWidth,
-      savedH: window.innerHeight,
-    };
+    cfg.pos = (typeof encodeFloatingBadgePos === 'function')
+      ? encodeFloatingBadgePos(nx, ny, badge.offsetWidth || 120, badge.offsetHeight || 26)
+      : {
+          x: Math.round(nx),
+          y: Math.round(ny),
+          rx: Number(((nx - 4) / Math.max(1, maxX - 4)).toFixed(4)),
+          ry: Number(((ny - 4) / Math.max(1, maxY - 4)).toFixed(4)),
+          savedW: window.innerWidth,
+          savedH: window.innerHeight,
+        };
     state.versionInfoBadgeCfg = cfg;
   };
 
@@ -1800,11 +1793,9 @@ function updateVersionInfoBadgeUI() {
   const datePart = cfg.showDate ? ` · ${APP_VERSION_INFO.date}` : '';
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !cfg.pos || (
-    Number.isFinite(Number(cfg.pos.savedW))
-      ? Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80
-      : (Number(cfg.pos.x) <= window.innerWidth - 110)
-  );
+  const nearSavedW = (typeof isFloatingBadgeNearSavedWidth === 'function')
+    ? isFloatingBadgeNearSavedWidth(cfg.pos)
+    : (!cfg.pos || !Number.isFinite(Number(cfg.pos.savedW)) || Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 80);
   const useFloatingPos = Boolean(
     cfg.pos &&
     Number.isFinite(cfg.pos.x) &&
@@ -1875,18 +1866,13 @@ function updateVersionInfoBadgeUI() {
     if (badge.parentElement !== document.body) document.body.appendChild(badge);
     badge.style.position = 'fixed';
     badge.style.zIndex = '9974';
-    const maxX = Math.max(4, window.innerWidth - Math.max(badge.offsetWidth, 80) - 4);
-    const maxY = Math.max(4, window.innerHeight - Math.max(badge.offsetHeight, 26) - 4);
-    const sameVp = Number.isFinite(Number(cfg.pos.savedW)) && Math.abs(window.innerWidth - Number(cfg.pos.savedW)) <= 4
-      && Math.abs(window.innerHeight - Number(cfg.pos.savedH || 0)) <= 4;
-    const tx = (!sameVp && Number.isFinite(Number(cfg.pos.rx)))
-      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.rx))) * Math.max(0, maxX - 4))
-      : cfg.pos.x;
-    const ty = (!sameVp && Number.isFinite(Number(cfg.pos.ry)))
-      ? (4 + Math.max(0, Math.min(1, Number(cfg.pos.ry))) * Math.max(0, maxY - 4))
-      : cfg.pos.y;
-    badge.style.left = `${Math.round(Math.max(4, Math.min(tx, maxX)))}px`;
-    badge.style.top = `${Math.round(Math.max(4, Math.min(ty, maxY)))}px`;
+    const bw = Math.max(badge.offsetWidth, 80);
+    const bh = Math.max(badge.offsetHeight, 26);
+    const resolved = (typeof resolveFloatingBadgeCoords === 'function')
+      ? resolveFloatingBadgeCoords(cfg.pos, bw, bh)
+      : { x: cfg.pos.x, y: cfg.pos.y };
+    badge.style.left = `${resolved.x}px`;
+    badge.style.top = `${resolved.y}px`;
   } else {
     if (home && badge.parentElement !== home) home.appendChild(badge);
     badge.style.position = '';

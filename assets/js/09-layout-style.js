@@ -19,6 +19,109 @@ const FREE_CARD_NAMES = {
   rightCard2: '三率/明細卡',
 };
 
+// 統一跨解析度（2K 2560×1440 ⇄ HD 1920×1080）主內容區座標基準引擎：
+// 因頁面主內容框為 max-w-[1920px] mx-auto，2K 螢幕左右各有 320px 留白而 HD 為 0px；
+// 所有懸浮卡片皆改以內容框左緣 (contentLeft) 與內容寬度 (contentW ≤ 1920) 換算，確保 2K 與 HD 之間零誤差對齊！
+function getDashboardStageMetrics() {
+  const hdrInner = document.querySelector('header > div') || document.getElementById('dashboardMainGrid');
+  const stageEl = document.getElementById('freeCardStage');
+  const vw = window.innerWidth || 1920;
+  const vh = window.innerHeight || 1080;
+  const hr = hdrInner ? hdrInner.getBoundingClientRect() : { left: Math.max(0, (vw - 1920) / 2), top: 0, width: Math.min(vw, 1920), bottom: 80 };
+  const sr = stageEl ? stageEl.getBoundingClientRect() : { left: hr.left, top: hr.bottom, width: hr.width, height: Math.max(400, vh - hr.bottom) };
+  return {
+    vw,
+    vh,
+    contentLeft: Math.round(hr.left),
+    contentW: Math.max(320, Math.round(hr.width)),
+    hdrBottom: Math.round(hr.bottom),
+    stageTop: Math.round(sr.top),
+    stageH: Math.max(200, Math.round(sr.height)),
+  };
+}
+
+function encodeFloatingBadgePos(leftPx, topPx, badgeW = 100, badgeH = 28) {
+  const m = getDashboardStageMetrics();
+  const maxX = Math.max(4, m.vw - Math.max(badgeW, 80) - 4);
+  const maxY = Math.max(4, m.vh - Math.max(badgeH, 24) - 4);
+  const cx = Math.max(4, Math.min(maxX, Math.round(leftPx)));
+  const cy = Math.max(4, Math.min(maxY, Math.round(topPx)));
+  const dx = cx - m.contentLeft;
+  const inHeader = cy <= m.hdrBottom + 24;
+  return {
+    x: cx,
+    y: cy,
+    px: cx,
+    py: cy,
+    rx: Number(((cx - 4) / Math.max(1, maxX - 4)).toFixed(4)),
+    ry: Number(((cy - 4) / Math.max(1, maxY - 4)).toFixed(4)),
+    dx: Math.round(dx),
+    crx: Number((dx / Math.max(1, m.contentW)).toFixed(5)),
+    inHeader,
+    stageRy: Number(((cy - m.stageTop) / Math.max(1, m.stageH)).toFixed(5)),
+    savedW: m.vw,
+    savedH: m.vh,
+    savedContentW: m.contentW,
+  };
+}
+
+function isFloatingBadgeNearSavedWidth(pos) {
+  if (!pos || typeof pos !== 'object') return true;
+  const m = getDashboardStageMetrics();
+  const savedCW = Number.isFinite(Number(pos.savedContentW))
+    ? Number(pos.savedContentW)
+    : (Number.isFinite(Number(pos.savedW)) ? Math.min(Number(pos.savedW), 1920) : 0);
+  if (savedCW > 0) {
+    return Math.abs(m.contentW - savedCW) <= 120;
+  }
+  return Number(pos.x ?? pos.px ?? 0) <= m.vw - 110;
+}
+
+function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
+  const m = getDashboardStageMetrics();
+  const maxX = Math.max(4, m.vw - Math.max(badgeW, 80) - 4);
+  const maxY = Math.max(4, m.vh - Math.max(badgeH, 24) - 4);
+  let tx, ty;
+  if (Number.isFinite(Number(pos.dx)) && Number.isFinite(Number(pos.savedContentW)) && Number(pos.savedContentW) > 0) {
+    const sameContentW = Math.abs(m.contentW - Number(pos.savedContentW)) <= 16;
+    const relDx = sameContentW ? Number(pos.dx) : (Number(pos.crx) * m.contentW);
+    tx = m.contentLeft + relDx;
+    if (pos.inHeader) {
+      ty = Number(pos.y ?? pos.py ?? 8);
+    } else if (Number.isFinite(Number(pos.stageRy))) {
+      ty = m.stageTop + Number(pos.stageRy) * m.stageH;
+    } else {
+      ty = Number(pos.y ?? pos.py ?? 8);
+    }
+  } else {
+    const oldW = Number(pos.savedW || 0);
+    const oldRawX = Number(pos.x ?? pos.px);
+    const oldRawY = Number(pos.y ?? pos.py);
+    if (oldW > 0 && Number.isFinite(oldRawX)) {
+      const oldContentW = Math.min(oldW, 1920);
+      const oldContentLeft = Math.max(0, (oldW - oldContentW) / 2);
+      const oldDx = oldRawX - oldContentLeft;
+      const scaleX = m.contentW / Math.max(320, oldContentW);
+      tx = m.contentLeft + oldDx * scaleX;
+    } else if (Number.isFinite(Number(pos.rx))) {
+      tx = 4 + Math.max(0, Math.min(1, Number(pos.rx))) * Math.max(0, maxX - 4);
+    } else {
+      tx = oldRawX || 8;
+    }
+    if (Number.isFinite(oldRawY) && oldRawY <= m.hdrBottom + 24) {
+      ty = oldRawY;
+    } else if (Number.isFinite(Number(pos.ry))) {
+      ty = 4 + Math.max(0, Math.min(1, Number(pos.ry))) * Math.max(0, maxY - 4);
+    } else {
+      ty = oldRawY || 8;
+    }
+  }
+  return {
+    x: Math.round(Math.max(4, Math.min(maxX, tx))),
+    y: Math.round(Math.max(4, Math.min(maxY, ty))),
+  };
+}
+
 function isPureTouchTabletViewport() {
   if (typeof window === 'undefined') return false;
   const primaryCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -1283,7 +1386,7 @@ function applyLayoutLockBtnPos() {
   const pos = loadLayoutLockBtnPos();
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = !pos || !Number.isFinite(Number(pos.savedW)) || Math.abs(window.innerWidth - Number(pos.savedW)) <= 80;
+  const nearSavedW = isFloatingBadgeNearSavedWidth(pos);
   const useFloating = Boolean(pos && (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW)));
   if (useFloating) {
     if (btn.parentElement !== document.body) {
@@ -1293,20 +1396,9 @@ function applyLayoutLockBtnPos() {
     const rect = btn.getBoundingClientRect();
     const bw = Math.max(84, rect.width || 96);
     const bh = Math.max(24, rect.height || 28);
-    const minX = 6, minY = 6;
-    const maxX = Math.max(minX, window.innerWidth - bw - 6);
-    const maxY = Math.max(minY, window.innerHeight - bh - 6);
-    const sameViewport = Number.isFinite(Number(pos.px)) && Number.isFinite(Number(pos.py))
-      && Math.abs(window.innerWidth - Number(pos.savedW || 0)) <= 2
-      && Math.abs(window.innerHeight - Number(pos.savedH || 0)) <= 2;
-    const tx = sameViewport
-      ? Math.max(minX, Math.min(maxX, Math.round(Number(pos.px))))
-      : Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
-    const ty = sameViewport
-      ? Math.max(minY, Math.min(maxY, Math.round(Number(pos.py))))
-      : Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
-    btn.style.left = `${tx}px`;
-    btn.style.top = `${ty}px`;
+    const resolved = resolveFloatingBadgeCoords(pos, bw, bh);
+    btn.style.left = `${resolved.x}px`;
+    btn.style.top = `${resolved.y}px`;
     btn.title = state.layoutEditMode
       ? '點擊鎖定版面 · 按住左鍵拖曳可自由移動此按鈕 · 雙擊還原右上預設位置'
       : '點擊解鎖版面 · 左鍵長壓約 0.3 秒可自由移動此按鈕 · 雙擊還原右上預設位置';
@@ -1344,21 +1436,10 @@ function initLayoutLockBtnDrag() {
     const rect = btn.getBoundingClientRect();
     const bw = Math.max(84, rect.width || 96);
     const bh = Math.max(24, rect.height || 28);
-    const minX = 6, minY = 6;
-    const maxX = Math.max(minX, window.innerWidth - bw - 6);
-    const maxY = Math.max(minY, window.innerHeight - bh - 6);
-    const cx = Math.max(minX, Math.min(maxX, leftPx));
-    const cy = Math.max(minY, Math.min(maxY, topPx));
-    btn.style.left = `${Math.round(cx)}px`;
-    btn.style.top = `${Math.round(cy)}px`;
-    return {
-      rx: maxX > minX ? (cx - minX) / (maxX - minX) : 0,
-      ry: maxY > minY ? (cy - minY) / (maxY - minY) : 0,
-      px: Math.round(cx),
-      py: Math.round(cy),
-      savedW: window.innerWidth,
-      savedH: window.innerHeight,
-    };
+    const encoded = encodeFloatingBadgePos(leftPx, topPx, bw, bh);
+    btn.style.left = `${encoded.x}px`;
+    btn.style.top = `${encoded.y}px`;
+    return encoded;
   };
 
   const armDrag = () => {

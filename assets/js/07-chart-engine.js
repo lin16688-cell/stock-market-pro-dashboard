@@ -3493,6 +3493,12 @@ function getOrCreateBestMaFloatingBadge() {
     const rect = el.getBoundingClientRect();
     const bw = Math.max(80, rect.width || 160);
     const bh = Math.max(20, rect.height || 24);
+    if (typeof encodeFloatingBadgePos === 'function') {
+      const encoded = encodeFloatingBadgePos(leftPx, topPx, bw, bh);
+      el.style.left = `${encoded.x}px`;
+      el.style.top = `${encoded.y}px`;
+      return encoded;
+    }
     const minX = 6;
     const minY = 6;
     const maxX = Math.max(minX, window.innerWidth - bw - 6);
@@ -3618,12 +3624,11 @@ function getOrCreateBestMaFloatingBadge() {
     if (typeof hideResizeHud === 'function' && wasArmed) hideResizeHud(450);
     if (wasArmed && wasMoved && norm) {
       state.flagshipCfg.bestMaBadgePos = {
-        rx: Number(norm.rx.toFixed(4)),
-        ry: Number(norm.ry.toFixed(4)),
-        px: norm.px,
-        py: norm.py,
-        savedW: window.innerWidth,
-        savedH: window.innerHeight,
+        ...norm,
+        rx: Number((norm.rx ?? 0).toFixed ? norm.rx.toFixed(4) : norm.rx),
+        ry: Number((norm.ry ?? 0).toFixed ? norm.ry.toFixed(4) : norm.ry),
+        savedW: norm.savedW || window.innerWidth,
+        savedH: norm.savedH || window.innerHeight,
       };
       localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       if (typeof scheduleSyncSettingsToBridge === 'function') {
@@ -3891,12 +3896,16 @@ function refreshBestMaBadgeLayout() {
 function shouldFloatBestMaBadge(pos) {
   if (!pos || !Number.isFinite(Number(pos.rx)) || !Number.isFinite(Number(pos.ry))) return false;
   if (state.layoutEditMode) return true;
-  // 視窗縮放、平板／手機、或頂部處於自適應流式排版時，自動回歸圖例列跟隨自適應排列（不覆蓋原存檔座標，視窗恢復原寬度時自動還原）
+  // 視窗縮放、平板／手機、或頂部處於自適應流式排版時，自動回歸圖例列跟隨自適應排列；
+  // 2K(2560×1440) 與 HD(1920×1080) 內容區同為 1920px，改以內容有效寬度比對，兩台螢幕皆保持精準固定！
   const profile = (typeof getDeviceLayoutProfile === 'function') ? getDeviceLayoutProfile() : (window.innerWidth >= 1280 ? 'desktop' : 'compact');
   if (profile !== 'desktop') return false;
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
   if (!isHdrFreeMode) return false;
+  if (typeof isFloatingBadgeNearSavedWidth === 'function') {
+    return isFloatingBadgeNearSavedWidth(pos);
+  }
   if (Number.isFinite(Number(pos.savedW)) && Math.abs(window.innerWidth - Number(pos.savedW)) > 80) {
     return false;
   }
@@ -3996,39 +4005,11 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       const rect = el.getBoundingClientRect();
       const bw = Math.max(80, rect.width || 160);
       const bh = Math.max(20, rect.height || 24);
-      const minX = 6, minY = 6;
-      const maxX = Math.max(minX, window.innerWidth - bw - 6);
-      const maxY = Math.max(minY, window.innerHeight - bh - 6);
-      const sameViewport = Number.isFinite(Number(pos.px)) && Number.isFinite(Number(pos.py))
-        && Math.abs(window.innerWidth - Number(pos.savedW || 0)) <= 2
-        && Math.abs(window.innerHeight - Number(pos.savedH || 0)) <= 2;
-      let tx = sameViewport
-        ? Math.max(minX, Math.min(maxX, Math.round(Number(pos.px))))
-        : Math.round(minX + Math.max(0, Math.min(1, Number(pos.rx))) * (maxX - minX));
-      let ty = sameViewport
-        ? Math.max(minY, Math.min(maxY, Math.round(Number(pos.py))))
-        : Math.round(minY + Math.max(0, Math.min(1, Number(pos.ry))) * (maxY - minY));
-      // 桌機不同解析度防重疊檢查：若螢幕尺寸改變且浮動位置會壓住頂部選單按鈕、報價數值或K線讀數列，自動微調至安全空白區
-      if (!sameViewport) {
-        const guardNodes = [];
-        const hdrEl = document.querySelector('header');
-        if (hdrEl) {
-          guardNodes.push(...hdrEl.querySelectorAll('[data-layout-item], #layoutEditToggleBtn'));
-        }
-        const readoutNode = document.getElementById('xqBarReadout');
-        if (readoutNode) guardNodes.push(readoutNode);
-        const hitNode = guardNodes.find(node => {
-          if (node.offsetParent === null) return false;
-          const nr = node.getBoundingClientRect();
-          return !(tx + bw <= nr.left + 2 || tx >= nr.right - 2 || ty + bh <= nr.top + 2 || ty >= nr.bottom - 2);
-        });
-        if (hitNode) {
-          const hr = hitNode.getBoundingClientRect();
-          ty = Math.min(maxY, Math.round(hr.bottom + 6));
-        }
-      }
-      el.style.left = `${tx}px`;
-      el.style.top = `${ty}px`;
+      const resolved = (typeof resolveFloatingBadgeCoords === 'function')
+        ? resolveFloatingBadgeCoords(pos, bw, bh)
+        : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)) };
+      el.style.left = `${resolved.x}px`;
+      el.style.top = `${resolved.y}px`;
     }
   } else {
     el._lastPosSig = 'docked';
