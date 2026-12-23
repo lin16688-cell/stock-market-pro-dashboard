@@ -548,6 +548,19 @@ function renderMainFinancialChart() {
     const fActive = Boolean(fCfg?.enableSystem);
     const vis = (typeof getMainChartVis === 'function') ? getMainChartVis() : (state.mainChartVis || {});
     const showLayer = (k) => vis[k] !== false;
+    const tagStyle = (typeof normalizeChartTagStyle === 'function')
+      ? normalizeChartTagStyle(state.chartTagStyle)
+      : { fontFamily: 'mono', fontSize: 10, visHighColor: '#ef4444', visLowColor: '#10b981', resistColor: '', kHighColor: '', kLowColor: '', corpColor: '', bgColor: '#0b0e14', bgOpacity: 0.94 };
+    const tagFontFace = tagStyle.fontFamily === 'sans'
+      ? '"Noto Sans TC", "Inter", sans-serif'
+      : (tagStyle.fontFamily === 'serif' ? '"Noto Serif TC", Georgia, serif' : '"JetBrains Mono", "Noto Sans TC", monospace');
+    const tagFontPx = Math.max(8, Math.min(20, Number(tagStyle.fontSize) || 10));
+    const tagFontStr = `bold ${tagFontPx}px ${tagFontFace}`;
+    const tagPillH = Math.max(15, Math.round(tagFontPx * 1.55));
+    const tagBgRgba = (alpha) => {
+      if (typeof hexToRgbaSafe === 'function') return hexToRgbaSafe(tagStyle.bgColor || '#0b0e14', alpha);
+      return `rgba(11, 14, 20, ${alpha})`;
+    };
     if (typeof updateMainVisBtnBadge === 'function') updateMainVisBtnBadge();
     let minP = Infinity, maxP = -Infinity;
     data.forEach(d => {
@@ -1210,9 +1223,9 @@ function renderMainFinancialChart() {
           });
         }
 
-        if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: fCfg.colTarget || '#f59e0b', anchorX: lastResist.startX, lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
-        if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: fCfg.colSwingHigh || '#f87171', anchorX: lastKHigh.startX, lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
-        if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: fCfg.colSwingLow || '#34d399', anchorX: lastKLow.startX, lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
+        if (lastResist) levelTags.push({ key: 'resist', label: `對標壓力 ${fmtNum(lastResist.val, 1)}`, color: tagStyle.resistColor || fCfg.colTarget || '#f59e0b', anchorX: lastResist.startX, lineY: getMainY(lastResist.val), y: getMainY(lastResist.val) });
+        if (lastKHigh) levelTags.push({ key: 'kHigh', label: `波段K高 ${fmtNum(lastKHigh.val, 1)}`, color: tagStyle.kHighColor || fCfg.colSwingHigh || '#f87171', anchorX: lastKHigh.startX, lineY: getMainY(lastKHigh.val), y: getMainY(lastKHigh.val) });
+        if (lastKLow) levelTags.push({ key: 'kLow', label: `波段K低 ${fmtNum(lastKLow.val, 1)}`, color: tagStyle.kLowColor || fCfg.colSwingLow || '#34d399', anchorX: lastKLow.startX, lineY: getMainY(lastKLow.val), y: getMainY(lastKLow.val) });
       }
 
       // --- 模組六：3K 多週期進場流程 (參考買點線 / T1 / T2 / 1D·1H·5M 訊號標註 / 3步驟狀態卡) ---
@@ -1472,7 +1485,7 @@ function renderMainFinancialChart() {
         const drawOrder = [...defaultTags, ...customTags];
         drawOrder.sort((a, b) => (a.key === state.activeFlagshipTagKey ? 1 : (b.key === state.activeFlagshipTagKey ? -1 : 0)));
         ctx.save();
-        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.font = tagFontStr;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
 
@@ -1482,8 +1495,8 @@ function renderMainFinancialChart() {
           const isCustom = hasCustomPos(t.key);
           if (!isCustom && (t.y < mainTop + 8 || t.y > mainTop + mainH - 6)) return;
           const tw = ctx.measureText(t.label).width;
-          const pillW = tw + 8;
-          const pillH = 14;
+          const pillW = Math.ceil(tw + 10);
+          const pillH = tagPillH;
           const minX = padLeft + 2;
           const maxX = Math.max(minX, padLeft + plotW - pillW - 2);
           const minY = mainTop + 2;
@@ -1552,13 +1565,13 @@ function renderMainFinancialChart() {
 
         // Pass 3: 繪製提示窗口本體（置於虛線上方避免遮字）
         placedTags.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
-          ctx.fillStyle = (isActive || isHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.94)';
+          ctx.fillStyle = (isActive || isHover) ? tagBgRgba(Math.min(1, tagStyle.bgOpacity + 0.04)) : tagBgRgba(tagStyle.bgOpacity);
           ctx.strokeStyle = t.color;
           ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
           ctx.fillRect(pillX, pillY, pillW, pillH);
           ctx.strokeRect(pillX, pillY, pillW, pillH);
           ctx.fillStyle = t.color;
-          ctx.fillText(t.label, pillX + 4, pillY + pillH / 2 + 0.5);
+          ctx.fillText(t.label, pillX + 5, pillY + pillH / 2 + 0.5);
           state.flagshipLevelTagRects.push({ key: t.key, x: pillX, y: pillY, w: pillW, h: pillH, lineY: t.lineY });
         });
         ctx.restore();
@@ -1588,7 +1601,7 @@ function renderMainFinancialChart() {
         hlTags.push({
           key: 'visHigh',
           label: `區間最高 ${fmtNum(hv, dec)}`,
-          color: '#ef4444',
+          color: tagStyle.visHighColor || '#ef4444',
           anchorX: getX(hiIdx),
           lineY: getMainY(hv),
           isHigh: true,
@@ -1600,7 +1613,7 @@ function renderMainFinancialChart() {
         hlTags.push({
           key: 'visLow',
           label: `區間最低 ${fmtNum(lv, dec)}`,
-          color: '#10b981',
+          color: tagStyle.visLowColor || '#10b981',
           anchorX: getX(loIdx),
           lineY: getMainY(lv),
           isHigh: false,
@@ -1609,13 +1622,13 @@ function renderMainFinancialChart() {
 
       if (hlTags.length) {
         ctx.save();
-        ctx.font = 'bold 9.5px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.font = tagFontStr;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
 
         const placedHL = hlTags.map((t) => {
-          const pillW = Math.ceil(ctx.measureText(t.label).width + 8);
-          const pillH = 15;
+          const pillW = Math.ceil(ctx.measureText(t.label).width + 10);
+          const pillH = tagPillH;
           const minX = padLeft + 2;
           const maxX = Math.max(minX, padLeft + plotW - pillW - 2);
           const minY = mainTop + 2;
@@ -1685,13 +1698,13 @@ function renderMainFinancialChart() {
 
         // Pass 2: 繪製提示窗口本體並註冊至可拖曳清單（支援左鍵拖曳與雙擊復位）
         placedHL.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
-          ctx.fillStyle = (isActive || isHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.94)';
+          ctx.fillStyle = (isActive || isHover) ? tagBgRgba(Math.min(1, tagStyle.bgOpacity + 0.04)) : tagBgRgba(tagStyle.bgOpacity);
           ctx.strokeStyle = t.color;
           ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
           ctx.fillRect(pillX, pillY, pillW, pillH);
           ctx.strokeRect(pillX, pillY, pillW, pillH);
           ctx.fillStyle = t.color;
-          ctx.fillText(t.label, pillX + 4, pillY + pillH / 2 + 0.5);
+          ctx.fillText(t.label, pillX + 5, pillY + pillH / 2 + 0.5);
           state.flagshipLevelTagRects.push({ key: t.key, x: pillX, y: pillY, w: pillW, h: pillH, lineY: t.lineY });
         });
         ctx.restore();
@@ -1766,7 +1779,7 @@ function renderMainFinancialChart() {
         // 最多顯示可視區間內最近 12 筆，避免全覽多年時過密遮擋畫面
         const visibleCorpTags = matchedCorpTags.length > 12 ? matchedCorpTags.slice(-12) : matchedCorpTags;
         ctx.save();
-        ctx.font = 'bold 9.5px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.font = tagFontStr;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
 
@@ -1779,7 +1792,7 @@ function renderMainFinancialChart() {
         visibleCorpTags.forEach((ev) => {
           const tw = ctx.measureText(ev.text).width;
           const bw = Math.ceil(tw + 10);
-          const bh = 16;
+          const bh = tagPillH;
           const minX = padLeft + 2;
           const maxX = Math.max(minX, padLeft + plotW - bw - 2);
           const minY = mainTop + 2;

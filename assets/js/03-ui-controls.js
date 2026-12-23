@@ -1645,11 +1645,46 @@ function applyMainChartVisPreset(preset) {
   if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
 }
 
+function updateChartTagStyleField(field, val) {
+  const st = (typeof normalizeChartTagStyle === 'function')
+    ? normalizeChartTagStyle(state.chartTagStyle)
+    : { fontFamily: 'mono', fontSize: 10, visHighColor: '#ef4444', visLowColor: '#10b981', resistColor: '', kHighColor: '', kLowColor: '', corpColor: '', bgColor: '#0b0e14', bgOpacity: 0.94 };
+  if (field === 'fontSize') {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    st.fontSize = Math.max(8, Math.min(20, n));
+  } else if (field === 'bgOpacity') {
+    const f = parseFloat(val);
+    if (!Number.isFinite(f)) return;
+    st.bgOpacity = Math.max(0.3, Math.min(1, f));
+  } else if (field === 'fontFamily') {
+    if (['mono', 'sans', 'serif'].includes(val)) st.fontFamily = val;
+  } else if (['visHighColor', 'visLowColor', 'resistColor', 'kHighColor', 'kLowColor', 'corpColor', 'bgColor'].includes(field)) {
+    st[field] = String(val || '').trim();
+  }
+  state.chartTagStyle = st;
+  try { localStorage.setItem('chart_tag_style_cfg_v1', JSON.stringify(st)); } catch (_e) {}
+  if (state.mainVisDrawerOpen) renderMainVisDrawerUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function resetChartTagStyleDefault() {
+  state.chartTagStyle = (typeof DEFAULT_CHART_TAG_STYLE === 'function')
+    ? DEFAULT_CHART_TAG_STYLE()
+    : { fontFamily: 'mono', fontSize: 10, visHighColor: '#ef4444', visLowColor: '#10b981', resistColor: '', kHighColor: '', kLowColor: '', corpColor: '', bgColor: '#0b0e14', bgOpacity: 0.94 };
+  try { localStorage.setItem('chart_tag_style_cfg_v1', JSON.stringify(state.chartTagStyle)); } catch (_e) {}
+  if (state.mainVisDrawerOpen) renderMainVisDrawerUI();
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
 function renderMainVisDrawerUI() {
   const box = document.getElementById('mainVisDrawer');
   if (!box) return;
   const vis = getMainChartVis();
   const fCfg = state.flagshipCfg || {};
+  const ts = (typeof normalizeChartTagStyle === 'function')
+    ? normalizeChartTagStyle(state.chartTagStyle)
+    : { fontFamily: 'mono', fontSize: 10, visHighColor: '#ef4444', visLowColor: '#10b981', resistColor: '', kHighColor: '', kLowColor: '', corpColor: '', bgColor: '#0b0e14', bgOpacity: 0.94 };
   const keys = Object.keys(vis);
   const onCnt = keys.filter(k => vis[k]).length;
 
@@ -1686,6 +1721,47 @@ function renderMainVisDrawerUI() {
             </div>
           </div>
         `).join('')}
+      </div>
+      <div class="bg-slate-900/75 border border-cyan-500/30 rounded-lg p-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+        <span class="font-semibold text-cyan-300 shrink-0">🏷 自動標示樣式（區間高低／對標壓力／波段K高低／除權息）</span>
+        <label class="inline-flex items-center gap-1 text-slate-300">
+          <span>字型</span>
+          <select onchange="updateChartTagStyleField('fontFamily', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">
+            <option value="mono" ${ts.fontFamily === 'mono' ? 'selected' : ''}>等寬字體</option>
+            <option value="sans" ${ts.fontFamily === 'sans' ? 'selected' : ''}>黑體無襯線</option>
+            <option value="serif" ${ts.fontFamily === 'serif' ? 'selected' : ''}>明體襯線</option>
+          </select>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 font-mono">
+          <span>大小</span>
+          <input type="number" min="8" max="20" step="1" value="${ts.fontSize}" oninput="updateChartTagStyleField('fontSize', this.value)" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white">
+          <span class="text-slate-400">px</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="螢幕區間最高價標籤顏色">
+          <input type="color" value="${ts.visHighColor || '#ef4444'}" oninput="updateChartTagStyleField('visHighColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>區間高</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="螢幕區間最低價標籤顏色">
+          <input type="color" value="${ts.visLowColor || '#10b981'}" oninput="updateChartTagStyleField('visLowColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>區間低</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="對標壓力標籤顏色">
+          <input type="color" value="${ts.resistColor || fCfg.colTarget || '#f59e0b'}" oninput="updateChartTagStyleField('resistColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>對標壓</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="波段K高標籤顏色">
+          <input type="color" value="${ts.kHighColor || fCfg.colSwingHigh || '#f87171'}" oninput="updateChartTagStyleField('kHighColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>波段高</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="波段K低標籤顏色">
+          <input type="color" value="${ts.kLowColor || fCfg.colSwingLow || '#34d399'}" oninput="updateChartTagStyleField('kLowColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>波段低</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer" title="標籤框底色">
+          <input type="color" value="${ts.bgColor || '#0b0e14'}" oninput="updateChartTagStyleField('bgColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          <span>底色</span>
+        </label>
+        <button type="button" onclick="resetChartTagStyleDefault()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10px] cursor-pointer ml-auto">↺ 恢復預設</button>
       </div>
     </div>
   `;

@@ -181,6 +181,40 @@ const DEFAULT_SUB_SLOT = () => ({
   ecHrExitShape: 'circle',
 });
 
+// 主圖自動標示標籤樣式（區間最高／最低、對標壓力、波段K高低、3K買點、除權息）
+const DEFAULT_CHART_TAG_STYLE = () => ({
+  fontFamily: 'mono',       // 'mono' | 'sans' | 'serif'
+  fontSize: 10,             // 8 ~ 20 px
+  visHighColor: '#ef4444',  // 區間最高價顏色
+  visLowColor: '#10b981',   // 區間最低價顏色
+  resistColor: '',          // 空值＝沿用旗艦指標「對標壓力」線色
+  kHighColor: '',           // 空值＝沿用旗艦指標「波段K高」線色
+  kLowColor: '',            // 空值＝沿用旗艦指標「波段K低」線色
+  corpColor: '',            // 空值＝沿用除權息預設分色
+  bgColor: '#0b0e14',       // 標籤框底色
+  bgOpacity: 0.94,          // 0.3 ~ 1.0
+});
+
+function normalizeChartTagStyle(raw) {
+  const def = DEFAULT_CHART_TAG_STYLE();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const optHex = (v, fb = '') => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  const fsNum = Number(s.fontSize);
+  const opNum = Number(s.bgOpacity);
+  return {
+    fontFamily: ['mono', 'sans', 'serif'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
+    fontSize: Number.isFinite(fsNum) ? Math.max(8, Math.min(20, Math.round(fsNum))) : def.fontSize,
+    visHighColor: optHex(s.visHighColor, def.visHighColor),
+    visLowColor: optHex(s.visLowColor, def.visLowColor),
+    resistColor: optHex(s.resistColor, ''),
+    kHighColor: optHex(s.kHighColor, ''),
+    kLowColor: optHex(s.kLowColor, ''),
+    corpColor: optHex(s.corpColor, ''),
+    bgColor: optHex(s.bgColor, def.bgColor),
+    bgOpacity: Number.isFinite(opNum) ? Math.max(0.3, Math.min(1, opNum)) : def.bgOpacity,
+  };
+}
+
 // 十字游標樣式預設值（顏色／鎖定顏色／線條樣式／粗細）
 const DEFAULT_CROSSHAIR_STYLE = () => ({
   color: '#d1d4dc',
@@ -889,6 +923,12 @@ const state = {
       const saved = JSON.parse(localStorage.getItem('crosshair_style_cfg_v1') || 'null');
       return normalizeCrosshairStyle(saved);
     } catch (_e) { return DEFAULT_CROSSHAIR_STYLE(); }
+  })(),
+  chartTagStyle: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('chart_tag_style_cfg_v1') || 'null');
+      return normalizeChartTagStyle(saved);
+    } catch (_e) { return DEFAULT_CHART_TAG_STYLE(); }
   })(),
   lastMainScale: null,
   chartDrawings: (() => {
