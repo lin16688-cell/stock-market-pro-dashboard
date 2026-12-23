@@ -19,6 +19,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'trade_score_cfg_v1',
   'trade_signal_badge_cfg_v1',
   'version_info_badge_cfg_v1',
+  'best_ma_badge_style_v1',
   'trade_advice_modal_cfg_v1',
   'chart_split_panes_cfg_v1',
   'dashboard_layout_ratios_v1',
@@ -197,6 +198,13 @@ function reloadStateFromLocalStorage() {
       if (!savedFlag._kdjXqParityV1 || !savedFlag._mtf3kStrictV2) {
         _origStorageSetItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
       }
+    }
+  } catch (_e) {}
+  try {
+    const savedBmStyle = JSON.parse(localStorage.getItem('best_ma_badge_style_v1') || 'null');
+    if (savedBmStyle && typeof savedBmStyle === 'object') {
+      state.bestMaBadgeStyle = savedBmStyle;
+      if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
     }
   } catch (_e) {}
   try {

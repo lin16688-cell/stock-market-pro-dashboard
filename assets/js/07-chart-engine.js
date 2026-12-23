@@ -3510,6 +3510,7 @@ function getOrCreateBestMaFloatingBadge() {
   };
 
   el.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest('button')) return;
     // 僅允許滑鼠左鍵（或單指觸控）長壓搬移
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.pointerType === 'touch' && !e.isPrimary) return;
@@ -3643,6 +3644,7 @@ function getOrCreateBestMaFloatingBadge() {
   window.addEventListener('pointercancel', endDrag);
 
   el.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest('button')) return;
     e.preventDefault();
     e.stopPropagation();
     clearHoldTimer();
@@ -3668,11 +3670,214 @@ function getOrCreateBestMaFloatingBadge() {
     }
   });
 
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBestMaBadgeStyleModal();
+  });
+
   window.addEventListener('resize', () => {
     refreshBestMaBadgeLayout();
   });
 
   return el;
+}
+
+const BEST_MA_BADGE_STYLE_KEY = 'best_ma_badge_style_v1';
+
+function getDefaultBestMaBadgeStyle() {
+  return {
+    fontFamily: 'mono',       // 'mono' | 'sans' | 'serif'
+    fontSize: 11,             // 9 ~ 28 px
+    fontWeight: 700,          // 500 | 700 | 800
+    followLineColor: true,    // true = 跟隨最佳均線線色
+    textColor: '#fbbf24',
+    bgColor: '#0b0e14',
+    bgOpacity: 0.94,          // 0.2 ~ 1.0
+    shape: 'rect',            // 'rect' | 'square' | 'pill' | 'chamfer'
+    borderStyle: 'solid',     // 'solid' | 'dashed' | 'dotted' | 'double'
+    borderWidth: 1,           // 0 ~ 8 px (0 = 無外框)
+    borderColor: '#fbbf24',
+    glowIntensity: 20,        // 0 ~ 100 %
+    minWidth: 160,            // 80 ~ 420 px
+    padX: 10,                 // 4 ~ 36 px
+    padY: 3,                  // 1 ~ 20 px
+  };
+}
+
+function getBestMaBadgeStyle() {
+  const def = getDefaultBestMaBadgeStyle();
+  if (!state.bestMaBadgeStyle) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(BEST_MA_BADGE_STYLE_KEY) || 'null');
+      if (saved && typeof saved === 'object') state.bestMaBadgeStyle = saved;
+    } catch (_e) {}
+  }
+  return { ...def, ...(state.bestMaBadgeStyle || {}) };
+}
+
+function saveBestMaBadgeStyle(nextStyle) {
+  state.bestMaBadgeStyle = { ...getDefaultBestMaBadgeStyle(), ...(nextStyle || {}) };
+  try { localStorage.setItem(BEST_MA_BADGE_STYLE_KEY, JSON.stringify(state.bestMaBadgeStyle)); } catch (_e) {}
+  refreshBestMaBadgeLayout();
+}
+
+function openBestMaBadgeStyleModal() {
+  const modal = document.getElementById('bestMaBadgeStyleModal');
+  if (!modal) return;
+  renderBestMaBadgeStyleModalBody();
+  modal.classList.remove('hidden');
+}
+
+function closeBestMaBadgeStyleModal() {
+  document.getElementById('bestMaBadgeStyleModal')?.classList.add('hidden');
+}
+
+function updateBestMaBadgeStyleField(field, val) {
+  const st = getBestMaBadgeStyle();
+  if (field === 'followLineColor') {
+    st.followLineColor = Boolean(val);
+  } else if (['fontFamily', 'shape', 'borderStyle', 'textColor', 'bgColor', 'borderColor'].includes(field)) {
+    st[field] = String(val);
+    if (field === 'textColor') st.followLineColor = false;
+  } else if (field === 'bgOpacity') {
+    const f = parseFloat(val);
+    if (Number.isFinite(f)) st.bgOpacity = Math.max(0.2, Math.min(1, f));
+  } else {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    const limits = {
+      fontSize: [9, 28],
+      fontWeight: [400, 900],
+      borderWidth: [0, 8],
+      glowIntensity: [0, 100],
+      minWidth: [80, 420],
+      padX: [4, 36],
+      padY: [1, 20],
+    }[field] || [0, 999];
+    st[field] = Math.max(limits[0], Math.min(limits[1], n));
+  }
+  saveBestMaBadgeStyle(st);
+  renderBestMaBadgeStyleModalBody();
+}
+
+function resetBestMaBadgeStyle() {
+  state.bestMaBadgeStyle = getDefaultBestMaBadgeStyle();
+  try { localStorage.removeItem(BEST_MA_BADGE_STYLE_KEY); } catch (_e) {}
+  refreshBestMaBadgeLayout();
+  renderBestMaBadgeStyleModalBody();
+}
+
+function resetBestMaBadgePosFromModal() {
+  if (state.flagshipCfg) {
+    state.flagshipCfg.bestMaBadgePos = null;
+    try { localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg)); } catch (_e) {}
+  }
+  refreshBestMaBadgeLayout();
+  renderBestMaBadgeStyleModalBody();
+}
+
+function renderBestMaBadgeStyleModalBody() {
+  const body = document.getElementById('bestMaBadgeStyleModalBody');
+  if (!body) return;
+  const st = getBestMaBadgeStyle();
+  const fCfg = state.flagshipCfg || {};
+  const lineCol = fCfg.colBestMa || '#fbbf24';
+  const effTextCol = st.followLineColor ? lineCol : (st.textColor || lineCol);
+  const pos = fCfg.bestMaBadgePos;
+  body.innerHTML = `
+    <div class="space-y-2.5">
+      <div class="bg-terminal-bg/80 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-amber-300 font-semibold">字型與大小</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型樣式</span>
+            <select onchange="updateBestMaBadgeStyleField('fontFamily', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white cursor-pointer">
+              <option value="mono" ${st.fontFamily === 'mono' ? 'selected' : ''}>等寬字體</option>
+              <option value="sans" ${st.fontFamily === 'sans' ? 'selected' : ''}>黑體無襯線</option>
+              <option value="serif" ${st.fontFamily === 'serif' ? 'selected' : ''}>明體襯線</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型大小 (px)</span>
+            <input type="number" min="9" max="28" value="${st.fontSize}" oninput="updateBestMaBadgeStyleField('fontSize', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字體粗細</span>
+            <select onchange="updateBestMaBadgeStyleField('fontWeight', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white cursor-pointer">
+              <option value="500" ${Number(st.fontWeight) === 500 ? 'selected' : ''}>標準 (500)</option>
+              <option value="700" ${Number(st.fontWeight) === 700 ? 'selected' : ''}>粗體 (700)</option>
+              <option value="800" ${Number(st.fontWeight) === 800 ? 'selected' : ''}>特粗 (800)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>卡片寬度 (px)</span>
+            <input type="number" min="80" max="420" step="8" value="${st.minWidth}" oninput="updateBestMaBadgeStyleField('minWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>左右內距 (px)</span>
+            <input type="number" min="4" max="36" value="${st.padX}" oninput="updateBestMaBadgeStyleField('padX', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>上下內距 (px)</span>
+            <input type="number" min="1" max="20" value="${st.padY}" oninput="updateBestMaBadgeStyleField('padY', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+        </div>
+      </div>
+
+      <div class="bg-terminal-bg/80 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-amber-300 font-semibold">外框形狀、線型與光暈</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框形</span>
+            <select onchange="updateBestMaBadgeStyleField('shape', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white cursor-pointer">
+              <option value="rect" ${st.shape === 'rect' ? 'selected' : ''}>長方形(微圓角)</option>
+              <option value="square" ${st.shape === 'square' ? 'selected' : ''}>方角矩形</option>
+              <option value="pill" ${st.shape === 'pill' ? 'selected' : ''}>膠囊圓形</option>
+              <option value="chamfer" ${st.shape === 'chamfer' ? 'selected' : ''}>斜角徽章</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線樣式</span>
+            <select onchange="updateBestMaBadgeStyleField('borderStyle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white cursor-pointer">
+              <option value="solid" ${st.borderStyle === 'solid' ? 'selected' : ''}>實線框</option>
+              <option value="dashed" ${st.borderStyle === 'dashed' ? 'selected' : ''}>虛線框</option>
+              <option value="dotted" ${st.borderStyle === 'dotted' ? 'selected' : ''}>點線框</option>
+              <option value="double" ${st.borderStyle === 'double' ? 'selected' : ''}>雙線框</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>框線粗細 (0=無框)</span>
+            <input type="number" min="0" max="8" value="${st.borderWidth}" oninput="updateBestMaBadgeStyleField('borderWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>背景透明度 (${Math.round(Number(st.bgOpacity) * 100)}%)</span>
+            <input type="range" min="0.2" max="1" step="0.05" value="${st.bgOpacity}" oninput="updateBestMaBadgeStyleField('bgOpacity', this.value)" class="accent-amber-400 mt-1 cursor-pointer">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400 sm:col-span-2"><span>霓虹內外光暈 (${Math.round(Number(st.glowIntensity ?? 20))}%)</span>
+            <input type="range" min="0" max="100" step="5" value="${Number(st.glowIntensity ?? 20)}" oninput="updateBestMaBadgeStyleField('glowIntensity', this.value)" class="accent-amber-400 mt-1 cursor-pointer">
+          </label>
+        </div>
+      </div>
+
+      <div class="bg-terminal-bg/80 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-amber-300 font-semibold">文字、外框與底色自訂</span>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-[10.5px] text-slate-300">
+            <input type="checkbox" ${st.followLineColor ? 'checked' : ''} onchange="updateBestMaBadgeStyleField('followLineColor', this.checked)" class="accent-amber-400 rounded">
+            <span>字色跟隨均線顏色</span>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-200">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="color" value="${effTextCol}" oninput="updateBestMaBadgeStyleField('textColor', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+            <span>文字顏色</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="color" value="${st.borderColor || '#fbbf24'}" oninput="updateBestMaBadgeStyleField('borderColor', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+            <span>外框顏色</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="color" value="${st.bgColor || '#0b0e14'}" oninput="updateBestMaBadgeStyleField('bgColor', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+            <span>背景底色</span>
+          </label>
+        </div>
+        <div class="text-[10px] text-slate-400 pt-1 border-t border-terminal-border/60">
+          目前位置：${pos ? `自訂固定 (${pos.px ?? Math.round(pos.rx * 100) + '%'}, ${pos.py ?? Math.round(pos.ry * 100) + '%'})` : '圖例列預設位置'} · 右鍵點擊標籤或點 ⚙ 隨時開啟此設定
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function refreshBestMaBadgeLayout() {
@@ -3705,18 +3910,72 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     return;
   }
   const fCfg = state.flagshipCfg || {};
-  const col = fCfg.colBestMa || '#fbbf24';
+  const st = getBestMaBadgeStyle();
+  const lineCol = fCfg.colBestMa || '#fbbf24';
+  const textCol = st.followLineColor ? lineCol : (st.textColor || lineCol);
   const arrowBadge = bm.above ? ' ↑' : '';
   const pos = fCfg.bestMaBadgePos;
   const useFloating = shouldFloatBestMaBadge(pos);
   const isLockedPinned = useFloating && !state.layoutEditMode;
   const gripHtml = isLockedPinned ? '' : '<span class="opacity-60 text-[10px] leading-none">⋮⋮</span>';
   const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
-  const nextHtml = `${gripHtml}<span>自動 最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>`;
-  if (el.style.color !== col) el.style.color = col;
+  const gearHtml = '<button type="button" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100">⚙</button>';
+  const nextHtml = `${gripHtml}<span>自動 最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>${gearHtml}`;
   if (el._lastHtml !== nextHtml) {
     el._lastHtml = nextHtml;
     el.innerHTML = nextHtml;
+  }
+
+  // 套用使用者自訂之字型、大小、框形、框線、底色與光暈
+  const hexRgba = (hex, a) => {
+    if (typeof hexToRgbaSafe === 'function') return hexToRgbaSafe(hex, a);
+    const h = String(hex || '#fbbf24').replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16) || 0;
+    const g = parseInt(h.slice(2, 4), 16) || 0;
+    const b = parseInt(h.slice(4, 6), 16) || 0;
+    return `rgba(${r},${g},${b},${a})`;
+  };
+  const styleSig = [
+    st.fontFamily, st.fontSize, st.fontWeight, textCol, st.bgColor, st.bgOpacity,
+    st.shape, st.borderStyle, st.borderWidth, st.borderColor, st.glowIntensity,
+    st.minWidth, st.padX, st.padY, useFloating ? 1 : 0, isLockedPinned ? 1 : 0,
+  ].join('|');
+  if (el._lastCustomStyleSig !== styleSig) {
+    el._lastCustomStyleSig = styleSig;
+    el.style.fontFamily = st.fontFamily === 'sans'
+      ? '"Noto Sans TC", "Inter", system-ui, sans-serif'
+      : (st.fontFamily === 'serif'
+        ? '"Noto Serif TC", Georgia, serif'
+        : '"JetBrains Mono", ui-monospace, monospace');
+    el.style.fontSize = `${Math.max(9, Math.min(28, Number(st.fontSize) || 11))}px`;
+    el.style.fontWeight = String(Number(st.fontWeight) || 700);
+    el.style.color = textCol;
+    el.style.backgroundColor = hexRgba(st.bgColor || '#0b0e14', Number(st.bgOpacity ?? 0.94));
+    el.style.minWidth = `${Math.max(80, Math.min(420, Number(st.minWidth) || 160))}px`;
+    el.style.padding = `${Math.max(1, Math.min(20, Number(st.padY) || 3))}px ${Math.max(4, Math.min(36, Number(st.padX) || 10))}px`;
+    const bw = Math.max(0, Math.min(8, Number(st.borderWidth ?? 1)));
+    const bCol = st.borderColor || lineCol;
+    el.style.borderWidth = `${bw}px`;
+    el.style.borderStyle = bw > 0 && ['solid', 'dashed', 'dotted', 'double'].includes(st.borderStyle) ? st.borderStyle : (bw > 0 ? 'solid' : 'none');
+    el.style.borderColor = bw > 0 ? hexRgba(bCol, 0.85) : 'transparent';
+    const gPct = Math.max(0, Math.min(100, Number(st.glowIntensity ?? 20)));
+    const g = gPct / 100;
+    el.style.boxShadow = g > 0.01
+      ? `0 0 ${Math.round(4 + 8 * g)}px ${hexRgba(bCol, Math.min(1, 0.85 * g))}, 0 0 ${Math.round(12 + 16 * g)}px ${hexRgba(bCol, Math.min(1, 0.45 * g))}, inset 0 0 ${Math.round(4 + 8 * g)}px ${hexRgba(bCol, Math.min(1, 0.45 * g))}, 0 4px 14px rgba(0,0,0,0.45)`
+      : '0 3px 10px rgba(0,0,0,0.35)';
+    if (st.shape === 'square') {
+      el.style.borderRadius = '0px';
+      el.style.clipPath = '';
+    } else if (st.shape === 'pill') {
+      el.style.borderRadius = '9999px';
+      el.style.clipPath = '';
+    } else if (st.shape === 'chamfer') {
+      el.style.borderRadius = '2px';
+      el.style.clipPath = 'polygon(8px 0%, 100% 0%, calc(100% - 8px) 100%, 0% 100%)';
+    } else {
+      el.style.borderRadius = '8px';
+      el.style.clipPath = '';
+    }
   }
   if (el._isDragging) return;
 
@@ -3725,8 +3984,8 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       document.body.appendChild(el);
     }
     const fixedCls = isLockedPinned
-      ? 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-400/45 shadow-lg text-[11px] font-mono tabular-nums select-none cursor-default'
-      : 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-300/85 shadow-xl text-[11px] font-mono tabular-nums select-none cursor-grab hover:border-amber-200 ring-1 ring-amber-400/35';
+      ? 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
+      : 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
     if (el.className !== fixedCls) el.className = fixedCls;
     el.title = isLockedPinned
       ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可長壓搬移或雙擊還原'
@@ -3775,7 +4034,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     el._lastPosSig = 'docked';
     if (el.style.left) el.style.left = '';
     if (el.style.top) el.style.top = '';
-    const dockedCls = 'inline-flex items-center gap-1 px-1.5 py-0.2 rounded hover:bg-slate-800/80 border border-transparent hover:border-amber-400/40 select-none cursor-grab transition-colors';
+    const dockedCls = 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab transition-colors';
     if (el.className !== dockedCls) el.className = dockedCls;
     el.title = '滑鼠左鍵長壓約 0.3 秒即可拖曳固定位置（固定後將隨版面鎖定）';
     if (legendEl && el.parentElement !== legendEl) {
