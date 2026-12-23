@@ -51,6 +51,16 @@ function updateHeaderAndSidePanels() {
   const curMarketHint = isIdx ? 'idx' : (isGlobal ? 'global' : (isFut ? 'fut' : ''));
   const curLimitSt = getTwLimitState(curPrice, curPrevClose, state.currentStockId, curMarketHint, cfg.sector || '');
 
+  const splitChildStockEl = document.getElementById('splitChildStockLabel');
+  if (splitChildStockEl) {
+    const sCode = String(cfg.code || state.currentStockId || '').trim();
+    const sName = String(cfg.name || state.marketByCode?.[sCode]?.name || '').trim();
+    const sTxt = (sName && sName !== sCode) ? `${sCode} ${sName}` : sCode;
+    if (splitChildStockEl.textContent !== sTxt) {
+      splitChildStockEl.textContent = sTxt;
+      splitChildStockEl.title = sTxt;
+    }
+  }
   if (fsStockBadge) {
     const fsName = cfg.name && cfg.name !== cfg.code ? ` ${cfg.name}` : '';
     const fsPriceText = curPrice !== null ? fmtNum(curPrice, dec) : '-';
@@ -376,7 +386,7 @@ function renderMainFinancialChart() {
     data = state.intradayData;
   }
   if (!data.length) {
-    const boxEl = document.getElementById('xqDateWeekdayBox');
+    const boxEl = document.getElementById('xqDateWeekdayText') || document.getElementById('xqDateWeekdayBox');
     const readEl = document.getElementById('xqBarReadout');
     const legEl = document.getElementById('mainLegend');
     if (boxEl) boxEl.textContent = '--/--/--(-)';
@@ -3776,12 +3786,21 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
 
 function updateMainLegend(item) {
   const legendEl = document.getElementById('mainLegend');
-  const boxEl = document.getElementById('xqDateWeekdayBox');
+  const boxEl = document.getElementById('xqDateWeekdayText') || document.getElementById('xqDateWeekdayBox');
   const readoutEl = document.getElementById('xqBarReadout');
   if (!item) return;
 
   const meta = state.stockMeta || { code: state.currentStockId, name: state.currentStockId, sector: '' };
   const code = String(state.currentStockId || meta.code || '');
+  const splitChildStockEl = document.getElementById('splitChildStockLabel');
+  if (splitChildStockEl) {
+    const sName = String(meta.name || state.marketByCode?.[code]?.name || '').trim();
+    const sTxt = (sName && sName !== code) ? `${code} ${sName}` : code;
+    if (splitChildStockEl.textContent !== sTxt) {
+      splitChildStockEl.textContent = sTxt;
+      splitChildStockEl.title = sTxt;
+    }
+  }
   const codeUpper = code.toUpperCase();
   const isIdx = (meta.sector || '').includes('指數') || ['TAIEX', 'TPEX', '^TWII'].includes(codeUpper);
   const isGlobal = !isIdx && ((meta.sector || '').includes('國際') || !!GLOBAL_QUOTES_META[code] || codeUpper.startsWith('^') || codeUpper.includes('=') || codeUpper.includes('-USD'));

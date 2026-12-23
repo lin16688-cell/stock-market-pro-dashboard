@@ -2,7 +2,7 @@
 
 const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
 const SPLIT_MAX_PANES = 4;
-const SPLIT_PANE_RUNTIME_VER = '20261223d';
+const SPLIT_PANE_RUNTIME_VER = '20261223h';
 const SPLIT_MSG_ORIGIN = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
   ? window.location.origin
   : '*';
