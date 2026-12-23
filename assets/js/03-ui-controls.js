@@ -1564,9 +1564,10 @@ const MAIN_CHART_VIS_GROUPS = [
       { key: 'kdjLevels',  label: 'KDJ 對標壓力／波段K高低線',  dot: '#f59e0b', isEnabled: (c) => Boolean(c.enableSystem && c.enableKDJSwing) },
       { key: 'kdjMarks',   label: 'KDJ 突破點／雙重突破箭頭',   dot: '#fde047', isEnabled: (c) => Boolean(c.enableSystem && c.enableKDJSwing && (c.showTargetBreak !== false || c.showDoubleBreak)) },
       { key: 'wmaReso',    label: 'WMA 色塊共振標記',          dot: '#fb7185', isEnabled: (c) => Boolean(c.enableSystem && c.enableWMAReso) },
-      { key: 'stepLines',  label: '昨收強度步進線 (分線)',     dot: '#94a3b8', isEnabled: (c) => Boolean(c.enableSystem && c.enableStepLines) },
-      { key: 'mtf3K',      label: '3K 多週期進場線／狀態卡',   dot: '#22d3ee', isEnabled: (c) => Boolean(c.enableSystem && c.enableMtf3K) },
-      { key: 'visibleHL',  label: '螢幕區間最高／最低價',      dot: '#f87171', isEnabled: () => true },
+      { key: 'stepLines',   label: '昨收強度步進線 (分線)',   dot: '#94a3b8', isEnabled: (c) => Boolean(c.enableSystem && c.enableStepLines) },
+      { key: 'mtf3K',       label: '3K 多週期進場線／狀態卡', dot: '#22d3ee', isEnabled: (c) => Boolean(c.enableSystem && c.enableMtf3K) },
+      { key: 'visibleHigh', label: '區間最高價標示',          dot: '#ef4444', isEnabled: () => true },
+      { key: 'visibleLow',  label: '區間最低價標示',          dot: '#10b981', isEnabled: () => true },
     ],
   },
 ];

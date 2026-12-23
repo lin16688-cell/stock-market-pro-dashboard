@@ -1565,8 +1565,10 @@ function renderMainFinancialChart() {
       }
     }
 
-    // --- Layer 5.7: 螢幕顯示區間最高價與最低價自動標示（隨縮放／平移即時更新） ---
-    if (showLayer('visibleHL') && data.length >= 2) {
+    // --- Layer 5.7: 螢幕顯示區間最高價與最低價（完全比照「對標壓力」樣式：虛線連接錨點、可自由拖曳移動、雙擊還原、獨立開關） ---
+    const showVisHigh = showLayer('visibleHigh');
+    const showVisLow = showLayer('visibleLow');
+    if ((showVisHigh || showVisLow) && data.length >= 2) {
       let hiIdx = 0;
       let loIdx = 0;
       for (let i = 1; i < data.length; i++) {
@@ -1575,76 +1577,125 @@ function renderMainFinancialChart() {
       }
       const codeUHL = String(state.currentStockId || '').toUpperCase();
       const isGlobalHL = Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || (state.stockMeta?.sector || '').includes('國際') || codeUHL.startsWith('^') || codeUHL.includes('=') || codeUHL.includes('-USD');
-      const drawVisibleExtremeTag = (barIdx, priceVal, isHigh) => {
-        if (!Number.isFinite(priceVal)) return;
-        const dec = isGlobalHL ? getPriceDecimals(state.currentStockId, priceVal) : 2;
-        const ax = getX(barIdx);
-        const ay = getMainY(priceVal);
-        const col = isHigh ? '#ef4444' : '#10b981';
-        const txtCol = isHigh ? '#fecaca' : '#a7f3d0';
-        const label = `${isHigh ? '高' : '低'} ${fmtNum(priceVal, dec)}`;
+      const customPosMapHL = (state.flagshipCfg?.levelTagPos && typeof state.flagshipCfg.levelTagPos === 'object' && !Array.isArray(state.flagshipCfg.levelTagPos))
+        ? state.flagshipCfg.levelTagPos
+        : {};
 
+      const hlTags = [];
+      if (showVisHigh && Number.isFinite(Number(data[hiIdx].high))) {
+        const hv = Number(data[hiIdx].high);
+        const dec = isGlobalHL ? getPriceDecimals(state.currentStockId, hv) : 2;
+        hlTags.push({
+          key: 'visHigh',
+          label: `區間最高 ${fmtNum(hv, dec)}`,
+          color: '#ef4444',
+          anchorX: getX(hiIdx),
+          lineY: getMainY(hv),
+          isHigh: true,
+        });
+      }
+      if (showVisLow && Number.isFinite(Number(data[loIdx].low))) {
+        const lv = Number(data[loIdx].low);
+        const dec = isGlobalHL ? getPriceDecimals(state.currentStockId, lv) : 2;
+        hlTags.push({
+          key: 'visLow',
+          label: `區間最低 ${fmtNum(lv, dec)}`,
+          color: '#10b981',
+          anchorX: getX(loIdx),
+          lineY: getMainY(lv),
+          isHigh: false,
+        });
+      }
+
+      if (hlTags.length) {
         ctx.save();
-        ctx.font = `bold ${cPx('leftChartSection', 10)}px "JetBrains Mono", "Noto Sans TC", monospace`;
-        const tw = ctx.measureText(label).width;
-        const pillW = Math.ceil(tw + 10);
-        const pillH = 16;
-        const tickLen = 14;
-        const canPlaceRight = (ax + tickLen + pillW + 4) <= (padLeft + plotW);
-        const dir = canPlaceRight ? 1 : -1;
-        const tipX = ax + dir * tickLen;
-        const pillX = canPlaceRight
-          ? Math.min(padLeft + plotW - pillW - 2, tipX)
-          : Math.max(padLeft + 2, tipX - pillW);
-        const minPy = mainTop + 2;
-        const maxPy = Math.max(minPy, mainTop + pricePlotH - pillH - 2);
-        const rawPy = isHigh ? (ay - pillH * 0.55) : (ay - pillH * 0.45);
-        const pillY = Math.max(minPy, Math.min(maxPy, rawPy));
-        const pillMidY = pillY + pillH / 2;
-
-        // 指向箭頭引線與高低點實心錨點
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(canPlaceRight ? pillX : (pillX + pillW), pillMidY);
-        ctx.stroke();
-
-        ctx.fillStyle = col;
-        ctx.strokeStyle = '#0b0e14';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(ax, ay, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // 圓角高對比標籤盒
-        const r = 3.5;
-        ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.15;
-        ctx.beginPath();
-        ctx.moveTo(pillX + r, pillY);
-        ctx.lineTo(pillX + pillW - r, pillY);
-        ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + r);
-        ctx.lineTo(pillX + pillW, pillY + pillH - r);
-        ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH);
-        ctx.lineTo(pillX + r, pillY + pillH);
-        ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - r);
-        ctx.lineTo(pillX, pillY + r);
-        ctx.quadraticCurveTo(pillX, pillY, pillX + r, pillY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = txtCol;
-        ctx.textAlign = 'left';
+        ctx.font = 'bold 9.5px "JetBrains Mono", "Noto Sans TC", monospace';
         ctx.textBaseline = 'middle';
-        ctx.fillText(label, pillX + 5, pillMidY + 0.5);
+        ctx.textAlign = 'left';
+
+        const placedHL = hlTags.map((t) => {
+          const pillW = Math.ceil(ctx.measureText(t.label).width + 8);
+          const pillH = 15;
+          const minX = padLeft + 2;
+          const maxX = Math.max(minX, padLeft + plotW - pillW - 2);
+          const minY = mainTop + 2;
+          const maxY = Math.max(minY, mainTop + mainH - pillH - 2);
+          const cp = customPosMapHL[t.key];
+          const hasCustom = Boolean(cp && Number.isFinite(Number(cp.rx)) && Number.isFinite(Number(cp.ry)));
+          let pillX, pillY;
+          if (hasCustom) {
+            pillX = minX + Math.max(0, Math.min(1, Number(cp.rx))) * (maxX - minX);
+            pillY = minY + Math.max(0, Math.min(1, Number(cp.ry))) * (maxY - minY);
+          } else {
+            const canRight = (t.anchorX + 18 + pillW) <= (padLeft + plotW - 2);
+            pillX = canRight
+              ? Math.min(maxX, t.anchorX + 18)
+              : Math.max(minX, t.anchorX - 18 - pillW);
+            const rawY = t.isHigh ? (t.lineY - pillH * 0.55) : (t.lineY - pillH * 0.45);
+            pillY = Math.max(minY, Math.min(maxY, rawY));
+          }
+          return {
+            t,
+            pillX,
+            pillY,
+            pillW,
+            pillH,
+            isActive: state.activeFlagshipTagKey === t.key,
+            isHover: state.hoveredFlagshipTagKey === t.key,
+          };
+        });
+
+        // Pass 1: 虛線連接提示窗口最近外緣至最高／最低點錨點（拖曳後仍持續連接）
+        placedHL.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
+          const ax = Math.max(padLeft + 1, Math.min(padLeft + plotW - 1, t.anchorX));
+          const ay = Math.max(mainTop + 2, Math.min(mainTop + mainH - 2, t.lineY));
+          const cx = pillX + pillW / 2;
+          const cy = pillY + pillH / 2;
+          const dx = ax - cx;
+          const dy = ay - cy;
+          const insideBox = ax >= pillX && ax <= pillX + pillW && ay >= pillY && ay <= pillY + pillH;
+
+          ctx.save();
+          if (!insideBox && Math.hypot(dx, dy) > 2) {
+            const sx = Math.abs(dx) > 1e-6 ? (pillW / 2) / Math.abs(dx) : Infinity;
+            const sy = Math.abs(dy) > 1e-6 ? (pillH / 2) / Math.abs(dy) : Infinity;
+            const s = Math.min(sx, sy);
+            const ex = cx + dx * s;
+            const ey = cy + dy * s;
+            ctx.globalAlpha = isActive ? 0.95 : (isHover ? 0.88 : 0.78);
+            ctx.strokeStyle = t.color;
+            ctx.lineWidth = isActive ? 1.6 : (isHover ? 1.3 : 1.05);
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ax, ay);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.globalAlpha = isActive ? 1 : 0.92;
+          ctx.fillStyle = t.color;
+          ctx.strokeStyle = '#0b0e14';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(ax, ay, isActive ? 3.2 : 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Pass 2: 繪製提示窗口本體並註冊至可拖曳清單（支援左鍵拖曳與雙擊復位）
+        placedHL.forEach(({ t, pillX, pillY, pillW, pillH, isActive, isHover }) => {
+          ctx.fillStyle = (isActive || isHover) ? 'rgba(11, 14, 20, 0.98)' : 'rgba(11, 14, 20, 0.94)';
+          ctx.strokeStyle = t.color;
+          ctx.lineWidth = isActive ? 2 : (isHover ? 1.6 : 1);
+          ctx.fillRect(pillX, pillY, pillW, pillH);
+          ctx.strokeRect(pillX, pillY, pillW, pillH);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.label, pillX + 4, pillY + pillH / 2 + 0.5);
+          state.flagshipLevelTagRects.push({ key: t.key, x: pillX, y: pillY, w: pillW, h: pillH, lineY: t.lineY });
+        });
         ctx.restore();
-      };
-      drawVisibleExtremeTag(hiIdx, Number(data[hiIdx].high), true);
-      drawVisibleExtremeTag(loIdx, Number(data[loIdx].low), false);
+      }
     }
 
     // --- Layer 5.8: 除權 / 除息 / 減資 / 分割小框標註（可自由拖曳移動、雙擊還原，並以虛線連至該 K 棒高點） ---
