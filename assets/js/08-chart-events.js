@@ -3678,14 +3678,20 @@ function bindEvents() {
     });
   });
 
-  // 個股切換（同步更新查詢暫存排序）
+  // 個股切換（同步更新查詢暫存排序；若作用中為分割新視窗則直接切換該新視窗）
   document.getElementById('stockSelector').addEventListener('change', async (e) => {
-    state.currentStockId = e.target.value;
+    const pickedCode = e.target.value;
+    if (typeof routeStockSelectionToActiveSplitPane === 'function' && routeStockSelectionToActiveSplitPane(pickedCode)) {
+      e.target.value = state.currentStockId;
+      return;
+    }
+    state.currentStockId = pickedCode;
     pushQueryHistory(state.currentStockId);
     await loadStockData(state.currentStockId);
     document.getElementById('timeSlider').value = 100;
     updateHeaderAndSidePanels();
     renderAllCharts();
+    if (typeof broadcastSplitSyncStock === 'function') broadcastSplitSyncStock(state.currentStockId, '', state.stockMeta?.name || '');
   });
 
   // 時間軸滑桿

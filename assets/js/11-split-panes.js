@@ -2,7 +2,7 @@
 
 const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
 const SPLIT_MAX_PANES = 4;
-const SPLIT_PANE_RUNTIME_VER = '20261223h';
+const SPLIT_PANE_RUNTIME_VER = '20261223i';
 const SPLIT_MSG_ORIGIN = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
   ? window.location.origin
   : '*';
@@ -212,16 +212,83 @@ function _buildChildPaneUrl(pane) {
   return url.toString();
 }
 
-function _applyPaneBorderStyle(el, borderCfg, shouldShow) {
+function _applyPaneBorderStyle(el, borderCfg, shouldShow, isActive = false) {
   if (!el) return;
   if (!shouldShow) {
     el.style.border = '';
     el.style.boxShadow = '';
+    el.style.zIndex = '';
     return;
   }
   const b = normalizeSplitBorder(borderCfg, el.id === 'primaryChartPane');
-  el.style.border = `${b.width}px ${b.style} ${b.color}`;
-  el.style.boxShadow = `inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 12px ${b.color}33`;
+  const effW = isActive ? Math.min(10, b.width + 2) : b.width;
+  el.style.border = `${effW}px ${b.style} ${b.color}`;
+  if (isActive) {
+    // 作用中視窗：外框加粗＋內外雙層螢光燈光暈（高辨識度）
+    el.style.boxShadow = `0 0 8px ${b.color}, 0 0 18px ${b.color}cc, 0 0 32px ${b.color}77, inset 0 0 10px ${b.color}99, inset 0 0 2px rgba(255,255,255,0.85)`;
+    el.style.zIndex = '6';
+  } else {
+    el.style.boxShadow = `inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 8px ${b.color}28`;
+    el.style.zIndex = '1';
+  }
+}
+
+function getActiveSplitPaneId() {
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1) return 'primary';
+  const cur = state.activeSplitPaneId || 'primary';
+  return cfg.panes.some(p => p.id === cur) ? cur : 'primary';
+}
+
+function setActiveSplitPane(paneId, silent = false) {
+  if (isSplitChildWindow()) return;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1) {
+    state.activeSplitPaneId = 'primary';
+    return;
+  }
+  const nextId = cfg.panes.some(p => p.id === paneId) ? paneId : 'primary';
+  const changed = state.activeSplitPaneId !== nextId;
+  state.activeSplitPaneId = nextId;
+
+  const showBorders = true;
+  const primaryPaneEl = document.getElementById('primaryChartPane');
+  if (primaryPaneEl) {
+    _applyPaneBorderStyle(primaryPaneEl, cfg.panes[0].border, showBorders, nextId === 'primary');
+    const pBadge = document.getElementById('primaryPaneActiveTag');
+    if (pBadge) pBadge.classList.toggle('hidden', nextId !== 'primary');
+  }
+  cfg.panes.forEach((pane) => {
+    if (pane.isPrimary) return;
+    const paneEl = document.querySelector(`#chartSplitContainer [data-split-child-pane="${pane.id}"]`);
+    if (paneEl) {
+      _applyPaneBorderStyle(paneEl, pane.border, showBorders, nextId === pane.id);
+      const tag = paneEl.querySelector(`[data-pane-active-tag="${pane.id}"]`);
+      if (tag) tag.classList.toggle('hidden', nextId !== pane.id);
+    }
+  });
+  if (changed && !silent && typeof showActionToast === 'function') {
+    const target = cfg.panes.find(p => p.id === nextId);
+    showActionToast(nextId === 'primary'
+      ? '已切換作用視窗：主視窗（點選個股將套用至主視窗）'
+      : `已切換作用視窗：${target?.label || nextId}（點選任意個股將直接切換此新視窗）`);
+  }
+}
+
+function routeStockSelectionToActiveSplitPane(code, market = '', name = '') {
+  if (isSplitChildWindow()) return false;
+  const cfg = getSplitPaneCfg();
+  if (cfg.panes.length <= 1 || cfg.sync.stock) return false;
+  const activeId = getActiveSplitPaneId();
+  if (!activeId || activeId === 'primary') return false;
+  switchSplitChildStock(activeId, code, market, name);
+  const pane = cfg.panes.find(p => p.id === activeId);
+  const info = state.marketByCode?.[code] || {};
+  const dispName = name || info.name || '';
+  if (typeof showActionToast === 'function') {
+    showActionToast(`已切換「${pane?.label || activeId}」個股：${code}${dispName && dispName !== code ? ' ' + dispName : ''}`);
+  }
+  return true;
 }
 
 function _notifyAllChildPanes(msg, excludePaneId = '') {
@@ -574,6 +641,10 @@ if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
     if (SPLIT_MSG_ORIGIN !== '*' && evt.origin !== SPLIT_MSG_ORIGIN) return;
     const msg = evt.data;
     if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'SPLIT_CHILD_FOCUS' && msg.paneId) {
+      setActiveSplitPane(String(msg.paneId), true);
+      return;
+    }
     if (msg.type === 'SPLIT_CHILD_TOOLTIP') {
       _renderSplitChildPortalTooltip(msg);
       return;
@@ -625,10 +696,20 @@ function renderSplitPanesWorkspace() {
     primaryStripEl.classList.toggle('hidden', !isSplit);
   }
 
-  // 套用主視窗外框
+  // 套用主視窗外框與點擊作用中偵測
   const primaryMeta = cfg.panes[0];
-  _applyPaneBorderStyle(primaryPaneEl, primaryMeta.border, showBorders);
+  const activeId = getActiveSplitPaneId();
+  if (!isSplit) state.activeSplitPaneId = 'primary';
+  if (primaryPaneEl.dataset.splitFocusBound !== '1') {
+    primaryPaneEl.dataset.splitFocusBound = '1';
+    primaryPaneEl.addEventListener('pointerdown', () => {
+      if (getSplitPaneCfg().panes.length > 1) setActiveSplitPane('primary', true);
+    }, true);
+  }
+  _applyPaneBorderStyle(primaryPaneEl, primaryMeta.border, showBorders, isSplit && activeId === 'primary');
   primaryPaneEl.classList.toggle('rounded-lg', isSplit);
+  const pActiveTag = document.getElementById('primaryPaneActiveTag');
+  if (pActiveTag) pActiveTag.classList.toggle('hidden', !(isSplit && activeId === 'primary'));
 
   // 套用容器排列方式（左右並排 / 上下分割 / 自動網格 + 自由拖曳分隔線調整視窗大小）
   container.classList.toggle('p-1', isSplit);
@@ -676,7 +757,8 @@ function renderSplitPanesWorkspace() {
           <div class="flex items-center gap-1.5 min-w-0">
             <span data-pane-dot="${pane.id}" class="w-2 h-2 rounded-full shrink-0" style="background:${pane.border.color}"></span>
             <span class="font-bold text-slate-200 shrink-0">${pane.label}</span>
-            <input type="text" value="${pane.stock || state.currentStockId || 'TAIEX'}" placeholder="輸入代號按Enter" title="輸入台股代號或 TAIEX / FITXN*1 按 Enter 即可獨立切換此視窗標的" onkeydown="if(event.key==='Enter'){ switchSplitChildStock('${pane.id}', this.value); this.blur(); }" class="w-24 bg-terminal-bg border border-terminal-border focus:border-sky-400 rounded px-1.5 py-0 text-[10px] font-mono text-sky-200 focus:outline-none" />
+            <span data-pane-active-tag="${pane.id}" class="hidden px-1.5 py-0.2 rounded bg-sky-500/25 text-sky-200 border border-sky-400/70 text-[9px] font-bold shrink-0">● 作用中</span>
+            <input data-pane-stock-input="${pane.id}" type="text" value="${pane.stock || state.currentStockId || 'TAIEX'}" placeholder="輸入代號按Enter" title="輸入台股代號或 TAIEX / FITXN*1 按 Enter 即可獨立切換此視窗標的" onkeydown="if(event.key==='Enter'){ switchSplitChildStock('${pane.id}', this.value); this.blur(); }" class="w-24 bg-terminal-bg border border-terminal-border focus:border-sky-400 rounded px-1.5 py-0 text-[10px] font-mono text-sky-200 focus:outline-none" />
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="openSplitPaneModal('${pane.id}')" title="設定此分割視窗外框樣式" class="px-1.5 py-0.2 rounded bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-sky-500/40 cursor-pointer">⚙ 外框</button>
@@ -685,6 +767,9 @@ function renderSplitPanesWorkspace() {
         </div>
         <iframe data-split-iframe="${pane.id}" src="${_buildChildPaneUrl(pane)}" class="w-full flex-1 min-h-0 border-0 bg-terminal-bg" loading="eager"></iframe>
       `;
+      paneEl.addEventListener('pointerdown', () => {
+        setActiveSplitPane(pane.id, true);
+      }, true);
       container.appendChild(paneEl);
     }
     if (isSplit) {
@@ -704,7 +789,10 @@ function renderSplitPanesWorkspace() {
     }
     const dot = paneEl.querySelector(`[data-pane-dot="${pane.id}"]`);
     if (dot) dot.style.background = pane.border.color;
-    _applyPaneBorderStyle(paneEl, pane.border, showBorders);
+    const isAct = isSplit && activeId === pane.id;
+    const actTag = paneEl.querySelector(`[data-pane-active-tag="${pane.id}"]`);
+    if (actTag) actTag.classList.toggle('hidden', !isAct);
+    _applyPaneBorderStyle(paneEl, pane.border, showBorders, isAct);
   });
 
   // 建立自由拖曳分隔線（垂直 / 水平 / 2×2 四向十字交叉點）
@@ -923,7 +1011,7 @@ function removeLastSplitPane() {
   return removeSplitPane(lastChild.id);
 }
 
-function switchSplitChildStock(paneId, rawCode) {
+function switchSplitChildStock(paneId, rawCode, market = '', name = '') {
   const code = String(rawCode || '').trim().toUpperCase();
   if (!code) return;
   const cfg = getSplitPaneCfg();
@@ -932,15 +1020,17 @@ function switchSplitChildStock(paneId, rawCode) {
     pane.stock = code;
     saveSplitPaneCfg(cfg);
   }
+  const inp = document.querySelector(`#chartSplitContainer input[data-pane-stock-input="${paneId}"]`);
+  if (inp && inp.value !== code) inp.value = code;
   const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
   const info = state.marketByCode?.[code] || {};
   try {
     ifr?.contentWindow?.postMessage({
       type: 'SPLIT_SYNC_STOCK',
       code,
-      market: info.market || '',
-      name: info.name || code,
-    }, window.location.origin);
+      market: market || info.market || '',
+      name: name || info.name || code,
+    }, SPLIT_MSG_ORIGIN);
   } catch (_e) {}
 }
 
@@ -1110,6 +1200,18 @@ function initSplitChildPaneRuntime() {
   const initTf = params.get('initTf');
   if (initStock) state.currentStockId = initStock;
   if (initTf) state.klineTimeframe = initTf;
+
+  // 點擊子視窗內任意位置時通知父視窗將此子視窗設為作用中（外框加粗螢光燈＋後續點選個股直接套用至此新視窗）
+  const notifyFocus = () => {
+    try {
+      window.parent?.postMessage({
+        type: 'SPLIT_CHILD_FOCUS',
+        paneId: window.__SPLIT_PANE_ID || 'child',
+      }, SPLIT_MSG_ORIGIN);
+    } catch (_e) {}
+  };
+  window.addEventListener('pointerdown', notifyFocus, true);
+  window.addEventListener('focus', notifyFocus);
 
   window.addEventListener('message', (evt) => {
     if (evt.origin !== window.location.origin) return;

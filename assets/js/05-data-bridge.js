@@ -65,6 +65,13 @@ async function loadStocksIndex() {
 }
 
 async function selectMarketStock(code, market, name) {
+  // 多視窗模式：若目前點擊作用中為新分割視窗（且未鎖定同步標的），直接切換該新視窗個股而不影響主視窗
+  if (typeof routeStockSelectionToActiveSplitPane === 'function' && routeStockSelectionToActiveSplitPane(code, market, name)) {
+    document.getElementById('marketSearchResults')?.classList.add('hidden');
+    const searchInp = document.getElementById('marketSearchInput');
+    if (searchInp) searchInp.value = '';
+    return;
+  }
   state.currentStockId = code;
   pushQueryHistory(code, market, name);
   document.getElementById('marketSearchResults').classList.add('hidden');
