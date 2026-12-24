@@ -234,25 +234,32 @@ function normalizeCrosshairStyle(raw) {
   return { color, lockedColor, lineStyle, lineWidth };
 }
 
-// 主圖最佳買賣點亮燈提示設定（結合投資建議＋交易綜合評分，於主圖 K 棒繪製買/賣圓形霓虹燈外框）
+// 主圖最佳買賣點圓形霓虹亮燈提示設定（結合投資建議＋交易綜合評分，於主圖空白處顯示可自由移動之正圓形霓虹燈）
 const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   enabled: true,
   showBuy: true,
   showSell: true,
+  showScore: true,
+  hideWhenIdle: false,
+  showBarMarkers: false,
   minBuyScore: 60,
   maxSellScore: 50,
-  fontSize: 11,
+  size: 72,
+  fontSize: 28,
   radius: 11,
-  borderWidth: 2.2,
-  glowIntensity: 85,
+  borderWidth: 5,
+  glowIntensity: 95,
+  bgOpacity: 0.88,
   buyText: '買',
   buyTextColor: '#ffffff',
   buyBgColor: '#dc2626',
-  buyBorderColor: '#ff5252',
+  buyBorderColor: '#ffffff',
   sellText: '賣',
   sellTextColor: '#ffffff',
   sellBgColor: '#16a34a',
-  sellBorderColor: '#4ade80',
+  sellBorderColor: '#ffffff',
+  idleText: '觀',
+  pos: null, // { rx, ry } 相對於 #chartContainer 的百分比座標
 });
 
 function normalizeChartTradeLampCfg(raw) {
@@ -265,16 +272,28 @@ function normalizeChartTradeLampCfg(raw) {
     const c = Math.max(lo, Math.min(hi, n));
     return dec > 0 ? Number(c.toFixed(dec)) : Math.round(c);
   };
+  let pos = null;
+  if (s.pos && typeof s.pos === 'object' && Number.isFinite(Number(s.pos.rx)) && Number.isFinite(Number(s.pos.ry))) {
+    pos = {
+      rx: Math.max(0, Math.min(1, Number(s.pos.rx))),
+      ry: Math.max(0, Math.min(1, Number(s.pos.ry))),
+    };
+  }
   return {
     enabled: s.enabled !== undefined ? Boolean(s.enabled) : def.enabled,
     showBuy: s.showBuy !== undefined ? Boolean(s.showBuy) : def.showBuy,
     showSell: s.showSell !== undefined ? Boolean(s.showSell) : def.showSell,
+    showScore: s.showScore !== undefined ? Boolean(s.showScore) : def.showScore,
+    hideWhenIdle: s.hideWhenIdle !== undefined ? Boolean(s.hideWhenIdle) : def.hideWhenIdle,
+    showBarMarkers: s.showBarMarkers !== undefined ? Boolean(s.showBarMarkers) : def.showBarMarkers,
     minBuyScore: clamp(s.minBuyScore, 0, 100, def.minBuyScore),
     maxSellScore: clamp(s.maxSellScore, 0, 100, def.maxSellScore),
-    fontSize: clamp(s.fontSize, 8, 24, def.fontSize),
+    size: clamp(s.size, 36, 150, def.size),
+    fontSize: clamp(s.fontSize, 10, 52, def.fontSize),
     radius: clamp(s.radius, 8, 26, def.radius),
-    borderWidth: clamp(s.borderWidth, 1, 6, def.borderWidth, 1),
+    borderWidth: clamp(s.borderWidth, 1, 12, def.borderWidth, 1),
     glowIntensity: clamp(s.glowIntensity, 0, 100, def.glowIntensity),
+    bgOpacity: clamp(s.bgOpacity, 0.2, 1, def.bgOpacity, 2),
     buyText: String(s.buyText || def.buyText).trim().slice(0, 2) || def.buyText,
     buyTextColor: hex(s.buyTextColor, def.buyTextColor),
     buyBgColor: hex(s.buyBgColor, def.buyBgColor),
@@ -283,6 +302,8 @@ function normalizeChartTradeLampCfg(raw) {
     sellTextColor: hex(s.sellTextColor, def.sellTextColor),
     sellBgColor: hex(s.sellBgColor, def.sellBgColor),
     sellBorderColor: hex(s.sellBorderColor, def.sellBorderColor),
+    idleText: String(s.idleText || def.idleText).trim().slice(0, 2) || def.idleText,
+    pos,
   };
 }
 

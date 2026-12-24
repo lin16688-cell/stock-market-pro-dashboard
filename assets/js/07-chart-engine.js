@@ -2260,12 +2260,12 @@ function renderMainFinancialChart() {
       }, true);
     }
 
-    // 結合「投資建議」與「交易綜合評分」之最佳買賣點主圖圓形霓虹亮燈提示
+    // 結合「投資建議」與「交易綜合評分」之最佳買賣點主圖圓形霓虹亮燈（可選於歷史K棒同步標示）
     const lampCfg = (typeof getChartTradeLampCfg === 'function')
       ? getChartTradeLampCfg()
       : (state.chartTradeLampCfg || null);
     if (
-      lampCfg && lampCfg.enabled !== false && vis.tradeLamp !== false
+      lampCfg && lampCfg.enabled !== false && lampCfg.showBarMarkers === true && vis.tradeLamp !== false
       && typeof computeTradeSignalDecisionAt === 'function'
       && data.length >= 2
     ) {
@@ -3598,6 +3598,10 @@ function renderMainFinancialChart() {
     ctx.fillText(prog >= 1 ? 'OK' : `${(lp.remainSec ?? (1 * (1 - prog))).toFixed(1)}s`, lx, ly + 0.5);
     ctx.restore();
   }
+
+  if (typeof updateChartNeonTradeLampUI === 'function') {
+    updateChartNeonTradeLampUI(activeIdx, data);
+  }
 }
 
 function drawSmoothLineFn(ctx, data, getX, getY, valueGetter, color, width) {
@@ -4591,6 +4595,256 @@ function renderProfitabilityChart() {
   }
 }
 
+
+let _chartNeonTradeLampEl = null;
+
+function getOrCreateChartNeonTradeLamp() {
+  const container = document.getElementById('chartContainer');
+  if (!container) return null;
+  if (_chartNeonTradeLampEl && _chartNeonTradeLampEl.parentElement === container) {
+    return _chartNeonTradeLampEl;
+  }
+  let el = document.getElementById('chartNeonTradeLamp');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'chartNeonTradeLamp';
+    el.setAttribute('data-layout-exempt', 'true');
+    el.className = 'hidden absolute z-[26] flex flex-col items-center justify-center rounded-full select-none cursor-move touch-none';
+    el.innerHTML = `
+      <span id="chartNeonTradeLampText" class="font-extrabold leading-none tracking-tight pointer-events-none">買</span>
+      <span id="chartNeonTradeLampSub" class="text-[10px] font-mono font-bold leading-none mt-0.5 opacity-90 pointer-events-none"></span>
+      <button type="button" id="chartNeonTradeLampGear" title="調整買／賣圓形霓虹燈樣式（大小／字型／顏色／外框粗細／霓虹強度）" class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-900/90 hover:bg-slate-700 border border-white/45 text-white text-[10px] flex items-center justify-center shadow cursor-pointer opacity-80 hover:opacity-100">⚙</button>
+    `;
+    container.appendChild(el);
+
+    const gearBtn = el.querySelector('#chartNeonTradeLampGear');
+    if (gearBtn) {
+      gearBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      gearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof openChartTradeLampSettings === 'function') openChartTradeLampSettings();
+        else if (typeof openTradeSignalBadgeModal === 'function') openTradeSignalBadgeModal();
+      });
+    }
+
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof openChartTradeLampSettings === 'function') openChartTradeLampSettings();
+      else if (typeof openTradeSignalBadgeModal === 'function') openTradeSignalBadgeModal();
+    });
+
+    el.addEventListener('dblclick', (e) => {
+      if (e.target && e.target.closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof resetChartTradeLampPos === 'function') resetChartTradeLampPos();
+    });
+
+    let drag = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target && e.target.closest('button')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'touch' && !e.isPrimary) return;
+      e.stopPropagation();
+      const cr = container.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      drag = {
+        pid: e.pointerId,
+        sx: e.clientX,
+        sy: e.clientY,
+        origLeft: er.left - cr.left,
+        origTop: er.top - cr.top,
+        cw: cr.width,
+        ch: cr.height,
+        ew: er.width,
+        eh: er.height,
+        moved: false,
+        lastPos: null,
+      };
+      try { el.setPointerCapture(e.pointerId); } catch (_err) {}
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const dx = e.clientX - drag.sx;
+      const dy = e.clientY - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+      drag.moved = true;
+      e.preventDefault();
+      e.stopPropagation();
+      const maxX = Math.max(4, drag.cw - drag.ew - 4);
+      const maxY = Math.max(4, drag.ch - drag.eh - 4);
+      const nx = Math.max(4, Math.min(maxX, drag.origLeft + dx));
+      const ny = Math.max(4, Math.min(maxY, drag.origTop + dy));
+      el.style.left = `${Math.round(nx)}px`;
+      el.style.top = `${Math.round(ny)}px`;
+      drag.lastPos = {
+        rx: Number(((nx - 4) / Math.max(1, maxX - 4)).toFixed(4)),
+        ry: Number(((ny - 4) / Math.max(1, maxY - 4)).toFixed(4)),
+      };
+    });
+
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const moved = drag.moved;
+      const pos = drag.lastPos;
+      const pid = drag.pid;
+      drag = null;
+      try { el.releasePointerCapture(pid); } catch (_err) {}
+      if (moved && pos && typeof getChartTradeLampCfg === 'function' && typeof saveChartTradeLampCfg === 'function') {
+        const cur = getChartTradeLampCfg();
+        cur.pos = pos;
+        saveChartTradeLampCfg(cur);
+      }
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+  } else if (el.parentElement !== container) {
+    container.appendChild(el);
+  }
+  _chartNeonTradeLampEl = el;
+  return el;
+}
+
+function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
+  const el = getOrCreateChartNeonTradeLamp();
+  if (!el) return;
+  const vis = (typeof getMainChartVis === 'function') ? getMainChartVis() : (state.mainChartVis || {});
+  const cfg = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || null);
+  if (!cfg || cfg.enabled === false || vis.tradeLamp === false || state.chartMode !== 'kline') {
+    el.classList.add('hidden');
+    return;
+  }
+
+  const arr = state.klineData || [];
+  let fullIdx = arr.length - 1;
+  if (typeof resolveActiveKlineFullIndex === 'function') {
+    const rIdx = resolveActiveKlineFullIndex();
+    if (rIdx >= 0) fullIdx = rIdx;
+  } else if (activeRelIdx !== null && visibleData && visibleData.length) {
+    const startIdx = Math.max(0, state.viewEndIndex - visibleData.length);
+    fullIdx = Math.max(0, Math.min(arr.length - 1, startIdx + activeRelIdx));
+  }
+
+  const decRes = (fullIdx >= 0 && typeof computeTradeSignalDecisionAt === 'function')
+    ? computeTradeSignalDecisionAt(fullIdx)
+    : null;
+  const score = Number(decRes?.score);
+  const key = decRes?.key || 'watch';
+  const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
+  const maxSellSc = Number.isFinite(Number(cfg.maxSellScore)) ? Number(cfg.maxSellScore) : 50;
+
+  let lampState = 'idle'; // 'buy' | 'sell' | 'idle'
+  if (cfg.showBuy !== false && (key === 'buy' || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
+    if (!Number.isFinite(score) || score >= minBuySc || key === 'buy') {
+      lampState = 'buy';
+    }
+  } else if (cfg.showSell !== false && (['sell', 'clear'].includes(key) || decRes?.posInfo?.exited)) {
+    if (!Number.isFinite(score) || score <= maxSellSc || ['sell', 'clear'].includes(key)) {
+      lampState = 'sell';
+    }
+  }
+
+  if (lampState === 'idle' && cfg.hideWhenIdle) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+
+  const container = document.getElementById('chartContainer');
+  const cw = container?.clientWidth || 800;
+  const ch = container?.clientHeight || 500;
+  const sz = Math.max(36, Math.min(150, Number(cfg.size) || 72));
+  const fs = Math.max(10, Math.min(52, Number(cfg.fontSize) || 28));
+  const bw = Math.max(1, Math.min(12, Number(cfg.borderWidth) || 5));
+  const gPct = Math.max(0, Math.min(100, Number(cfg.glowIntensity ?? 95)));
+  const bgOp = Math.max(0.2, Math.min(1, Number(cfg.bgOpacity ?? 0.88)));
+
+  let label, bgCol, borderCol, textCol, gEff;
+  if (lampState === 'buy') {
+    label = cfg.buyText || '買';
+    bgCol = cfg.buyBgColor || '#dc2626';
+    borderCol = cfg.buyBorderColor || '#ffffff';
+    textCol = cfg.buyTextColor || '#ffffff';
+    gEff = (gPct / 100) * (0.85 + bw * 0.08);
+  } else if (lampState === 'sell') {
+    label = cfg.sellText || '賣';
+    bgCol = cfg.sellBgColor || '#16a34a';
+    borderCol = cfg.sellBorderColor || '#ffffff';
+    textCol = cfg.sellTextColor || '#ffffff';
+    gEff = (gPct / 100) * (0.85 + bw * 0.08);
+  } else {
+    label = cfg.idleText || '觀';
+    bgCol = '#334155';
+    borderCol = '#94a3b8';
+    textCol = '#cbd5e1';
+    gEff = (gPct / 100) * 0.22;
+  }
+
+  const subTxt = (cfg.showScore && Number.isFinite(score)) ? `${Math.round(score)}分` : '';
+  const posRx = cfg.pos ? cfg.pos.rx : 0.84;
+  const posRy = cfg.pos ? cfg.pos.ry : 0.08;
+  const renderSig = [
+    lampState, label, subTxt, bgCol, borderCol, textCol,
+    sz, fs, bw, gPct, bgOp, posRx, posRy, cw, ch,
+  ].join('|');
+  if (el._lastSig === renderSig) return;
+  el._lastSig = renderSig;
+
+  const hexRgba = (hex, a) => {
+    if (typeof hexToRgbaSafe === 'function') return hexToRgbaSafe(hex, a);
+    const h = String(hex || '#ffffff').replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16) || 0;
+    const g = parseInt(h.slice(2, 4), 16) || 0;
+    const b = parseInt(h.slice(4, 6), 16) || 0;
+    return `rgba(${r},${g},${b},${a})`;
+  };
+
+  el.style.width = `${sz}px`;
+  el.style.height = `${sz}px`;
+  el.style.backgroundColor = hexRgba(bgCol, lampState === 'idle' ? Math.min(bgOp, 0.55) : bgOp);
+  el.style.backgroundImage = 'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0.08) 46%, rgba(0,0,0,0.22) 100%)';
+  el.style.backdropFilter = 'blur(8px) saturate(1.3)';
+  el.style.color = textCol;
+  el.style.borderWidth = `${bw}px`;
+  el.style.borderStyle = 'solid';
+  el.style.borderColor = hexRgba(borderCol, lampState === 'idle' ? 0.5 : 0.94);
+  el.style.boxShadow = gEff > 0.01
+    ? [
+        `0 0 ${Math.round(5 + 4 * gEff)}px ${hexRgba(borderCol, Math.min(1, 0.94 * gEff))}`,
+        `0 0 ${Math.round(14 + 12 * gEff)}px ${hexRgba(borderCol, Math.min(1, 0.72 * gEff))}`,
+        `0 0 ${Math.round(26 + 20 * gEff)}px ${hexRgba(bgCol, Math.min(1, 0.55 * gEff))}`,
+        `inset 0 0 ${Math.round(6 + 8 * gEff)}px ${hexRgba(borderCol, Math.min(1, 0.72 * gEff))}`,
+        `inset 0 0 ${Math.round(14 + 12 * gEff)}px ${hexRgba(borderCol, Math.min(1, 0.34 * gEff))}`,
+        '0 6px 18px rgba(0,0,0,0.52)',
+      ].join(', ')
+    : '0 4px 14px rgba(0,0,0,0.45)';
+
+  const txtEl = el.querySelector('#chartNeonTradeLampText');
+  const subEl = el.querySelector('#chartNeonTradeLampSub');
+  if (txtEl) {
+    txtEl.textContent = label;
+    txtEl.style.fontSize = `${fs}px`;
+    txtEl.style.color = textCol;
+    txtEl.style.textShadow = lampState === 'idle' ? 'none' : '0 2px 6px rgba(0,0,0,0.55)';
+  }
+  if (subEl) {
+    subEl.textContent = subTxt;
+    subEl.style.fontSize = `${Math.max(9, Math.round(fs * 0.36))}px`;
+    subEl.classList.toggle('hidden', !subTxt);
+  }
+
+  const maxX = Math.max(4, cw - sz - 4);
+  const maxY = Math.max(4, ch - sz - 4);
+  const lx = Math.round(4 + Math.max(0, Math.min(1, posRx)) * Math.max(0, maxX - 4));
+  const ly = Math.round(4 + Math.max(0, Math.min(1, posRy)) * Math.max(0, maxY - 4));
+  el.style.left = `${lx}px`;
+  el.style.top = `${ly}px`;
+
+  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : '觀望待機');
+  el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分 · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
+}
 
 function renderRightIntradayChart() {
   if (state.instCardMode === 'institutional') return;
