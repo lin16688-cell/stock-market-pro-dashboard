@@ -4145,22 +4145,31 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     el.title = isLockedPinned
       ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可長壓搬移或雙擊還原'
       : '版面已解鎖：滑鼠左鍵長壓約 0.3 秒即可搬移位置 · 雙擊還原預設位置';
-    const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}`;
+    const hdrScaleTag = document.getElementById('headerLayoutZone')?.dataset?.hdrScale || '1';
+    const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}|${hdrScaleTag}`;
     if (el._lastPosSig !== posSig) {
       el._lastPosSig = posSig;
-      const rect = el.getBoundingClientRect();
-      const bw = Math.max(80, rect.width || 160);
-      const bh = Math.max(20, rect.height || 24);
+      const bw = Math.max(80, el.offsetWidth || 160);
+      const bh = Math.max(20, el.offsetHeight || 24);
       const resolved = (typeof resolveFloatingBadgeCoords === 'function')
         ? resolveFloatingBadgeCoords(pos, bw, bh)
-        : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)) };
+        : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)), scale: 1 };
       el.style.left = `${resolved.x}px`;
       el.style.top = `${resolved.y}px`;
+      if (resolved.scale && resolved.scale < 0.995) {
+        el.style.transformOrigin = 'top left';
+        el.style.transform = `scale(${resolved.scale.toFixed(4)})`;
+      } else {
+        el.style.transformOrigin = '';
+        el.style.transform = '';
+      }
     }
   } else {
     el._lastPosSig = 'docked';
     if (el.style.left) el.style.left = '';
     if (el.style.top) el.style.top = '';
+    if (el.style.transform) el.style.transform = '';
+    if (el.style.transformOrigin) el.style.transformOrigin = '';
     const dockedCls = 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab transition-colors';
     if (el.className !== dockedCls) el.className = dockedCls;
     el.title = '滑鼠左鍵長壓約 0.3 秒即可拖曳固定位置（固定後將隨版面鎖定）';

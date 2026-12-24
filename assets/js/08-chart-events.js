@@ -1356,15 +1356,24 @@ function updateTradeSignalBadgeUI() {
     const bh = Math.max(badge.offsetHeight, 32);
     const resolved = (typeof resolveFloatingBadgeCoords === 'function')
       ? resolveFloatingBadgeCoords(cfg.pos, bw, bh)
-      : { x: cfg.pos.x, y: cfg.pos.y };
+      : { x: cfg.pos.x, y: cfg.pos.y, scale: 1 };
     badge.style.left = `${resolved.x}px`;
     badge.style.top = `${resolved.y}px`;
+    if (resolved.scale && resolved.scale < 0.995) {
+      badge.style.transformOrigin = 'top left';
+      badge.style.transform = `scale(${resolved.scale.toFixed(4)})`;
+    } else {
+      badge.style.transformOrigin = '';
+      badge.style.transform = '';
+    }
   } else {
     if (home && badge.parentElement !== home) home.appendChild(badge);
     badge.style.position = '';
     badge.style.zIndex = '';
     badge.style.left = '';
     badge.style.top = '';
+    badge.style.transformOrigin = '';
+    badge.style.transform = '';
   }
 
   // 鎖定／解鎖狀態比照其他卡片（僅於解除「版面鎖定」時可自由拖曳移動）
@@ -1872,15 +1881,24 @@ function updateVersionInfoBadgeUI() {
     const bh = Math.max(badge.offsetHeight, 26);
     const resolved = (typeof resolveFloatingBadgeCoords === 'function')
       ? resolveFloatingBadgeCoords(cfg.pos, bw, bh)
-      : { x: cfg.pos.x, y: cfg.pos.y };
+      : { x: cfg.pos.x, y: cfg.pos.y, scale: 1 };
     badge.style.left = `${resolved.x}px`;
     badge.style.top = `${resolved.y}px`;
+    if (resolved.scale && resolved.scale < 0.995) {
+      badge.style.transformOrigin = 'top left';
+      badge.style.transform = `scale(${resolved.scale.toFixed(4)})`;
+    } else {
+      badge.style.transformOrigin = '';
+      badge.style.transform = '';
+    }
   } else {
     if (home && badge.parentElement !== home) home.appendChild(badge);
     badge.style.position = '';
     badge.style.zIndex = '';
     badge.style.left = '';
     badge.style.top = '';
+    badge.style.transformOrigin = '';
+    badge.style.transform = '';
   }
 
   badge.classList.toggle('cursor-move', isUnlocked);

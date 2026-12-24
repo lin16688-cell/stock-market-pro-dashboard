@@ -79,6 +79,49 @@ function isFloatingBadgeNearSavedWidth(pos) {
 
 function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
   const m = getDashboardStageMetrics();
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const hdrScaleRaw = Number(hdrZone?.dataset?.hdrScale || 1);
+  const hdrScale = (Number.isFinite(hdrScaleRaw) && hdrScaleRaw > 0.3 && hdrScaleRaw < 0.995) ? hdrScaleRaw : 1;
+  const isHdrBadge = Boolean(
+    pos && (
+      pos.inHeader === true
+      || (!Number.isFinite(Number(pos.dx)) && Number.isFinite(Number(pos.ry)) && Number(pos.ry) <= 0.15)
+    )
+  );
+  if (isHdrBadge && hdrScale < 0.995 && hdrZone) {
+    const zr = hdrZone.getBoundingClientRect();
+    const savedZW = Number(state.headerFreeCoords?._savedZoneW || 1910);
+    let origDx;
+    let origY;
+    if (Number.isFinite(Number(pos.dx)) && Number.isFinite(Number(pos.savedContentW)) && Number(pos.savedContentW) > 0) {
+      origDx = Number(pos.dx);
+      origY = Number(pos.y ?? pos.py ?? 8);
+    } else if (Number.isFinite(Number(pos.rx)) && Number.isFinite(Number(pos.ry))) {
+      const refW = Math.max(1280, savedZW);
+      const refContentW = Math.min(1920, refW);
+      const refVw = Number(pos.savedW || (refContentW + 128));
+      const refVh = Number(pos.savedH || 983);
+      const refContentLeft = Math.max(0, (refVw - refContentW) / 2);
+      const refMaxX = Math.max(4, refVw - Math.max(badgeW, 80) - 4);
+      const refMaxY = Math.max(4, refVh - Math.max(badgeH, 24) - 4);
+      origDx = (4 + Math.max(0, Math.min(1, Number(pos.rx))) * Math.max(0, refMaxX - 4)) - refContentLeft;
+      origY = 4 + Math.max(0, Math.min(1, Number(pos.ry))) * Math.max(0, refMaxY - 4);
+    } else {
+      origDx = Number(pos.x ?? pos.px ?? 8);
+      origY = Number(pos.y ?? pos.py ?? 8);
+    }
+    const scaledW = Math.max(40, badgeW * hdrScale);
+    const scaledH = Math.max(16, badgeH * hdrScale);
+    const maxX = Math.max(4, m.vw - scaledW - 4);
+    const maxY = Math.max(4, m.vh - scaledH - 4);
+    const tx = zr.left + Math.max(0, origDx) * hdrScale;
+    const ty = zr.top + Math.max(0, origY) * hdrScale;
+    return {
+      x: Math.round(Math.max(4, Math.min(maxX, tx))),
+      y: Math.round(Math.max(4, Math.min(maxY, ty))),
+      scale: hdrScale,
+    };
+  }
   const maxX = Math.max(4, m.vw - Math.max(badgeW, 80) - 4);
   const maxY = Math.max(4, m.vh - Math.max(badgeH, 24) - 4);
   let tx, ty;
@@ -87,9 +130,7 @@ function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
     const relDx = sameContentW ? Number(pos.dx) : (Number(pos.crx) * m.contentW);
     tx = m.contentLeft + relDx;
     if (pos.inHeader) {
-      const hdrScale = Number(document.getElementById('headerLayoutZone')?.dataset?.hdrScale || 1);
-      const rawY = Number(pos.y ?? pos.py ?? 8);
-      ty = (Number.isFinite(hdrScale) && hdrScale > 0 && hdrScale < 0.995) ? Math.round(rawY * hdrScale) : rawY;
+      ty = Number(pos.y ?? pos.py ?? 8);
     } else if (Number.isFinite(Number(pos.stageRy))) {
       ty = m.stageTop + Number(pos.stageRy) * m.stageH;
     } else {
@@ -121,6 +162,7 @@ function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
   return {
     x: Math.round(Math.max(4, Math.min(maxX, tx))),
     y: Math.round(Math.max(4, Math.min(maxY, ty))),
+    scale: 1,
   };
 }
 
@@ -1390,12 +1432,18 @@ function applyLayoutLockBtnPos() {
       document.body.appendChild(btn);
     }
     btn.classList.add('fixed', 'z-[95]', 'shadow-xl');
-    const rect = btn.getBoundingClientRect();
-    const bw = Math.max(84, rect.width || 96);
-    const bh = Math.max(24, rect.height || 28);
+    const bw = Math.max(84, btn.offsetWidth || 96);
+    const bh = Math.max(24, btn.offsetHeight || 28);
     const resolved = resolveFloatingBadgeCoords(pos, bw, bh);
     btn.style.left = `${resolved.x}px`;
     btn.style.top = `${resolved.y}px`;
+    if (resolved.scale && resolved.scale < 0.995) {
+      btn.style.transformOrigin = 'top left';
+      btn.style.transform = `scale(${resolved.scale.toFixed(4)})`;
+    } else {
+      btn.style.transformOrigin = '';
+      btn.style.transform = '';
+    }
     btn.title = state.layoutEditMode
       ? '點擊鎖定版面 · 按住左鍵拖曳可自由移動此按鈕 · 雙擊還原右上預設位置'
       : '點擊解鎖版面 · 左鍵長壓約 0.3 秒可自由移動此按鈕 · 雙擊還原右上預設位置';
@@ -1403,6 +1451,8 @@ function applyLayoutLockBtnPos() {
     btn.classList.remove('fixed', 'z-[95]', 'shadow-xl');
     btn.style.left = '';
     btn.style.top = '';
+    btn.style.transformOrigin = '';
+    btn.style.transform = '';
     if (home && btn.parentElement !== home) {
       home.appendChild(btn);
     }
