@@ -42,12 +42,22 @@ function getDashboardStageMetrics() {
 
 function encodeFloatingBadgePos(leftPx, topPx, badgeW = 100, badgeH = 28) {
   const m = getDashboardStageMetrics();
+  const hdrZone = document.getElementById('headerLayoutZone');
+  const hdrScaleRaw = Number(hdrZone?.dataset?.hdrScale || 1);
+  const hdrScale = (Number.isFinite(hdrScaleRaw) && hdrScaleRaw > 0.3 && hdrScaleRaw < 0.995) ? hdrScaleRaw : 1;
   const maxX = Math.max(4, m.vw - Math.max(badgeW, 80) - 4);
   const maxY = Math.max(4, m.vh - Math.max(badgeH, 24) - 4);
   const cx = Math.max(4, Math.min(maxX, Math.round(leftPx)));
   const cy = Math.max(4, Math.min(maxY, Math.round(topPx)));
   const dx = cx - m.contentLeft;
   const inHeader = cy <= m.hdrBottom + 24;
+  let hdrBaseDx = null;
+  let hdrBaseY = null;
+  if (inHeader && hdrZone) {
+    const zr = hdrZone.getBoundingClientRect();
+    hdrBaseDx = Math.round((cx - zr.left) / hdrScale);
+    hdrBaseY = Math.round((cy - zr.top) / hdrScale);
+  }
   return {
     x: cx,
     y: cy,
@@ -58,6 +68,9 @@ function encodeFloatingBadgePos(leftPx, topPx, badgeW = 100, badgeH = 28) {
     dx: Math.round(dx),
     crx: Number((dx / Math.max(1, m.contentW)).toFixed(5)),
     inHeader,
+    hdrBaseDx,
+    hdrBaseY,
+    savedHdrScale: Number(hdrScale.toFixed(4)),
     stageRy: Number(((cy - m.stageTop) / Math.max(1, m.stageH)).toFixed(5)),
     savedW: m.vw,
     savedH: m.vh,
@@ -88,6 +101,26 @@ function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
       || (!Number.isFinite(Number(pos.dx)) && Number.isFinite(Number(pos.ry)) && Number(pos.ry) <= 0.15)
     )
   );
+  // 新版統一頁首基準座標：無論在原全螢幕網頁 (hdrScale=1) 或 XQ 內嵌視窗 (hdrScale<1) 拖曳放開，
+  // 皆反算存於同一個基準頁首座標系，鎖定／解鎖／縮放視窗時 0 像素位移、絕不跑掉！
+  if (
+    pos && pos.inHeader === true && hdrZone
+    && pos.hdrBaseDx !== null && pos.hdrBaseDx !== undefined && Number.isFinite(Number(pos.hdrBaseDx))
+    && pos.hdrBaseY !== null && pos.hdrBaseY !== undefined && Number.isFinite(Number(pos.hdrBaseY))
+  ) {
+    const zr = hdrZone.getBoundingClientRect();
+    const scaledW = Math.max(40, badgeW * hdrScale);
+    const scaledH = Math.max(16, badgeH * hdrScale);
+    const maxX = Math.max(4, m.vw - scaledW - 4);
+    const maxY = Math.max(4, m.vh - scaledH - 4);
+    const tx = zr.left + Number(pos.hdrBaseDx) * hdrScale;
+    const ty = zr.top + Number(pos.hdrBaseY) * hdrScale;
+    return {
+      x: Math.round(Math.max(4, Math.min(maxX, tx))),
+      y: Math.round(Math.max(4, Math.min(maxY, ty))),
+      scale: hdrScale,
+    };
+  }
   if (isHdrBadge && hdrScale < 0.995 && hdrZone) {
     const zr = hdrZone.getBoundingClientRect();
     const savedZW = Number(state.headerFreeCoords?._savedZoneW || 1910);
@@ -1264,8 +1297,9 @@ function applyHeaderFreeCoords() {
   const isActivelyDraggingHdr = Boolean(_activeWidgetDrag && _activeWidgetDrag.isFreeHeader && _activeWidgetDrag.started);
 
   // 若在桌機較窄容器（例如 XQ「自訂內容」內嵌瀏覽器 1150~1550px）開啟原本在 1910px 存檔的頂部排版：
-  // 採用「基準寬度 + 等比縮放 (transform: scale)」完整保持原設定的 2 排精準構圖與相對位置，絕不打散折行！
-  const useScaledFit = !state.layoutEditMode && !isActivelyDraggingHdr && savedZoneW >= 1000 && availW < (savedZoneW - 16);
+  // 採用「基準寬度 + 等比縮放 (transform: scale)」完整保持原設定的 2 排精準構圖與相對位置，絕不打散折行；
+  // 解鎖調整懸浮卡片時亦維持相同縮放比例，避免按「完成鎖定」瞬間版面跳動跑位！
+  const useScaledFit = !isActivelyDraggingHdr && savedZoneW >= 1000 && availW < (savedZoneW - 16);
   const layoutW = useScaledFit ? savedZoneW : availW;
   const hdrScale = useScaledFit ? Math.max(0.55, Math.min(1, availW / savedZoneW)) : 1;
   if (useScaledFit) {

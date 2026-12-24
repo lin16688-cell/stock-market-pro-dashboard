@@ -3617,17 +3617,9 @@ function getOrCreateBestMaFloatingBadge() {
   el.id = 'bestMaFloatingBadge';
   el.setAttribute('data-layout-exempt', 'true');
   el.style.touchAction = 'manipulation';
-  el.title = '滑鼠左鍵長壓約 0.3 秒後即可搬移位置 · 雙擊還原預設位置';
+  el.title = '滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
 
-  const LONG_PRESS_MS = 280;
   let dragState = null;
-
-  const clearHoldTimer = () => {
-    if (dragState && dragState.holdTimer) {
-      clearTimeout(dragState.holdTimer);
-      dragState.holdTimer = null;
-    }
-  };
 
   const isBestMaPositionLocked = () => {
     const pos = state.flagshipCfg?.bestMaBadgePos;
@@ -3637,8 +3629,8 @@ function getOrCreateBestMaFloatingBadge() {
 
   const applyFixedCoords = (leftPx, topPx) => {
     const rect = el.getBoundingClientRect();
-    const bw = Math.max(80, rect.width || 160);
-    const bh = Math.max(20, rect.height || 24);
+    const bw = Math.max(80, el.offsetWidth || rect.width || 160);
+    const bh = Math.max(20, el.offsetHeight || rect.height || 24);
     if (typeof encodeFloatingBadgePos === 'function') {
       const encoded = encodeFloatingBadgePos(leftPx, topPx, bw, bh);
       el.style.left = `${encoded.x}px`;
@@ -3663,54 +3655,38 @@ function getOrCreateBestMaFloatingBadge() {
 
   el.addEventListener('pointerdown', (e) => {
     if (e.target && e.target.closest('button')) return;
-    // 僅允許滑鼠左鍵（或單指觸控）長壓搬移
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.pointerType === 'touch' && !e.isPrimary) return;
     e.stopPropagation();
-    clearHoldTimer();
     if (isBestMaPositionLocked()) {
-      // 手動固定位置後，於「版面鎖定」狀態下完全鎖定不允許移動
-      const lockedPointerId = e.pointerId;
-      dragState = {
-        pointerId: lockedPointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        lockedHintOnly: true,
-        armed: false,
-        moved: false,
-        holdTimer: setTimeout(() => {
-          if (!dragState || dragState.pointerId !== lockedPointerId) return;
-          dragState.holdTimer = null;
-          if (typeof showResizeHud === 'function') {
-            showResizeHud('「自動 最佳均線」已隨版面鎖定 · 請先點右上「版面鎖定」解鎖後搬移');
-            if (typeof hideResizeHud === 'function') hideResizeHud(1500);
-          }
-        }, LONG_PRESS_MS),
-      };
+      if (typeof showResizeHud === 'function') {
+        showResizeHud('「自動 最佳均線」已隨版面鎖定 · 請先點右上「版面鎖定」解鎖後即可直接拖曳');
+        if (typeof hideResizeHud === 'function') hideResizeHud(1400);
+      }
       return;
     }
     const rect = el.getBoundingClientRect();
-    const pointerId = e.pointerId;
     dragState = {
-      pointerId,
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origLeft: rect.left,
       origTop: rect.top,
-      armed: false,
       moved: false,
       lastNorm: null,
-      holdTimer: null,
     };
-    el.classList.add('best-ma-pressing');
-    dragState.holdTimer = setTimeout(() => {
-      if (!dragState || dragState.pointerId !== pointerId) return;
-      dragState.holdTimer = null;
-      dragState.armed = true;
+  });
+
+  const onPointerMove = (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved) {
+      if (Math.hypot(dx, dy) < 3) return;
+      dragState.moved = true;
       el._isDragging = true;
-      el.classList.remove('best-ma-pressing');
       el.classList.add('best-ma-armed', 'cursor-grabbing');
-      try { el.setPointerCapture(pointerId); } catch (_err) {}
+      try { el.setPointerCapture(dragState.pointerId); } catch (_err) {}
       if (el.parentElement !== document.body) {
         const legendEl = document.getElementById('mainLegend');
         document.body.appendChild(el);
@@ -3718,57 +3694,27 @@ function getOrCreateBestMaFloatingBadge() {
           legendEl.classList.add('hidden');
         }
       }
-      el.className = 'fixed z-[90] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0b0e14] border border-amber-300 shadow-2xl text-[11px] font-mono tabular-nums select-none cursor-grabbing best-ma-armed';
-      applyFixedCoords(dragState.origLeft, dragState.origTop);
+      el.style.position = 'fixed';
+      el.style.zIndex = '90';
       if (typeof showResizeHud === 'function') {
-        showResizeHud('已長壓解鎖：拖曳搬移「自動 最佳均線」');
+        showResizeHud('拖曳搬移「自動 最佳均線」· 放開即固定位置');
       }
-    }, LONG_PRESS_MS);
-  });
-
-  const onPointerMove = (e) => {
-    if (!dragState || e.pointerId !== dragState.pointerId) return;
-    const dx = e.clientX - dragState.startX;
-    const dy = e.clientY - dragState.startY;
-    if (dragState.lockedHintOnly) {
-      if (Math.hypot(dx, dy) > 8) {
-        clearHoldTimer();
-        dragState = null;
-      }
-      return;
-    }
-    if (!dragState.armed) {
-      // 尚未達到長壓時間就大幅滑動，視為一般移動／捲動並取消長壓
-      if (Math.hypot(dx, dy) > 8) {
-        clearHoldTimer();
-        el.classList.remove('best-ma-pressing');
-        dragState = null;
-      }
-      return;
     }
     e.preventDefault();
-    if (!dragState.moved && Math.hypot(dx, dy) >= 2) {
-      dragState.moved = true;
-    }
     dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
   };
 
   const endDrag = (e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
-    clearHoldTimer();
-    if (dragState.lockedHintOnly) {
-      dragState = null;
-      return;
-    }
-    const wasArmed = dragState.armed;
     const wasMoved = dragState.moved;
     const norm = dragState.lastNorm;
+    const pid = dragState.pointerId;
     dragState = null;
     el._isDragging = false;
-    try { el.releasePointerCapture(e.pointerId); } catch (_err) {}
+    try { el.releasePointerCapture(pid); } catch (_err) {}
     el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
-    if (typeof hideResizeHud === 'function' && wasArmed) hideResizeHud(450);
-    if (wasArmed && wasMoved && norm) {
+    if (typeof hideResizeHud === 'function' && wasMoved) hideResizeHud(450);
+    if (wasMoved && norm) {
       state.flagshipCfg.bestMaBadgePos = {
         ...norm,
         rx: Number((norm.rx ?? 0).toFixed ? norm.rx.toFixed(4) : norm.rx),
@@ -3782,11 +3728,8 @@ function getOrCreateBestMaFloatingBadge() {
       }
       refreshBestMaBadgeLayout();
       if (!state.layoutEditMode && typeof showActionToast === 'function') {
-        showActionToast('已固定「自動 最佳均線」位置並隨版面鎖定（解鎖版面後可再次搬移）');
+        showActionToast('已固定「自動 最佳均線」位置並隨版面鎖定（解鎖版面後可直接拖曳）');
       }
-    } else if (wasArmed && !wasMoved) {
-      // 長壓但未搬移：還原回原本所屬容器與樣式
-      refreshBestMaBadgeLayout();
     }
   };
 
@@ -3798,7 +3741,6 @@ function getOrCreateBestMaFloatingBadge() {
     if (e.target && e.target.closest('button')) return;
     e.preventDefault();
     e.stopPropagation();
-    clearHoldTimer();
     dragState = null;
     el._isDragging = false;
     el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
@@ -4174,8 +4116,8 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       : 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
     if (el.className !== fixedCls) el.className = fixedCls;
     el.title = isLockedPinned
-      ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可長壓搬移或雙擊還原'
-      : '版面已解鎖：滑鼠左鍵長壓約 0.3 秒即可搬移位置 · 雙擊還原預設位置';
+      ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
+      : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
     const hdrScaleTag = document.getElementById('headerLayoutZone')?.dataset?.hdrScale || '1';
     const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}|${hdrScaleTag}`;
     if (el._lastPosSig !== posSig) {
@@ -4203,7 +4145,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     if (el.style.transformOrigin) el.style.transformOrigin = '';
     const dockedCls = 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab transition-colors';
     if (el.className !== dockedCls) el.className = dockedCls;
-    el.title = '滑鼠左鍵長壓約 0.3 秒即可拖曳固定位置（固定後將隨版面鎖定）';
+    el.title = '滑鼠左鍵直接拖曳即可固定位置（固定後將隨版面鎖定）';
     if (legendEl && el.parentElement !== legendEl) {
       legendEl.appendChild(el);
     }
