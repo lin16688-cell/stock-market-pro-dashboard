@@ -2342,17 +2342,21 @@ function renderMainFinancialChart() {
         const curScore = Number(curDec.score);
         const prevScore = Number(prevDec?.score);
         const allowWatchBuy = lampCfg.includeWatchInBuy !== false;
+        const curReduceBlocked = ['多方觀察減碼', '多方減碼'].includes(String(curDec?.scoreGradeLabel || ''));
+        const prevReduceBlocked = ['多方觀察減碼', '多方減碼'].includes(String(prevDec?.scoreGradeLabel || ''));
         let isBestBuy = false;
         let isBestSell = false;
         if (isStratPosMode) {
-          // 波段鎖利 (S5/S2) 或保守分批模式：精準鎖定正式建倉買點（含觀望＋高評分）與鎖利／破線／停損出場賣點
+          // 波段鎖利 (S5/S2) 或保守分批模式：精準鎖定正式建倉買點（含觀望＋高評分，排除多方觀察減碼／多方減碼）與鎖利／破線／停損出場賣點
           const enteredPos = Boolean(curDec.posInfo?.inPos) && !Boolean(prevDec?.posInfo?.inPos);
-          const curWatchBuy = allowWatchBuy && curDec.key === 'watch' && Number.isFinite(curScore) && curScore >= minBuySc;
-          const prevWatchBuy = allowWatchBuy && prevDec?.key === 'watch' && Number.isFinite(prevScore) && prevScore >= minBuySc;
+          const curWatchBuy = !curReduceBlocked && allowWatchBuy && curDec.key === 'watch' && Number.isFinite(curScore) && curScore >= minBuySc;
+          const prevWatchBuy = !prevReduceBlocked && allowWatchBuy && prevDec?.key === 'watch' && Number.isFinite(prevScore) && prevScore >= minBuySc;
           const exitedPos = Boolean(curDec.posInfo?.exited) || (curDec.strategyTag === '分批出半' && prevDec?.strategyTag !== '分批出半');
           if (
-            (enteredPos && (!Number.isFinite(curScore) || curScore >= minBuySc || curDec.key === 'buy'))
-            || (curWatchBuy && !prevWatchBuy && !Boolean(prevDec?.posInfo?.inPos))
+            !curReduceBlocked && (
+              (enteredPos && (!Number.isFinite(curScore) || curScore >= minBuySc || curDec.key === 'buy'))
+              || (curWatchBuy && !prevWatchBuy && !Boolean(prevDec?.posInfo?.inPos))
+            )
           ) {
             isBestBuy = true;
           }
@@ -2360,9 +2364,9 @@ function renderMainFinancialChart() {
             isBestSell = true;
           }
         } else {
-          // 標準模式：投資建議轉為買進（或觀望納買點）＋綜合評分達標；轉為賣出／出清＋綜合評分偏弱
-          const curBuyMatch = (curDec.key === 'buy' || (allowWatchBuy && curDec.key === 'watch')) && (!Number.isFinite(curScore) || curScore >= minBuySc);
-          const prevBuyMatch = (prevDec?.key === 'buy' || (allowWatchBuy && prevDec?.key === 'watch')) && (!Number.isFinite(prevScore) || prevScore >= minBuySc);
+          // 標準模式：投資建議轉為買進（或觀望納買點，排除多方觀察減碼／多方減碼）＋綜合評分達標；轉為賣出／出清＋綜合評分偏弱
+          const curBuyMatch = !curReduceBlocked && (curDec.key === 'buy' || (allowWatchBuy && curDec.key === 'watch')) && (!Number.isFinite(curScore) || curScore >= minBuySc);
+          const prevBuyMatch = !prevReduceBlocked && (prevDec?.key === 'buy' || (allowWatchBuy && prevDec?.key === 'watch')) && (!Number.isFinite(prevScore) || prevScore >= minBuySc);
           if (curBuyMatch && !prevBuyMatch) {
             isBestBuy = true;
           }
@@ -4744,11 +4748,13 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
   const maxSellSc = Number.isFinite(Number(cfg.maxSellScore)) ? Number(cfg.maxSellScore) : 50;
 
+  const scoreGradeLabel = String(decRes?.scoreGradeLabel || '');
+  const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
   const allowWatchBuy = cfg.includeWatchInBuy !== false;
   const isWatchBuy = allowWatchBuy && key === 'watch' && (!Number.isFinite(score) || score >= minBuySc);
 
   let lampState = 'idle'; // 'buy' | 'sell' | 'idle'
-  if (cfg.showBuy !== false && (key === 'buy' || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
+  if (!isReduceBlocked && cfg.showBuy !== false && (key === 'buy' || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
     if (!Number.isFinite(score) || score >= minBuySc || key === 'buy') {
       lampState = 'buy';
     }
@@ -4854,8 +4860,8 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   el.style.left = `${lx}px`;
   el.style.top = `${ly}px`;
 
-  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : '觀望待機');
-  el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分 · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
+  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機'));
+  el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分${scoreGradeLabel ? `(${scoreGradeLabel})` : ''} · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
 }
 
 function renderRightIntradayChart() {

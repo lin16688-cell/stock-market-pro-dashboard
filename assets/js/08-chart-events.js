@@ -816,6 +816,15 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
   let key = 'watch';
   let reason = summaryMeta;
 
+  const scoreGrade = getTradeScoreGrade(
+    score,
+    scoreCfg,
+    isRiverMaBearAlign(item),
+    isRiverBearPullbackReduce(item, prevItem),
+    blackKRsiDrop
+  );
+  const scoreGradeLabel = scoreGrade?.label || '';
+
   // 0. 最高優先：「反彈」條件成立時，不論多頭／空頭一律優先顯示「反彈」（但交易綜合評分 >= 90 分時維持原評斷建議，不受反彈限制）
   if (score < 90 && (pat3kRebound || hasSubReboundSignal)) {
     key = 'rebound';
@@ -823,7 +832,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       ? `3K「${pat3k.name}」反轉反彈`
       : '副圖觸發反彈訊號';
     reason = `${rbSrc}（不論多空優先顯示反彈｜${summaryMeta}）`;
-    return { key, score, flData, subData, pat3k, reason };
+    return { key, score, scoreGradeLabel, flData, subData, pat3k, reason };
   }
 
   // 核心一致原則：以「交易綜合評分」為主軸，嚴格對齊「河流圖多空」＋「自動最佳均線(站上/跌破 & 向上/向下)」＋「3根K線多空型態」
@@ -938,7 +947,7 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
     }
   }
 
-  return { key, score, flData, subData, pat3k, reason };
+  return { key, score, scoreGradeLabel, flData, subData, pat3k, reason };
 }
 
 // ============================================================================
