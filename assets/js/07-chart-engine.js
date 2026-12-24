@@ -3850,6 +3850,7 @@ function getDefaultBestMaBadgeStyle() {
     borderWidth: 1,           // 0 ~ 8 px (0 = 無外框)
     borderColor: '#fbbf24',
     glowIntensity: 20,        // 0 ~ 100 %
+    customWidth: 0,           // 0 = 自動依文字寬度；80 ~ 480 px = 自訂固定寬度（過窄時自動遮蔽「自動」二字防裁切）
     minWidth: 160,            // 80 ~ 420 px
     padX: 10,                 // 4 ~ 36 px
     padY: 3,                  // 1 ~ 20 px
@@ -3902,11 +3903,16 @@ function updateBestMaBadgeStyleField(field, val) {
       fontWeight: [400, 900],
       borderWidth: [0, 8],
       glowIntensity: [0, 100],
+      customWidth: [0, 480],
       minWidth: [80, 420],
       padX: [4, 36],
       padY: [1, 20],
     }[field] || [0, 999];
-    st[field] = Math.max(limits[0], Math.min(limits[1], n));
+    if (field === 'customWidth') {
+      st.customWidth = n <= 0 ? 0 : Math.max(80, Math.min(480, n));
+    } else {
+      st[field] = Math.max(limits[0], Math.min(limits[1], n));
+    }
   }
   saveBestMaBadgeStyle(st);
   renderBestMaBadgeStyleModalBody();
@@ -3958,7 +3964,7 @@ function renderBestMaBadgeStyleModalBody() {
               <option value="800" ${Number(st.fontWeight) === 800 ? 'selected' : ''}>特粗 (800)</option>
             </select>
           </label>
-          <label class="flex flex-col gap-0.5 text-slate-400"><span>卡片寬度 (px)</span>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>最小寬度 (px)</span>
             <input type="number" min="80" max="420" step="8" value="${st.minWidth}" oninput="updateBestMaBadgeStyleField('minWidth', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
           </label>
           <label class="flex flex-col gap-0.5 text-slate-400"><span>左右內距 (px)</span>
@@ -3967,6 +3973,16 @@ function renderBestMaBadgeStyleModalBody() {
           <label class="flex flex-col gap-0.5 text-slate-400"><span>上下內距 (px)</span>
             <input type="number" min="1" max="20" value="${st.padY}" oninput="updateBestMaBadgeStyleField('padY', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-center">
           </label>
+          <div class="col-span-2 sm:col-span-3 flex flex-col gap-1 pt-1 border-t border-terminal-border/50 text-slate-300">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-amber-200">自由調整卡片寬度：${Number(st.customWidth) > 0 ? `${st.customWidth}px（過窄時自動隱藏「自動」二字）` : '自動貼合內容'}</span>
+              <div class="flex items-center gap-1.5">
+                <input type="number" min="0" max="480" step="4" value="${Number(st.customWidth) || 0}" oninput="updateBestMaBadgeStyleField('customWidth', this.value)" class="w-16 bg-terminal-panel border border-terminal-border rounded px-1.5 py-0.5 text-white text-center" title="0 表示自動寬度，80~480 表示固定寬度">
+                <button type="button" onclick="updateBestMaBadgeStyleField('customWidth', 0)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[10px] cursor-pointer">自動</button>
+              </div>
+            </div>
+            <input type="range" min="80" max="480" step="4" value="${Number(st.customWidth) > 0 ? st.customWidth : Math.max(120, Math.min(480, Math.round(document.getElementById('bestMaFloatingBadge')?.offsetWidth || 240)))}" oninput="updateBestMaBadgeStyleField('customWidth', this.value)" class="w-full accent-amber-400 cursor-pointer">
+          </div>
         </div>
       </div>
 
@@ -4074,11 +4090,13 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const isLockedPinned = useFloating && !state.layoutEditMode;
   const gripHtml = isLockedPinned ? '' : '<span class="opacity-60 text-[10px] leading-none">⋮⋮</span>';
   const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
-  const gearHtml = '<button type="button" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100">⚙</button>';
-  const nextHtml = `${gripHtml}<span>自動 最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>${gearHtml}`;
+  const gearHtml = '<button type="button" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100 shrink-0">⚙</button>';
+  const nextHtml = `${gripHtml}<span class="bma-label-wrap min-w-0 truncate whitespace-nowrap"><span class="bma-auto-prefix">自動 </span>最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>${gearHtml}`;
+  let htmlChanged = false;
   if (el._lastHtml !== nextHtml) {
     el._lastHtml = nextHtml;
     el.innerHTML = nextHtml;
+    htmlChanged = true;
   }
 
   // 套用使用者自訂之字型、大小、框形、框線、底色與光暈
@@ -4090,13 +4108,16 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     const b = parseInt(h.slice(4, 6), 16) || 0;
     return `rgba(${r},${g},${b},${a})`;
   };
+  const customW = Number(st.customWidth) > 0 ? Math.max(80, Math.min(480, Math.round(Number(st.customWidth)))) : 0;
   const styleSig = [
     st.fontFamily, st.fontSize, st.fontWeight, textCol, st.bgColor, st.bgOpacity,
     st.shape, st.borderStyle, st.borderWidth, st.borderColor, st.glowIntensity,
-    st.minWidth, st.padX, st.padY, useFloating ? 1 : 0, isLockedPinned ? 1 : 0,
+    customW, st.minWidth, st.padX, st.padY, useFloating ? 1 : 0, isLockedPinned ? 1 : 0,
   ].join('|');
+  let styleChanged = false;
   if (el._lastCustomStyleSig !== styleSig) {
     el._lastCustomStyleSig = styleSig;
+    styleChanged = true;
     el.style.fontFamily = st.fontFamily === 'sans'
       ? '"Noto Sans TC", "Inter", system-ui, sans-serif'
       : (st.fontFamily === 'serif'
@@ -4106,7 +4127,17 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     el.style.fontWeight = String(Number(st.fontWeight) || 700);
     el.style.color = textCol;
     el.style.backgroundColor = hexRgba(st.bgColor || '#0b0e14', Number(st.bgOpacity ?? 0.94));
-    el.style.minWidth = `${Math.max(80, Math.min(420, Number(st.minWidth) || 160))}px`;
+    el.style.boxSizing = 'border-box';
+    el.style.overflow = 'hidden';
+    if (customW > 0) {
+      el.style.width = `${customW}px`;
+      el.style.minWidth = `${customW}px`;
+      el.style.maxWidth = `${customW}px`;
+    } else {
+      el.style.width = '';
+      el.style.minWidth = `${Math.max(80, Math.min(420, Number(st.minWidth) || 160))}px`;
+      el.style.maxWidth = useFloating ? 'calc(100vw - 12px)' : '100%';
+    }
     el.style.padding = `${Math.max(1, Math.min(20, Number(st.padY) || 3))}px ${Math.max(4, Math.min(36, Number(st.padX) || 10))}px`;
     const bw = Math.max(0, Math.min(8, Number(st.borderWidth ?? 1)));
     const bCol = st.borderColor || lineCol;
@@ -4175,6 +4206,21 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     el.title = '滑鼠左鍵長壓約 0.3 秒即可拖曳固定位置（固定後將隨版面鎖定）';
     if (legendEl && el.parentElement !== legendEl) {
       legendEl.appendChild(el);
+    }
+  }
+
+  // 智慧防裁切偵測：先恢復「自動 」前綴實測是否溢位；若會裁切則暫時隱藏「自動 」二字，卡片寬度足夠時立即自動恢復顯示
+  const fitSig = `${htmlChanged ? 1 : 0}|${styleChanged ? 1 : 0}|${customW}|${window.innerWidth}|${el.clientWidth}|${el._lastHtml}`;
+  if (el._lastPrefixFitSig !== fitSig) {
+    el._lastPrefixFitSig = fitSig;
+    const prefixEl = el.querySelector('.bma-auto-prefix');
+    const wrapEl = el.querySelector('.bma-label-wrap');
+    if (prefixEl && wrapEl) {
+      prefixEl.style.display = '';
+      const clipped = (wrapEl.scrollWidth > wrapEl.clientWidth + 1) || (el.scrollWidth > el.clientWidth + 1);
+      if (clipped) {
+        prefixEl.style.display = 'none';
+      }
     }
   }
 }
