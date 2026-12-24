@@ -1705,7 +1705,8 @@ function applyLiveQuote(quote) {
           }
         }
       } else {
-        if (quote.date === last.date || !isWeekday || tf === '1W' || tf === '1M') {
+        const allowUpdateHistBar = !quote.preMarket || canPushNewDailyBar;
+        if (allowUpdateHistBar && (quote.date === last.date || !isWeekday || tf === '1W' || tf === '1M')) {
           last.close = quote.price;
           last.high = Math.max(last.high, quote.high || quote.price);
           last.low = Math.min(last.low, quote.low || quote.price);

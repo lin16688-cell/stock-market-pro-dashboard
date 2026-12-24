@@ -77,12 +77,22 @@ def _http_get_json(url: str, timeout: float = 6.0) -> Any:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def is_premarket_tw_cash() -> bool:
+    """Return True during Taiwan cash equity pre-market trial-matching (Mon-Fri 08:30~08:59)."""
+    tz_tw = dt.timezone(dt.timedelta(hours=8))
+    now = dt.datetime.now(tz_tw)
+    if now.weekday() >= 5:
+        return False
+    hhmm = now.hour * 100 + now.minute
+    return 830 <= hhmm < 900
+
+
 def is_market_open_tw() -> bool:
     tz_tw = dt.timezone(dt.timedelta(hours=8))
     now = dt.datetime.now(tz_tw)
     wd = now.weekday()
     hhmm = now.hour * 100 + now.minute
-    if wd <= 4 and (845 <= hhmm <= 1345 or hhmm >= 1500):
+    if wd <= 4 and (830 <= hhmm <= 1345 or hhmm >= 1500):
         return True
     if 1 <= wd <= 5 and hhmm <= 500:
         return True
@@ -308,13 +318,18 @@ def _fetch_mis_chunk(ex_channels: list[str], timeout: float = 4.0) -> dict[str, 
             top_bid = next((x for x in bids if x is not None and x > 0), None)
             top_ask = next((x for x in asks if x is not None and x > 0), None)
 
-            price = z_val if (z_val is not None and z_val > 0) else (
-                pz_val if (pz_val is not None and pz_val > 0) else None
-            )
+            is_premarket = False
+            price = z_val if (z_val is not None and z_val > 0) else None
+            if price is None and pz_val is not None and pz_val > 0:
+                price = pz_val
+                is_premarket = True
             if price is None and top_bid is not None and top_ask is not None:
                 price = round((top_bid + top_ask) / 2.0, 2)
+                is_premarket = True
             elif price is None:
                 price = top_bid or top_ask
+                if price is not None:
+                    is_premarket = True
             if price is None or price <= 0 or y_val is None or y_val <= 0:
                 continue
 
@@ -328,6 +343,9 @@ def _fetch_mis_chunk(ex_channels: list[str], timeout: float = 4.0) -> dict[str, 
             hi = parse_float(item.get("h")) or price
             lo = parse_float(item.get("l")) or price
             vol = int(round(parse_float(item.get("v")) or 0))
+            t_str = str(item.get("t", "")).strip() or dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
+            if is_premarket and vol > 0 and t_str >= "09:00:00":
+                is_premarket = False
             out[code] = {
                 "code": code,
                 "name": str(item.get("n", code)).strip() or code,
@@ -339,8 +357,9 @@ def _fetch_mis_chunk(ex_channels: list[str], timeout: float = 4.0) -> dict[str, 
                 "volume": vol,
                 "bid": top_bid,
                 "ask": top_ask,
-                "time": str(item.get("t", "")).strip(),
+                "time": t_str,
                 "date": d_fmt,
+                "preMarket": is_premarket,
                 "source": "twse_mis",
             }
     except Exception:
@@ -357,7 +376,8 @@ def fetch_mis_batch_quotes(
     global _MIS_BACKOFF_UNTIL
     now = time.monotonic()
     market_open = is_market_open_tw()
-    ttl = 25.0 if market_open else 90.0
+    premarket = is_premarket_tw_cash()
+    ttl = 3.5 if premarket else (15.0 if market_open else 90.0)
     stale_ttl = 600.0
     result: dict[str, dict[str, Any]] = {}
     stale_fallback: dict[str, dict[str, Any]] = {}

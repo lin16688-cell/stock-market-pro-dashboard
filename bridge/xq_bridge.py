@@ -55,6 +55,7 @@ from market_data_service import (  # noqa: E402
     get_snapshot_stats,
     get_unified_quotes_for_symbols,
     is_market_open_tw,
+    is_premarket_tw_cash,
     load_market_directory,
     resolve_symbol_market,
 )
@@ -1593,6 +1594,7 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str, only_missing_codes: set[
 
         updated = False
         used_sources: set[str] = set()
+        in_premarket_cash = is_premarket_tw_cash()
         for s in ordered_stocks:
             code = s["code"]
             mkt = resolve_symbol_market(code, s.get("market", ""))
@@ -1600,6 +1602,8 @@ def _poll_mis_once(store: LiveQuoteStore, now_iso: str, only_missing_codes: set[
                 cands = [fetched_taifex.get(code), fetched_cnyes.get(code)]
             elif mkt == "global":
                 cands = [fetched_cnyes.get(code), fetched_yf.get(code)]
+            elif in_premarket_cash:
+                cands = [fetched_mis.get(code), fetched_cnyes.get(code), fetched_yf.get(code)]
             else:
                 cands = [fetched_cnyes.get(code), fetched_mis.get(code), fetched_yf.get(code)]
             if not any(cands):
@@ -2122,14 +2126,32 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     last_mis_ts = time.monotonic()
                     _poll_mis_once(store, now_iso)
             else:
-                # 即使 P1 XQ 在線，若當前焦點商品為國際/美股或 XQ 尚未回報（例如某些冷門股），仍自動補查 P2/P3 不漏接
-                if store.enable_mis_fallback and (time.monotonic() - last_mis_ts >= 5.0):
-                    with store.lock:
-                        focus_q = store.quotes.get(cur_focus)
-                        focus_mkt = resolve_symbol_market(cur_focus)
-                    if focus_mkt == "global" or focus_q is None or focus_q.get("source") == "local_cache":
-                        last_mis_ts = time.monotonic()
-                        _poll_mis_once(store, now_iso, only_missing_codes={cur_focus})
+                # 即使 P1 XQ 在線（例如 08:45 台指期已開盤），盤前試搓時段 (08:30~08:59) XQ DDE 對台股個股尚未提供成交價(Price=--)
+                # 因此主動每 3.5 秒透過官方 TWSE/TPEx MIS 取得精準即時試搓價(pz)並推送至前端；09:00 正式開盤後由 XQ P1 無縫接手
+                if store.enable_mis_fallback:
+                    if is_premarket_tw_cash():
+                        if time.monotonic() - last_mis_ts >= 3.5:
+                            tw_today_pm = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+                            with store.lock:
+                                pm_codes = {
+                                    s["code"]
+                                    for s in store.stocks
+                                    if resolve_symbol_market(s["code"], s.get("market", "")) in {"tse", "otc"}
+                                    and not (
+                                        (store.quotes.get(s["code"]) or {}).get("source") == "xq_dde"
+                                        and str((store.quotes.get(s["code"]) or {}).get("date") or "") >= tw_today_pm
+                                    )
+                                }
+                            if pm_codes:
+                                last_mis_ts = time.monotonic()
+                                _poll_mis_once(store, now_iso, only_missing_codes=pm_codes)
+                    elif time.monotonic() - last_mis_ts >= 5.0:
+                        with store.lock:
+                            focus_q = store.quotes.get(cur_focus)
+                            focus_mkt = resolve_symbol_market(cur_focus)
+                        if focus_mkt == "global" or focus_q is None or focus_q.get("source") == "local_cache":
+                            last_mis_ts = time.monotonic()
+                            _poll_mis_once(store, now_iso, only_missing_codes={cur_focus})
 
             if store.focus_event.wait(timeout=0.5):
                 store.focus_event.clear()

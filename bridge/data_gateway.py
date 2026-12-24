@@ -893,18 +893,25 @@ def resolve_quote(
         prev_age = max(prev_age or 999.0, 999.0)
 
     # Sort candidates by freshness (newer date first) then strict source tier (P1 XQ -> P2 MIS -> P3 Yahoo -> P4 EOD -> P5 Cache)
+    # During Taiwan cash pre-market (08:30~08:59), prioritize official TWSE/TPEx MIS trial-matching (`pz`) over cnyes.
+    now_tw_rq = _now_tw()
+    in_tw_premarket = now_tw_rq.weekday() < 5 and (830 <= (now_tw_rq.hour * 100 + now_tw_rq.minute) < 900)
     valid_cands = [c for c in candidates if isinstance(c, dict)]
-    def _cand_sort_key(q: dict[str, Any]) -> tuple[int, int]:
+    def _cand_sort_key(q: dict[str, Any]) -> tuple[int, int, int]:
         d_str = str(q.get("date") or "")[:10].replace("-", "/")
+        src_s = str(q.get("source") or "")
         # Invert date freshness bucket: today/newer comes before older dates
-        tier = source_tier_info(str(q.get("source") or ""))[0]
+        tier = source_tier_info(src_s)[0]
         date_rank = 0
         if len(d_str) == 10:
             try:
                 date_rank = -int(d_str.replace("/", ""))
             except ValueError:
                 date_rank = 0
-        return (date_rank, tier)
+        sub_rank = 0
+        if in_tw_premarket and tier == 2:
+            sub_rank = 0 if (src_s == "twse_mis" or q.get("preMarket")) else 1
+        return (date_rank, tier, sub_rank)
     valid_cands.sort(key=_cand_sort_key)
 
     for cand in valid_cands:
