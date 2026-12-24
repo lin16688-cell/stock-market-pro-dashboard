@@ -1528,6 +1528,16 @@ function updateChartTradeLampField(field, val) {
     cur[field] = n;
   }
   saveChartTradeLampCfg(cur);
+  if (field === 'enabled' && typeof getMainChartVis === 'function') {
+    const vis = getMainChartVis();
+    vis.tradeLamp = Boolean(cur.enabled);
+    state.mainChartVis = vis;
+    try { localStorage.setItem('main_chart_vis_cfg_v1', JSON.stringify(vis)); } catch (_e) {}
+    if (typeof updateMainVisBtnBadge === 'function') updateMainVisBtnBadge();
+  }
+  if (state.mainVisDrawerOpen && typeof renderMainVisDrawerUI === 'function') {
+    renderMainVisDrawerUI();
+  }
   if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
     renderTradeSignalBadgeModalBody();
   }

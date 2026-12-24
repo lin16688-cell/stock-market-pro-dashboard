@@ -1615,6 +1615,13 @@ function updateMainChartVis(key, checked) {
   vis[key] = Boolean(checked);
   state.mainChartVis = vis;
   try { localStorage.setItem('main_chart_vis_cfg_v1', JSON.stringify(vis)); } catch (_e) {}
+  if (key === 'tradeLamp' && Boolean(checked) && typeof getChartTradeLampCfg === 'function' && typeof saveChartTradeLampCfg === 'function') {
+    const lc = getChartTradeLampCfg();
+    if (lc && lc.enabled === false) {
+      lc.enabled = true;
+      saveChartTradeLampCfg(lc);
+    }
+  }
   updateMainVisBtnBadge();
   if (state.mainVisDrawerOpen) renderMainVisDrawerUI();
   if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
@@ -1764,6 +1771,52 @@ function renderMainVisDrawerUI() {
         </label>
         <button type="button" onclick="resetChartTagStyleDefault()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10px] cursor-pointer ml-auto">↺ 恢復預設</button>
       </div>
+      ${(() => {
+        const lc = (typeof getChartTradeLampCfg === 'function')
+          ? getChartTradeLampCfg()
+          : (state.chartTradeLampCfg || { enabled: true, showBuy: true, includeWatchInBuy: true, showSell: true, showScore: true, hideWhenIdle: false, minBuyScore: 60, maxSellScore: 50 });
+        const lampOn = vis.tradeLamp !== false && lc.enabled !== false;
+        return `
+      <div class="bg-slate-900/75 border border-rose-500/35 rounded-lg p-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+        <span class="font-semibold text-rose-300 shrink-0">💡 最佳買賣點圓形霓虹亮燈</span>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold ${lampOn ? 'text-white' : 'text-slate-400'}">
+          <input type="checkbox" ${lampOn ? 'checked' : ''} onchange="updateChartTradeLampField('enabled', this.checked)" class="accent-rose-400 rounded cursor-pointer">
+          <span>顯示圓燈</span>
+        </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-rose-300">
+          <input type="checkbox" ${lc.showBuy !== false ? 'checked' : ''} onchange="updateChartTradeLampField('showBuy', this.checked)" class="accent-red-400 rounded cursor-pointer">
+          <span>買點</span>
+        </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-amber-300" title="投資建議為「觀望」且綜合評分達買點門檻時，亦亮起買點圓燈">
+          <input type="checkbox" ${lc.includeWatchInBuy !== false ? 'checked' : ''} onchange="updateChartTradeLampField('includeWatchInBuy', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+          <span>觀望納買點</span>
+        </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-emerald-300">
+          <input type="checkbox" ${lc.showSell !== false ? 'checked' : ''} onchange="updateChartTradeLampField('showSell', this.checked)" class="accent-emerald-400 rounded cursor-pointer">
+          <span>賣點</span>
+        </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300">
+          <input type="checkbox" ${lc.showScore !== false ? 'checked' : ''} onchange="updateChartTradeLampField('showScore', this.checked)" class="accent-sky-400 rounded cursor-pointer">
+          <span>評分</span>
+        </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-slate-300">
+          <input type="checkbox" ${lc.hideWhenIdle ? 'checked' : ''} onchange="updateChartTradeLampField('hideWhenIdle', this.checked)" class="accent-slate-400 rounded cursor-pointer">
+          <span>無訊號隱藏</span>
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 font-mono">
+          <span>買≥</span>
+          <input type="number" min="0" max="100" step="5" value="${lc.minBuyScore ?? 60}" onchange="updateChartTradeLampField('minBuyScore', this.value)" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white">
+        </label>
+        <label class="inline-flex items-center gap-1 text-slate-300 font-mono">
+          <span>賣≤</span>
+          <input type="number" min="0" max="100" step="5" value="${lc.maxSellScore ?? 50}" onchange="updateChartTradeLampField('maxSellScore', this.value)" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white">
+        </label>
+        <div class="flex items-center gap-1.5 ml-auto">
+          <button type="button" onclick="openChartTradeLampSettings()" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/50 text-[10px] cursor-pointer">⚙ 圓燈樣式設定</button>
+          <button type="button" onclick="resetChartTradeLampPos()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/45 text-[10px] cursor-pointer">↺ 還原位置</button>
+        </div>
+      </div>`;
+      })()}
     </div>
   `;
 }
