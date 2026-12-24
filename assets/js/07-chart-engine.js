@@ -2260,6 +2260,121 @@ function renderMainFinancialChart() {
       }, true);
     }
 
+    // 結合「投資建議」與「交易綜合評分」之最佳買賣點主圖圓形霓虹亮燈提示
+    const lampCfg = (typeof getChartTradeLampCfg === 'function')
+      ? getChartTradeLampCfg()
+      : (state.chartTradeLampCfg || null);
+    if (
+      lampCfg && lampCfg.enabled !== false && vis.tradeLamp !== false
+      && typeof computeTradeSignalDecisionAt === 'function'
+      && data.length >= 2
+    ) {
+      const startIdxLamp = Math.max(0, state.viewEndIndex - data.length);
+      const badgeCfgLamp = (typeof getTradeSignalBadgeCfg === 'function') ? getTradeSignalBadgeCfg() : {};
+      const isStratPosMode = badgeCfgLamp.strategyMode && badgeCfgLamp.strategyMode !== 'standard';
+      const minBuySc = Number.isFinite(Number(lampCfg.minBuyScore)) ? Number(lampCfg.minBuyScore) : 60;
+      const maxSellSc = Number.isFinite(Number(lampCfg.maxSellScore)) ? Number(lampCfg.maxSellScore) : 50;
+      const rBase = Math.max(8, Math.min(26, Number(lampCfg.radius) || 11));
+      const fsLamp = Math.max(8, Math.min(24, Number(lampCfg.fontSize) || 11));
+      const bwLamp = Math.max(1, Math.min(6, Number(lampCfg.borderWidth) || 2.2));
+      const gLamp = Math.max(0, Math.min(100, Number(lampCfg.glowIntensity ?? 85))) / 100;
+
+      const drawNeonCircleLamp = (cx, cy, label, bgCol, borderCol, textCol) => {
+        const clampedY = Math.max(mainTop + rBase + 3, Math.min(mainTop + pricePlotH - rBase - 3, cy));
+        ctx.save();
+        // 1. 外層霓虹發光光暈＋實心圓底
+        if (gLamp > 0.01) {
+          ctx.shadowColor = borderCol;
+          ctx.shadowBlur = Math.round((7 + 18 * gLamp) * (0.75 + bwLamp * 0.12));
+        }
+        ctx.beginPath();
+        ctx.arc(cx, clampedY, rBase, 0, Math.PI * 2);
+        ctx.fillStyle = bgCol;
+        ctx.fill();
+
+        // 2. 微立體玻璃高光漸層
+        ctx.shadowBlur = 0;
+        const gradL = ctx.createRadialGradient(cx - rBase * 0.3, clampedY - rBase * 0.35, rBase * 0.1, cx, clampedY, rBase);
+        gradL.addColorStop(0, 'rgba(255,255,255,0.34)');
+        gradL.addColorStop(0.55, 'rgba(255,255,255,0.05)');
+        gradL.addColorStop(1, 'rgba(0,0,0,0.22)');
+        ctx.fillStyle = gradL;
+        ctx.fill();
+
+        // 3. 霓虹外框（主發光環＋內亮白芯）
+        if (gLamp > 0.01) {
+          ctx.shadowColor = borderCol;
+          ctx.shadowBlur = Math.round(6 + 14 * gLamp);
+        }
+        ctx.beginPath();
+        ctx.arc(cx, clampedY, rBase, 0, Math.PI * 2);
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = bwLamp;
+        ctx.stroke();
+
+        if (gLamp > 0.15) {
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.arc(cx, clampedY, Math.max(1, rBase - bwLamp * 0.18), 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255,255,255,${(0.68 * gLamp).toFixed(2)})`;
+          ctx.lineWidth = Math.max(0.7, bwLamp * 0.32);
+          ctx.stroke();
+        }
+
+        // 4. 居中「買 / 賣」粗體文字
+        ctx.shadowColor = 'rgba(0,0,0,0.75)';
+        ctx.shadowBlur = 3;
+        ctx.fillStyle = textCol;
+        ctx.font = `800 ${fsLamp}px "Noto Sans TC", "JetBrains Mono", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cx, clampedY + 0.5);
+        ctx.restore();
+      };
+
+      // 先確保尾端已計算完整策略狀態序列快取
+      computeTradeSignalDecisionAt(startIdxLamp + data.length - 1);
+      for (let i = 0; i < data.length; i++) {
+        const fIdx = startIdxLamp + i;
+        const curDec = computeTradeSignalDecisionAt(fIdx);
+        if (!curDec) continue;
+        const prevDec = fIdx > 0 ? computeTradeSignalDecisionAt(fIdx - 1) : null;
+        const curScore = Number(curDec.score);
+        let isBestBuy = false;
+        let isBestSell = false;
+        if (isStratPosMode) {
+          // 波段鎖利 (S5/S2) 或保守分批模式：精準鎖定正式建倉買點與鎖利／破線／停損出場賣點
+          const enteredPos = Boolean(curDec.posInfo?.inPos) && !Boolean(prevDec?.posInfo?.inPos);
+          const exitedPos = Boolean(curDec.posInfo?.exited) || (curDec.strategyTag === '分批出半' && prevDec?.strategyTag !== '分批出半');
+          if (enteredPos && (!Number.isFinite(curScore) || curScore >= minBuySc || curDec.key === 'buy')) {
+            isBestBuy = true;
+          }
+          if (exitedPos) {
+            isBestSell = true;
+          }
+        } else {
+          // 標準模式：投資建議轉為買進＋綜合評分達標；轉為賣出／出清＋綜合評分偏弱
+          if (curDec.key === 'buy' && prevDec?.key !== 'buy' && (!Number.isFinite(curScore) || curScore >= minBuySc)) {
+            isBestBuy = true;
+          }
+          if (['sell', 'clear'].includes(curDec.key) && !['sell', 'clear'].includes(prevDec?.key) && (!Number.isFinite(curScore) || curScore <= maxSellSc)) {
+            isBestSell = true;
+          }
+        }
+        if (!isBestBuy && !isBestSell) continue;
+        const bar = data[i];
+        const x = getX(i);
+        if (isBestBuy && lampCfg.showBuy !== false) {
+          const yBot = getMainY(bar.low) + rBase + 8;
+          drawNeonCircleLamp(x, yBot, lampCfg.buyText || '買', lampCfg.buyBgColor || '#dc2626', lampCfg.buyBorderColor || '#ff5252', lampCfg.buyTextColor || '#ffffff');
+        }
+        if (isBestSell && lampCfg.showSell !== false) {
+          const yTop = getMainY(bar.high) - rBase - 8;
+          drawNeonCircleLamp(x, yTop, lampCfg.sellText || '賣', lampCfg.sellBgColor || '#16a34a', lampCfg.sellBorderColor || '#4ade80', lampCfg.sellTextColor || '#ffffff');
+        }
+      }
+    }
+
   } else {
     // 即時走勢圖模式
     const prevClose = data[0].prevClose;

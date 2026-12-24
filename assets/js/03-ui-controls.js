@@ -1568,6 +1568,7 @@ const MAIN_CHART_VIS_GROUPS = [
       { key: 'mtf3K',       label: '3K 多週期進場線／狀態卡', dot: '#22d3ee', isEnabled: (c) => Boolean(c.enableSystem && c.enableMtf3K) },
       { key: 'visibleHigh', label: '區間最高價標示',          dot: '#ef4444', isEnabled: () => true },
       { key: 'visibleLow',  label: '區間最低價標示',          dot: '#10b981', isEnabled: () => true },
+      { key: 'tradeLamp',   label: '最佳買賣點亮燈(買/賣圓燈)', dot: '#ff5252', isEnabled: () => state.chartTradeLampCfg?.enabled !== false },
     ],
   },
 ];

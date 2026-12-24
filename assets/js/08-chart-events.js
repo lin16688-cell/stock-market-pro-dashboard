@@ -1481,6 +1481,62 @@ function resetTradeSignalBadgePos() {
   renderTradeSignalBadgeModalBody();
 }
 
+function getChartTradeLampCfg() {
+  if (!state.chartTradeLampCfg) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('chart_trade_lamp_cfg_v1') || 'null');
+      state.chartTradeLampCfg = (typeof normalizeChartTradeLampCfg === 'function')
+        ? normalizeChartTradeLampCfg(saved)
+        : saved;
+    } catch (_e) {}
+  }
+  return (typeof normalizeChartTradeLampCfg === 'function')
+    ? normalizeChartTradeLampCfg(state.chartTradeLampCfg)
+    : (state.chartTradeLampCfg || {
+        enabled: true, showBuy: true, showSell: true, minBuyScore: 60, maxSellScore: 50,
+        fontSize: 11, radius: 11, borderWidth: 2.2, glowIntensity: 85,
+        buyText: '買', buyTextColor: '#ffffff', buyBgColor: '#dc2626', buyBorderColor: '#ff5252',
+        sellText: '賣', sellTextColor: '#ffffff', sellBgColor: '#16a34a', sellBorderColor: '#4ade80',
+      });
+}
+
+function saveChartTradeLampCfg(nextCfg) {
+  state.chartTradeLampCfg = (typeof normalizeChartTradeLampCfg === 'function')
+    ? normalizeChartTradeLampCfg(nextCfg)
+    : nextCfg;
+  try { localStorage.setItem('chart_trade_lamp_cfg_v1', JSON.stringify(state.chartTradeLampCfg)); } catch (_e) {}
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+}
+
+function updateChartTradeLampField(field, val) {
+  const cur = getChartTradeLampCfg();
+  if (['enabled', 'showBuy', 'showSell'].includes(field)) {
+    cur[field] = Boolean(val);
+  } else if (['buyText', 'sellText', 'buyTextColor', 'buyBgColor', 'buyBorderColor', 'sellTextColor', 'sellBgColor', 'sellBorderColor'].includes(field)) {
+    cur[field] = String(val);
+  } else if (field === 'borderWidth') {
+    const f = parseFloat(val);
+    if (!Number.isFinite(f)) return;
+    cur.borderWidth = Math.max(1, Math.min(6, Number(f.toFixed(1))));
+  } else {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    cur[field] = n;
+  }
+  saveChartTradeLampCfg(cur);
+  if (['enabled', 'showBuy', 'showSell', 'glowIntensity', 'borderWidth', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+    renderTradeSignalBadgeModalBody();
+  }
+}
+
+function resetChartTradeLampCfg() {
+  const def = (typeof DEFAULT_CHART_TRADE_LAMP_CFG === 'function')
+    ? DEFAULT_CHART_TRADE_LAMP_CFG()
+    : getChartTradeLampCfg();
+  saveChartTradeLampCfg(def);
+  renderTradeSignalBadgeModalBody();
+}
+
 function resetTradeSignalBadgeCfg() {
   const prevPos = state.tradeSignalBadgeCfg?.pos || null;
   const def = getDefaultTradeSignalBadgeCfg();
@@ -1657,6 +1713,75 @@ function renderTradeSignalBadgeModalBody() {
             </div>`;
         }).join('')}
       </div>
+
+      ${(() => {
+        const lc = getChartTradeLampCfg();
+        return `
+        <div class="bg-slate-900/90 border border-rose-500/45 rounded-lg p-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-rose-300 font-bold">💡 主圖最佳買賣點亮燈提示（投資建議＋綜合評分）</span>
+            <button type="button" onclick="resetChartTradeLampCfg()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10px] cursor-pointer">↺ 還原亮燈預設</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[10.5px] text-slate-200">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+              <input type="checkbox" ${lc.enabled ? 'checked' : ''} onchange="updateChartTradeLampField('enabled', this.checked)" class="accent-rose-400 rounded">
+              <span>啟用主圖亮燈</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${lc.showBuy ? 'checked' : ''} onchange="updateChartTradeLampField('showBuy', this.checked)" class="accent-red-400 rounded">
+              <span class="text-rose-300">顯示「${lc.buyText}」買點燈</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" ${lc.showSell ? 'checked' : ''} onchange="updateChartTradeLampField('showSell', this.checked)" class="accent-emerald-400 rounded">
+              <span class="text-emerald-300">顯示「${lc.sellText}」賣點燈</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>字型大小 (${lc.fontSize}px)</span>
+              <input type="range" min="8" max="24" step="1" value="${lc.fontSize}" oninput="updateChartTradeLampField('fontSize', this.value)" class="accent-rose-400 mt-1 cursor-pointer">
+            </label>
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>圓圖大小 (半徑 ${lc.radius}px)</span>
+              <input type="range" min="8" max="26" step="1" value="${lc.radius}" oninput="updateChartTradeLampField('radius', this.value)" class="accent-rose-400 mt-1 cursor-pointer">
+            </label>
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>外框邊粗細 (${lc.borderWidth}px)</span>
+              <input type="range" min="1" max="6" step="0.2" value="${lc.borderWidth}" oninput="updateChartTradeLampField('borderWidth', this.value)" class="accent-cyan-400 mt-1 cursor-pointer">
+            </label>
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>霓虹燈強度 (${lc.glowIntensity}%)</span>
+              <input type="range" min="0" max="100" step="5" value="${lc.glowIntensity}" oninput="updateChartTradeLampField('glowIntensity', this.value)" class="accent-cyan-400 mt-1 cursor-pointer">
+            </label>
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>買點最低評分 (≥分)</span>
+              <input type="number" min="0" max="100" step="5" value="${lc.minBuyScore}" onchange="updateChartTradeLampField('minBuyScore', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-0.5 text-white text-center">
+            </label>
+            <label class="flex flex-col gap-0.5 text-slate-400"><span>賣點最高評分 (≤分)</span>
+              <input type="number" min="0" max="100" step="5" value="${lc.maxSellScore}" onchange="updateChartTradeLampField('maxSellScore', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-0.5 text-white text-center">
+            </label>
+          </div>
+          <div class="pt-1.5 border-t border-terminal-border/60 space-y-1.5 text-[10.5px]">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <input type="text" maxlength="2" value="${lc.buyText}" oninput="updateChartTradeLampField('buyText', this.value)" class="w-10 bg-terminal-panel border border-rose-500/60 rounded px-1 py-0.5 text-center font-bold text-rose-200">
+                <span class="text-rose-300 font-semibold">買點圓燈</span>
+              </div>
+              <div class="flex items-center gap-2.5 text-slate-300">
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.buyBgColor}" oninput="updateChartTradeLampField('buyBgColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>圓圖色</span></label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.buyBorderColor}" oninput="updateChartTradeLampField('buyBorderColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>霓虹框色</span></label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.buyTextColor}" oninput="updateChartTradeLampField('buyTextColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>字色</span></label>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <input type="text" maxlength="2" value="${lc.sellText}" oninput="updateChartTradeLampField('sellText', this.value)" class="w-10 bg-terminal-panel border border-emerald-500/60 rounded px-1 py-0.5 text-center font-bold text-emerald-200">
+                <span class="text-emerald-300 font-semibold">賣點圓燈</span>
+              </div>
+              <div class="flex items-center gap-2.5 text-slate-300">
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.sellBgColor}" oninput="updateChartTradeLampField('sellBgColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>圓圖色</span></label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.sellBorderColor}" oninput="updateChartTradeLampField('sellBorderColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>霓虹框色</span></label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="color" value="${lc.sellTextColor}" oninput="updateChartTradeLampField('sellTextColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"><span>字色</span></label>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      })()}
     </div>
   `;
 }

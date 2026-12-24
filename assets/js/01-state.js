@@ -234,6 +234,58 @@ function normalizeCrosshairStyle(raw) {
   return { color, lockedColor, lineStyle, lineWidth };
 }
 
+// 主圖最佳買賣點亮燈提示設定（結合投資建議＋交易綜合評分，於主圖 K 棒繪製買/賣圓形霓虹燈外框）
+const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
+  enabled: true,
+  showBuy: true,
+  showSell: true,
+  minBuyScore: 60,
+  maxSellScore: 50,
+  fontSize: 11,
+  radius: 11,
+  borderWidth: 2.2,
+  glowIntensity: 85,
+  buyText: '買',
+  buyTextColor: '#ffffff',
+  buyBgColor: '#dc2626',
+  buyBorderColor: '#ff5252',
+  sellText: '賣',
+  sellTextColor: '#ffffff',
+  sellBgColor: '#16a34a',
+  sellBorderColor: '#4ade80',
+});
+
+function normalizeChartTradeLampCfg(raw) {
+  const def = DEFAULT_CHART_TRADE_LAMP_CFG();
+  const s = (raw && typeof raw === 'object') ? raw : {};
+  const hex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  const clamp = (v, lo, hi, fb, dec = 0) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fb;
+    const c = Math.max(lo, Math.min(hi, n));
+    return dec > 0 ? Number(c.toFixed(dec)) : Math.round(c);
+  };
+  return {
+    enabled: s.enabled !== undefined ? Boolean(s.enabled) : def.enabled,
+    showBuy: s.showBuy !== undefined ? Boolean(s.showBuy) : def.showBuy,
+    showSell: s.showSell !== undefined ? Boolean(s.showSell) : def.showSell,
+    minBuyScore: clamp(s.minBuyScore, 0, 100, def.minBuyScore),
+    maxSellScore: clamp(s.maxSellScore, 0, 100, def.maxSellScore),
+    fontSize: clamp(s.fontSize, 8, 24, def.fontSize),
+    radius: clamp(s.radius, 8, 26, def.radius),
+    borderWidth: clamp(s.borderWidth, 1, 6, def.borderWidth, 1),
+    glowIntensity: clamp(s.glowIntensity, 0, 100, def.glowIntensity),
+    buyText: String(s.buyText || def.buyText).trim().slice(0, 2) || def.buyText,
+    buyTextColor: hex(s.buyTextColor, def.buyTextColor),
+    buyBgColor: hex(s.buyBgColor, def.buyBgColor),
+    buyBorderColor: hex(s.buyBorderColor, def.buyBorderColor),
+    sellText: String(s.sellText || def.sellText).trim().slice(0, 2) || def.sellText,
+    sellTextColor: hex(s.sellTextColor, def.sellTextColor),
+    sellBgColor: hex(s.sellBgColor, def.sellBgColor),
+    sellBorderColor: hex(s.sellBorderColor, def.sellBorderColor),
+  };
+}
+
 // 主圖指標「僅顯示層」獨立開關（不影響旗艦指標、自動最佳均線、均線等底層運算、綜合評分與買賣建議）
 const DEFAULT_MAIN_CHART_VIS = () => ({
   ma: true,           // K線均線 (MA1~MA4)
@@ -255,6 +307,7 @@ const DEFAULT_MAIN_CHART_VIS = () => ({
   mtf3K: true,        // 3K 多週期進場線／訊號／狀態卡
   visibleHigh: true,  // 螢幕顯示區間最高價標示（可自由拖曳與開關）
   visibleLow: true,   // 螢幕顯示區間最低價標示（可自由拖曳與開關）
+  tradeLamp: true,    // 最佳買賣點亮燈提示（投資建議＋評分 買/賣圓形霓虹燈）
 });
 
 function normalizeMainChartVis(raw) {
@@ -929,6 +982,12 @@ const state = {
       const saved = JSON.parse(localStorage.getItem('chart_tag_style_cfg_v1') || 'null');
       return normalizeChartTagStyle(saved);
     } catch (_e) { return DEFAULT_CHART_TAG_STYLE(); }
+  })(),
+  chartTradeLampCfg: (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('chart_trade_lamp_cfg_v1') || 'null');
+      return normalizeChartTradeLampCfg(saved);
+    } catch (_e) { return DEFAULT_CHART_TRADE_LAMP_CFG(); }
   })(),
   lastMainScale: null,
   chartDrawings: (() => {

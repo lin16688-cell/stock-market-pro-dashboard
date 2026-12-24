@@ -16,6 +16,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'main_chart_vis_cfg_v1',
   'crosshair_style_cfg_v1',
   'chart_tag_style_cfg_v1',
+  'chart_trade_lamp_cfg_v1',
   'limit_lamp_cfg_v1',
   'trade_score_cfg_v1',
   'trade_signal_badge_cfg_v1',
@@ -212,6 +213,12 @@ function reloadStateFromLocalStorage() {
     const savedTagStyle = JSON.parse(localStorage.getItem('chart_tag_style_cfg_v1') || 'null');
     if (savedTagStyle && typeof savedTagStyle === 'object' && typeof normalizeChartTagStyle === 'function') {
       state.chartTagStyle = normalizeChartTagStyle(savedTagStyle);
+    }
+  } catch (_e) {}
+  try {
+    const savedTradeLamp = JSON.parse(localStorage.getItem('chart_trade_lamp_cfg_v1') || 'null');
+    if (savedTradeLamp && typeof savedTradeLamp === 'object' && typeof normalizeChartTradeLampCfg === 'function') {
+      state.chartTradeLampCfg = normalizeChartTradeLampCfg(savedTradeLamp);
     }
   } catch (_e) {}
   try {
