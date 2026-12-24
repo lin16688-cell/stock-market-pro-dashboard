@@ -260,6 +260,9 @@
             </div>
             <div data-layout-exempt="true" data-card-resize="headerMetricsCard" title="按住左鍵左右拖曳調整報價卡片圖框寬度（鎖定時亦可調整）" class="hidden sm:flex items-center justify-center w-2 self-stretch rounded border border-transparent hover:border-sky-400/70 hover:bg-sky-500/25 cursor-ew-resize text-[9px] text-slate-500 hover:text-sky-200 select-none shrink-0 transition-colors">⋮</div>
           </div>
+
+          <!-- 自動最佳勝率／報酬均線卡片（比照其他頂部卡片統一納入 headerMain 自由定位與鎖定管理） -->
+          <div id="bestMaBadgeHome" data-layout-item="hdr-best-ma" class="inline-flex items-center shrink-0"></div>
         </div>
 
         <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
@@ -1307,9 +1310,9 @@
   <script src="./assets/js/04-quotes-screener.js?v=20261221i"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261224f"></script>
   <script src="./assets/js/06-indicators.js?v=20261218c"></script>
-  <script src="./assets/js/07-chart-engine.js?v=20261224k"></script>
+  <script src="./assets/js/07-chart-engine.js?v=20261224l"></script>
   <script src="./assets/js/08-chart-events.js?v=20261224k"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261224k"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261224l"></script>
   <script src="./assets/js/11-split-panes.js?v=20261223i"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261223f"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">

@@ -3616,153 +3616,8 @@ function getOrCreateBestMaFloatingBadge() {
   el = document.createElement('div');
   _bestMaFloatingBadgeEl = el;
   el.id = 'bestMaFloatingBadge';
-  el.setAttribute('data-layout-exempt', 'true');
   el.style.touchAction = 'manipulation';
-  el.title = '滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
-
-  let dragState = null;
-
-  const isBestMaPositionLocked = () => {
-    const pos = state.flagshipCfg?.bestMaBadgePos;
-    const hasPinnedPos = Boolean(pos && Number.isFinite(Number(pos.rx)) && Number.isFinite(Number(pos.ry)));
-    return hasPinnedPos && !state.layoutEditMode;
-  };
-
-  const applyFixedCoords = (leftPx, topPx) => {
-    const rect = el.getBoundingClientRect();
-    const bw = Math.max(80, el.offsetWidth || rect.width || 160);
-    const bh = Math.max(20, el.offsetHeight || rect.height || 24);
-    if (typeof encodeFloatingBadgePos === 'function') {
-      const encoded = encodeFloatingBadgePos(leftPx, topPx, bw, bh);
-      el.style.left = `${encoded.x}px`;
-      el.style.top = `${encoded.y}px`;
-      return encoded;
-    }
-    const minX = 6;
-    const minY = 6;
-    const maxX = Math.max(minX, window.innerWidth - bw - 6);
-    const maxY = Math.max(minY, window.innerHeight - bh - 6);
-    const clampedX = Math.max(minX, Math.min(maxX, leftPx));
-    const clampedY = Math.max(minY, Math.min(maxY, topPx));
-    el.style.left = `${Math.round(clampedX)}px`;
-    el.style.top = `${Math.round(clampedY)}px`;
-    return {
-      rx: maxX > minX ? (clampedX - minX) / (maxX - minX) : 0,
-      ry: maxY > minY ? (clampedY - minY) / (maxY - minY) : 0,
-      px: Math.round(clampedX),
-      py: Math.round(clampedY),
-    };
-  };
-
-  el.addEventListener('pointerdown', (e) => {
-    if (e.target && e.target.closest('button')) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.pointerType === 'touch' && !e.isPrimary) return;
-    e.stopPropagation();
-    if (isBestMaPositionLocked()) {
-      if (typeof showResizeHud === 'function') {
-        showResizeHud('「自動 最佳均線」已隨版面鎖定 · 請先點右上「版面鎖定」解鎖後即可直接拖曳');
-        if (typeof hideResizeHud === 'function') hideResizeHud(1400);
-      }
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    dragState = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      origLeft: rect.left,
-      origTop: rect.top,
-      moved: false,
-      lastNorm: null,
-    };
-  });
-
-  const onPointerMove = (e) => {
-    if (!dragState || e.pointerId !== dragState.pointerId) return;
-    const dx = e.clientX - dragState.startX;
-    const dy = e.clientY - dragState.startY;
-    if (!dragState.moved) {
-      if (Math.hypot(dx, dy) < 3) return;
-      dragState.moved = true;
-      el._isDragging = true;
-      el.classList.add('best-ma-armed', 'cursor-grabbing');
-      try { el.setPointerCapture(dragState.pointerId); } catch (_err) {}
-      if (el.parentElement !== document.body) {
-        const legendEl = document.getElementById('mainLegend');
-        document.body.appendChild(el);
-        if (legendEl && !legendEl.children.length && !legendEl.textContent.trim()) {
-          legendEl.classList.add('hidden');
-        }
-      }
-      el.style.position = 'fixed';
-      el.style.zIndex = '90';
-      if (typeof showResizeHud === 'function') {
-        showResizeHud('拖曳搬移「自動 最佳均線」· 放開即固定位置');
-      }
-    }
-    e.preventDefault();
-    dragState.lastNorm = applyFixedCoords(dragState.origLeft + dx, dragState.origTop + dy);
-  };
-
-  const endDrag = (e) => {
-    if (!dragState || e.pointerId !== dragState.pointerId) return;
-    const wasMoved = dragState.moved;
-    const norm = dragState.lastNorm;
-    const pid = dragState.pointerId;
-    dragState = null;
-    el._isDragging = false;
-    try { el.releasePointerCapture(pid); } catch (_err) {}
-    el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
-    if (typeof hideResizeHud === 'function' && wasMoved) hideResizeHud(450);
-    if (wasMoved && norm) {
-      state.flagshipCfg.bestMaBadgePos = {
-        ...norm,
-        rx: Number((norm.rx ?? 0).toFixed ? norm.rx.toFixed(4) : norm.rx),
-        ry: Number((norm.ry ?? 0).toFixed ? norm.ry.toFixed(4) : norm.ry),
-        savedW: norm.savedW || window.innerWidth,
-        savedH: norm.savedH || window.innerHeight,
-      };
-      localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
-      if (typeof scheduleSyncSettingsToBridge === 'function') {
-        scheduleSyncSettingsToBridge(false);
-      }
-      refreshBestMaBadgeLayout();
-      if (!state.layoutEditMode && typeof showActionToast === 'function') {
-        showActionToast('已固定「自動 最佳均線」位置並隨版面鎖定（解鎖版面後可直接拖曳）');
-      }
-    }
-  };
-
-  window.addEventListener('pointermove', onPointerMove, { passive: false });
-  window.addEventListener('pointerup', endDrag);
-  window.addEventListener('pointercancel', endDrag);
-
-  el.addEventListener('dblclick', (e) => {
-    if (e.target && e.target.closest('button')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    dragState = null;
-    el._isDragging = false;
-    el.classList.remove('best-ma-pressing', 'best-ma-armed', 'cursor-grabbing');
-    if (typeof hideResizeHud === 'function') hideResizeHud(0);
-    if (isBestMaPositionLocked()) {
-      if (typeof showActionToast === 'function') {
-        showActionToast('「自動 最佳均線」已隨版面鎖定，請先點右上「版面鎖定」解鎖後再調整');
-      }
-      return;
-    }
-    if (!state.flagshipCfg.bestMaBadgePos) return;
-    state.flagshipCfg.bestMaBadgePos = null;
-    localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg));
-    if (typeof scheduleSyncSettingsToBridge === 'function') {
-      scheduleSyncSettingsToBridge(false);
-    }
-    refreshBestMaBadgeLayout();
-    if (typeof showActionToast === 'function') {
-      showActionToast('已將「自動 最佳均線」還原至預設位置');
-    }
-  });
+  el.title = '位置比照其他頂部卡片統一管理（解鎖右上「版面鎖定」後可直接拖曳；右鍵或點 ⚙ 調整寬度與樣式）';
 
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -3872,6 +3727,14 @@ function resetBestMaBadgePosFromModal() {
   if (state.flagshipCfg) {
     state.flagshipCfg.bestMaBadgePos = null;
     try { localStorage.setItem('flagship_main_cfg_v1', JSON.stringify(state.flagshipCfg)); } catch (_e) {}
+  }
+  if (state.headerFreeCoords && state.headerFreeCoords['hdr-best-ma']) {
+    const stockPos = state.headerFreeCoords['hdr-stock'];
+    state.headerFreeCoords['hdr-best-ma'] = stockPos
+      ? { x: Math.round(Number(stockPos.x) || 172), y: Math.round((Number(stockPos.y) || 0) + 52), z: 12 }
+      : { x: 172, y: 52, z: 12 };
+    try { localStorage.setItem('dashboard_header_free_pos_v1', JSON.stringify(state.headerFreeCoords)); } catch (_e) {}
+    if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
   }
   refreshBestMaBadgeLayout();
   renderBestMaBadgeStyleModalBody();
@@ -3998,46 +3861,30 @@ function refreshBestMaBadgeLayout() {
   if (lastBar) updateMainLegend(lastBar);
 }
 
-function shouldFloatBestMaBadge(pos) {
-  if (!pos || !Number.isFinite(Number(pos.rx)) || !Number.isFinite(Number(pos.ry))) return false;
-  if (state.layoutEditMode) return true;
-  // 視窗縮放、平板／手機、或頂部處於自適應流式排版時，自動回歸圖例列跟隨自適應排列；
-  // 2K(2560×1440) 與 HD(1920×1080) 內容區同為 1920px，改以內容有效寬度比對，兩台螢幕皆保持精準固定！
-  const profile = (typeof getDeviceLayoutProfile === 'function') ? getDeviceLayoutProfile() : (window.innerWidth >= 1280 ? 'desktop' : 'compact');
-  if (profile !== 'desktop') return false;
-  const hdrZone = document.getElementById('headerLayoutZone');
-  const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  if (!isHdrFreeMode) return false;
-  if (pos.inHeader === true && pos.hdrBaseDx !== null && pos.hdrBaseDx !== undefined && Number.isFinite(Number(pos.hdrBaseDx))) {
-    return true;
-  }
-  if (typeof isFloatingBadgeNearSavedWidth === 'function') {
-    return isFloatingBadgeNearSavedWidth(pos);
-  }
-  if (Number.isFinite(Number(pos.savedW)) && Math.abs(window.innerWidth - Number(pos.savedW)) > 80) {
-    return false;
-  }
-  return true;
+function shouldFloatBestMaBadge() {
+  // 改由頂部標準卡片槽位 #bestMaBadgeHome (data-layout-item="hdr-best-ma") 比照其他卡片統一管理，不再使用獨立懸浮座標
+  return !window.__IS_SPLIT_CHILD_PANE && Boolean(document.getElementById('bestMaBadgeHome'));
 }
 
 function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const el = getOrCreateBestMaFloatingBadge();
+  const homeEl = !window.__IS_SPLIT_CHILD_PANE ? document.getElementById('bestMaBadgeHome') : null;
   if (!bm || !Number.isFinite(bm.val) || state.chartMode !== 'kline') {
     el.classList.add('hidden');
+    if (homeEl) homeEl.classList.add('hidden');
     return;
   }
+  el.classList.remove('hidden');
+  if (homeEl) homeEl.classList.remove('hidden');
   const fCfg = state.flagshipCfg || {};
   const st = getBestMaBadgeStyle();
   const lineCol = fCfg.colBestMa || '#fbbf24';
   const textCol = st.followLineColor ? lineCol : (st.textColor || lineCol);
   const arrowBadge = bm.above ? ' ↑' : '';
-  const pos = fCfg.bestMaBadgePos;
-  const useFloating = shouldFloatBestMaBadge(pos);
-  const isLockedPinned = useFloating && !state.layoutEditMode;
-  const gripHtml = isLockedPinned ? '' : '<span class="opacity-60 text-[10px] leading-none">⋮⋮</span>';
+  const isUnlocked = Boolean(state.layoutEditMode);
   const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
-  const gearHtml = '<button type="button" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100 shrink-0">⚙</button>';
-  const nextHtml = `${gripHtml}<span class="bma-label-wrap min-w-0 truncate whitespace-nowrap"><span class="bma-auto-prefix">自動 </span>最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>${gearHtml}`;
+  const gearHtml = '<button type="button" data-layout-exempt="true" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100 shrink-0">⚙</button>';
+  const nextHtml = `<span class="bma-label-wrap min-w-0 truncate whitespace-nowrap"><span class="bma-auto-prefix">自動 </span>最佳${optLabel}均線 MA=${bm.period}:${fmtNum(bm.val, dec)}${arrowBadge}</span>${gearHtml}`;
   let htmlChanged = false;
   if (el._lastHtml !== nextHtml) {
     el._lastHtml = nextHtml;
@@ -4058,7 +3905,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const styleSig = [
     st.fontFamily, st.fontSize, st.fontWeight, textCol, st.bgColor, st.bgOpacity,
     st.shape, st.borderStyle, st.borderWidth, st.borderColor, st.glowIntensity,
-    customW, st.minWidth, st.padX, st.padY, useFloating ? 1 : 0, isLockedPinned ? 1 : 0,
+    customW, st.minWidth, st.padX, st.padY, isUnlocked ? 1 : 0, homeEl ? 1 : 0,
   ].join('|');
   let styleChanged = false;
   if (el._lastCustomStyleSig !== styleSig) {
@@ -4082,7 +3929,7 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
     } else {
       el.style.width = '';
       el.style.minWidth = `${Math.max(80, Math.min(420, Number(st.minWidth) || 160))}px`;
-      el.style.maxWidth = useFloating ? 'calc(100vw - 12px)' : '100%';
+      el.style.maxWidth = '100%';
     }
     el.style.padding = `${Math.max(1, Math.min(20, Number(st.padY) || 3))}px ${Math.max(4, Math.min(36, Number(st.padX) || 10))}px`;
     const bw = Math.max(0, Math.min(8, Number(st.borderWidth ?? 1)));
@@ -4109,85 +3956,26 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
       el.style.clipPath = '';
     }
   }
-  if (el._isDragging) return;
 
-  if (useFloating) {
-    const hdrZone = document.getElementById('headerLayoutZone');
-    const isHdrFree = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-    const hasHdrBase = Boolean(
-      pos.inHeader === true
-      && pos.hdrBaseDx !== null && pos.hdrBaseDx !== undefined && Number.isFinite(Number(pos.hdrBaseDx))
-      && pos.hdrBaseY !== null && pos.hdrBaseY !== undefined && Number.isFinite(Number(pos.hdrBaseY))
-    );
-    if (isHdrFree && hasHdrBase) {
-      // 直接掛入 #headerLayoutZone 內部同座標系：與 TAIEX、K線圖、關注按鈕共用同一原點與等比縮放，
-      // 無論網頁版 (2K/HD/半螢幕) 或 XQ 內嵌版皆 100% 像素級對齊，永不偏移！
-      if (el.parentElement !== hdrZone) {
-        hdrZone.appendChild(el);
-      }
-      const absCls = isLockedPinned
-        ? 'absolute z-[85] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
-        : 'absolute z-[85] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
-      if (el.className !== absCls) el.className = absCls;
-      el.style.position = 'absolute';
-      el.style.zIndex = '85';
-      el.style.transformOrigin = '';
-      el.style.transform = '';
-      el.title = isLockedPinned
-        ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
-        : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
-      const posSig = `hdrAbs|${pos.hdrBaseDx}|${pos.hdrBaseY}|${isLockedPinned ? 1 : 0}`;
-      if (el._lastPosSig !== posSig) {
-        el._lastPosSig = posSig;
-        el.style.left = `${Math.max(0, Math.round(Number(pos.hdrBaseDx)))}px`;
-        el.style.top = `${Math.max(0, Math.round(Number(pos.hdrBaseY)))}px`;
-      }
-    } else {
-      if (el.parentElement !== document.body) {
-        document.body.appendChild(el);
-      }
-      const fixedCls = isLockedPinned
-        ? 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
-        : 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
-      if (el.className !== fixedCls) el.className = fixedCls;
-      el.style.position = '';
-      el.style.zIndex = '';
-      el.title = isLockedPinned
-        ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
-        : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
-      const hdrScaleTag = hdrZone?.dataset?.hdrScale || '1';
-      const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}|${hdrScaleTag}`;
-      if (el._lastPosSig !== posSig) {
-        el._lastPosSig = posSig;
-        const bw = Math.max(80, el.offsetWidth || 160);
-        const bh = Math.max(20, el.offsetHeight || 24);
-        const resolved = (typeof resolveFloatingBadgeCoords === 'function')
-          ? resolveFloatingBadgeCoords(pos, bw, bh)
-          : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)), scale: 1 };
-        el.style.left = `${resolved.x}px`;
-        el.style.top = `${resolved.y}px`;
-        if (resolved.scale && resolved.scale < 0.995) {
-          el.style.transformOrigin = 'top left';
-          el.style.transform = `scale(${resolved.scale.toFixed(4)})`;
-        } else {
-          el.style.transformOrigin = '';
-          el.style.transform = '';
-        }
-      }
-    }
-  } else {
-    el._lastPosSig = 'docked';
-    el.style.position = '';
-    el.style.zIndex = '';
-    if (el.style.left) el.style.left = '';
-    if (el.style.top) el.style.top = '';
-    if (el.style.transform) el.style.transform = '';
-    if (el.style.transformOrigin) el.style.transformOrigin = '';
-    const dockedCls = 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab transition-colors';
-    if (el.className !== dockedCls) el.className = dockedCls;
-    el.title = '滑鼠左鍵直接拖曳即可固定位置（固定後將隨版面鎖定）';
-    if (legendEl && el.parentElement !== legendEl) {
-      legendEl.appendChild(el);
+  // 一律掛入標準頂部卡片槽位 #bestMaBadgeHome（分割子視窗無頁首時退回圖例列），完全比照其他卡片統一管理位置
+  el.style.position = '';
+  el.style.zIndex = '';
+  el.style.left = '';
+  el.style.top = '';
+  el.style.transform = '';
+  el.style.transformOrigin = '';
+  const targetParent = homeEl || legendEl;
+  const badgeCls = isUnlocked
+    ? 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab'
+    : 'inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default';
+  if (el.className !== badgeCls) el.className = badgeCls;
+  el.title = isUnlocked
+    ? '版面已解鎖：直接左鍵拖曳移動位置（比照其他頂部卡片）· 右鍵或點 ⚙ 調整寬度與樣式'
+    : '已隨版面鎖定位置 · 解鎖右上「版面鎖定」即可自由拖曳 · 右鍵或點 ⚙ 調整寬度與樣式';
+  if (targetParent && el.parentElement !== targetParent) {
+    targetParent.appendChild(el);
+    if (homeEl && typeof applyHeaderFreeCoords === 'function') {
+      applyHeaderFreeCoords();
     }
   }
 

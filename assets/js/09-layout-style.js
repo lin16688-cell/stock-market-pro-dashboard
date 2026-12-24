@@ -1316,7 +1316,19 @@ function applyHeaderFreeCoords() {
     if (!id) return;
     let pos = coords[id];
     if (!pos || typeof pos !== 'object' || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) {
-      pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
+      if (id === 'hdr-best-ma') {
+        const legacyBm = state.flagshipCfg?.bestMaBadgePos;
+        const stockPos = coords['hdr-stock'];
+        const initX = (legacyBm && Number.isFinite(Number(legacyBm.hdrBaseDx)))
+          ? Math.max(0, Math.round(Number(legacyBm.hdrBaseDx)))
+          : (stockPos ? Math.max(0, Math.round(Number(stockPos.x) || 172)) : 172);
+        const initY = (legacyBm && Number.isFinite(Number(legacyBm.hdrBaseY)))
+          ? Math.max(0, Math.round(Number(legacyBm.hdrBaseY)))
+          : (stockPos ? Math.max(0, Math.round((Number(stockPos.y) || 0) + 52)) : 52);
+        pos = { x: initX, y: initY, z: nextZ++ };
+      } else {
+        pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
+      }
       coords[id] = pos;
     }
     const w = el.offsetWidth || 0;
