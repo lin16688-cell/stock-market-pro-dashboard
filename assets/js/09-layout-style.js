@@ -1256,7 +1256,7 @@ function applyHeaderFreeCoords() {
   const coords = state.headerFreeCoords;
   const profile = getDeviceLayoutProfile();
   const clearFreeMode = () => {
-    zoneEl.classList.remove('header-free-mode');
+    zoneEl.classList.remove('header-free-mode', 'header-scaled-fit');
     delete zoneEl.dataset.hdrScale;
     zoneEl.style.height = '';
     zoneEl.style.width = '';
@@ -1284,6 +1284,7 @@ function applyHeaderFreeCoords() {
   }
 
   // 先清除前次等比縮放，取得外層實際可用寬度
+  zoneEl.classList.remove('header-scaled-fit');
   zoneEl.style.width = '';
   zoneEl.style.transform = '';
   zoneEl.style.transformOrigin = '';
@@ -1301,8 +1302,9 @@ function applyHeaderFreeCoords() {
   // 解鎖調整懸浮卡片時亦維持相同縮放比例，避免按「完成鎖定」瞬間版面跳動跑位！
   const useScaledFit = !isActivelyDraggingHdr && savedZoneW >= 1000 && availW < (savedZoneW - 16);
   const layoutW = useScaledFit ? savedZoneW : availW;
-  const hdrScale = useScaledFit ? Math.max(0.55, Math.min(1, availW / savedZoneW)) : 1;
+  const hdrScale = useScaledFit ? Math.max(0.5, Math.min(1, availW / savedZoneW)) : 1;
   if (useScaledFit) {
+    zoneEl.classList.add('header-scaled-fit');
     zoneEl.style.width = `${layoutW}px`;
   }
 
@@ -2053,7 +2055,9 @@ function renderElementStyleSheet() {
       desktopBox.push('display: inline-flex !important; align-items: center !important; justify-content: center !important;');
     }
     if (Number.isFinite(w) && w >= 10) {
-      if (sel === '#headerLayoutZone' || sel === 'header') {
+      if (sel === '#headerLayoutZone') {
+        desktopBoxRules.push('body[data-device-layout="desktop"] #headerLayoutZone:not(.header-scaled-fit) { box-sizing: border-box !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; }');
+      } else if (sel === 'header') {
         desktopBox.push('width: 100% !important; min-width: 0 !important; max-width: 100% !important;');
       } else {
         desktopBox.push(`width: ${w}px !important; min-width: ${w}px !important; max-width: 100% !important;`);

@@ -335,6 +335,10 @@ body.layout-edit-mode [data-card-resize="headerMetricsCard"] {
     display: block !important;
     overflow: visible !important;
   }
+  #headerLayoutZone.header-free-mode.header-scaled-fit {
+    flex: none !important;
+    max-width: none !important;
+  }
   #headerLayoutZone.header-free-mode > [data-layout-item] {
     position: absolute !important;
     margin: 0 !important;
@@ -616,7 +620,7 @@ body[data-device-layout="tablet-portrait"] [data-fs-card] {
     max-height: 420px !important;
   }
 }
-@media (max-width: 1279px) {
+@media (max-width: 1023px) {
   #headerLayoutZone {
     position: static !important;
     height: auto !important;

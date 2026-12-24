@@ -4007,6 +4007,9 @@ function shouldFloatBestMaBadge(pos) {
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
   if (!isHdrFreeMode) return false;
+  if (pos.inHeader === true && pos.hdrBaseDx !== null && pos.hdrBaseDx !== undefined && Number.isFinite(Number(pos.hdrBaseDx))) {
+    return true;
+  }
   if (typeof isFloatingBadgeNearSavedWidth === 'function') {
     return isFloatingBadgeNearSavedWidth(pos);
   }
@@ -4108,37 +4111,73 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   if (el._isDragging) return;
 
   if (useFloating) {
-    if (el.parentElement !== document.body) {
-      document.body.appendChild(el);
-    }
-    const fixedCls = isLockedPinned
-      ? 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
-      : 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
-    if (el.className !== fixedCls) el.className = fixedCls;
-    el.title = isLockedPinned
-      ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
-      : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
-    const hdrScaleTag = document.getElementById('headerLayoutZone')?.dataset?.hdrScale || '1';
-    const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}|${hdrScaleTag}`;
-    if (el._lastPosSig !== posSig) {
-      el._lastPosSig = posSig;
-      const bw = Math.max(80, el.offsetWidth || 160);
-      const bh = Math.max(20, el.offsetHeight || 24);
-      const resolved = (typeof resolveFloatingBadgeCoords === 'function')
-        ? resolveFloatingBadgeCoords(pos, bw, bh)
-        : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)), scale: 1 };
-      el.style.left = `${resolved.x}px`;
-      el.style.top = `${resolved.y}px`;
-      if (resolved.scale && resolved.scale < 0.995) {
-        el.style.transformOrigin = 'top left';
-        el.style.transform = `scale(${resolved.scale.toFixed(4)})`;
-      } else {
-        el.style.transformOrigin = '';
-        el.style.transform = '';
+    const hdrZone = document.getElementById('headerLayoutZone');
+    const isHdrFree = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
+    const hasHdrBase = Boolean(
+      pos.inHeader === true
+      && pos.hdrBaseDx !== null && pos.hdrBaseDx !== undefined && Number.isFinite(Number(pos.hdrBaseDx))
+      && pos.hdrBaseY !== null && pos.hdrBaseY !== undefined && Number.isFinite(Number(pos.hdrBaseY))
+    );
+    if (isHdrFree && hasHdrBase) {
+      // 直接掛入 #headerLayoutZone 內部同座標系：與 TAIEX、K線圖、關注按鈕共用同一原點與等比縮放，
+      // 無論網頁版 (2K/HD/半螢幕) 或 XQ 內嵌版皆 100% 像素級對齊，永不偏移！
+      if (el.parentElement !== hdrZone) {
+        hdrZone.appendChild(el);
+      }
+      const absCls = isLockedPinned
+        ? 'absolute z-[85] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
+        : 'absolute z-[85] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
+      if (el.className !== absCls) el.className = absCls;
+      el.style.position = 'absolute';
+      el.style.zIndex = '85';
+      el.style.transformOrigin = '';
+      el.style.transform = '';
+      el.title = isLockedPinned
+        ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
+        : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
+      const posSig = `hdrAbs|${pos.hdrBaseDx}|${pos.hdrBaseY}|${isLockedPinned ? 1 : 0}`;
+      if (el._lastPosSig !== posSig) {
+        el._lastPosSig = posSig;
+        el.style.left = `${Math.max(0, Math.round(Number(pos.hdrBaseDx)))}px`;
+        el.style.top = `${Math.max(0, Math.round(Number(pos.hdrBaseY)))}px`;
+      }
+    } else {
+      if (el.parentElement !== document.body) {
+        document.body.appendChild(el);
+      }
+      const fixedCls = isLockedPinned
+        ? 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-default'
+        : 'fixed z-[90] inline-flex items-center justify-center gap-1 tabular-nums select-none cursor-grab ring-1 ring-amber-400/35';
+      if (el.className !== fixedCls) el.className = fixedCls;
+      el.style.position = '';
+      el.style.zIndex = '';
+      el.title = isLockedPinned
+        ? '已隨版面鎖定位置 · 點擊右上「版面鎖定」解鎖後即可直接拖曳或雙擊還原'
+        : '版面已解鎖：滑鼠左鍵直接拖曳即可搬移位置 · 雙擊還原預設位置';
+      const hdrScaleTag = hdrZone?.dataset?.hdrScale || '1';
+      const posSig = `fixed|${pos.rx}|${pos.ry}|${pos.px ?? ''}|${pos.py ?? ''}|${isLockedPinned ? 1 : 0}|${window.innerWidth}|${window.innerHeight}|${hdrScaleTag}`;
+      if (el._lastPosSig !== posSig) {
+        el._lastPosSig = posSig;
+        const bw = Math.max(80, el.offsetWidth || 160);
+        const bh = Math.max(20, el.offsetHeight || 24);
+        const resolved = (typeof resolveFloatingBadgeCoords === 'function')
+          ? resolveFloatingBadgeCoords(pos, bw, bh)
+          : { x: Math.round(Number(pos.px ?? 8)), y: Math.round(Number(pos.py ?? 8)), scale: 1 };
+        el.style.left = `${resolved.x}px`;
+        el.style.top = `${resolved.y}px`;
+        if (resolved.scale && resolved.scale < 0.995) {
+          el.style.transformOrigin = 'top left';
+          el.style.transform = `scale(${resolved.scale.toFixed(4)})`;
+        } else {
+          el.style.transformOrigin = '';
+          el.style.transform = '';
+        }
       }
     }
   } else {
     el._lastPosSig = 'docked';
+    el.style.position = '';
+    el.style.zIndex = '';
     if (el.style.left) el.style.left = '';
     if (el.style.top) el.style.top = '';
     if (el.style.transform) el.style.transform = '';
