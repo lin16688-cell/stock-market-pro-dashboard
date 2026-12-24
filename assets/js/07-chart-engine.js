@@ -4801,10 +4801,11 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   }
 
   const subTxt = (cfg.showScore && Number.isFinite(score)) ? `${Math.round(score)}分` : '';
+  const fontFam = ['sans', 'mono', 'serif'].includes(cfg.fontFamily) ? cfg.fontFamily : 'sans';
   const posRx = cfg.pos ? cfg.pos.rx : 0.84;
   const posRy = cfg.pos ? cfg.pos.ry : 0.08;
   const renderSig = [
-    lampState, label, subTxt, bgCol, borderCol, textCol,
+    lampState, label, subTxt, bgCol, borderCol, textCol, fontFam,
     sz, fs, bw, gPct, bgOp, posRx, posRy, cw, ch,
   ].join('|');
   if (el._lastSig === renderSig) return;
@@ -4843,6 +4844,11 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const subEl = el.querySelector('#chartNeonTradeLampSub');
   if (txtEl) {
     txtEl.textContent = label;
+    txtEl.style.fontFamily = fontFam === 'mono'
+      ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+      : (fontFam === 'serif'
+        ? '"Noto Serif TC", Georgia, serif'
+        : '"Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif');
     txtEl.style.fontSize = `${fs}px`;
     txtEl.style.color = textCol;
     txtEl.style.textShadow = lampState === 'idle' ? 'none' : '0 2px 6px rgba(0,0,0,0.55)';

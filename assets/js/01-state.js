@@ -246,6 +246,7 @@ const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   minBuyScore: 60,
   maxSellScore: 50,
   size: 72,
+  fontFamily: 'sans', // 'sans' | 'mono' | 'serif'
   fontSize: 28,
   radius: 11,
   borderWidth: 5,
@@ -291,6 +292,7 @@ function normalizeChartTradeLampCfg(raw) {
     minBuyScore: clamp(s.minBuyScore, 0, 100, def.minBuyScore),
     maxSellScore: clamp(s.maxSellScore, 0, 100, def.maxSellScore),
     size: clamp(s.size, 36, 150, def.size),
+    fontFamily: ['sans', 'mono', 'serif'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
     fontSize: clamp(s.fontSize, 10, 52, def.fontSize),
     radius: clamp(s.radius, 8, 26, def.radius),
     borderWidth: clamp(s.borderWidth, 1, 12, def.borderWidth, 1),
