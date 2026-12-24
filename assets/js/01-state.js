@@ -238,6 +238,7 @@ function normalizeCrosshairStyle(raw) {
 const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   enabled: true,
   showBuy: true,
+  includeWatchInBuy: true,
   showSell: true,
   showScore: true,
   hideWhenIdle: false,
@@ -282,6 +283,7 @@ function normalizeChartTradeLampCfg(raw) {
   return {
     enabled: s.enabled !== undefined ? Boolean(s.enabled) : def.enabled,
     showBuy: s.showBuy !== undefined ? Boolean(s.showBuy) : def.showBuy,
+    includeWatchInBuy: s.includeWatchInBuy !== undefined ? Boolean(s.includeWatchInBuy) : def.includeWatchInBuy,
     showSell: s.showSell !== undefined ? Boolean(s.showSell) : def.showSell,
     showScore: s.showScore !== undefined ? Boolean(s.showScore) : def.showScore,
     hideWhenIdle: s.hideWhenIdle !== undefined ? Boolean(s.hideWhenIdle) : def.hideWhenIdle,

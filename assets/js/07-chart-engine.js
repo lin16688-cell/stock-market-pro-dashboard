@@ -2340,21 +2340,30 @@ function renderMainFinancialChart() {
         if (!curDec) continue;
         const prevDec = fIdx > 0 ? computeTradeSignalDecisionAt(fIdx - 1) : null;
         const curScore = Number(curDec.score);
+        const prevScore = Number(prevDec?.score);
+        const allowWatchBuy = lampCfg.includeWatchInBuy !== false;
         let isBestBuy = false;
         let isBestSell = false;
         if (isStratPosMode) {
-          // 波段鎖利 (S5/S2) 或保守分批模式：精準鎖定正式建倉買點與鎖利／破線／停損出場賣點
+          // 波段鎖利 (S5/S2) 或保守分批模式：精準鎖定正式建倉買點（含觀望＋高評分）與鎖利／破線／停損出場賣點
           const enteredPos = Boolean(curDec.posInfo?.inPos) && !Boolean(prevDec?.posInfo?.inPos);
+          const curWatchBuy = allowWatchBuy && curDec.key === 'watch' && Number.isFinite(curScore) && curScore >= minBuySc;
+          const prevWatchBuy = allowWatchBuy && prevDec?.key === 'watch' && Number.isFinite(prevScore) && prevScore >= minBuySc;
           const exitedPos = Boolean(curDec.posInfo?.exited) || (curDec.strategyTag === '分批出半' && prevDec?.strategyTag !== '分批出半');
-          if (enteredPos && (!Number.isFinite(curScore) || curScore >= minBuySc || curDec.key === 'buy')) {
+          if (
+            (enteredPos && (!Number.isFinite(curScore) || curScore >= minBuySc || curDec.key === 'buy'))
+            || (curWatchBuy && !prevWatchBuy && !Boolean(prevDec?.posInfo?.inPos))
+          ) {
             isBestBuy = true;
           }
           if (exitedPos) {
             isBestSell = true;
           }
         } else {
-          // 標準模式：投資建議轉為買進＋綜合評分達標；轉為賣出／出清＋綜合評分偏弱
-          if (curDec.key === 'buy' && prevDec?.key !== 'buy' && (!Number.isFinite(curScore) || curScore >= minBuySc)) {
+          // 標準模式：投資建議轉為買進（或觀望納買點）＋綜合評分達標；轉為賣出／出清＋綜合評分偏弱
+          const curBuyMatch = (curDec.key === 'buy' || (allowWatchBuy && curDec.key === 'watch')) && (!Number.isFinite(curScore) || curScore >= minBuySc);
+          const prevBuyMatch = (prevDec?.key === 'buy' || (allowWatchBuy && prevDec?.key === 'watch')) && (!Number.isFinite(prevScore) || prevScore >= minBuySc);
+          if (curBuyMatch && !prevBuyMatch) {
             isBestBuy = true;
           }
           if (['sell', 'clear'].includes(curDec.key) && !['sell', 'clear'].includes(prevDec?.key) && (!Number.isFinite(curScore) || curScore <= maxSellSc)) {
@@ -4735,8 +4744,11 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
   const maxSellSc = Number.isFinite(Number(cfg.maxSellScore)) ? Number(cfg.maxSellScore) : 50;
 
+  const allowWatchBuy = cfg.includeWatchInBuy !== false;
+  const isWatchBuy = allowWatchBuy && key === 'watch' && (!Number.isFinite(score) || score >= minBuySc);
+
   let lampState = 'idle'; // 'buy' | 'sell' | 'idle'
-  if (cfg.showBuy !== false && (key === 'buy' || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
+  if (cfg.showBuy !== false && (key === 'buy' || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
     if (!Number.isFinite(score) || score >= minBuySc || key === 'buy') {
       lampState = 'buy';
     }

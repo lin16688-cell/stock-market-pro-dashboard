@@ -1510,7 +1510,7 @@ function saveChartTradeLampCfg(nextCfg) {
 
 function updateChartTradeLampField(field, val) {
   const cur = getChartTradeLampCfg();
-  if (['enabled', 'showBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers'].includes(field)) {
+  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers'].includes(field)) {
     cur[field] = Boolean(val);
   } else if (['buyText', 'sellText', 'idleText', 'buyTextColor', 'buyBgColor', 'buyBorderColor', 'sellTextColor', 'sellBgColor', 'sellBorderColor'].includes(field)) {
     cur[field] = String(val);
@@ -1528,7 +1528,7 @@ function updateChartTradeLampField(field, val) {
     cur[field] = n;
   }
   saveChartTradeLampCfg(cur);
-  if (['enabled', 'showBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
     renderTradeSignalBadgeModalBody();
   }
 }
@@ -1754,6 +1754,10 @@ function renderTradeSignalBadgeModalBody() {
             <label class="inline-flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" ${lc.showBuy ? 'checked' : ''} onchange="updateChartTradeLampField('showBuy', this.checked)" class="accent-red-400 rounded">
               <span class="text-rose-300">買點亮燈</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer" title="投資建議為「觀望」且綜合評分達買點門檻時，亦亮起買點圓燈">
+              <input type="checkbox" ${lc.includeWatchInBuy !== false ? 'checked' : ''} onchange="updateChartTradeLampField('includeWatchInBuy', this.checked)" class="accent-amber-400 rounded">
+              <span class="text-amber-300">觀望納買點(≥買分)</span>
             </label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" ${lc.showSell ? 'checked' : ''} onchange="updateChartTradeLampField('showSell', this.checked)" class="accent-emerald-400 rounded">
