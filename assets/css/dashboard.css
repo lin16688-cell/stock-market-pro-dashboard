@@ -9,7 +9,7 @@ body {
   font-family: 'Noto Sans TC', 'Inter', sans-serif;
   overflow-x: auto;
 }
-@media (min-width: 1500px) and (min-height: 820px) and (hover: hover) and (pointer: fine) {
+@media (min-width: 1024px) and (min-height: 680px) and (hover: hover) and (pointer: fine) {
   body.desktop-viewport-lock { height: 100vh; overflow: hidden; }
   #dashboardMainGrid.desktop-viewport-lock { min-height: 0; overflow: hidden; }
   #freeCardStage.desktop-viewport-lock { height: 100%; min-height: 0; }

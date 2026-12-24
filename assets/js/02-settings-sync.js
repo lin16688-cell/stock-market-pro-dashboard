@@ -184,7 +184,7 @@ function reloadStateFromLocalStorage() {
   } catch (_e) {}
   try {
     const savedSub = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-    if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd'].includes(s.type))) {
+    if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge'].includes(s.type))) {
       state.subSlots = savedSub.map((s, i) => {
         const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
         if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';
@@ -280,10 +280,42 @@ function reloadStateFromLocalStorage() {
     if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
   } catch (_e) {}
   try {
+    const savedMainVis = JSON.parse(localStorage.getItem('main_chart_vis_cfg_v1') || 'null');
+    if (savedMainVis && typeof savedMainVis === 'object' && typeof normalizeMainChartVis === 'function') {
+      state.mainChartVis = normalizeMainChartVis(savedMainVis);
+      if (typeof updateMainVisBtnBadge === 'function') updateMainVisBtnBadge();
+    }
+  } catch (_e) {}
+  try {
+    const savedTsBadge = JSON.parse(localStorage.getItem('trade_signal_badge_cfg_v1') || 'null');
+    if (savedTsBadge && typeof savedTsBadge === 'object') {
+      state.tradeSignalBadgeCfg = (typeof normalizeTradeSignalBadgeCfg === 'function')
+        ? normalizeTradeSignalBadgeCfg(savedTsBadge)
+        : savedTsBadge;
+      if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+    }
+  } catch (_e) {}
+  try {
+    const savedVerBadge = JSON.parse(localStorage.getItem('version_info_badge_cfg_v1') || 'null');
+    if (savedVerBadge && typeof savedVerBadge === 'object') {
+      state.versionInfoBadgeCfg = (typeof normalizeVersionInfoBadgeCfg === 'function')
+        ? normalizeVersionInfoBadgeCfg(savedVerBadge)
+        : savedVerBadge;
+      if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+    }
+  } catch (_e) {}
+  try {
+    const savedAdvModal = JSON.parse(localStorage.getItem('trade_advice_modal_cfg_v1') || 'null');
+    if (savedAdvModal && typeof savedAdvModal === 'object') {
+      state.tradeAdviceModalCfg = savedAdvModal;
+    }
+  } catch (_e) {}
+  try {
     const savedElStyles = JSON.parse(localStorage.getItem('dashboard_element_styles_v1') || '{}');
     state.elementStyles = (savedElStyles && typeof savedElStyles === 'object' && !Array.isArray(savedElStyles)) ? savedElStyles : {};
     if (typeof renderElementStyleSheet === 'function') renderElementStyleSheet();
   } catch (_e) {}
+  if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
 }
 
 const ALL_FONT_SCALE_CARDS = ['headerBar', 'headerMetricsCard', 'leftChartSection', 'rightCard0', 'rightCard1', 'rightCard2'];
@@ -299,13 +331,14 @@ function cPx(cardKey, basePx) {
 
 function applyCardFontScaleUI(cardKey) {
   const rawScale = getCardFontScale(cardKey);
-  // 不同裝置螢幕（手機／平板／微軟 Surface DPI 縮放螢幕）自動溫和限縮顯示字級，避免大桌機存檔字級撐爆版面（不更動原存檔）
+  // 僅在手機／平板直向或純觸控平板時自動溫和限縮字級；桌機（含 XQ 內嵌瀏覽器 >=1024px）完整保留使用者原設定字級，確保排版一致性
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+  const isPureTouch = typeof isPureTouchTabletViewport === 'function' && isPureTouchTabletViewport();
   const effScale = vw < 768
     ? Math.max(0.85, Math.min(1.05, rawScale))
     : (vw < 1024
       ? Math.max(0.85, Math.min(1.12, rawScale))
-      : (vw < 1500 ? Math.max(0.85, Math.min(1.18, rawScale)) : rawScale));
+      : (isPureTouch ? Math.max(0.85, Math.min(1.18, rawScale)) : rawScale));
   const cardEl = document.querySelector(`[data-fs-card="${cardKey}"]`);
   if (cardEl) cardEl.style.setProperty('--fs', String(effScale));
   document.querySelectorAll(`[data-fs-badge="${cardKey}"]`).forEach(badge => {

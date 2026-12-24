@@ -87,7 +87,9 @@ function resolveFloatingBadgeCoords(pos, badgeW = 100, badgeH = 28) {
     const relDx = sameContentW ? Number(pos.dx) : (Number(pos.crx) * m.contentW);
     tx = m.contentLeft + relDx;
     if (pos.inHeader) {
-      ty = Number(pos.y ?? pos.py ?? 8);
+      const hdrScale = Number(document.getElementById('headerLayoutZone')?.dataset?.hdrScale || 1);
+      const rawY = Number(pos.y ?? pos.py ?? 8);
+      ty = (Number.isFinite(hdrScale) && hdrScale > 0 && hdrScale < 0.995) ? Math.round(rawY * hdrScale) : rawY;
     } else if (Number.isFinite(Number(pos.stageRy))) {
       ty = m.stageTop + Number(pos.stageRy) * m.stageH;
     } else {
@@ -134,8 +136,8 @@ function getDeviceLayoutProfile() {
   const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
   if (w < 768) return 'mobile';
   if (w < 1024) return 'tablet-portrait';
-  if (w < 1280) return 'tablet-landscape';
   if (isPureTouchTabletViewport()) return 'tablet-landscape';
+  // 桌機與 XQ 內嵌瀏覽器（滑鼠指標且寬度 >= 1024px）一律維持 desktop，完整保留使用者自訂卡片比例與排版一致性
   return 'desktop';
 }
 
@@ -325,7 +327,8 @@ function applyFreeCardRects() {
   if (hmCard) {
     const hdrZone = document.getElementById('headerLayoutZone');
     const isHdrFree = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-    const zoneW = hdrZone?.clientWidth || window.innerWidth - 140;
+    const savedZW = Number(state.headerFreeCoords?._savedZoneW || 0);
+    const zoneW = Math.max(hdrZone?.clientWidth || (window.innerWidth - 140), savedZW);
     const hmWidth = Number(customSizes?.headerMetricsCard?.widthPx);
     if (isFullDesktop && isHdrFree && Number.isFinite(hmWidth) && hmWidth >= 360 && hmWidth <= zoneW - 24) {
       const wp = Math.max(360, Math.min(Math.max(360, zoneW - 12), 1600, Math.round(hmWidth)));
@@ -1179,7 +1182,13 @@ function applyHeaderFreeCoords() {
   const profile = getDeviceLayoutProfile();
   const clearFreeMode = () => {
     zoneEl.classList.remove('header-free-mode');
+    delete zoneEl.dataset.hdrScale;
     zoneEl.style.height = '';
+    zoneEl.style.width = '';
+    zoneEl.style.transform = '';
+    zoneEl.style.transformOrigin = '';
+    zoneEl.style.marginBottom = '';
+    zoneEl.style.marginRight = '';
     items.forEach(el => {
       el.style.left = '';
       el.style.top = '';
@@ -1199,15 +1208,30 @@ function applyHeaderFreeCoords() {
     return;
   }
 
+  // 先清除前次等比縮放，取得外層實際可用寬度
+  zoneEl.style.width = '';
+  zoneEl.style.transform = '';
+  zoneEl.style.transformOrigin = '';
+  zoneEl.style.marginBottom = '';
+  zoneEl.style.marginRight = '';
   zoneEl.classList.add('header-free-mode');
-  const zoneW = zoneEl.clientWidth || zoneEl.getBoundingClientRect().width;
+  const availW = zoneEl.parentElement
+    ? Math.max(320, Math.round(zoneEl.parentElement.clientWidth - 8))
+    : (zoneEl.clientWidth || zoneEl.getBoundingClientRect().width);
+  const savedZoneW = Number(coords._savedZoneW || 0);
   const isActivelyDraggingHdr = Boolean(_activeWidgetDrag && _activeWidgetDrag.isFreeHeader && _activeWidgetDrag.started);
 
-  // 驗證套用座標是否會造成右緣擠壓（跨裝置不同解析度／微軟平板 DPI 縮放）或任意兩個頂部元件重疊
+  // 若在桌機較窄容器（例如 XQ「自訂內容」內嵌瀏覽器 1150~1550px）開啟原本在 1910px 存檔的頂部排版：
+  // 採用「基準寬度 + 等比縮放 (transform: scale)」完整保持原設定的 2 排精準構圖與相對位置，絕不打散折行！
+  const useScaledFit = !state.layoutEditMode && !isActivelyDraggingHdr && savedZoneW >= 1000 && availW < (savedZoneW - 16);
+  const layoutW = useScaledFit ? savedZoneW : availW;
+  const hdrScale = useScaledFit ? Math.max(0.55, Math.min(1, availW / savedZoneW)) : 1;
+  if (useScaledFit) {
+    zoneEl.style.width = `${layoutW}px`;
+  }
+
   let maxBottom = 40;
   let nextZ = Math.max(1, ...validItemKeys.map(k => Number(coords[k]?.z || 1))) + 1;
-  const placedBoxes = [];
-  let clampedCount = 0;
 
   items.forEach(el => {
     const id = el.dataset.layoutItem;
@@ -1220,50 +1244,24 @@ function applyHeaderFreeCoords() {
     const w = el.offsetWidth || 0;
     const h = el.offsetHeight || 0;
     const rawX = Math.round(Number(pos.x));
-    const maxX = Math.max(0, Math.round(zoneW - w));
-    if (w > 4 && el.offsetParent !== null && rawX > maxX + 16) {
-      clampedCount++;
-    }
+    const maxX = Math.max(0, Math.round(layoutW - w));
     const x = Math.max(0, Math.min(maxX, rawX));
     const y = Math.max(0, Math.min(320, Math.round(Number(pos.y))));
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     el.style.zIndex = String(Math.max(1, Math.round(Number(pos.z) || 1)));
-    if (w > 4 && h > 4 && el.offsetParent !== null) {
-      placedBoxes.push({ id, x, y, r: x + w, b: y + h });
-    }
     maxBottom = Math.max(maxBottom, y + h);
   });
 
-  // 僅在「跨裝置縮窄螢幕」（目前寬度比存檔寬度窄 60px 以上，或有 >=2 張卡片被右緣嚴重擠壓）時才啟動防重疊自動回退；
-  // 在原桌機寬度下完全尊重使用者親手排好的位置，按「完成鎖定」絕不擅自改動排版！
-  const savedZoneW = Number(coords._savedZoneW || 0);
-  const narrowedFromSaved = savedZoneW > 0 && zoneW < (savedZoneW - 60);
-  if (!state.layoutEditMode && !isActivelyDraggingHdr && (narrowedFromSaved || clampedCount >= 2) && placedBoxes.length >= 2) {
-    let hasCollision = clampedCount >= 2;
-    for (let i = 0; i < placedBoxes.length && !hasCollision; i++) {
-      const a = placedBoxes[i];
-      for (let j = i + 1; j < placedBoxes.length; j++) {
-        const b = placedBoxes[j];
-        const ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
-        const oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
-        if (ox > 28 && oy > 14) {
-          hasCollision = true;
-          break;
-        }
-      }
-    }
-    if (hasCollision) {
-      clearFreeMode();
-      if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
-      if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
-      if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
-      if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
-      return;
-    }
+  const rawH = Math.max(40, Math.ceil(maxBottom + 4));
+  zoneEl.style.height = `${rawH}px`;
+  zoneEl.dataset.hdrScale = String(Number(hdrScale.toFixed(4)));
+  if (useScaledFit && hdrScale < 0.995) {
+    zoneEl.style.transformOrigin = 'top left';
+    zoneEl.style.transform = `scale(${hdrScale.toFixed(4)})`;
+    zoneEl.style.marginBottom = `-${Math.round(rawH * (1 - hdrScale))}px`;
+    zoneEl.style.marginRight = `-${Math.round(layoutW * (1 - hdrScale))}px`;
   }
-
-  zoneEl.style.height = `${Math.max(40, Math.ceil(maxBottom + 4))}px`;
   if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
   if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
   if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
@@ -1386,8 +1384,7 @@ function applyLayoutLockBtnPos() {
   const pos = loadLayoutLockBtnPos();
   const hdrZone = document.getElementById('headerLayoutZone');
   const isHdrFreeMode = Boolean(hdrZone && hdrZone.classList.contains('header-free-mode'));
-  const nearSavedW = isFloatingBadgeNearSavedWidth(pos);
-  const useFloating = Boolean(pos && (state.layoutEditMode || (window.innerWidth >= 1280 && isHdrFreeMode && nearSavedW)));
+  const useFloating = Boolean(pos && (state.layoutEditMode || (window.innerWidth >= 1024 && isHdrFreeMode)));
   if (useFloating) {
     if (btn.parentElement !== document.body) {
       document.body.appendChild(btn);
@@ -1988,7 +1985,7 @@ function renderElementStyleSheet() {
     }
   });
   if (desktopBoxRules.length) {
-    rules.push(`@media (min-width: 1280px) {\n${desktopBoxRules.join('\n')}\n}`);
+    rules.push(`@media (min-width: 1024px) {\n${desktopBoxRules.join('\n')}\n}`);
   }
   tag.textContent = rules.join('\n');
 }
