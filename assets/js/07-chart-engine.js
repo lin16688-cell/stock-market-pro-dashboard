@@ -380,6 +380,7 @@ function renderMainFinancialChart() {
 
   let data = [];
   if (state.chartMode === 'kline') {
+    if (typeof syncKlineRangeSelectUI === 'function') syncKlineRangeSelectUI();
     const startIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
     data = state.klineData.slice(startIdx, state.viewEndIndex);
   } else {

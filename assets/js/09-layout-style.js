@@ -2049,6 +2049,15 @@ function renderElementStyleSheet() {
     if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) {
       rules.push(`${sel}, ${sel} * { color: ${s.color} !important; }`);
     }
+    if (typeof s.ff === 'string' && ['mono', 'sans', 'serif'].includes(s.ff)) {
+      const ffCss = s.ff === 'sans'
+        ? '"Noto Sans TC", "Inter", system-ui, sans-serif'
+        : (s.ff === 'serif' ? '"Noto Serif TC", Georgia, serif' : '"JetBrains Mono", ui-monospace, monospace');
+      rules.push(`${sel}, ${sel} * { font-family: ${ffCss} !important; }`);
+    }
+    if (typeof s.bgColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.bgColor)) {
+      rules.push(`${sel}, ${sel} > select, ${sel} > input { background-color: ${s.bgColor} !important; }`);
+    }
     const desktopBox = [];
     const w = Number(s.w), h = Number(s.h);
     if (s.inline === true && (Number.isFinite(w) || Number.isFinite(h))) {
@@ -2066,6 +2075,7 @@ function renderElementStyleSheet() {
     }
     if (Number.isFinite(h) && h >= 10 && sel !== '#headerLayoutZone' && sel !== 'header') {
       desktopBox.push(`height: ${h}px !important; min-height: ${h}px !important;`);
+      desktopBoxRules.push(`body[data-device-layout="desktop"] ${sel} > input, body[data-device-layout="desktop"] ${sel} > select { height: 100% !important; min-height: 100% !important; }`);
     }
     if (desktopBox.length) desktopBoxRules.push(`body[data-device-layout="desktop"] ${sel} { box-sizing: border-box !important; ${desktopBox.join(' ')} }`);
     if (typeof s.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(s.borderColor)) {
@@ -2182,6 +2192,11 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
   const bcs = getComputedStyle(boxEl);
   const curFs = Math.max(8, Math.min(64, Math.round(parseFloat(tcs.fontSize) || 12)));
   const curColor = rgbToHex(tcs.color);
+  const curFf = (textSel && state.elementStyles?.[textSel]?.ff) || '';
+  const savedBg = boxSel ? state.elementStyles?.[boxSel]?.bgColor : null;
+  const curBgColor = (typeof savedBg === 'string' && /^#[0-9a-f]{6}$/i.test(savedBg))
+    ? savedBg
+    : rgbToHex(bcs.backgroundColor || '#080b11');
   const savedBc = boxSel ? state.elementStyles?.[boxSel]?.borderColor : null;
   const curBorderColor = (typeof savedBc === 'string' && /^#[0-9a-f]{6}$/i.test(savedBc))
     ? savedBc
@@ -2222,6 +2237,15 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
         <input type="range" data-es="fs" min="8" max="64" step="1" value="${curFs}" class="flex-1 cursor-pointer">
         <span data-es-val="fs" class="w-11 text-right font-mono text-amber-300">${curFs}px</span>
       </label>
+      <label class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">字型</span>
+        <select data-es-select="ff" class="flex-1 bg-terminal-panel border border-slate-600 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">
+          <option value="" ${curFf === '' ? 'selected' : ''}>預設字型</option>
+          <option value="mono" ${curFf === 'mono' ? 'selected' : ''}>等寬字體 (Mono)</option>
+          <option value="sans" ${curFf === 'sans' ? 'selected' : ''}>黑體無襯線 (Sans)</option>
+          <option value="serif" ${curFf === 'serif' ? 'selected' : ''}>明體襯線 (Serif)</option>
+        </select>
+      </label>
       <div class="${rowCls}">
         <span class="w-12 shrink-0 text-slate-300">字顏色</span>
         <input type="color" data-es="color" value="${curColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer">
@@ -2243,6 +2267,13 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
         <input type="range" data-es="h" min="${hMin}" max="${hMax}" step="${hStep}" value="${hVal}" class="flex-1 cursor-pointer">
         <span data-es-val="h" class="w-14 text-right font-mono text-sky-300">${Math.round(hVal * 10) / 10}${hUnit}</span>
       </label>
+      <div class="${rowCls}">
+        <span class="w-12 shrink-0 text-slate-300">底色</span>
+        <input type="color" data-es="bgColor" value="${curBgColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+        <div class="flex items-center gap-1 ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
+          ${['#080b11', '#0f172a', '#1e293b', '#172554', '#14532d', '#450a0a'].map(c => `<button type="button" data-es-bg-swatch="${c}" class="w-4 h-4 rounded border border-slate-600" style="background:${c}" title="${c}"></button>`).join('')}
+        </div>
+      </div>
       <div class="${rowCls}">
         <span class="w-12 shrink-0 text-slate-300">框線色</span>
         <input type="color" data-es="borderColor" value="${curBorderColor}" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer ${boxSel ? '' : 'opacity-40 pointer-events-none'}">
@@ -2286,10 +2317,10 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
   };
   const applyBox = (field, val) => {
     let needsRatios = false;
-    if (field === 'borderColor') {
+    if (field === 'borderColor' || field === 'bgColor') {
       if (boxSel) {
         const entry = getStyleEntry(boxSel);
-        entry.borderColor = val;
+        entry[field] = val;
         renderElementStyleSheet();
       }
     } else if (boxIsFree) {
@@ -2318,11 +2349,29 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
     scheduleElementStyleRedraw();
   };
 
+  menu.querySelectorAll('select[data-es-select]').forEach(selEl => {
+    selEl.addEventListener('change', () => {
+      const f = selEl.dataset.esSelect;
+      if (f === 'ff' && textSel) {
+        if (!selEl.value) {
+          if (state.elementStyles?.[textSel]) {
+            delete state.elementStyles[textSel].ff;
+            pruneStyleEntry(textSel);
+          }
+          renderElementStyleSheet();
+          scheduleElementStyleSave(false);
+          scheduleElementStyleRedraw();
+        } else {
+          applyText('ff', selEl.value);
+        }
+      }
+    });
+  });
   menu.querySelectorAll('input[data-es]').forEach(inp => {
     inp.addEventListener('input', () => {
       const f = inp.dataset.es;
       if (f === 'color') { applyText('color', inp.value); return; }
-      if (f === 'borderColor') { applyBox('borderColor', inp.value); return; }
+      if (f === 'borderColor' || f === 'bgColor') { applyBox(f, inp.value); return; }
       const v = Number(inp.value);
       const valEl = menu.querySelector(`[data-es-val="${f}"]`);
       if (f === 'fs') {
@@ -2343,6 +2392,14 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
       applyText('color', c);
     });
   });
+  menu.querySelectorAll('[data-es-bg-swatch]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.esBgSwatch;
+      const colorInp = menu.querySelector('input[data-es="bgColor"]');
+      if (colorInp) colorInp.value = c;
+      applyBox('bgColor', c);
+    });
+  });
   menu.querySelectorAll('[data-es-border-swatch]').forEach(btn => {
     btn.addEventListener('click', () => {
       const c = btn.dataset.esBorderSwatch;
@@ -2358,6 +2415,7 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
       if (act === 'resetText' && textSel && state.elementStyles?.[textSel]) {
         delete state.elementStyles[textSel].fs;
         delete state.elementStyles[textSel].color;
+        delete state.elementStyles[textSel].ff;
         pruneStyleEntry(textSel);
       } else if (act === 'resetBox') {
         if (boxIsFree && DEFAULT_FREE_CARD_RECTS[freeId]) {
@@ -2379,6 +2437,7 @@ function openElementStyleMenu(rawTarget, clientX, clientY) {
           delete state.elementStyles[boxSel].h;
           delete state.elementStyles[boxSel].inline;
           delete state.elementStyles[boxSel].borderColor;
+          delete state.elementStyles[boxSel].bgColor;
           pruneStyleEntry(boxSel);
         }
       } else if (act === 'resetAll') {

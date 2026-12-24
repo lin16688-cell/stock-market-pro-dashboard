@@ -33,6 +33,37 @@ function switchChartMode(mode) {
   renderMainFinancialChart();
 }
 
+function syncKlineRangeSelectUI(explicitBars = null) {
+  const sel = document.getElementById('klineRangeSelect');
+  if (!sel) return;
+  const total = state.klineData?.length || 0;
+  let targetVal;
+  if (explicitBars !== null && explicitBars !== undefined) {
+    targetVal = Number(explicitBars) <= 0 ? '0' : String(Math.round(Number(explicitBars)));
+  } else if (total > 0 && state.visibleCount >= total && total > 500) {
+    targetVal = '0';
+  } else {
+    targetVal = String(Math.max(1, Math.round(Number(state.visibleCount) || 240)));
+  }
+  if (sel.dataset.lastSyncedVal === targetVal && sel.value === targetVal) return;
+  sel.dataset.lastSyncedVal = targetVal;
+  const hasOpt = Array.from(sel.options).some(o => o.value === targetVal && !o.dataset.customRange);
+  let customOpt = sel.querySelector('option[data-custom-range="1"]');
+  if (hasOpt) {
+    if (customOpt) customOpt.remove();
+    sel.value = targetVal;
+  } else {
+    if (!customOpt) {
+      customOpt = document.createElement('option');
+      customOpt.dataset.customRange = '1';
+      sel.insertBefore(customOpt, sel.firstChild);
+    }
+    customOpt.value = targetVal;
+    customOpt.textContent = `${targetVal}K`;
+    sel.value = targetVal;
+  }
+}
+
 function setVisibleBars(bars) {
   if (state.chartMode !== 'kline') return;
   const total = state.klineData.length || 1;
@@ -47,16 +78,7 @@ function setVisibleBars(bars) {
     state.viewEndIndex = state.visibleCount;
   }
   updateChartTitleBadge();
-
-  document.querySelectorAll('.range-btn').forEach(btn => {
-    const b = Number(btn.dataset.bars);
-    const isMatch = (bars <= 0 && b === 0) || (bars > 0 && b === bars);
-    if (isMatch) {
-      btn.className = 'range-btn px-1.5 py-0.5 rounded text-[11px] bg-slate-700 text-white font-medium';
-    } else {
-      btn.className = 'range-btn px-1.5 py-0.5 rounded text-[11px] text-terminal-muted hover:text-white hover:bg-slate-800';
-    }
-  });
+  syncKlineRangeSelectUI(bars <= 0 ? 0 : state.visibleCount);
   renderMainFinancialChart();
 }
 
