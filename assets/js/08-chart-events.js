@@ -3351,7 +3351,7 @@ function buildSubchartsStatusData(item, prevItem, dec) {
       }
       const kdTxt = `K ${sd.k.toFixed(1)}${fmtDeltaTri(sd.k, pSd?.k)} · D ${sd.d.toFixed(1)}${fmtDeltaTri(sd.d, pSd?.d)}`;
       const distTxt = Number.isFinite(sd.distATR) && sd.distATR < 900 ? ` · 乖離 ${sd.distATR.toFixed(2)}ATR` : '';
-      const trendTxt = sd.trendState === 1 ? '趨勢多' : (sd.trendState === -1 ? '趨勢空' : '趨勢盤');
+      const trendTxt = sd.trendState === 1 ? '趨勢=多' : (sd.trendState === -1 ? '趨勢=空' : '趨勢=盤');
       if (sd.buySignal) {
         pushSub(label, slot.kdStBuyColor || '#ef4444', `▲建議買 · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', 'EMA趨勢多＋Supertrend翻多＋KD黃金交叉紅K且乖離可控，高勝率順勢買點', 'text-rose-200', 2);
       } else if (sd.sellSignal) {

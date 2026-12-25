@@ -3640,7 +3640,7 @@ function renderMainFinancialChart() {
     // 5. 標題列與查價數值
     const actSd = activeItem?.subData?.[sIdx] || {};
     const prevSd = prevItem?.subData?.[sIdx] || {};
-    const trendTxt = actSd.trendState === 1 ? '趨勢多' : (actSd.trendState === -1 ? '趨勢空' : '趨勢盤');
+    const trendTxt = actSd.trendState === 1 ? '趨勢=多' : (actSd.trendState === -1 ? '趨勢=空' : '趨勢=盤');
     const trendCol = actSd.trendState === 1 ? (slot.kdStTrendBullColor || '#ef4444')
       : (actSd.trendState === -1 ? (slot.kdStTrendBearColor || '#10b981') : (slot.kdStTrendFlatColor || '#94a3b8'));
     const stNames = { 1: '買進', 2: '多回檔', 3: '反彈', 4: '回檔', 5: '跌深反彈', 6: '空' };

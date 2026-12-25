@@ -564,9 +564,9 @@ function renderSubSlotsUI() {
                 ${kMarkCtrl('建議賣', 'kdStSellColor', '#10b981', 'kdStSellSize', 8, 'kdStSellShape', 'triangle_dn')}
               </div>
               <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
-                ${kCol('kdStTrendBullColor', '趨勢多', '#ef4444')}
-                ${kCol('kdStTrendFlatColor', '趨勢盤', '#64748b')}
-                ${kCol('kdStTrendBearColor', '趨勢空', '#10b981')}
+                ${kCol('kdStTrendBullColor', '趨勢=多', '#ef4444')}
+                ${kCol('kdStTrendFlatColor', '趨勢=盤', '#64748b')}
+                ${kCol('kdStTrendBearColor', '趨勢=空', '#10b981')}
                 ${kCol('kdStState1Color', '1買進', '#ef4444')}
                 ${kCol('kdStState2Color', '2多回檔', '#fb923c')}
                 ${kCol('kdStState3Color', '3反彈', '#facc15')}
