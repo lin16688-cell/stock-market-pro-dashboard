@@ -480,6 +480,12 @@ def _apply_live_quote_overlay(
         last["low"] = min(last["low"], l_f, p_f)
         if v_f > 0:
             last["volume"] = v_f
+        amt_f = float(live_quote.get("amount") or 0)
+        if amt_f > 0:
+            last["amount"] = amt_f
+        elif code.upper() == "TAIEX" and live_quote.get("source") == "xq_dde" and v_f > 0 and float(last.get("amount") or 0) <= 0:
+            # XQ DDE TSE.TW volume is turnover in 萬元 (10,000 NTD)
+            last["amount"] = v_f * 10000.0
         return out
 
     if q_date > last["date"]:
@@ -505,14 +511,17 @@ def _apply_live_quote_overlay(
         else:
             session_ready = q_date < tw_date or (q_date == tw_date and tw_hhmm >= "09:00")
 
-        same_ohlcv = (
-            o_f == last["open"]
-            and h_f == last["high"]
-            and l_f == last["low"]
-            and p_f == last["close"]
-            and v_f == last["volume"]
+        same_ohlc = (
+            abs(o_f - last["open"]) < 1e-6
+            and abs(h_f - last["high"]) < 1e-6
+            and abs(l_f - last["low"]) < 1e-6
+            and abs(p_f - last["close"]) < 1e-6
         )
+        same_ohlcv = same_ohlc and (is_idx or v_f == last["volume"])
         if session_ready and not same_ohlcv and (is_glob or is_idx or v_f > 0):
+            amt_new = float(live_quote.get("amount") or 0)
+            if amt_new <= 0 and code.upper() == "TAIEX" and live_quote.get("source") == "xq_dde" and v_f > 0:
+                amt_new = v_f * 10000.0
             out.append({
                 "date": q_date,
                 "open": o_f,
@@ -520,6 +529,7 @@ def _apply_live_quote_overlay(
                 "low": min(l_f, o_f, p_f),
                 "close": p_f,
                 "volume": v_f,
+                "amount": amt_new,
                 "prevClose": float(live_quote.get("prevClose") or last["close"]),
             })
     return out
@@ -3371,6 +3381,50 @@ def _classify_candle_pattern(o: float, h: float, l: float, c: float, prev_c: flo
     return "平盤整理K", "neutral"
 
 
+_TAIEX_FMTQIK_CACHE: dict[str, dict[str, float]] = {}
+
+
+def _lookup_taiex_turnover_ntd(date_str: str) -> float:
+    """Lookup official TWSE daily turnover (NT$) for TAIEX on YYYY/MM/DD via FMTQIK."""
+    d_norm = str(date_str or "").strip()[:10].replace("-", "/")
+    if len(d_norm) != 10:
+        return 0.0
+    ym_key = d_norm[:7].replace("/", "")
+    month_map = _TAIEX_FMTQIK_CACHE.get(ym_key)
+    if month_map is None:
+        month_map = {}
+        try:
+            import ssl as _ssl
+            import urllib.request as _ureq
+            url = f"https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json&date={ym_key}01"
+            req = _ureq.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            )
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = _ssl.CERT_NONE
+            with _ureq.urlopen(req, context=ctx, timeout=8) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for row in (payload.get("data") or []):
+                if not isinstance(row, list) or len(row) < 3:
+                    continue
+                roc_d = str(row[0]).strip().split("/")
+                if len(roc_d) != 3:
+                    continue
+                y_ad = int(roc_d[0]) + 1911
+                ad_key = f"{y_ad:04d}/{int(roc_d[1]):02d}/{int(roc_d[2]):02d}"
+                amt_s = str(row[2]).replace(",", "").strip()
+                amt_f = float(amt_s) if amt_s else 0.0
+                if amt_f > 0:
+                    month_map[ad_key] = amt_f
+        except Exception:
+            pass
+        if month_map:
+            _TAIEX_FMTQIK_CACHE[ym_key] = month_map
+    return float(month_map.get(d_norm) or 0.0)
+
+
 def analyze_market_index_detail(
     bars: list[dict[str, Any]],
     flagship_cfg: dict[str, Any],
@@ -3849,6 +3903,9 @@ def analyze_market_index_detail(
         f"綜合研判：共 {bull_cnt} 項偏多 / {bear_cnt} 項偏空 / {neu_cnt} 項中性（AI 評分 {score:+d}）。",
     ]
 
+    amt_val = float(last.get("amount") or 0.0)
+    if amt_val <= 0 and str(code).upper() == "TAIEX":
+        amt_val = _lookup_taiex_turnover_ntd(str(last.get("date") or ""))
     return {
         "ok": True,
         "code": code,
@@ -3864,8 +3921,8 @@ def analyze_market_index_detail(
         "high": round(h_val, 2),
         "low": round(l_val, 2),
         "volume": int(round(v_val)),
-        "amount": float(last.get("amount") or 0.0),
-        "amountBillion": round(float(last.get("amount") or 0.0) / 1e8, 2) if float(last.get("amount") or 0.0) > 0 else None,
+        "amount": amt_val,
+        "amountBillion": round(amt_val / 1e8, 2) if amt_val > 0 else None,
         "priceVolume": {
             "candlePattern": candle_pat,
             "candleTone": candle_tone,
@@ -3988,11 +4045,12 @@ def run_investment_report(
     sensitivity = str(req_body.get("aiSensitivity") or "normal")
     exclude_etf = bool(req_body.get("excludeEtf", False))
     custom_symbols = req_body.get("symbols") or []
+    backtest_date = _normalize_backtest_date(req_body.get("backtestDate") or req_body.get("baseDate"))
     conditions = [str(c) for c in (req_body.get("conditions") or []) if c in SCREENER_CONDITION_LABELS]
     match_logic = "OR" if str(req_body.get("matchLogic") or "AND").upper() == "OR" else "AND"
 
     cond_sig = ",".join(sorted(conditions))
-    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{match_logic}|{cond_sig}"
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{backtest_date}|{match_logic}|{cond_sig}"
     if not force_run:
         with _INVEST_REPORT_LOCK:
             hit = _INVEST_REPORT_CACHE.get(cache_key)
@@ -4019,13 +4077,18 @@ def run_investment_report(
     )
 
     def _load_bars_for(code: str, market: str) -> list[dict[str, Any]]:
-        lq = effective_quotes.get(code)
+        lq = None if backtest_date else effective_quotes.get(code)
         if is_minute_tf:
-            ticks = intraday_ticks_getter(code) if callable(intraday_ticks_getter) else None
-            return load_symbol_minute_bars(
+            ticks = None if backtest_date else (intraday_ticks_getter(code) if callable(intraday_ticks_getter) else None)
+            bars_m = load_symbol_minute_bars(
                 code, market, interval_min, data_dir, lq, ticks, taifex_intraday_fetcher
             )
+            if backtest_date:
+                bars_m = [b for b in bars_m if str(b.get("date") or "")[:10] <= backtest_date]
+            return bars_m
         daily = load_symbol_daily_bars(code, market, cache_dir, data_dir, lq)
+        if backtest_date:
+            daily = [b for b in daily if str(b.get("date") or "")[:10] <= backtest_date]
         if effective_tf == "1W":
             return _aggregate_weekly(daily)
         if effective_tf == "1M":
@@ -4051,7 +4114,7 @@ def run_investment_report(
         flagship_cfg=flagship_cfg,
         ma_configs=ma_configs,
         sub_slots=sub_slots,
-        live_quote=effective_quotes.get("TAIEX"),
+        live_quote=None if backtest_date else effective_quotes.get("TAIEX"),
         code="TAIEX",
         name="加權指數",
         effective_tf=effective_tf,
@@ -4252,6 +4315,7 @@ def run_investment_report(
         "mode": "invest_report",
         "pool": "all_tw",
         "excludeEtf": exclude_etf,
+        "backtestDate": backtest_date,
         "universeCount": universe_count,
         "requestedTimeframe": "follow",
         "timeframe": effective_tf,

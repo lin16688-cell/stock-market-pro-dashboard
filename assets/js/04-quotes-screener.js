@@ -1795,7 +1795,7 @@ function renderInvestReportUI() {
           <div class="flex flex-wrap items-baseline gap-2 mt-0.5 tabular-nums font-mono">
             <span class="text-lg font-extrabold ${idxChgCls}">${mr.price != null ? fmtNum(mr.price, 2) : '-'}</span>
             <span class="text-xs font-bold ${idxChgCls}">${idxArrow}${chg >= 0 ? '+' : ''}${fmtNum(chg, 2)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span>
-            <span class="text-[10.5px] text-slate-300 font-semibold">成交量：${mr.amountBillion ? `${fmtNum(mr.amountBillion, 2)}億` : ''}${mr.amountBillion && mr.volume > 0 ? ' / ' : ''}${mr.volume > 0 ? `${fmtNum(mr.volume, 0)}張` : '-'}</span>
+            <span class="text-[10.5px] text-slate-300 font-semibold">成交金額：${mr.amountBillion ? `${fmtNum(mr.amountBillion, 2)} 億元` : '-'}</span>
           </div>
         </div>
         <div class="flex flex-col items-end gap-1 shrink-0">
@@ -1998,9 +1998,8 @@ function renderInvestReportUI() {
 // 投資報告 A4 PDF 輸出功能（設定基準日、字型大小與顏色、完整 6 大市場總覽＋智慧選股投資報告）
 // ============================================================================
 function getDefaultInvestReportPdfCfg() {
-  const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   return {
-    baseDate: todayIso,
+    baseDate: '',             // 空白＝自動依「回測日期」，無回測日期則以最新收盤日為主
     reportTitle: '台股專業盤後投資分析報告',
     fontFamily: 'sans',       // 'sans' | 'serif' | 'mono'
     titleFontSize: 18,        // 14 ~ 28 px
@@ -2031,7 +2030,7 @@ function getInvestReportPdfCfg() {
     return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
   };
   return {
-    baseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.baseDate || '')) ? String(s.baseDate) : def.baseDate,
+    baseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.baseDate || '')) ? String(s.baseDate) : '',
     reportTitle: String(s.reportTitle || def.reportTitle).trim().slice(0, 40) || def.reportTitle,
     fontFamily: ['sans', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
     titleFontSize: clamp(s.titleFontSize, 14, 28, def.titleFontSize),
@@ -2065,7 +2064,7 @@ function updateInvestReportPdfField(field, val) {
     cur[field] = String(val ?? '');
   }
   saveInvestReportPdfCfg(cur);
-  if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
+  if (['baseDate', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
     renderInvestReportPdfModalBody();
   }
 }
@@ -2119,12 +2118,15 @@ function renderInvestReportPdfModalBody() {
   body.innerHTML = `
     <div class="space-y-3">
       <div class="bg-slate-900/80 border border-amber-500/35 rounded-lg p-2.5 space-y-2">
-        <div class="text-amber-300 font-semibold">基準日期與報告標題（A4 直式 PDF，以設定基準日最近一日收盤價為主）</div>
+        <div class="text-amber-300 font-semibold">基準日期與報告標題（有設定基準／回測日以該日為主；未設定以最新收盤日為主）</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5 text-slate-300">
-            <span>設定基準日</span>
-            <input type="date" value="${esc(c.baseDate)}" onchange="updateInvestReportPdfField('baseDate', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white font-mono">
-          </label>
+          <div class="flex flex-col gap-0.5 text-slate-300">
+            <span>設定基準日（空白＝${state.smartScreener?.backtestDate ? `沿用回測日 ${esc(state.smartScreener.backtestDate)}` : '最新收盤日'}）</span>
+            <div class="flex items-center gap-1">
+              <input type="date" value="${esc(c.baseDate)}" onchange="updateInvestReportPdfField('baseDate', this.value)" class="flex-1 bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white font-mono">
+              ${c.baseDate ? `<button type="button" onclick="updateInvestReportPdfField('baseDate', '')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 text-[10px] cursor-pointer whitespace-nowrap">最新日</button>` : ''}
+            </div>
+          </div>
           <label class="flex flex-col gap-0.5 text-slate-300">
             <span>報告標題</span>
             <input type="text" maxlength="40" value="${esc(c.reportTitle)}" oninput="updateInvestReportPdfField('reportTitle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white">
@@ -2348,9 +2350,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
 
     const taiexArrow = Number(mr.change) > 0 ? '▲' : (Number(mr.change) < 0 ? '▼' : '');
     const taiexCol = chgColor(mr.change);
-    const taiexVolText = mr.amountBillion
-      ? `${fmtVal(mr.amountBillion, 2)} 億元${mr.volume > 0 ? `（${fmtVal(mr.volume, 0)} 張）` : ''}`
-      : (mr.volume > 0 ? `${fmtVal(mr.volume, 0)} 張` : '-');
+    const taiexVolText = mr.amountBillion ? `${fmtVal(mr.amountBillion, 2)} 億元` : '-';
 
     investSecHtml = `
       <div class="card">
@@ -2360,7 +2360,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
               加權指數 TAIEX　${fmtVal(mr.price, 2)}　${taiexArrow}${fmtChg(mr.change, 2)}（${fmtPct(mr.changePct)}）
             </div>
             <div class="mono" style="margin-top:2px;font-size:${cfg.bodyFontSize}px;font-weight:700;color:${cfg.titleColor};">
-              週期：${esc(tfLbl)} ｜ 基準日：${esc(mr.lastDate || '-')} ｜ 當日成交量：<span style="color:${taiexCol};">${taiexVolText}</span>
+              週期：${esc(tfLbl)} ｜ 收盤基準日：${esc(mr.lastDate || '-')} ｜ 當日成交金額：<span style="color:${taiexCol};">${taiexVolText}</span>
             </div>
           </div>
           <div class="mono bold" style="color:${toneColor(sum.stanceTone)};text-align:right;">
@@ -2596,18 +2596,49 @@ async function exportInvestReportPdf(format = 'pdf') {
   if (pdfBtn) pdfBtn.disabled = true;
   if (htmlBtn) htmlBtn.disabled = true;
   try {
-    setStatus('正在向本機 Bridge 抓取國際股市、油金、VIX/美債/BTC、匯率、三大法人、台指期未平倉與強弱勢前20真實收盤資料…');
-    if (!state.investReportLastResult && typeof runSmartScreener === 'function') {
-      const prevMode = state.smartScreener?.mode;
-      if (prevMode !== 'invest_report') state.smartScreener.mode = 'invest_report';
-      await runSmartScreener(true);
+    // 基準日優先順序：PDF 視窗自訂基準日 > 智慧選股回測日期 > 空白（最新收盤日）
+    const effectiveBaseDate = String(cfg.baseDate || state.smartScreener?.backtestDate || '').trim();
+    const normDateSlash = effectiveBaseDate ? effectiveBaseDate.replace(/-/g, '/') : '';
+    setStatus(`正在抓取${normDateSlash ? `基準日 ${normDateSlash}` : '最新收盤日'}之國際股市、油金、VIX/美債/BTC、匯率、三大法人、台指期未平倉與投資報告資料…`);
+
+    // 同步以相同基準日（或最新收盤日）重算「智慧選股 → 投資報告」
+    let investResForPdf = state.investReportLastResult;
+    const curResDate = String(investResForPdf?.backtestDate || '').trim();
+    if (!investResForPdf || curResDate !== normDateSlash) {
+      const sc = state.smartScreener || {};
+      const invResp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'invest_report',
+          mainTimeframe: state.klineTimeframe || '1D',
+          excludeEtf: Boolean(sc.excludeEtf),
+          backtestDate: effectiveBaseDate,
+          conditions: sc.conditions || [],
+          matchLogic: sc.matchLogic || 'AND',
+          aiOnlyActiveModules: sc.aiOnlyActiveModules !== false,
+          aiSensitivity: sc.aiSensitivity || 'normal',
+          flagshipCfg: state.flagshipCfg,
+          maConfigs: state.maConfigs,
+          subSlots: state.subSlots,
+          force: true,
+        }),
+      });
+      const invJson = await invResp.json();
+      if (invResp.ok && invJson && invJson.ok) {
+        investResForPdf = invJson;
+        if (!effectiveBaseDate || effectiveBaseDate === (sc.backtestDate || '')) {
+          state.investReportLastResult = invJson;
+          if (sc.mode === 'invest_report') renderInvestReportUI();
+        }
+      }
     }
 
     const resp = await fetch(`${state.bridgeUrl}/api/invest_report_pdf_data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        baseDate: cfg.baseDate,
+        baseDate: effectiveBaseDate,
         excludeEtf: Boolean(state.smartScreener?.excludeEtf),
       }),
     });
@@ -2616,7 +2647,7 @@ async function exportInvestReportPdf(format = 'pdf') {
       throw new Error(pdfData?.error || `HTTP ${resp.status}`);
     }
 
-    const htmlDoc = buildInvestReportPdfHtml(pdfData, state.investReportLastResult, cfg);
+    const htmlDoc = buildInvestReportPdfHtml(pdfData, investResForPdf, cfg);
     const fname = `台股投資分析報告_${String(pdfData.baseDate || cfg.baseDate).replace(/\//g, '-')}.html`;
 
     if (format === 'html') {

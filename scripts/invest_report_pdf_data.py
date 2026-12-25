@@ -155,7 +155,31 @@ def _parse_tw_num(raw: Any) -> float | None:
 
 
 def fetch_twse_institutional_summary(target_date: dt.date) -> dict[str, Any]:
-    """Fetch official TWSE BFI82U (三大法人買賣金額統計表) on or before target_date."""
+    """Fetch official TWSE BFI82U (三大法人買賣金額統計表) on or before target_date, with FinMind fallback."""
+    def _format_spot_rows(raw_map: dict[str, tuple[float, float, float]]) -> list[dict[str, Any]]:
+        order = [
+            "外資及陸資(不含外資自營商)",
+            "投信",
+            "自營商(自行買賣)",
+            "自營商(避險)",
+            "合計",
+        ]
+        rows_out: list[dict[str, Any]] = []
+        for k in order:
+            if k not in raw_map:
+                continue
+            b_v, s_v, n_v = raw_map[k]
+            disp_name = "外資及陸資" if k.startswith("外資及陸資") else ("三大法人合計" if k == "合計" else k)
+            rows_out.append(
+                {
+                    "name": disp_name,
+                    "buyBillion": round(b_v / 1e8, 2),
+                    "sellBillion": round(s_v / 1e8, 2),
+                    "netBillion": round(n_v / 1e8, 2),
+                }
+            )
+        return rows_out
+
     for delta in range(0, 12):
         d = target_date - dt.timedelta(days=delta)
         if d.weekday() >= 5:
@@ -168,7 +192,7 @@ def fetch_twse_institutional_summary(target_date: dt.date) -> dict[str, Any]:
                 payload = json.loads(resp.read().decode("utf-8", errors="replace"))
             if payload.get("stat") != "OK" or not payload.get("data"):
                 continue
-            rows = []
+            raw_map: dict[str, tuple[float, float, float]] = {}
             for r in payload["data"]:
                 if not isinstance(r, list) or len(r) < 4:
                     continue
@@ -178,14 +202,8 @@ def fetch_twse_institutional_summary(target_date: dt.date) -> dict[str, Any]:
                 net_v = _parse_tw_num(r[3])
                 if buy_v is None or sell_v is None or net_v is None:
                     continue
-                rows.append(
-                    {
-                        "name": name,
-                        "buyBillion": round(buy_v / 1e8, 2),
-                        "sellBillion": round(sell_v / 1e8, 2),
-                        "netBillion": round(net_v / 1e8, 2),
-                    }
-                )
+                raw_map[name] = (buy_v, sell_v, net_v)
+            rows = _format_spot_rows(raw_map)
             if rows:
                 return {
                     "ok": True,
@@ -195,11 +213,52 @@ def fetch_twse_institutional_summary(target_date: dt.date) -> dict[str, Any]:
                 }
         except Exception:
             continue
+
+    # Fallback: FinMind TaiwanStockTotalInstitutionalInvestors (exact TWSE BFI82U archive)
+    try:
+        start_d = (target_date - dt.timedelta(days=14)).strftime("%Y-%m-%d")
+        end_d = target_date.strftime("%Y-%m-%d")
+        fm_url = (
+            "https://api.finmindtrade.com/api/v4/data"
+            f"?dataset=TaiwanStockTotalInstitutionalInvestors&start_date={start_d}&end_date={end_d}"
+        )
+        req = urllib.request.Request(fm_url, headers={**HEADERS, "Accept": "application/json"})
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        data_list = payload.get("data") or []
+        if data_list:
+            latest_d = max(str(x.get("date") or "") for x in data_list)
+            day_items = [x for x in data_list if str(x.get("date") or "") == latest_d]
+            name_map = {
+                "Foreign_Investor": "外資及陸資(不含外資自營商)",
+                "Investment_Trust": "投信",
+                "Dealer_self": "自營商(自行買賣)",
+                "Dealer_Hedging": "自營商(避險)",
+                "total": "合計",
+            }
+            raw_map = {}
+            for it in day_items:
+                nm = name_map.get(str(it.get("name") or ""))
+                if not nm:
+                    continue
+                b_v = float(it.get("buy") or 0)
+                s_v = float(it.get("sell") or 0)
+                raw_map[nm] = (b_v, s_v, b_v - s_v)
+            rows = _format_spot_rows(raw_map)
+            if rows:
+                return {
+                    "ok": True,
+                    "date": latest_d.replace("-", "/"),
+                    "source": "TWSE / FinMind 官方統計",
+                    "rows": rows,
+                }
+    except Exception:
+        pass
     return {"ok": False, "date": "", "source": "TWSE 官方 BFI82U", "rows": []}
 
 
 def fetch_taifex_tx_institutional_oi(target_date: dt.date) -> dict[str, Any]:
-    """Fetch official TAIFEX 臺股期貨(TX) 三大法人未平倉概況 (OpenAPI primary + HTML historical fallback)."""
+    """Fetch official TAIFEX 臺股期貨(TX) 三大法人未平倉概況 (TAIFEX OpenAPI primary + FinMind historical fallback)."""
     # 1. Official TAIFEX OpenAPI (latest trading day JSON)
     try:
         api_url = "https://openapi.taifex.com.tw/v1/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate"
@@ -216,7 +275,6 @@ def fetch_taifex_tx_institutional_oi(target_date: dt.date) -> dict[str, Any]:
                         api_date_obj = dt.date(int(raw_d[:4]), int(raw_d[4:6]), int(raw_d[6:8]))
                     except ValueError:
                         api_date_obj = None
-                # Use OpenAPI directly when target_date is >= api_date_obj (latest trading day)
                 if api_date_obj is None or target_date >= api_date_obj:
                     tx_rows: list[dict[str, Any]] = []
                     for x in tx_items:
@@ -256,98 +314,57 @@ def fetch_taifex_tx_institutional_oi(target_date: dt.date) -> dict[str, Any]:
     except Exception:
         pass
 
-    # 2. Historical fallback via TAIFEX futContractsDate HTML
-    url = "https://www.taifex.com.tw/cht/3/futContractsDate"
-    for delta in range(0, 12):
-        d = target_date - dt.timedelta(days=delta)
-        if d.weekday() >= 5:
-            continue
-        q_date = d.strftime("%Y/%m/%d")
-        body = urllib.parse.urlencode(
-            {
-                "queryType": "1",
-                "goDay": "",
-                "doQuery": "1",
-                "dateaddcnt": "",
-                "queryDate": q_date,
-                "commodityId": "TXF",
-            }
-        ).encode("utf-8")
-        try:
-            req = urllib.request.Request(
-                url,
-                data=body,
-                headers={
-                    **HEADERS,
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Referer": url,
-                },
-            )
-            with urllib.request.urlopen(req, context=SSL_CTX, timeout=9) as resp:
-                page = resp.read().decode("utf-8", errors="replace")
-            if "臺股期貨" not in page or "查無資料" in page:
-                continue
-            # Extract table rows after 臺股期貨
-            tr_blocks = re.findall(r"<tr[^>]*>(.*?)</tr>", page, flags=re.S | re.I)
-            tx_rows: list[dict[str, Any]] = []
-            in_tx = False
-            for tr in tr_blocks:
-                cells = [
-                    re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", "", c))).strip()
-                    for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, flags=re.S | re.I)
-                ]
-                if not cells:
-                    continue
-                row_txt = " ".join(cells)
-                if "臺股期貨" in row_txt and ("自營商" in row_txt or "投信" in row_txt or "外資" in row_txt):
-                    in_tx = True
-                if not in_tx:
-                    continue
-                # Identify identity label in first 3 columns
-                ident = ""
-                ident_idx = -1
-                for idx_c in range(min(3, len(cells))):
-                    if cells[idx_c] in ("自營商", "投信", "外資"):
-                        ident = cells[idx_c]
-                        ident_idx = idx_c
-                        break
+    # 2. Historical & backup fallback via FinMind TaiwanFuturesInstitutionalInvestors (TX)
+    try:
+        start_d = (target_date - dt.timedelta(days=14)).strftime("%Y-%m-%d")
+        end_d = target_date.strftime("%Y-%m-%d")
+        fm_url = (
+            "https://api.finmindtrade.com/api/v4/data"
+            f"?dataset=TaiwanFuturesInstitutionalInvestors&data_id=TX&start_date={start_d}&end_date={end_d}"
+        )
+        req = urllib.request.Request(fm_url, headers={**HEADERS, "Accept": "application/json"})
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        data_list = payload.get("data") or []
+        if data_list:
+            latest_d = max(str(x.get("date") or "") for x in data_list)
+            day_items = [x for x in data_list if str(x.get("date") or "") == latest_d]
+            tx_rows = []
+            for x in day_items:
+                ident = str(x.get("institutional_investors") or "").strip()
                 if not ident:
-                    if tx_rows:
-                        break
                     continue
-                nums = [_parse_tw_num(x) for x in cells[ident_idx + 1 :]]
-                # Standard TAIFEX futContractsDate columns after identity:
-                # 0:交易多方口數, 1:交易多方金額, 2:交易空方口數, 3:交易空方金額, 4:交易淨額口數, 5:交易淨額金額,
-                # 6:未平倉多方口數, 7:未平倉多方金額, 8:未平倉空方口數, 9:未平倉空方金額, 10:未平倉淨額口數, 11:未平倉淨額金額
-                if len(nums) >= 11 and nums[4] is not None and nums[10] is not None:
-                    tx_rows.append(
-                        {
-                            "name": ident,
-                            "tradeNet": int(round(nums[4])),
-                            "oiLong": int(round(nums[6] or 0)),
-                            "oiShort": int(round(nums[8] or 0)),
-                            "oiNet": int(round(nums[10])),
-                        }
-                    )
-                if len(tx_rows) >= 3:
-                    break
+                t_l = int(round(float(x.get("long_deal_volume") or 0)))
+                t_s = int(round(float(x.get("short_deal_volume") or 0)))
+                oi_l = int(round(float(x.get("long_open_interest_balance_volume") or 0)))
+                oi_s = int(round(float(x.get("short_open_interest_balance_volume") or 0)))
+                tx_rows.append(
+                    {
+                        "name": "外資及陸資" if ident == "外資" else ident,
+                        "tradeNet": t_l - t_s,
+                        "oiLong": oi_l,
+                        "oiShort": oi_s,
+                        "oiNet": oi_l - oi_s,
+                    }
+                )
             if tx_rows:
-                tot = {
-                    "name": "三大法人合計",
-                    "tradeNet": sum(r["tradeNet"] for r in tx_rows),
-                    "oiLong": sum(r["oiLong"] for r in tx_rows),
-                    "oiShort": sum(r["oiShort"] for r in tx_rows),
-                    "oiNet": sum(r["oiNet"] for r in tx_rows),
-                }
-                tx_rows.append(tot)
+                tx_rows.append(
+                    {
+                        "name": "三大法人合計",
+                        "tradeNet": sum(r["tradeNet"] for r in tx_rows),
+                        "oiLong": sum(r["oiLong"] for r in tx_rows),
+                        "oiShort": sum(r["oiShort"] for r in tx_rows),
+                        "oiNet": sum(r["oiNet"] for r in tx_rows),
+                    }
+                )
                 return {
                     "ok": True,
-                    "date": q_date,
-                    "source": "TAIFEX 期交所官方",
+                    "date": latest_d.replace("-", "/"),
+                    "source": "TAIFEX / FinMind 官方歷史統計",
                     "rows": tx_rows,
                 }
-        except Exception:
-            continue
+    except Exception:
+        pass
     return {"ok": False, "date": "", "source": "TAIFEX 期交所官方", "rows": []}
 
 
