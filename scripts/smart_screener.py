@@ -4094,9 +4094,14 @@ def run_investment_report(
     backtest_date = _normalize_backtest_date(req_body.get("backtestDate") or req_body.get("baseDate"))
     conditions = [str(c) for c in (req_body.get("conditions") or []) if c in SCREENER_CONDITION_LABELS]
     match_logic = "OR" if str(req_body.get("matchLogic") or "AND").upper() == "OR" else "AND"
+    try:
+        req_top_n = int(req_body.get("topN") or 30)
+    except (TypeError, ValueError):
+        req_top_n = 30
+    top_n = req_top_n if req_top_n in (10, 20, 30, 50) else max(10, min(50, req_top_n))
 
     cond_sig = ",".join(sorted(conditions))
-    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{backtest_date}|{match_logic}|{cond_sig}"
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{backtest_date}|{match_logic}|{cond_sig}|{top_n}"
     if not force_run:
         with _INVEST_REPORT_LOCK:
             hit = _INVEST_REPORT_CACHE.get(cache_key)
@@ -4104,11 +4109,12 @@ def run_investment_report(
                 return hit[1]
 
     # 以全市場（上市 / 上櫃 / ETF，可排除ETF）均衡抽樣高活躍與動能領漲領跌股
+    pool_limit = (220 if top_n >= 50 else 180) if not is_minute_tf else (180 if top_n >= 50 else 140)
     stock_targets, universe_count = _resolve_all_tw_market_targets(
         live_quotes=live_quotes or {},
         custom_symbols=custom_symbols,
         exclude_etf=exclude_etf,
-        limit=180 if not is_minute_tf else 140,
+        limit=pool_limit,
     )
 
     # 統一經由 Data Gateway 檢核並依優先序取用報價（P1 XQ -> P2 MIS -> P3 Yahoo -> P4 收盤快照）
@@ -4291,7 +4297,7 @@ def run_investment_report(
             "matchedConditions": cond_matched_labels,
         })
 
-    # 嚴格多空分流：多方清單僅收錄 AI 正分且未重挫、未跌破最佳均線之真多方股（最多 30 檔），絕不硬塞跌停或破線股
+    # 嚴格多空分流：多方清單僅收錄 AI 正分且未重挫、未跌破最佳均線之真多方股（最多 top_n 檔），絕不硬塞跌停或破線股
     bull_candidates = [
         x for x in evaluated
         if x["aiScore"] > 0
@@ -4302,10 +4308,10 @@ def run_investment_report(
         bull_candidates,
         key=lambda x: (-x["aiScore"], -x["changePct"], -len(x["bullTags"]), -x["volume"]),
     )
-    bull_top30 = bull_sorted[:30]
+    bull_top30 = bull_sorted[:top_n]
     bull_codes = {x["code"] for x in bull_top30}
 
-    # 空方清單僅收錄 AI 負分且未急漲之真弱勢/空方股（最多 30 檔），與多方完全不重複
+    # 空方清單僅收錄 AI 負分且未急漲之真弱勢/空方股（最多 top_n 檔），與多方完全不重複
     bear_candidates = [
         x for x in evaluated
         if x["code"] not in bull_codes
@@ -4316,9 +4322,9 @@ def run_investment_report(
         bear_candidates,
         key=lambda x: (x["aiScore"], x["changePct"], -len(x["bearTags"]), -x["volume"]),
     )
-    bear_top30 = bear_sorted[:30]
+    bear_top30 = bear_sorted[:top_n]
 
-    # 即時智慧選股（多空全選各前 30 檔：與 realtime_ai 同步，含 AI 買/賣訊號與投資建議買進/反彈/賣出/出清）
+    # 即時智慧選股（多空全選各前 top_n 檔：與 realtime_ai 同步，含 AI 買/賣訊號與投資建議買進/反彈/賣出/出清）
     rt_bull_candidates = [
         x for x in evaluated
         if (x["aiAction"] in ("strong_buy", "buy") or (x.get("tradeAdvice") or {}).get("key") in ("buy", "rebound"))
@@ -4331,7 +4337,7 @@ def run_investment_report(
             -x["changePct"],
             -x["volume"],
         ),
-    )[:30]
+    )[:top_n]
 
     rt_bear_candidates = [
         x for x in evaluated
@@ -4345,9 +4351,9 @@ def run_investment_report(
             x["changePct"],
             -x["volume"],
         ),
-    )[:30]
+    )[:top_n]
 
-    # 條件勾選（僅當使用者有勾選條件時才產出多／空各前 30 檔；未勾選則為空且不顯示）
+    # 條件勾選（僅當使用者有勾選條件時才產出多／空各前 top_n 檔；未勾選則為空且不顯示）
     custom_bull_top30: list[dict[str, Any]] = []
     custom_bear_top30: list[dict[str, Any]] = []
     if conditions:
@@ -4355,11 +4361,11 @@ def run_investment_report(
         custom_bull_top30 = sorted(
             [x for x in cond_hits if (x["aiScore"] > 0 or (x["aiScore"] == 0 and x["changePct"] >= 0))],
             key=lambda x: (-len(x.get("matchedConditions") or []), -x["aiScore"], -x["changePct"], -x["volume"]),
-        )[:30]
+        )[:top_n]
         custom_bear_top30 = sorted(
             [x for x in cond_hits if (x["aiScore"] < 0 or (x["aiScore"] == 0 and x["changePct"] < 0))],
             key=lambda x: (-len(x.get("matchedConditions") or []), x["aiScore"], x["changePct"], -x["volume"]),
-        )[:30]
+        )[:top_n]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
@@ -4369,6 +4375,7 @@ def run_investment_report(
         "pool": "all_tw",
         "excludeEtf": exclude_etf,
         "backtestDate": backtest_date,
+        "topN": top_n,
         "universeCount": universe_count,
         "requestedTimeframe": "follow",
         "timeframe": effective_tf,

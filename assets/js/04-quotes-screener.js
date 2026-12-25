@@ -1547,13 +1547,14 @@ async function runSmartScreener(forceRun = true) {
   const effTf = reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf;
   const effTfLbl = SCREENER_TF_LABELS[effTf] || effTf;
 
+  const repTopN = (typeof getInvestReportPdfCfg === 'function' ? getInvestReportPdfCfg().topN : 30) || 30;
   if (isReport) {
-    if (statusEl) statusEl.innerHTML = `<span class="text-indigo-300">正在以隨主圖 <b class="text-white">${effTfLbl}</b> 真實數據分析大盤旗艦/最佳均線/價量/各副圖指標，並 AI 篩選多空各 30 檔...</span>`;
+    if (statusEl) statusEl.innerHTML = `<span class="text-indigo-300">正在以隨主圖 <b class="text-white">${effTfLbl}</b> 真實數據分析大盤旗艦/最佳均線/價量/各副圖指標，並 AI 篩選多空各 ${repTopN} 檔...</span>`;
     if (repEl && (!state.investReportLastResult || forceRun)) {
       repEl.innerHTML = `
         <div class="bg-terminal-bg/80 border border-indigo-500/35 rounded-lg p-6 text-center space-y-2">
           <div class="text-indigo-300 font-semibold text-xs">正在生成「投資報告」（隨主圖 ${effTfLbl}）</div>
-          <div class="text-[11px] text-terminal-muted">即時演算加權指數（旗艦指標 / 自動最佳均線 / 價量關係 / 六大副圖）並掃描台股篩選多方 30 檔與空方 30 檔...</div>
+          <div class="text-[11px] text-terminal-muted">即時演算加權指數（旗艦指標 / 自動最佳均線 / 價量關係 / 六大副圖）並掃描台股篩選多方 ${repTopN} 檔與空方 ${repTopN} 檔...</div>
         </div>`;
     }
   } else if (listEl && (!state.screenerLastResult || forceRun)) {
@@ -1572,6 +1573,7 @@ async function runSmartScreener(forceRun = true) {
       pool: sc.pool || 'all_tw',
       excludeEtf: Boolean(sc.excludeEtf),
       backtestDate: btDateVal,
+      topN: repTopN,
       saveHistory: Boolean(btDateVal),
       force: Boolean(forceRun),
       conditions: sc.conditions || [],
@@ -1666,15 +1668,16 @@ function renderInvestReportUI() {
   const pv = mr.priceVolume || {};
   const sum = mr.summary || {};
   const br = res.marketBreadth || {};
-  const bullList = res.bullTop30 || [];
-  const bearList = res.bearTop30 || [];
-  const rtBullList = res.realtimeBullTop30 || [];
-  const rtBearList = res.realtimeBearTop30 || [];
+  const repTopN = Number(res.topN || (typeof getInvestReportPdfCfg === 'function' ? getInvestReportPdfCfg().topN : 30) || 30);
+  const bullList = (res.bullTop30 || []).slice(0, repTopN);
+  const bearList = (res.bearTop30 || []).slice(0, repTopN);
+  const rtBullList = (res.realtimeBullTop30 || []).slice(0, repTopN);
+  const rtBearList = (res.realtimeBearTop30 || []).slice(0, repTopN);
   const customConds = Array.isArray(res.customConditions) ? res.customConditions : [];
   const customCondLabels = Array.isArray(res.customConditionLabels) ? res.customConditionLabels : [];
   const customLogic = res.customMatchLogic || 'AND';
-  const customBullList = res.customBullTop30 || [];
-  const customBearList = res.customBearTop30 || [];
+  const customBullList = (res.customBullTop30 || []).slice(0, repTopN);
+  const customBearList = (res.customBearTop30 || []).slice(0, repTopN);
   const tfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || state.klineTimeframe || '1D'] || '日K';
 
   if (statusEl) {
@@ -1908,13 +1911,13 @@ function renderInvestReportUI() {
       </div>
     </div>
 
-    <!-- 5. AI 篩選：多方精選（最多 30 檔，嚴格剔除重挫/跌停與低於最佳均線股） -->
+    <!-- 5. AI 篩選：多方精選（最多 ${repTopN} 檔，嚴格剔除重挫/跌停與低於最佳均線股） -->
     <div id="investReportBullSec" class="bg-terminal-bg/90 border border-rose-500/40 rounded-lg overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-rose-500/15 border-b border-rose-500/30">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-rose-400"></span>
           <span class="font-bold text-xs text-rose-200">AI 篩選 · 多方 ${bullList.length} 檔</span>
-          <span class="text-[10px] font-mono text-rose-300/90">(上限30 · 剔除重挫/破最佳MA)</span>
+          <span class="text-[10px] font-mono text-rose-300/90">(上限${repTopN} · 剔除重挫/破最佳MA)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
@@ -1923,13 +1926,13 @@ function renderInvestReportUI() {
       </div>
     </div>
 
-    <!-- 6. AI 篩選：空方精選（最多 30 檔，嚴格剔除急漲/漲停股） -->
+    <!-- 6. AI 篩選：空方精選（最多 ${repTopN} 檔，嚴格剔除急漲/漲停股） -->
     <div id="investReportBearSec" class="bg-terminal-bg/90 border border-emerald-500/40 rounded-lg overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-emerald-500/15 border-b border-emerald-500/30">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
           <span class="font-bold text-xs text-emerald-200">AI 篩選 · 空方 ${bearList.length} 檔</span>
-          <span class="text-[10px] font-mono text-emerald-300/90">(上限30 · 弱勢/破線空方)</span>
+          <span class="text-[10px] font-mono text-emerald-300/90">(上限${repTopN} · 弱勢/破線空方)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
@@ -1938,13 +1941,13 @@ function renderInvestReportUI() {
       </div>
     </div>
 
-    <!-- 7. 即時智慧選股：多空全選各前 30 檔 -->
+    <!-- 7. 即時智慧選股：多空全選各前 ${repTopN} 檔 -->
     <div id="investReportRtBullSec" class="bg-terminal-bg/90 border border-amber-500/45 rounded-lg overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-amber-500/15 border-b border-amber-500/30">
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-amber-400"></span>
           <span class="font-bold text-xs text-amber-200">⚡ 即時智慧選股 · 多方前 ${rtBullList.length} 檔</span>
-          <span class="text-[10px] font-mono text-amber-300/90">(上限30 · 即時買進／反彈全選)</span>
+          <span class="text-[10px] font-mono text-amber-300/90">(上限${repTopN} · 即時買進／反彈全選)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
@@ -1958,7 +1961,7 @@ function renderInvestReportUI() {
         <div class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-teal-400"></span>
           <span class="font-bold text-xs text-teal-200">⚡ 即時智慧選股 · 空方前 ${rtBearList.length} 檔</span>
-          <span class="text-[10px] font-mono text-teal-300/90">(上限30 · 即時賣出／出清全選)</span>
+          <span class="text-[10px] font-mono text-teal-300/90">(上限${repTopN} · 即時賣出／出清全選)</span>
         </div>
         <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
       </div>
@@ -2004,6 +2007,7 @@ function getDefaultInvestReportPdfCfg() {
   return {
     baseDate: '',             // 空白＝自動依「回測日期」，無回測日期則以最新收盤日為主
     reportTitle: '台股專業盤後投資分析報告',
+    topN: 30,                 // 10 | 20 | 30 | 50 檔
     fontFamily: 'sans',       // 'sans' | 'serif' | 'mono'
     titleFontSize: 18,        // 14 ~ 28 px
     sectionFontSize: 12.5,    // 10 ~ 18 px
@@ -2035,6 +2039,7 @@ function getInvestReportPdfCfg() {
   return {
     baseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.baseDate || '')) ? String(s.baseDate) : '',
     reportTitle: String(s.reportTitle || def.reportTitle).trim().slice(0, 40) || def.reportTitle,
+    topN: [10, 20, 30, 50].includes(Number(s.topN)) ? Number(s.topN) : def.topN,
     fontFamily: ['sans', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
     titleFontSize: clamp(s.titleFontSize, 14, 28, def.titleFontSize),
     sectionFontSize: clamp(s.sectionFontSize, 10, 18, def.sectionFontSize),
@@ -2059,7 +2064,11 @@ function saveInvestReportPdfCfg(nextCfg) {
 
 function updateInvestReportPdfField(field, val) {
   const cur = getInvestReportPdfCfg();
-  if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize'].includes(field)) {
+  if (field === 'topN') {
+    const n = parseInt(val, 10);
+    if (![10, 20, 30, 50].includes(n)) return;
+    cur.topN = n;
+  } else if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize'].includes(field)) {
     const n = parseFloat(val);
     if (!Number.isFinite(n)) return;
     cur[field] = n;
@@ -2067,7 +2076,7 @@ function updateInvestReportPdfField(field, val) {
     cur[field] = String(val ?? '');
   }
   saveInvestReportPdfCfg(cur);
-  if (['baseDate', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
+  if (['baseDate', 'topN', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
     renderInvestReportPdfModalBody();
   }
 }
@@ -2122,7 +2131,7 @@ function renderInvestReportPdfModalBody() {
     <div class="space-y-3">
       <div class="bg-slate-900/80 border border-amber-500/35 rounded-lg p-2.5 space-y-2">
         <div class="text-amber-300 font-semibold">基準日期與報告標題（有設定基準／回測日以該日為主；未設定以最新收盤日為主）</div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div class="flex flex-col gap-0.5 text-slate-300">
             <span>設定基準日（空白＝${state.smartScreener?.backtestDate ? `沿用回測日 ${esc(state.smartScreener.backtestDate)}` : '最新收盤日'}）</span>
             <div class="flex items-center gap-1">
@@ -2134,9 +2143,18 @@ function renderInvestReportPdfModalBody() {
             <span>報告標題</span>
             <input type="text" maxlength="40" value="${esc(c.reportTitle)}" oninput="updateInvestReportPdfField('reportTitle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white">
           </label>
+          <label class="flex flex-col gap-0.5 text-slate-300">
+            <span>輸出檔數（多／空各前 N 檔）</span>
+            <select onchange="updateInvestReportPdfField('topN', this.value)" class="bg-terminal-panel border border-amber-500/45 rounded px-2 py-1 text-amber-200 font-mono font-bold cursor-pointer">
+              <option value="10" ${c.topN === 10 ? 'selected' : ''}>10 檔</option>
+              <option value="20" ${c.topN === 20 ? 'selected' : ''}>20 檔</option>
+              <option value="30" ${c.topN === 30 ? 'selected' : ''}>30 檔（預設）</option>
+              <option value="50" ${c.topN === 50 ? 'selected' : ''}>50 檔</option>
+            </select>
+          </label>
         </div>
         <div class="text-[10px] text-slate-400 leading-relaxed">
-          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢族群與強弱勢股前20 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選30）。
+          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢族群與強弱勢股前20 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
         </div>
       </div>
 
@@ -2319,15 +2337,16 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
     const br = investRes.marketBreadth || {};
     const fsItems = mr.flagshipItems || [];
     const subItems = mr.subchartItems || [];
-    const bullList = investRes.bullTop30 || [];
-    const bearList = investRes.bearTop30 || [];
-    const rtBullList = investRes.realtimeBullTop30 || [];
-    const rtBearList = investRes.realtimeBearTop30 || [];
+    const pdfTopN = Number(cfg.topN) || 30;
+    const bullList = (investRes.bullTop30 || []).slice(0, pdfTopN);
+    const bearList = (investRes.bearTop30 || []).slice(0, pdfTopN);
+    const rtBullList = (investRes.realtimeBullTop30 || []).slice(0, pdfTopN);
+    const rtBearList = (investRes.realtimeBearTop30 || []).slice(0, pdfTopN);
     const customConds = Array.isArray(investRes.customConditions) ? investRes.customConditions : [];
     const customCondLabels = Array.isArray(investRes.customConditionLabels) ? investRes.customConditionLabels : [];
     const customLogic = investRes.customMatchLogic || 'AND';
-    const customBullList = investRes.customBullTop30 || [];
-    const customBearList = investRes.customBearTop30 || [];
+    const customBullList = (investRes.customBullTop30 || []).slice(0, pdfTopN);
+    const customBearList = (investRes.customBearTop30 || []).slice(0, pdfTopN);
     const tfLbl = investRes.timeframeLabel || '日K';
     const toneColor = (t) => (t === 'bull' ? cfg.upColor : (t === 'bear' ? cfg.downColor : cfg.textColor));
 
@@ -2610,10 +2629,12 @@ async function exportInvestReportPdf(format = 'pdf') {
     const normDateSlash = effectiveBaseDate ? effectiveBaseDate.replace(/-/g, '/') : '';
     setStatus(`正在抓取${normDateSlash ? `基準日 ${normDateSlash}` : '最新收盤日'}之國際股市、油金、VIX/美債/BTC、匯率、三大法人、台指期未平倉與投資報告資料…`);
 
-    // 同步以相同基準日（或最新收盤日）重算「智慧選股 → 投資報告」
+    // 同步以相同基準日（或最新收盤日）與輸出檔數重算「智慧選股 → 投資報告」
     let investResForPdf = state.investReportLastResult;
     const curResDate = String(investResForPdf?.backtestDate || '').trim();
-    if (!investResForPdf || curResDate !== normDateSlash) {
+    const wantTopN = Number(cfg.topN) || 30;
+    const curResTopN = Number(investResForPdf?.topN || 30);
+    if (!investResForPdf || curResDate !== normDateSlash || curResTopN !== wantTopN) {
       const sc = state.smartScreener || {};
       const invResp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
         method: 'POST',
@@ -2623,6 +2644,7 @@ async function exportInvestReportPdf(format = 'pdf') {
           mainTimeframe: state.klineTimeframe || '1D',
           excludeEtf: Boolean(sc.excludeEtf),
           backtestDate: effectiveBaseDate,
+          topN: wantTopN,
           conditions: sc.conditions || [],
           matchLogic: sc.matchLogic || 'AND',
           aiOnlyActiveModules: sc.aiOnlyActiveModules !== false,
