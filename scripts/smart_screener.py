@@ -512,13 +512,20 @@ def _apply_live_quote_overlay(
             session_ready = q_date < tw_date or (q_date == tw_date and tw_hhmm >= "09:00")
 
         same_ohlc = (
-            abs(o_f - last["open"]) < 1e-6
-            and abs(h_f - last["high"]) < 1e-6
-            and abs(l_f - last["low"]) < 1e-6
-            and abs(p_f - last["close"]) < 1e-6
+            abs(o_f - last["open"]) < 1e-4
+            and abs(h_f - last["high"]) < 1e-4
+            and abs(l_f - last["low"]) < 1e-4
+            and abs(p_f - last["close"]) < 1e-4
         )
-        same_ohlcv = same_ohlc and (is_idx or v_f == last["volume"])
-        if session_ready and not same_ohlcv and (is_glob or is_idx or v_f > 0):
+        q_pc_f = float(live_quote.get("prevClose") or 0)
+        last_pc_f = float(last.get("prevClose") or 0)
+        stale_prev_close = (
+            q_pc_f > 0
+            and last_pc_f > 0
+            and abs(q_pc_f - last_pc_f) < 1e-4
+            and abs(q_pc_f - last["close"]) > 1e-4
+        )
+        if session_ready and not same_ohlc and not stale_prev_close and (is_glob or is_idx or v_f > 0):
             amt_new = float(live_quote.get("amount") or 0)
             if amt_new <= 0 and code.upper() == "TAIEX" and live_quote.get("source") == "xq_dde" and v_f > 0:
                 amt_new = v_f * 10000.0
@@ -582,7 +589,22 @@ def load_symbol_daily_bars(
         if bars is None and not is_fut:
             fetched = _fetch_yahoo_1y_bars(code, market)
             if fetched:
-                bars = _normalize_bars(fetched, drop_zero_vol_flat=drop_flat)
+                norm_fetched = _normalize_bars(fetched, drop_zero_vol_flat=drop_flat)
+                if stale_bars and norm_fetched:
+                    # 保留本機完整長年歷史（避免休市日或快取落後一天時，1年期 Yahoo 覆蓋掉 3 年以上歷史導致 V44 最佳均線統計樣本縮水）
+                    last_stale_date = str(stale_bars[-1].get("date") or "")
+                    newer_bars = [b for b in norm_fetched if str(b.get("date") or "") > last_stale_date]
+                    if newer_bars:
+                        merged_bars = list(stale_bars)
+                        for nb in newer_bars:
+                            nb_copy = dict(nb)
+                            nb_copy["prevClose"] = float(merged_bars[-1]["close"])
+                            merged_bars.append(nb_copy)
+                        bars = merged_bars
+                    else:
+                        bars = stale_bars
+                elif norm_fetched:
+                    bars = norm_fetched
         if bars is None:
             bars = stale_bars or []
 
