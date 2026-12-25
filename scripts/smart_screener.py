@@ -208,6 +208,15 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "ec_strong_bull_mom": "充能爆發·強多動能",
     "ec_high_win_sell": "充能爆發·高勝率賣點",
     "ec_high_ret_exit": "充能爆發·高報酬出場",
+    # 副圖 KD/超級趨勢過濾
+    "kdst_buy_signal": "KD超趨·建議買",
+    "kdst_state_buy": "KD超趨·狀態1買進",
+    "kdst_state_pullback_bull": "KD超趨·狀態2多回檔",
+    "kdst_state_rebound": "KD超趨·狀態3反彈",
+    "kdst_trend_bull": "KD超趨·趨勢多",
+    "kdst_sell_signal": "KD超趨·建議賣",
+    "kdst_state_bear": "KD超趨·狀態6空",
+    "kdst_trend_bear": "KD超趨·趨勢空",
 }
 
 
@@ -3976,8 +3985,11 @@ def run_investment_report(
     sensitivity = str(req_body.get("aiSensitivity") or "normal")
     exclude_etf = bool(req_body.get("excludeEtf", False))
     custom_symbols = req_body.get("symbols") or []
+    conditions = [str(c) for c in (req_body.get("conditions") or []) if c in SCREENER_CONDITION_LABELS]
+    match_logic = "OR" if str(req_body.get("matchLogic") or "AND").upper() == "OR" else "AND"
 
-    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}"
+    cond_sig = ",".join(sorted(conditions))
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{match_logic}|{cond_sig}"
     if not force_run:
         with _INVEST_REPORT_LOCK:
             hit = _INVEST_REPORT_CACHE.get(cache_key)
@@ -4115,6 +4127,12 @@ def run_investment_report(
             ma20_bias_pct=ma20_bias,
             upper_shadow_ratio=upper_sh,
         )
+        trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
+        cond_matched_labels: list[str] = []
+        cond_ok = False
+        if conditions:
+            cond_matched_labels = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
+            cond_ok = (len(cond_matched_labels) == len(conditions)) if match_logic == "AND" else (len(cond_matched_labels) > 0)
 
         if chg > 0:
             up_cnt += 1
@@ -4149,6 +4167,9 @@ def run_investment_report(
             "bearTags": ai["bearTags"],
             "bestMaPeriod": bma_meta.get("bestMaPeriod"),
             "belowBestMa": bool(flags.get("bestma_below", False)),
+            "tradeAdvice": trade_advice,
+            "condOk": cond_ok,
+            "matchedConditions": cond_matched_labels,
         })
 
     # 嚴格多空分流：多方清單僅收錄 AI 正分且未重挫、未跌破最佳均線之真多方股（最多 30 檔），絕不硬塞跌停或破線股
@@ -4177,6 +4198,49 @@ def run_investment_report(
         key=lambda x: (x["aiScore"], x["changePct"], -len(x["bearTags"]), -x["volume"]),
     )
     bear_top30 = bear_sorted[:30]
+
+    # 即時智慧選股（多空全選各前 30 檔：與 realtime_ai 同步，含 AI 買/賣訊號與投資建議買進/反彈/賣出/出清）
+    rt_bull_candidates = [
+        x for x in evaluated
+        if (x["aiAction"] in ("strong_buy", "buy") or (x.get("tradeAdvice") or {}).get("key") in ("buy", "rebound"))
+    ]
+    realtime_bull_top30 = sorted(
+        rt_bull_candidates,
+        key=lambda x: (
+            0 if (x.get("tradeAdvice") or {}).get("key") == "buy" else (1 if x["aiAction"] == "strong_buy" else 2),
+            -x["aiScore"],
+            -x["changePct"],
+            -x["volume"],
+        ),
+    )[:30]
+
+    rt_bear_candidates = [
+        x for x in evaluated
+        if (x["aiAction"] in ("strong_sell", "sell") or (x.get("tradeAdvice") or {}).get("key") in ("sell", "clear"))
+    ]
+    realtime_bear_top30 = sorted(
+        rt_bear_candidates,
+        key=lambda x: (
+            0 if (x.get("tradeAdvice") or {}).get("key") == "clear" else (1 if x["aiAction"] == "strong_sell" else 2),
+            x["aiScore"],
+            x["changePct"],
+            -x["volume"],
+        ),
+    )[:30]
+
+    # 條件勾選（僅當使用者有勾選條件時才產出多／空各前 30 檔；未勾選則為空且不顯示）
+    custom_bull_top30: list[dict[str, Any]] = []
+    custom_bear_top30: list[dict[str, Any]] = []
+    if conditions:
+        cond_hits = [x for x in evaluated if x.get("condOk")]
+        custom_bull_top30 = sorted(
+            [x for x in cond_hits if (x["aiScore"] > 0 or (x["aiScore"] == 0 and x["changePct"] >= 0))],
+            key=lambda x: (-len(x.get("matchedConditions") or []), -x["aiScore"], -x["changePct"], -x["volume"]),
+        )[:30]
+        custom_bear_top30 = sorted(
+            [x for x in cond_hits if (x["aiScore"] < 0 or (x["aiScore"] == 0 and x["changePct"] < 0))],
+            key=lambda x: (-len(x.get("matchedConditions") or []), x["aiScore"], x["changePct"], -x["volume"]),
+        )[:30]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     now_tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
@@ -4209,6 +4273,13 @@ def run_investment_report(
         },
         "bullTop30": bull_top30,
         "bearTop30": bear_top30,
+        "realtimeBullTop30": realtime_bull_top30,
+        "realtimeBearTop30": realtime_bear_top30,
+        "customConditions": conditions,
+        "customConditionLabels": [SCREENER_CONDITION_LABELS.get(c, c) for c in conditions],
+        "customMatchLogic": match_logic,
+        "customBullTop30": custom_bull_top30,
+        "customBearTop30": custom_bear_top30,
         "items": [],
     }
     with _INVEST_REPORT_LOCK:
@@ -4686,6 +4757,12 @@ def run_smart_screener(
             ma20_bias_pct=ma20_bias,
             upper_shadow_ratio=upper_sh,
         )
+        trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
+        cond_matched_labels: list[str] = []
+        cond_ok = False
+        if conditions:
+            cond_matched_labels = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
+            cond_ok = (len(cond_matched_labels) == len(conditions)) if match_logic == "AND" else (len(cond_matched_labels) > 0)
         trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):

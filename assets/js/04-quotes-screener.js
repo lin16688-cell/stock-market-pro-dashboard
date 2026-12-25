@@ -1668,6 +1668,13 @@ function renderInvestReportUI() {
   const br = res.marketBreadth || {};
   const bullList = res.bullTop30 || [];
   const bearList = res.bearTop30 || [];
+  const rtBullList = res.realtimeBullTop30 || [];
+  const rtBearList = res.realtimeBearTop30 || [];
+  const customConds = Array.isArray(res.customConditions) ? res.customConditions : [];
+  const customCondLabels = Array.isArray(res.customConditionLabels) ? res.customConditionLabels : [];
+  const customLogic = res.customMatchLogic || 'AND';
+  const customBullList = res.customBullTop30 || [];
+  const customBearList = res.customBearTop30 || [];
   const tfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || state.klineTimeframe || '1D'] || '日K';
 
   if (statusEl) {
@@ -1747,6 +1754,13 @@ function renderInvestReportUI() {
       const sStr = r.aiScore > 0 ? `+${r.aiScore}` : `${r.aiScore}`;
       const tags = (isBullSide ? (r.bullTags?.length ? r.bullTags : r.bearTags) : (r.bearTags?.length ? r.bearTags : r.bullTags)) || [];
       const tagsHtml = tags.slice(0, 3).map(t => `<span class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[92px]">${t}</span>`).join('');
+      const advObj = r.tradeAdvice || null;
+      const advChip = (advObj && advObj.label && advObj.key !== 'watch' && advObj.key !== 'flat')
+        ? `<span class="px-1 py-0 rounded border font-semibold text-[9px] ${['buy', 'rebound'].includes(advObj.key) ? 'bg-rose-500/20 text-rose-200 border-rose-400/50' : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'}">${escH(advObj.label)}</span>`
+        : '';
+      const condChips = Array.isArray(r.matchedConditions) && r.matchedConditions.length
+        ? r.matchedConditions.slice(0, 2).map(mc => `<span class="px-1 py-0 rounded bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[9px] truncate max-w-[110px]">✓${escH(mc)}</span>`).join('')
+        : '';
       const bmaChip = r.bestMaPeriod ? `<span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[9px]">MA${r.bestMaPeriod}</span>` : '';
       return `
         <div data-report-stock-code="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊直接切換左側主圖K線與副圖）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/75'}">
@@ -1764,7 +1778,7 @@ function renderInvestReportUI() {
               <span class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.3rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
             </div>
           </div>
-          ${(tagsHtml || bmaChip) ? `<div class="mt-0.5 pl-5 flex flex-wrap items-center gap-1">${bmaChip}${tagsHtml}</div>` : ''}
+          ${(advChip || condChips || tagsHtml || bmaChip) ? `<div class="mt-0.5 pl-5 flex flex-wrap items-center gap-1">${advChip}${condChips}${bmaChip}${tagsHtml}</div>` : ''}
         </div>`;
     }).join('');
   };
@@ -1919,6 +1933,63 @@ function renderInvestReportUI() {
         ${renderStockRows(bearList, 'bear')}
       </div>
     </div>
+
+    <!-- 7. 即時智慧選股：多空全選各前 30 檔 -->
+    <div id="investReportRtBullSec" class="bg-terminal-bg/90 border border-amber-500/45 rounded-lg overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-amber-500/15 border-b border-amber-500/30">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="font-bold text-xs text-amber-200">⚡ 即時智慧選股 · 多方前 ${rtBullList.length} 檔</span>
+          <span class="text-[10px] font-mono text-amber-300/90">(上限30 · 即時買進／反彈全選)</span>
+        </div>
+        <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(rtBullList, 'bull')}
+      </div>
+    </div>
+
+    <div id="investReportRtBearSec" class="bg-terminal-bg/90 border border-teal-500/45 rounded-lg overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-teal-500/15 border-b border-teal-500/30">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-teal-400"></span>
+          <span class="font-bold text-xs text-teal-200">⚡ 即時智慧選股 · 空方前 ${rtBearList.length} 檔</span>
+          <span class="text-[10px] font-mono text-teal-300/90">(上限30 · 即時賣出／出清全選)</span>
+        </div>
+        <span class="text-[9.5px] text-slate-300">點擊股號/名稱直接顯示K線與副圖</span>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(rtBearList, 'bear')}
+      </div>
+    </div>
+
+    ${customConds.length > 0 ? `
+    <!-- 8. 條件勾選：多／空各前 30 檔（有勾選條件時才顯示） -->
+    <div id="investReportCondBullSec" class="bg-terminal-bg/90 border border-sky-500/45 rounded-lg overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-sky-500/15 border-b border-sky-500/30">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <span class="font-bold text-xs text-sky-200">🎯 條件勾選 · 多方前 ${customBullList.length} 檔</span>
+          <span class="text-[10px] font-mono text-sky-300/90">(${escH(customLogic)} · ${escH(customCondLabels.join(' + '))})</span>
+        </div>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(customBullList, 'bull')}
+      </div>
+    </div>
+
+    <div id="investReportCondBearSec" class="bg-terminal-bg/90 border border-cyan-500/45 rounded-lg overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5 bg-cyan-500/15 border-b border-cyan-500/30">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+          <span class="font-bold text-xs text-cyan-200">🎯 條件勾選 · 空方前 ${customBearList.length} 檔</span>
+          <span class="text-[10px] font-mono text-cyan-300/90">(${escH(customLogic)} · ${escH(customCondLabels.join(' + '))})</span>
+        </div>
+      </div>
+      <div class="divide-y divide-terminal-border/40 px-1 py-1">
+        ${renderStockRows(customBearList, 'bear')}
+      </div>
+    </div>` : ''}
   `;
 }
 
@@ -2244,6 +2315,13 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
     const subItems = mr.subchartItems || [];
     const bullList = investRes.bullTop30 || [];
     const bearList = investRes.bearTop30 || [];
+    const rtBullList = investRes.realtimeBullTop30 || [];
+    const rtBearList = investRes.realtimeBearTop30 || [];
+    const customConds = Array.isArray(investRes.customConditions) ? investRes.customConditions : [];
+    const customCondLabels = Array.isArray(investRes.customConditionLabels) ? investRes.customConditionLabels : [];
+    const customLogic = investRes.customMatchLogic || 'AND';
+    const customBullList = investRes.customBullTop30 || [];
+    const customBearList = investRes.customBearTop30 || [];
     const tfLbl = investRes.timeframeLabel || '日K';
     const toneColor = (t) => (t === 'bull' ? cfg.upColor : (t === 'bear' ? cfg.downColor : cfg.textColor));
 
@@ -2329,6 +2407,23 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
         <div class="sub-h" style="color:${cfg.downColor};">AI 篩選 · 空方精選（共 ${bearList.length} 檔 · 弱勢／破線空方）</div>
         ${renderAiPickTable(bearList, '空方個股')}
       </div>
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.upColor};">即時智慧選股 · 多方前 ${rtBullList.length} 檔（多空全選 · 即時買進／反彈）</div>
+        ${renderAiPickTable(rtBullList, '即時多方個股')}
+      </div>
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.downColor};">即時智慧選股 · 空方前 ${rtBearList.length} 檔（多空全選 · 即時賣出／出清）</div>
+        ${renderAiPickTable(rtBearList, '即時空方個股')}
+      </div>
+      ${customConds.length > 0 ? `
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.upColor};">條件勾選（${esc(customLogic)}：${esc(customCondLabels.join(' + '))}）· 多方前 ${customBullList.length} 檔</div>
+        ${renderAiPickTable(customBullList, '條件多方個股')}
+      </div>
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.downColor};">條件勾選（${esc(customLogic)}：${esc(customCondLabels.join(' + '))}）· 空方前 ${customBearList.length} 檔</div>
+        ${renderAiPickTable(customBearList, '條件空方個股')}
+      </div>` : ''}
     `;
   }
 
