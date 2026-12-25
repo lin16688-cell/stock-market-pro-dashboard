@@ -1717,13 +1717,20 @@ function renderInvestReportUI() {
     const chgPtTxt = `${pArrow}${pc > 0 ? '+' : ''}${fmtNum(pc, 2)}`;
     const safeNm = (p.name || p.code).replace(/'/g, "\\'");
     const isFutPeer = p.market === 'fut';
-    const pillCls = isFutPeer
-      ? 'bg-amber-950/55 border-amber-400/55 hover:border-amber-300'
-      : 'bg-sky-950/60 border-sky-400/55 hover:border-sky-300';
-    const nameCls = isFutPeer ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold';
-    const amtCls = isFutPeer
-      ? 'text-amber-200 border-l border-amber-500/40'
-      : 'text-sky-200 border-l border-sky-500/40';
+    const isNightPeer = Boolean(p.isNight);
+    const pillCls = isNightPeer
+      ? 'bg-violet-950/60 border-violet-400/55 hover:border-violet-300'
+      : (isFutPeer
+        ? 'bg-amber-950/55 border-amber-400/55 hover:border-amber-300'
+        : 'bg-sky-950/60 border-sky-400/55 hover:border-sky-300');
+    const nameCls = isNightPeer
+      ? 'text-violet-300 font-bold'
+      : (isFutPeer ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold');
+    const amtCls = isNightPeer
+      ? 'text-violet-200 border-l border-violet-500/40'
+      : (isFutPeer
+        ? 'text-amber-200 border-l border-amber-500/40'
+        : 'text-sky-200 border-l border-sky-500/40');
     const amtTxt = p.amountBillion != null
       ? (isFutPeer && p.volume ? `${fmtNum(p.amountBillion, 2)}億(${fmtNum(p.volume, 0)}口)` : `${fmtNum(p.amountBillion, 2)}億`)
       : (isFutPeer && p.volume ? `${fmtNum(p.volume, 0)}口` : '');
@@ -2399,9 +2406,10 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
             const pCol = chgColor(p.change);
             const pArrow = Number(p.change) > 0 ? '▲' : (Number(p.change) < 0 ? '▼' : '');
             const isFutPeer = p.market === 'fut';
-            const badgeBorder = isFutPeer ? (isDarkBg ? '#f59e0b' : '#d97706') : (isDarkBg ? '#38bdf8' : '#0284c7');
-            const badgeBg = isFutPeer ? (isDarkBg ? 'rgba(245,158,11,0.14)' : 'rgba(217,119,6,0.09)') : (isDarkBg ? 'rgba(56,189,248,0.14)' : 'rgba(2,132,199,0.09)');
-            const badgeLbl = isFutPeer ? (isDarkBg ? '#fbbf24' : '#b45309') : (isDarkBg ? '#7dd3fc' : '#0369a1');
+            const isNightPeer = Boolean(p.isNight);
+            const badgeBorder = isNightPeer ? (isDarkBg ? '#a78bfa' : '#7c3aed') : (isFutPeer ? (isDarkBg ? '#f59e0b' : '#d97706') : (isDarkBg ? '#38bdf8' : '#0284c7'));
+            const badgeBg = isNightPeer ? (isDarkBg ? 'rgba(167,139,250,0.14)' : 'rgba(124,58,237,0.09)') : (isFutPeer ? (isDarkBg ? 'rgba(245,158,11,0.14)' : 'rgba(217,119,6,0.09)') : (isDarkBg ? 'rgba(56,189,248,0.14)' : 'rgba(2,132,199,0.09)'));
+            const badgeLbl = isNightPeer ? (isDarkBg ? '#c4b5fd' : '#6d28d9') : (isFutPeer ? (isDarkBg ? '#fbbf24' : '#b45309') : (isDarkBg ? '#7dd3fc' : '#0369a1'));
             const amtPart = p.amountBillion != null
               ? (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.amountBillion, 2)} 億 (${fmtVal(p.volume, 0)} 口)` : ` ｜ ${fmtVal(p.amountBillion, 2)} 億`)
               : (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.volume, 0)} 口` : '');

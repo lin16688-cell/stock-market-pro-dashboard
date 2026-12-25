@@ -4219,56 +4219,117 @@ def run_investment_report(
 
     ref_mkt_date = backtest_date or str(market_report.get("lastDate") or "")[:10]
     peers: list[dict[str, Any]] = []
-    for p_code, p_name, p_mkt in (("TPEx", "櫃買指數", "idx"), ("FITXN*1", "台指期近全", "fut")):
-        pq = None if backtest_date else effective_quotes.get(p_code)
-        p_bar = _lookup_peer_bar(p_code, backtest_date if backtest_date else "")
-        p_px = 0.0
-        p_prev = 0.0
-        p_vol = 0
-        p_amt_b: float | None = None
-        p_xq_amt_b: float | None = None
 
-        if pq and pq.get("price") is not None and float(pq["price"]) > 0:
-            p_px = float(pq["price"])
-            p_prev = float(pq.get("prevClose") or 0)
-            p_vol = int(round(float(pq.get("volume") or 0)))
-            if p_mkt == "idx":
-                if pq.get("source") == "xq_dde" and p_vol > 0:
-                    p_xq_amt_b = round(p_vol / 10000.0, 2)
-                if p_bar and str(p_bar.get("date") or "")[:10] >= ref_mkt_date and float(p_bar.get("amount") or 0) > 0:
-                    p_amt_b = round(float(p_bar["amount"]) / 1e8, 2)
-                elif float(pq.get("amount") or 0) > 0:
-                    p_amt_b = round(float(pq["amount"]) / 1e8, 2)
-                elif p_xq_amt_b is not None:
-                    p_amt_b = p_xq_amt_b
-            else:
-                if p_vol > 0 and p_px > 0:
-                    p_amt_b = round(p_px * 200.0 * p_vol / 1e8, 2)
-        elif p_bar and float(p_bar.get("close") or 0) > 0:
-            p_px = float(p_bar["close"])
-            p_prev = float(p_bar.get("prevClose") or 0)
-            p_vol = int(round(float(p_bar.get("volume") or 0)))
-            if p_mkt == "idx":
-                if float(p_bar.get("amount") or 0) > 0:
-                    p_amt_b = round(float(p_bar["amount"]) / 1e8, 2)
-            else:
-                if p_vol > 0 and p_px > 0:
-                    p_amt_b = round(p_px * 200.0 * p_vol / 1e8, 2)
+    # 1) 櫃買指數 TPEx（與大盤基準日 ref_mkt_date 對齊）
+    tpex_q = None if backtest_date else effective_quotes.get("TPEx")
+    tpex_bar = _lookup_peer_bar("TPEx", ref_mkt_date)
+    tpex_px = tpex_prev = 0.0
+    tpex_vol = 0
+    tpex_amt_b: float | None = None
+    tpex_xq_amt_b: float | None = None
+    tpex_date = ref_mkt_date
+    if tpex_q and tpex_q.get("price") is not None and float(tpex_q["price"]) > 0:
+        tpex_px = float(tpex_q["price"])
+        tpex_prev = float(tpex_q.get("prevClose") or 0)
+        tpex_vol = int(round(float(tpex_q.get("volume") or 0)))
+        if tpex_q.get("source") == "xq_dde" and tpex_vol > 0:
+            tpex_xq_amt_b = round(tpex_vol / 10000.0, 2)
+        if tpex_bar and str(tpex_bar.get("date") or "")[:10] >= ref_mkt_date and float(tpex_bar.get("amount") or 0) > 0:
+            tpex_amt_b = round(float(tpex_bar["amount"]) / 1e8, 2)
+            tpex_date = str(tpex_bar.get("date") or "")[:10]
+        elif float(tpex_q.get("amount") or 0) > 0:
+            tpex_amt_b = round(float(tpex_q["amount"]) / 1e8, 2)
+        elif tpex_xq_amt_b is not None:
+            tpex_amt_b = tpex_xq_amt_b
+    elif tpex_bar and float(tpex_bar.get("close") or 0) > 0:
+        tpex_px = float(tpex_bar["close"])
+        tpex_prev = float(tpex_bar.get("prevClose") or 0)
+        tpex_vol = int(round(float(tpex_bar.get("volume") or 0)))
+        tpex_date = str(tpex_bar.get("date") or "")[:10]
+        if float(tpex_bar.get("amount") or 0) > 0:
+            tpex_amt_b = round(float(tpex_bar["amount"]) / 1e8, 2)
+    if tpex_px > 0:
+        tpex_chg = (tpex_px - tpex_prev) if tpex_prev > 0 else 0.0
+        tpex_pct = (tpex_chg / tpex_prev * 100.0) if tpex_prev > 0 else 0.0
+        peers.append({
+            "code": "TPEx",
+            "name": "櫃買指數",
+            "market": "idx",
+            "date": tpex_date,
+            "price": round(tpex_px, 2),
+            "change": round(tpex_chg, 2),
+            "changePct": round(tpex_pct, 2),
+            "volume": tpex_vol if tpex_vol > 0 else None,
+            "amountBillion": tpex_amt_b,
+            "xqAmountBillion": tpex_xq_amt_b,
+        })
 
-        if p_px > 0:
-            p_chg = (p_px - p_prev) if p_prev > 0 else 0.0
-            p_pct = (p_chg / p_prev * 100.0) if p_prev > 0 else 0.0
-            peers.append({
-                "code": p_code,
-                "name": p_name,
-                "market": p_mkt,
-                "price": round(p_px, 2),
-                "change": round(p_chg, 2),
-                "changePct": round(p_pct, 2),
-                "volume": p_vol if p_vol > 0 else None,
-                "amountBillion": p_amt_b,
-                "xqAmountBillion": p_xq_amt_b,
-            })
+    # 2) 台指期近全 FITXN*1：嚴格對齊大盤開盤基準日 ref_mkt_date（避免夜盤跨休假日結算日順延覆蓋掉同基準日日盤收盤資料）
+    fut_q = None if backtest_date else effective_quotes.get("FITXN*1")
+    fut_q_date = str((fut_q or {}).get("date") or "")[:10]
+    fut_same_bar = _lookup_peer_bar("FITXN*1", ref_mkt_date)
+    fut_latest_bar = None if backtest_date else _lookup_peer_bar("FITXN*1", "")
+
+    def _build_fut_peer(label: str, f_date: str, f_px: float, f_prev: float, f_vol: int, is_night: bool = False) -> dict[str, Any]:
+        f_chg = (f_px - f_prev) if f_prev > 0 else 0.0
+        f_pct = (f_chg / f_prev * 100.0) if f_prev > 0 else 0.0
+        f_amt_b = round(f_px * 200.0 * f_vol / 1e8, 2) if (f_vol > 0 and f_px > 0) else None
+        return {
+            "code": "FITXN*1",
+            "name": label,
+            "market": "fut",
+            "isNight": is_night,
+            "date": f_date,
+            "price": round(f_px, 2),
+            "change": round(f_chg, 2),
+            "changePct": round(f_pct, 2),
+            "volume": f_vol if f_vol > 0 else None,
+            "amountBillion": f_amt_b,
+            "xqAmountBillion": None,
+        }
+
+    # 主「台指期近全」對齊 ref_mkt_date（盤中若 live quote 日期正等於 ref_mkt_date 則用即時；否則取同日收盤 K 棒）
+    if fut_q and fut_q_date == ref_mkt_date and float(fut_q.get("price") or 0) > 0:
+        peers.append(_build_fut_peer(
+            f"台指期近全({ref_mkt_date[5:]})" if len(ref_mkt_date) >= 10 else "台指期近全",
+            ref_mkt_date,
+            float(fut_q["price"]),
+            float(fut_q.get("prevClose") or 0),
+            int(round(float(fut_q.get("volume") or 0))),
+            is_night=False,
+        ))
+    elif fut_same_bar and float(fut_same_bar.get("close") or 0) > 0:
+        sb_date = str(fut_same_bar.get("date") or "")[:10]
+        peers.append(_build_fut_peer(
+            f"台指期近全({sb_date[5:]})" if len(sb_date) >= 10 else "台指期近全",
+            sb_date,
+            float(fut_same_bar["close"]),
+            float(fut_same_bar.get("prevClose") or 0),
+            int(round(float(fut_same_bar.get("volume") or 0))),
+            is_night=False,
+        ))
+
+    # 若非歷史回測且已有更新一交易日（例如盤後／跨休假日夜盤，date > ref_mkt_date），額外以「台指期夜盤」分開揭露
+    if not backtest_date:
+        if fut_q and fut_q_date > ref_mkt_date and float(fut_q.get("price") or 0) > 0:
+            peers.append(_build_fut_peer(
+                f"台指期夜盤({fut_q_date[5:]})",
+                fut_q_date,
+                float(fut_q["price"]),
+                float(fut_q.get("prevClose") or 0),
+                int(round(float(fut_q.get("volume") or 0))),
+                is_night=True,
+            ))
+        elif fut_latest_bar and str(fut_latest_bar.get("date") or "")[:10] > ref_mkt_date and float(fut_latest_bar.get("close") or 0) > 0:
+            lb_date = str(fut_latest_bar.get("date") or "")[:10]
+            peers.append(_build_fut_peer(
+                f"台指期夜盤({lb_date[5:]})",
+                lb_date,
+                float(fut_latest_bar["close"]),
+                float(fut_latest_bar.get("prevClose") or 0),
+                int(round(float(fut_latest_bar.get("volume") or 0))),
+                is_night=True,
+            ))
     market_report["peers"] = peers
 
     # 2. AI 掃描台股池並產生不重複「多方 30 檔」與「空方 30 檔」
