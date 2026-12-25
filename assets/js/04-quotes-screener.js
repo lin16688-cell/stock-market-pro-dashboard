@@ -1789,12 +1789,13 @@ function renderInvestReportUI() {
       <div class="flex flex-wrap items-start justify-between gap-1.5">
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <button type="button" onclick="onQuoteRowSelect('TAIEX', 'idx', '加權指數(上市)', false)" title="點擊切換左側主圖為加權指數" class="font-bold text-sm text-white hover:text-amber-300 transition-colors cursor-pointer">加權指數 TAIEX</button>
+            <button type="button" onclick="onQuoteRowSelect('TAIEX', 'idx', '加權指數(上市)', false)" title="點擊切換左側主圖為加權指數" class="font-extrabold text-base ${idxChgCls} hover:opacity-85 transition-colors cursor-pointer">加權指數 TAIEX</button>
             <span class="px-1.5 py-0.2 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 font-mono text-[10px] font-semibold">${tfLbl}</span>
           </div>
-          <div class="flex items-baseline gap-2 mt-0.5 tabular-nums font-mono">
+          <div class="flex flex-wrap items-baseline gap-2 mt-0.5 tabular-nums font-mono">
             <span class="text-lg font-extrabold ${idxChgCls}">${mr.price != null ? fmtNum(mr.price, 2) : '-'}</span>
             <span class="text-xs font-bold ${idxChgCls}">${idxArrow}${chg >= 0 ? '+' : ''}${fmtNum(chg, 2)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span>
+            <span class="text-[10.5px] text-slate-300 font-semibold">成交量：${mr.amountBillion ? `${fmtNum(mr.amountBillion, 2)}億` : ''}${mr.amountBillion && mr.volume > 0 ? ' / ' : ''}${mr.volume > 0 ? `${fmtNum(mr.volume, 0)}張` : '-'}</span>
           </div>
         </div>
         <div class="flex flex-col items-end gap-1 shrink-0">
@@ -2345,17 +2346,26 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
         </table>`
       : '<div class="empty-note">暫無符合個股</div>';
 
+    const taiexArrow = Number(mr.change) > 0 ? '▲' : (Number(mr.change) < 0 ? '▼' : '');
+    const taiexCol = chgColor(mr.change);
+    const taiexVolText = mr.amountBillion
+      ? `${fmtVal(mr.amountBillion, 2)} 億元${mr.volume > 0 ? `（${fmtVal(mr.volume, 0)} 張）` : ''}`
+      : (mr.volume > 0 ? `${fmtVal(mr.volume, 0)} 張` : '-');
+
     investSecHtml = `
       <div class="card">
-        <div class="flex-between">
-          <div>
-            <span class="bold" style="font-size:${cfg.sectionFontSize}px;color:${cfg.titleColor};">加權指數 TAIEX（${esc(tfLbl)} · 基準 ${esc(mr.lastDate || '-')}）</span>
-            <span class="mono bold" style="margin-left:8px;font-size:${cfg.sectionFontSize + 1}px;color:${chgColor(mr.change)};">
-              ${fmtVal(mr.price, 2)} (${fmtChg(mr.change, 2)} / ${fmtPct(mr.changePct)})
-            </span>
+        <div class="flex-between" style="padding-bottom:5px;margin-bottom:5px;border-bottom:1.5px solid ${taiexCol};">
+          <div style="line-height:1.3;">
+            <div style="font-size:${cfg.sectionFontSize + 2.5}px;font-weight:900;color:${taiexCol};letter-spacing:0.4px;">
+              加權指數 TAIEX　${fmtVal(mr.price, 2)}　${taiexArrow}${fmtChg(mr.change, 2)}（${fmtPct(mr.changePct)}）
+            </div>
+            <div class="mono" style="margin-top:2px;font-size:${cfg.bodyFontSize}px;font-weight:700;color:${cfg.titleColor};">
+              週期：${esc(tfLbl)} ｜ 基準日：${esc(mr.lastDate || '-')} ｜ 當日成交量：<span style="color:${taiexCol};">${taiexVolText}</span>
+            </div>
           </div>
-          <div class="mono bold" style="color:${toneColor(sum.stanceTone)};">
-            ${esc(sum.stanceLabel || '盤勢分析')} · AI ${sum.aiScore > 0 ? '+' : ''}${sum.aiScore ?? 0}（多${sum.bullCount || 0} / 空${sum.bearCount || 0} / 中${sum.neutralCount || 0}）
+          <div class="mono bold" style="color:${toneColor(sum.stanceTone)};text-align:right;">
+            <div>${esc(sum.stanceLabel || '盤勢分析')} · AI ${sum.aiScore > 0 ? '+' : ''}${sum.aiScore ?? 0}</div>
+            <div class="muted" style="font-weight:600;">多 ${sum.bullCount || 0} / 空 ${sum.bearCount || 0} / 中 ${sum.neutralCount || 0}</div>
           </div>
         </div>
         <div class="muted mono" style="margin-top:4px;">

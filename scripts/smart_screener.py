@@ -444,6 +444,7 @@ def _normalize_bars(raw_bars: list[dict[str, Any]], max_bars: int = 1050, drop_z
             "low": min(l_f, o_f, c_f),
             "close": c_f,
             "volume": v_f,
+            "amount": float(b.get("amount") or 0),
             "prevClose": float(b.get("prevClose") or o_f),
         })
     for i, b in enumerate(out):
@@ -3863,6 +3864,8 @@ def analyze_market_index_detail(
         "high": round(h_val, 2),
         "low": round(l_val, 2),
         "volume": int(round(v_val)),
+        "amount": float(last.get("amount") or 0.0),
+        "amountBillion": round(float(last.get("amount") or 0.0) / 1e8, 2) if float(last.get("amount") or 0.0) > 0 else None,
         "priceVolume": {
             "candlePattern": candle_pat,
             "candleTone": candle_tone,
