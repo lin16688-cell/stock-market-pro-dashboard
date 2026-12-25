@@ -1713,6 +1713,8 @@ function renderInvestReportUI() {
     const pc = Number(p.change || 0);
     const pp = Number(p.changePct || 0);
     const pCls = pc > 0 ? 'text-terminal-up' : (pc < 0 ? 'text-terminal-down' : 'text-slate-300');
+    const pArrow = pc > 0 ? '▲' : (pc < 0 ? '▼' : '');
+    const chgPtTxt = `${pArrow}${pc > 0 ? '+' : ''}${fmtNum(pc, 2)}`;
     const safeNm = (p.name || p.code).replace(/'/g, "\\'");
     const isFutPeer = p.market === 'fut';
     const pillCls = isFutPeer
@@ -1732,7 +1734,7 @@ function renderInvestReportUI() {
       <button type="button" title="${escH(amtTip)}" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors tabular-nums ${pillCls}">
         <span class="${nameCls}">${p.name}</span>
         <span class="font-mono font-bold text-white">${fmtNum(p.price, 2)}</span>
-        <span class="font-mono text-[10px] ${pCls}">${pp >= 0 ? '+' : ''}${pp.toFixed(2)}%</span>
+        <span class="font-mono text-[10px] font-semibold ${pCls}">${chgPtTxt} (${pp >= 0 ? '+' : ''}${pp.toFixed(2)}%)</span>
         ${amtTxt ? `<span class="font-mono text-[9.5px] pl-1 ${amtCls}">${amtTxt}</span>` : ''}
       </button>`;
   }).join('');
@@ -2395,6 +2397,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       ? `<div class="mono" style="margin-top:4px;font-size:${Math.max(8, cfg.bodyFontSize - 0.5)}px;display:flex;flex-wrap:wrap;gap:6px;">
           ${mr.peers.map(p => {
             const pCol = chgColor(p.change);
+            const pArrow = Number(p.change) > 0 ? '▲' : (Number(p.change) < 0 ? '▼' : '');
             const isFutPeer = p.market === 'fut';
             const badgeBorder = isFutPeer ? (isDarkBg ? '#f59e0b' : '#d97706') : (isDarkBg ? '#38bdf8' : '#0284c7');
             const badgeBg = isFutPeer ? (isDarkBg ? 'rgba(245,158,11,0.14)' : 'rgba(217,119,6,0.09)') : (isDarkBg ? 'rgba(56,189,248,0.14)' : 'rgba(2,132,199,0.09)');
@@ -2402,7 +2405,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
             const amtPart = p.amountBillion != null
               ? (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.amountBillion, 2)} 億 (${fmtVal(p.volume, 0)} 口)` : ` ｜ ${fmtVal(p.amountBillion, 2)} 億`)
               : (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.volume, 0)} 口` : '');
-            return `<span style="display:inline-block;padding:1.5px 6px;border-radius:4px;border:1px solid ${badgeBorder};background:${badgeBg};"><b style="color:${badgeLbl};">${esc(p.name)}</b> <b>${fmtVal(p.price, 2)}</b> <b style="color:${pCol};">${fmtPct(p.changePct)}</b><span style="color:${badgeLbl};">${amtPart}</span></span>`;
+            return `<span style="display:inline-block;padding:1.5px 6px;border-radius:4px;border:1px solid ${badgeBorder};background:${badgeBg};"><b style="color:${badgeLbl};">${esc(p.name)}</b> <b>${fmtVal(p.price, 2)}</b> <b style="color:${pCol};">${pArrow}${fmtChg(p.change, 2)} (${fmtPct(p.changePct)})</b><span style="color:${badgeLbl};">${amtPart}</span></span>`;
           }).join('')}
         </div>`
       : '';
