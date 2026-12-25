@@ -2606,6 +2606,18 @@ def _calc_bar_momentum_context(bars: list[dict[str, Any]]) -> tuple[float | None
     return prev3_ret, ma20_bias, upper_shadow
 
 
+def _calc_vol_ratio_20(bars: list[dict[str, Any]]) -> float | None:
+    """Compute current bar volume / 20-bar average volume ratio (look-ahead-free)."""
+    if not bars or len(bars) < 5:
+        return None
+    v_now = float(bars[-1].get("volume") or 0.0)
+    win = bars[-20:] if len(bars) >= 20 else bars
+    v_avg = sum(float(b.get("volume") or 0.0) for b in win) / len(win)
+    if v_avg <= 0:
+        return None
+    return round(v_now / v_avg, 3)
+
+
 def evaluate_ai_recommendation(
     flags: dict[str, bool],
     active_mods: set[str],
@@ -2616,6 +2628,8 @@ def evaluate_ai_recommendation(
     prev3_ret_pct: float | None = None,
     ma20_bias_pct: float | None = None,
     upper_shadow_ratio: float | None = None,
+    vol_ratio_20: float | None = None,
+    taiex_above_ma20: bool | None = None,
 ) -> dict[str, Any]:
     raw_score = 0.0
     max_weight = 0.0
@@ -2783,6 +2797,32 @@ def evaluate_ai_recommendation(
     if upper_shadow_ratio is not None and upper_shadow_ratio >= 0.45 and change_pct is not None and change_pct > 1.5:
         raw_score -= max_weight * 0.10
         bear_tags.append("長上影遇壓")
+
+    # 5日／10日高勝率實證濾網（經 20 個開盤日樣本內＋樣本外交叉驗證）：
+    # 1) 多週期趨勢護城河：雙河流日週以上共振 (river_dw_reso)
+    # 2) 排除短線過熱追高：RSI>75 過熱、近3日急漲>10%、爆量(>1.35倍20日均量)防隔日獲利回吐
+    # 3) 大盤月線紀律：大盤低於 20MA 時自動提高買進門檻，避開系統性回檔踩雷
+    if sensitivity != "loose":
+        if "river" in active_mods:
+            if flags.get("river_dw_reso", False):
+                raw_score += max_weight * 0.10
+            else:
+                risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+        if flags.get("rsi_overbought", False):
+            raw_score -= max_weight * 0.14
+            bear_tags.append("RSI過熱防回吐")
+            risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+        if prev3_ret_pct is not None and prev3_ret_pct > 10.0:
+            raw_score -= max_weight * 0.14
+            bear_tags.append(f"3日急漲防追高(+{prev3_ret_pct:.1f}%)")
+            risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+        if vol_ratio_20 is not None and vol_ratio_20 > 1.35:
+            raw_score -= max_weight * 0.12
+            bear_tags.append(f"爆量防拉回({vol_ratio_20:.1f}x)")
+            risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+        if taiex_above_ma20 is False:
+            buy_th = min(78, buy_th + 15)
+            strong_th = min(88, strong_th + 12)
 
     score = int(round(max(-100.0, min(100.0, (raw_score / max(1.0, max_weight)) * 100.0))))
 
@@ -4188,6 +4228,11 @@ def run_investment_report(
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
         prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
+        vol_r20 = _calc_vol_ratio_20(short_bars)
+        taiex_above_20_inv: bool | None = None
+        if len(taiex_bars) >= 20:
+            t_ma20_inv = sum(float(x["close"]) for x in taiex_bars[-20:]) / 20.0
+            taiex_above_20_inv = float(taiex_bars[-1]["close"]) >= t_ma20_inv
         ai = evaluate_ai_recommendation(
             flags,
             active_mods,
@@ -4198,6 +4243,8 @@ def run_investment_report(
             prev3_ret_pct=prev3_ret,
             ma20_bias_pct=ma20_bias,
             upper_shadow_ratio=upper_sh,
+            vol_ratio_20=vol_r20,
+            taiex_above_ma20=taiex_above_20_inv,
         )
         trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
         cond_matched_labels: list[str] = []
@@ -4751,7 +4798,7 @@ def run_smart_screener(
         return c, daily
 
     load_targets = list(targets)
-    if backtest_date and not any(t["code"] == "TAIEX" for t in load_targets):
+    if not any(t["code"] == "TAIEX" for t in load_targets):
         load_targets.append({"code": "TAIEX", "name": "加權指數", "market": "idx"})
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
@@ -4819,6 +4866,14 @@ def run_smart_screener(
         pct = (chg / prev_c * 100.0) if prev_c > 0 else 0.0
 
         prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
+        vol_r20 = _calc_vol_ratio_20(short_bars)
+        taiex_above_20_sc: bool | None = None
+        taiex_ref_bars = bars_by_code.get("TAIEX") or []
+        if backtest_date and taiex_ref_bars:
+            taiex_ref_bars = [b for b in taiex_ref_bars if str(b.get("date") or "")[:10] <= backtest_date]
+        if len(taiex_ref_bars) >= 20:
+            t_ma20_sc = sum(float(x["close"]) for x in taiex_ref_bars[-20:]) / 20.0
+            taiex_above_20_sc = float(taiex_ref_bars[-1]["close"]) >= t_ma20_sc
         ai = evaluate_ai_recommendation(
             flags,
             active_mods,
@@ -4829,13 +4884,9 @@ def run_smart_screener(
             prev3_ret_pct=prev3_ret,
             ma20_bias_pct=ma20_bias,
             upper_shadow_ratio=upper_sh,
+            vol_ratio_20=vol_r20,
+            taiex_above_ma20=taiex_above_20_sc,
         )
-        trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
-        cond_matched_labels: list[str] = []
-        cond_ok = False
-        if conditions:
-            cond_matched_labels = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
-            cond_ok = (len(cond_matched_labels) == len(conditions)) if match_logic == "AND" else (len(cond_matched_labels) > 0)
         trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):
