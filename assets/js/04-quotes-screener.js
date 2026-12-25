@@ -1715,6 +1715,13 @@ function renderInvestReportUI() {
     const pCls = pc > 0 ? 'text-terminal-up' : (pc < 0 ? 'text-terminal-down' : 'text-slate-300');
     const safeNm = (p.name || p.code).replace(/'/g, "\\'");
     const isFutPeer = p.market === 'fut';
+    const pillCls = isFutPeer
+      ? 'bg-amber-950/55 border-amber-400/55 hover:border-amber-300'
+      : 'bg-sky-950/60 border-sky-400/55 hover:border-sky-300';
+    const nameCls = isFutPeer ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold';
+    const amtCls = isFutPeer
+      ? 'text-amber-200 border-l border-amber-500/40'
+      : 'text-sky-200 border-l border-sky-500/40';
     const amtTxt = p.amountBillion != null
       ? (isFutPeer && p.volume ? `${fmtNum(p.amountBillion, 2)}億(${fmtNum(p.volume, 0)}口)` : `${fmtNum(p.amountBillion, 2)}億`)
       : (isFutPeer && p.volume ? `${fmtNum(p.volume, 0)}口` : '');
@@ -1722,11 +1729,11 @@ function renderInvestReportUI() {
       ? `台指期名目成交金額 ${p.amountBillion != null ? fmtNum(p.amountBillion, 2) + ' 億元' : '-'}（成交量 ${p.volume != null ? fmtNum(p.volume, 0) + ' 口' : '-'}）`
       : `櫃買成交金額 ${p.amountBillion != null ? fmtNum(p.amountBillion, 2) + ' 億元' : '-'}${p.xqAmountBillion != null ? `｜XQ 盤中即時 ${fmtNum(p.xqAmountBillion, 2)} 億元` : ''}`;
     return `
-      <button type="button" title="${escH(amtTip)}" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-terminal-border/80 hover:border-sky-400/70 cursor-pointer transition-colors tabular-nums">
-        <span class="text-slate-300 font-medium">${p.name}</span>
+      <button type="button" title="${escH(amtTip)}" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors tabular-nums ${pillCls}">
+        <span class="${nameCls}">${p.name}</span>
         <span class="font-mono font-bold text-white">${fmtNum(p.price, 2)}</span>
         <span class="font-mono text-[10px] ${pCls}">${pp >= 0 ? '+' : ''}${pp.toFixed(2)}%</span>
-        ${amtTxt ? `<span class="font-mono text-[9.5px] text-amber-300/90 border-l border-slate-700 pl-1">${amtTxt}</span>` : ''}
+        ${amtTxt ? `<span class="font-mono text-[9.5px] pl-1 ${amtCls}">${amtTxt}</span>` : ''}
       </button>`;
   }).join('');
 
@@ -2385,14 +2392,17 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       ? `<div class="mono muted" style="font-size:${Math.max(7.5, cfg.bodyFontSize - 1.5)}px;font-weight:500;margin-top:1px;">XQ 成交金額：${fmtVal(mr.xqAmountBillion, 2)} 億元 (盤中即時)</div>`
       : '';
     const pdfPeersHtml = (mr.peers && mr.peers.length)
-      ? `<div class="mono" style="margin-top:4px;font-size:${Math.max(8, cfg.bodyFontSize - 0.5)}px;display:flex;flex-wrap:wrap;gap:10px;">
+      ? `<div class="mono" style="margin-top:4px;font-size:${Math.max(8, cfg.bodyFontSize - 0.5)}px;display:flex;flex-wrap:wrap;gap:6px;">
           ${mr.peers.map(p => {
             const pCol = chgColor(p.change);
             const isFutPeer = p.market === 'fut';
+            const badgeBorder = isFutPeer ? (isDarkBg ? '#f59e0b' : '#d97706') : (isDarkBg ? '#38bdf8' : '#0284c7');
+            const badgeBg = isFutPeer ? (isDarkBg ? 'rgba(245,158,11,0.14)' : 'rgba(217,119,6,0.09)') : (isDarkBg ? 'rgba(56,189,248,0.14)' : 'rgba(2,132,199,0.09)');
+            const badgeLbl = isFutPeer ? (isDarkBg ? '#fbbf24' : '#b45309') : (isDarkBg ? '#7dd3fc' : '#0369a1');
             const amtPart = p.amountBillion != null
-              ? (isFutPeer && p.volume ? ` ｜ 金額 ${fmtVal(p.amountBillion, 2)} 億 (${fmtVal(p.volume, 0)} 口)` : ` ｜ 成交金額 ${fmtVal(p.amountBillion, 2)} 億`)
+              ? (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.amountBillion, 2)} 億 (${fmtVal(p.volume, 0)} 口)` : ` ｜ ${fmtVal(p.amountBillion, 2)} 億`)
               : (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.volume, 0)} 口` : '');
-            return `<span><b>${esc(p.name)}</b> ${fmtVal(p.price, 2)} <b style="color:${pCol};">${fmtPct(p.changePct)}</b><span class="muted">${amtPart}</span></span>`;
+            return `<span style="display:inline-block;padding:1.5px 6px;border-radius:4px;border:1px solid ${badgeBorder};background:${badgeBg};"><b style="color:${badgeLbl};">${esc(p.name)}</b> <b>${fmtVal(p.price, 2)}</b> <b style="color:${pCol};">${fmtPct(p.changePct)}</b><span style="color:${badgeLbl};">${amtPart}</span></span>`;
           }).join('')}
         </div>`
       : '';
