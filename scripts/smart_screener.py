@@ -4309,12 +4309,15 @@ def run_investment_report(
             is_night=False,
         ))
 
-    # 若非歷史回測且已有更新一交易日（例如盤後／跨休假日夜盤，date > ref_mkt_date），額外以「台指期夜盤」分開揭露
+    # 若非歷史回測且已有盤後夜盤（期交所將 T 日 15:00~次日 05:00 夜盤結算日掛在次一營業日，如遇休市順延至 12/28），
+    # 顯示日期一律標示實際交易日 ref_mkt_date（例如 12/24 夜盤），避免顯示尚未到來的未來日期
     if not backtest_date:
+        night_disp_date = ref_mkt_date if len(ref_mkt_date) >= 10 else ""
+        night_lbl = f"台指期夜盤({night_disp_date[5:]})" if night_disp_date else "台指期夜盤"
         if fut_q and fut_q_date > ref_mkt_date and float(fut_q.get("price") or 0) > 0:
             peers.append(_build_fut_peer(
-                f"台指期夜盤({fut_q_date[5:]})",
-                fut_q_date,
+                night_lbl,
+                night_disp_date or fut_q_date,
                 float(fut_q["price"]),
                 float(fut_q.get("prevClose") or 0),
                 int(round(float(fut_q.get("volume") or 0))),
@@ -4323,8 +4326,8 @@ def run_investment_report(
         elif fut_latest_bar and str(fut_latest_bar.get("date") or "")[:10] > ref_mkt_date and float(fut_latest_bar.get("close") or 0) > 0:
             lb_date = str(fut_latest_bar.get("date") or "")[:10]
             peers.append(_build_fut_peer(
-                f"台指期夜盤({lb_date[5:]})",
-                lb_date,
+                night_lbl,
+                night_disp_date or lb_date,
                 float(fut_latest_bar["close"]),
                 float(fut_latest_bar.get("prevClose") or 0),
                 int(round(float(fut_latest_bar.get("volume") or 0))),
