@@ -588,9 +588,11 @@ def build_invest_report_pdf_payload(
         tx_inst = fut_tx.result()
         movers = fut_movers.result()
 
+    trading_date = spot_inst.get("date") or tx_inst.get("date") or movers.get("date") or target_date.strftime("%Y/%m/%d")
     return {
         "ok": True,
-        "baseDate": target_date.strftime("%Y/%m/%d"),
+        "queryDate": target_date.strftime("%Y/%m/%d"),
+        "baseDate": trading_date,
         "generatedAt": dt.datetime.now(TZ_TW).strftime("%Y/%m/%d %H:%M:%S"),
         "globalStocks": [results_by_code.get(sp["code"], sp) for sp in GLOBAL_STOCK_SPECS],
         "commodities": [results_by_code.get(sp["code"], sp) for sp in COMMODITY_SPECS],

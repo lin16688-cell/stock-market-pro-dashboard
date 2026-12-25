@@ -1795,7 +1795,10 @@ function renderInvestReportUI() {
           <div class="flex flex-wrap items-baseline gap-2 mt-0.5 tabular-nums font-mono">
             <span class="text-lg font-extrabold ${idxChgCls}">${mr.price != null ? fmtNum(mr.price, 2) : '-'}</span>
             <span class="text-xs font-bold ${idxChgCls}">${idxArrow}${chg >= 0 ? '+' : ''}${fmtNum(chg, 2)} (${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%)</span>
-            <span class="text-[10.5px] text-slate-300 font-semibold">成交金額：${mr.amountBillion ? `${fmtNum(mr.amountBillion, 2)} 億元` : '-'}</span>
+          </div>
+          <div class="mt-0.5 font-mono tabular-nums leading-tight">
+            <div class="text-[10.5px] text-slate-200 font-semibold">成交金額：${mr.amountBillion ? `${fmtNum(mr.amountBillion, 2)} 億元 <span class="text-[9.5px] text-slate-400 font-normal">(盤後收盤)</span>` : '-'}</div>
+            ${mr.xqAmountBillion ? `<div class="text-[9.5px] text-slate-400">XQ 成交金額：${fmtNum(mr.xqAmountBillion, 2)} 億元 (盤中即時)</div>` : ''}
           </div>
         </div>
         <div class="flex flex-col items-end gap-1 shrink-0">
@@ -2350,7 +2353,10 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
 
     const taiexArrow = Number(mr.change) > 0 ? '▲' : (Number(mr.change) < 0 ? '▼' : '');
     const taiexCol = chgColor(mr.change);
-    const taiexVolText = mr.amountBillion ? `${fmtVal(mr.amountBillion, 2)} 億元` : '-';
+    const taiexVolText = mr.amountBillion ? `${fmtVal(mr.amountBillion, 2)} 億元 (盤後收盤)` : '-';
+    const taiexXqSubHtml = mr.xqAmountBillion
+      ? `<div class="mono muted" style="font-size:${Math.max(7.5, cfg.bodyFontSize - 1.5)}px;font-weight:500;margin-top:1px;">XQ 成交金額：${fmtVal(mr.xqAmountBillion, 2)} 億元 (盤中即時)</div>`
+      : '';
 
     investSecHtml = `
       <div class="card">
@@ -2360,8 +2366,9 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
               加權指數 TAIEX　${fmtVal(mr.price, 2)}　${taiexArrow}${fmtChg(mr.change, 2)}（${fmtPct(mr.changePct)}）
             </div>
             <div class="mono" style="margin-top:2px;font-size:${cfg.bodyFontSize}px;font-weight:700;color:${cfg.titleColor};">
-              週期：${esc(tfLbl)} ｜ 收盤基準日：${esc(mr.lastDate || '-')} ｜ 當日成交金額：<span style="color:${taiexCol};">${taiexVolText}</span>
+              週期：${esc(tfLbl)} ｜ 開盤基準日：${esc(mr.lastDate || '-')} ｜ 當日成交金額：<span style="color:${taiexCol};">${taiexVolText}</span>
             </div>
+            ${taiexXqSubHtml}
           </div>
           <div class="mono bold" style="color:${toneColor(sum.stanceTone)};text-align:right;">
             <div>${esc(sum.stanceLabel || '盤勢分析')} · AI ${sum.aiScore > 0 ? '+' : ''}${sum.aiScore ?? 0}</div>
@@ -2437,11 +2444,13 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
     `;
   }
 
+  const reportMarketDate = investRes?.marketReport?.lastDate || pdfData?.baseDate || cfg.baseDate || '-';
+
   return `<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8" />
-<title>${esc(cfg.reportTitle)} (${esc(pdfData?.baseDate || cfg.baseDate)})</title>
+<title>${esc(cfg.reportTitle)} (${esc(reportMarketDate)})</title>
 <style>
   @page { size: A4 portrait; margin: 10mm 10.5mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -2529,8 +2538,8 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
         <div class="muted" style="margin-top:2px;">以設定基準日最近一日真實收盤價為準 · A4 格式</div>
       </div>
       <div class="hdr-meta">
-        <div>設定基準日：<b>${esc(pdfData?.baseDate || cfg.baseDate)}</b></div>
-        <div>產出時間：${esc(pdfData?.generatedAt || '')}</div>
+        <div>設定基準日：<b>${esc(reportMarketDate)}</b></div>
+        <div>報表時間：${esc(pdfData?.generatedAt || '')}</div>
       </div>
     </div>
 
@@ -2572,7 +2581,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
 
     <div class="footer-note">
       <span>資料來源：Yahoo Finance、TWSE 臺灣證券交易所、TAIFEX 臺灣期貨交易所、本機看盤儀表板即時引擎（全真實市場資料）</span>
-      <span>基準日 ${esc(pdfData?.baseDate || cfg.baseDate)} · 僅供研究參考，投資請自負風險</span>
+      <span>基準日 ${esc(reportMarketDate)} · 僅供研究參考，投資請自負風險</span>
     </div>
   </div>
 </body>
@@ -2648,7 +2657,8 @@ async function exportInvestReportPdf(format = 'pdf') {
     }
 
     const htmlDoc = buildInvestReportPdfHtml(pdfData, investResForPdf, cfg);
-    const fname = `台股投資分析報告_${String(pdfData.baseDate || cfg.baseDate).replace(/\//g, '-')}.html`;
+    const fnameDate = String(investResForPdf?.marketReport?.lastDate || pdfData.baseDate || cfg.baseDate || 'latest').replace(/\//g, '-');
+    const fname = `台股投資分析報告_${fnameDate}.html`;
 
     if (format === 'html') {
       const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });

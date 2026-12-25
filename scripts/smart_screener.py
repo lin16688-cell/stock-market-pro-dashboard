@@ -3906,6 +3906,11 @@ def analyze_market_index_detail(
     amt_val = float(last.get("amount") or 0.0)
     if amt_val <= 0 and str(code).upper() == "TAIEX":
         amt_val = _lookup_taiex_turnover_ntd(str(last.get("date") or ""))
+    xq_amt_billion: float | None = None
+    if str(code).upper() == "TAIEX" and live_quote and live_quote.get("source") == "xq_dde":
+        xq_v = float(live_quote.get("volume") or 0.0)
+        if xq_v > 0:
+            xq_amt_billion = round(xq_v / 10000.0, 2)
     return {
         "ok": True,
         "code": code,
@@ -3923,6 +3928,7 @@ def analyze_market_index_detail(
         "volume": int(round(v_val)),
         "amount": amt_val,
         "amountBillion": round(amt_val / 1e8, 2) if amt_val > 0 else None,
+        "xqAmountBillion": xq_amt_billion,
         "priceVolume": {
             "candlePattern": candle_pat,
             "candleTone": candle_tone,
