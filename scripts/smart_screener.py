@@ -4195,13 +4195,67 @@ def run_investment_report(
         sensitivity=sensitivity,
     )
 
-    # 跨市場即時參考（櫃買指數 TPEx / 台指期近全 FITXN*1）
+    # 跨市場即時／基準日參考（櫃買指數 TPEx / 台指期近全 FITXN*1，含成交金額與口數）
+    def _lookup_peer_bar(p_code_arg: str, target_d: str) -> dict[str, Any] | None:
+        safe_p = re.sub(r"[^A-Za-z0-9._-]", "_", p_code_arg)
+        best_bar: dict[str, Any] | None = None
+        for fp in (data_dir / f"{safe_p}.json", cache_dir / f"{safe_p}.json"):
+            if not fp.exists():
+                continue
+            try:
+                kd = json.loads(fp.read_text(encoding="utf-8")).get("klineData") or []
+                if not kd:
+                    continue
+                if target_d:
+                    cand = [b for b in kd if str(b.get("date") or "")[:10] <= target_d]
+                    bar_hit = cand[-1] if cand else None
+                else:
+                    bar_hit = kd[-1]
+                if bar_hit and (best_bar is None or str(bar_hit.get("date") or "") > str(best_bar.get("date") or "")):
+                    best_bar = bar_hit
+            except Exception:  # noqa: BLE001
+                continue
+        return best_bar
+
+    ref_mkt_date = backtest_date or str(market_report.get("lastDate") or "")[:10]
     peers: list[dict[str, Any]] = []
     for p_code, p_name, p_mkt in (("TPEx", "櫃買指數", "idx"), ("FITXN*1", "台指期近全", "fut")):
-        pq = effective_quotes.get(p_code)
+        pq = None if backtest_date else effective_quotes.get(p_code)
+        p_bar = _lookup_peer_bar(p_code, backtest_date if backtest_date else "")
+        p_px = 0.0
+        p_prev = 0.0
+        p_vol = 0
+        p_amt_b: float | None = None
+        p_xq_amt_b: float | None = None
+
         if pq and pq.get("price") is not None and float(pq["price"]) > 0:
             p_px = float(pq["price"])
             p_prev = float(pq.get("prevClose") or 0)
+            p_vol = int(round(float(pq.get("volume") or 0)))
+            if p_mkt == "idx":
+                if pq.get("source") == "xq_dde" and p_vol > 0:
+                    p_xq_amt_b = round(p_vol / 10000.0, 2)
+                if p_bar and str(p_bar.get("date") or "")[:10] >= ref_mkt_date and float(p_bar.get("amount") or 0) > 0:
+                    p_amt_b = round(float(p_bar["amount"]) / 1e8, 2)
+                elif float(pq.get("amount") or 0) > 0:
+                    p_amt_b = round(float(pq["amount"]) / 1e8, 2)
+                elif p_xq_amt_b is not None:
+                    p_amt_b = p_xq_amt_b
+            else:
+                if p_vol > 0 and p_px > 0:
+                    p_amt_b = round(p_px * 200.0 * p_vol / 1e8, 2)
+        elif p_bar and float(p_bar.get("close") or 0) > 0:
+            p_px = float(p_bar["close"])
+            p_prev = float(p_bar.get("prevClose") or 0)
+            p_vol = int(round(float(p_bar.get("volume") or 0)))
+            if p_mkt == "idx":
+                if float(p_bar.get("amount") or 0) > 0:
+                    p_amt_b = round(float(p_bar["amount"]) / 1e8, 2)
+            else:
+                if p_vol > 0 and p_px > 0:
+                    p_amt_b = round(p_px * 200.0 * p_vol / 1e8, 2)
+
+        if p_px > 0:
             p_chg = (p_px - p_prev) if p_prev > 0 else 0.0
             p_pct = (p_chg / p_prev * 100.0) if p_prev > 0 else 0.0
             peers.append({
@@ -4211,6 +4265,9 @@ def run_investment_report(
                 "price": round(p_px, 2),
                 "change": round(p_chg, 2),
                 "changePct": round(p_pct, 2),
+                "volume": p_vol if p_vol > 0 else None,
+                "amountBillion": p_amt_b,
+                "xqAmountBillion": p_xq_amt_b,
             })
     market_report["peers"] = peers
 

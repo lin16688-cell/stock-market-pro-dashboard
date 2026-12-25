@@ -1714,11 +1714,19 @@ function renderInvestReportUI() {
     const pp = Number(p.changePct || 0);
     const pCls = pc > 0 ? 'text-terminal-up' : (pc < 0 ? 'text-terminal-down' : 'text-slate-300');
     const safeNm = (p.name || p.code).replace(/'/g, "\\'");
+    const isFutPeer = p.market === 'fut';
+    const amtTxt = p.amountBillion != null
+      ? (isFutPeer && p.volume ? `${fmtNum(p.amountBillion, 2)}億(${fmtNum(p.volume, 0)}口)` : `${fmtNum(p.amountBillion, 2)}億`)
+      : (isFutPeer && p.volume ? `${fmtNum(p.volume, 0)}口` : '');
+    const amtTip = isFutPeer
+      ? `台指期名目成交金額 ${p.amountBillion != null ? fmtNum(p.amountBillion, 2) + ' 億元' : '-'}（成交量 ${p.volume != null ? fmtNum(p.volume, 0) + ' 口' : '-'}）`
+      : `櫃買成交金額 ${p.amountBillion != null ? fmtNum(p.amountBillion, 2) + ' 億元' : '-'}${p.xqAmountBillion != null ? `｜XQ 盤中即時 ${fmtNum(p.xqAmountBillion, 2)} 億元` : ''}`;
     return `
-      <button type="button" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-terminal-border/80 hover:border-sky-400/70 cursor-pointer transition-colors tabular-nums">
+      <button type="button" title="${escH(amtTip)}" onclick="onQuoteRowSelect('${p.code}', '${p.market || 'idx'}', '${safeNm}', false)" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-terminal-border/80 hover:border-sky-400/70 cursor-pointer transition-colors tabular-nums">
         <span class="text-slate-300 font-medium">${p.name}</span>
         <span class="font-mono font-bold text-white">${fmtNum(p.price, 2)}</span>
         <span class="font-mono text-[10px] ${pCls}">${pp >= 0 ? '+' : ''}${pp.toFixed(2)}%</span>
+        ${amtTxt ? `<span class="font-mono text-[9.5px] text-amber-300/90 border-l border-slate-700 pl-1">${amtTxt}</span>` : ''}
       </button>`;
   }).join('');
 
@@ -2376,6 +2384,18 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
     const taiexXqSubHtml = mr.xqAmountBillion
       ? `<div class="mono muted" style="font-size:${Math.max(7.5, cfg.bodyFontSize - 1.5)}px;font-weight:500;margin-top:1px;">XQ 成交金額：${fmtVal(mr.xqAmountBillion, 2)} 億元 (盤中即時)</div>`
       : '';
+    const pdfPeersHtml = (mr.peers && mr.peers.length)
+      ? `<div class="mono" style="margin-top:4px;font-size:${Math.max(8, cfg.bodyFontSize - 0.5)}px;display:flex;flex-wrap:wrap;gap:10px;">
+          ${mr.peers.map(p => {
+            const pCol = chgColor(p.change);
+            const isFutPeer = p.market === 'fut';
+            const amtPart = p.amountBillion != null
+              ? (isFutPeer && p.volume ? ` ｜ 金額 ${fmtVal(p.amountBillion, 2)} 億 (${fmtVal(p.volume, 0)} 口)` : ` ｜ 成交金額 ${fmtVal(p.amountBillion, 2)} 億`)
+              : (isFutPeer && p.volume ? ` ｜ ${fmtVal(p.volume, 0)} 口` : '');
+            return `<span><b>${esc(p.name)}</b> ${fmtVal(p.price, 2)} <b style="color:${pCol};">${fmtPct(p.changePct)}</b><span class="muted">${amtPart}</span></span>`;
+          }).join('')}
+        </div>`
+      : '';
 
     investSecHtml = `
       <div class="card">
@@ -2388,6 +2408,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
               週期：${esc(tfLbl)} ｜ 開盤基準日：${esc(mr.lastDate || '-')} ｜ 當日成交金額：<span style="color:${taiexCol};">${taiexVolText}</span>
             </div>
             ${taiexXqSubHtml}
+            ${pdfPeersHtml}
           </div>
           <div class="mono bold" style="color:${toneColor(sum.stanceTone)};text-align:right;">
             <div>${esc(sum.stanceLabel || '盤勢分析')} · AI ${sum.aiScore > 0 ? '+' : ''}${sum.aiScore ?? 0}</div>
