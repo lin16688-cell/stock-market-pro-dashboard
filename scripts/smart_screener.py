@@ -2335,6 +2335,153 @@ def _eval_single_sub_type(
             "ec_high_ret_exit": last_hr_exit,
         }
 
+    if sub_type == "kd_st_filter":
+        n_b = len(bars)
+        if n_b < 5:
+            return {}
+        ema_len = max(2, min(500, int(slot.get("kdStEmaLen") or 200)))
+        atr_len = max(2, min(200, int(slot.get("kdStAtrLen") or 10)))
+        atr_mult = max(0.2, min(10.0, float(slot.get("kdStAtrMult") or 3.0)))
+        kd_len = max(2, min(120, int(slot.get("kdStKdLen") or 5)))
+        k_len = max(1, min(60, int(slot.get("kdStKLen") or 3)))
+        d_len = max(1, min(60, int(slot.get("kdStDLen") or 3)))
+        body_ratio = max(0.0, min(1.0, float(slot.get("kdStBodyRatio") if slot.get("kdStBodyRatio") is not None else 0.30)))
+        max_dist_atr = max(0.1, min(20.0, float(slot.get("kdStMaxDistATR") if slot.get("kdStMaxDistATR") is not None else 2.5)))
+        flat_check = max(1, min(100, int(slot.get("kdStFlatCheckBars") or 10)))
+        flat_max_raw = slot.get("kdStFlatCrossMax")
+        flat_max = max(0, min(50, int(flat_max_raw))) if flat_max_raw is not None else 2
+        strict_obos = 1 if int(slot.get("kdStStrictOBOS") or 0) == 1 else 0
+
+        alpha_ema = 2.0 / (ema_len + 1.0)
+        ema_arr: list[float] = [0.0] * n_b
+        closes_arr: list[float] = [float(b["close"]) for b in bars]
+        tr_pref: list[float] = [0.0] * (n_b + 1)
+
+        prev_f_up = 0.0
+        prev_f_dn = 0.0
+        prev_st_dir = 1
+        prev_k = 50.0
+        prev_d = 50.0
+        last_k = 50.0
+        last_d = 50.0
+        last_trend = 0
+        last_state_tag = 0
+        last_dist_atr = 999.0
+        last_buy_sig = False
+        last_sell_sig = False
+
+        for i in range(n_b):
+            b = bars[i]
+            c = closes_arr[i]
+            o = float(b.get("open", c))
+            h = float(b.get("high", max(o, c)))
+            l = float(b.get("low", min(o, c)))
+            ema_v = c if i == 0 else (ema_arr[i - 1] + alpha_ema * (c - ema_arr[i - 1]))
+            ema_arr[i] = ema_v
+            prev_c = closes_arr[i - 1] if i > 0 else c
+            tr = max(0.0, h - l) if i == 0 else max(h - l, abs(h - prev_c), abs(l - prev_c))
+            tr_pref[i + 1] = tr_pref[i] + tr
+            atr_win = min(i + 1, atr_len)
+            atr_v = (tr_pref[i + 1] - tr_pref[i + 1 - atr_win]) / atr_win
+
+            hl2 = (h + l) * 0.5
+            b_up = hl2 + atr_mult * atr_v
+            b_dn = hl2 - atr_mult * atr_v
+            if i == 0:
+                f_up, f_dn, st_dir, st_v = b_up, b_dn, 1, b_dn
+            else:
+                f_up = b_up if (b_up < prev_f_up or prev_c > prev_f_up) else prev_f_up
+                f_dn = b_dn if (b_dn > prev_f_dn or prev_c < prev_f_dn) else prev_f_dn
+                if prev_st_dir == 1 and c < f_dn:
+                    st_dir = -1
+                elif prev_st_dir == -1 and c > f_up:
+                    st_dir = 1
+                else:
+                    st_dir = prev_st_dir
+                st_v = f_dn if st_dir == 1 else f_up
+            prev_f_up, prev_f_dn, prev_st_dir = f_up, f_dn, st_dir
+
+            w_s = max(0, i - kd_len + 1)
+            lo_m = min(float(bars[j].get("low", closes_arr[j])) for j in range(w_s, i + 1))
+            hi_m = max(float(bars[j].get("high", closes_arr[j])) for j in range(w_s, i + 1))
+            rsv = ((c - lo_m) / (hi_m - lo_m)) * 100.0 if hi_m > lo_m else 50.0
+            k_v = ((k_len - 1) * prev_k + rsv) / k_len
+            d_v = ((d_len - 1) * prev_d + k_v) / d_len
+            gold_x = i > 0 and prev_k <= prev_d and k_v > d_v
+            dead_x = i > 0 and prev_k >= prev_d and k_v < d_v
+
+            cross_cnt = 0
+            if i + 1 > ema_len + flat_check:
+                for j in range(flat_check):
+                    idx_j = i - j
+                    p_idx_j = idx_j - 1
+                    if p_idx_j < 0:
+                        break
+                    if (
+                        (closes_arr[idx_j] > ema_arr[idx_j] and closes_arr[p_idx_j] <= ema_arr[p_idx_j])
+                        or (closes_arr[idx_j] < ema_arr[idx_j] and closes_arr[p_idx_j] >= ema_arr[p_idx_j])
+                    ):
+                        cross_cnt += 1
+            is_sideways = cross_cnt > flat_max
+
+            body_top = max(o, c)
+            body_bot = min(o, c)
+            rng = h - l
+            body = abs(c - o)
+            is_red_k = c > o and rng > 0 and (body / rng) >= body_ratio
+            is_green_k = c < o and rng > 0 and (body / rng) >= body_ratio
+
+            if (not is_sideways) and body_bot > ema_v and st_dir == 1:
+                t_state = 1
+            elif (not is_sideways) and body_top < ema_v and st_dir == -1:
+                t_state = -1
+            else:
+                t_state = 0
+
+            dist_atr = (abs(c - st_v) / atr_v) if atr_v > 0 else 999.0
+            obos_buy = (k_v <= 80.0 and d_v <= 80.0) if strict_obos == 1 else True
+            obos_sell = (k_v >= 20.0 and d_v >= 20.0) if strict_obos == 1 else True
+
+            buy_sig = (i + 1 >= ema_len) and t_state == 1 and gold_x and is_red_k and obos_buy and dist_atr <= max_dist_atr
+            sell_sig = (i + 1 >= ema_len) and t_state == -1 and dead_x and is_green_k and obos_sell and dist_atr <= max_dist_atr
+
+            if t_state == 1:
+                s_tag = 1 if (k_v > d_v or (i > 0 and k_v > prev_k and d_v > 50.0)) else 2
+            elif t_state == 0:
+                s_tag = 3 if (k_v > d_v and i > 0 and k_v > prev_k and d_v > prev_d) else 4
+            else:
+                s_tag = 5 if (k_v > d_v) else 6
+
+            last_k, last_d = k_v, d_v
+            last_trend = t_state
+            last_state_tag = s_tag
+            last_dist_atr = dist_atr
+            last_buy_sig = buy_sig
+            last_sell_sig = sell_sig
+            prev_k, prev_d = k_v, d_v
+
+        if detail_out is not None:
+            detail_out["kd_st_filter"] = {
+                "params": f"EMA{ema_len}/ST({atr_len},{atr_mult:g})/KD({kd_len},{k_len},{d_len})",
+                "k": round(last_k, 1),
+                "d": round(last_d, 1),
+                "trendState": last_trend,
+                "stateTag": last_state_tag,
+                "distATR": round(last_dist_atr, 2) if last_dist_atr < 900 else None,
+                "buySignal": last_buy_sig,
+                "sellSignal": last_sell_sig,
+            }
+        return {
+            "kdst_buy_signal": last_buy_sig,
+            "kdst_state_buy": last_state_tag == 1,
+            "kdst_state_pullback_bull": last_state_tag == 2,
+            "kdst_state_rebound": last_state_tag == 3,
+            "kdst_trend_bull": last_trend == 1,
+            "kdst_sell_signal": last_sell_sig,
+            "kdst_state_bear": last_state_tag == 6,
+            "kdst_trend_bear": last_trend == -1,
+        }
+
     return {}
 
 
@@ -2351,7 +2498,7 @@ def compute_subcharts_flags(
         if st and st not in by_type:
             by_type[st] = s
     flags: dict[str, bool] = {}
-    for st in ("vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge"):
+    for st in ("vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge", "kd_st_filter"):
         cfg_slot = by_type.get(st, DEFAULT_SUB_SLOT)
         flags.update(_eval_single_sub_type(bars, cfg_slot, st, detail_out=detail_out))
     return flags
@@ -2367,7 +2514,7 @@ def _get_active_modules(
     only_active: bool,
 ) -> tuple[set[str], list[str]]:
     if not only_active:
-        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge"}
+        all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge", "kd_st_filter"}
         return all_mods, ["全主圖旗艦 + 均線 + 全副圖"]
 
     mods: set[str] = set()
@@ -2402,7 +2549,7 @@ def _get_active_modules(
         mods.add("ma")
         labels.append("主圖均線")
 
-    sub_names = {"vol": "VOL", "macd": "MACD", "rsi": "RSI", "tower": "寶塔線", "bbp_rsi": "BBP+RSI", "rs_macd": "RS-MACD", "exceed_charge": "充能爆發"}
+    sub_names = {"vol": "VOL", "macd": "MACD", "rsi": "RSI", "tower": "寶塔線", "bbp_rsi": "BBP+RSI", "rs_macd": "RS-MACD", "exceed_charge": "充能爆發", "kd_st_filter": "KD/超級趨勢過濾"}
     for sl in (sub_slots or []):
         if sl.get("enabled", True):
             st = str(sl.get("type") or "")
@@ -2524,6 +2671,15 @@ def evaluate_ai_recommendation(
     ec_bear_on = any(flags.get(k, False) for k in ("ec_high_win_sell", "ec_high_ret_exit"))
     ec_bull_fresh = any(flags.get(k, False) for k in ("ec_high_win_buy", "ec_high_ret_entry", "ec_sqz_release"))
     _add("exceed_charge", 14.0, ec_bull_on, ec_bear_on, ec_bull_tag, ec_bear_tag, ec_bull_fresh, ec_bear_on)
+    kdst_bull_tag = (
+        "KD超趨·建議買" if flags.get("kdst_buy_signal")
+        else ("KD超趨·買進" if flags.get("kdst_state_buy")
+        else ("KD超趨·多回檔" if flags.get("kdst_state_pullback_bull") else "KD超趨·趨勢多"))
+    )
+    kdst_bear_tag = "KD超趨·建議賣" if flags.get("kdst_sell_signal") else "KD超趨·趨勢空"
+    kdst_bull_on = any(flags.get(k, False) for k in ("kdst_buy_signal", "kdst_state_buy", "kdst_trend_bull"))
+    kdst_bear_on = any(flags.get(k, False) for k in ("kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear"))
+    _add("kd_st_filter", 14.0, kdst_bull_on, kdst_bear_on, kdst_bull_tag, kdst_bear_tag, flags.get("kdst_buy_signal", False), flags.get("kdst_sell_signal", False))
 
     tech_bull_cnt = len(bull_tags)
     tech_bear_cnt = len(bear_tags)
@@ -3634,6 +3790,24 @@ def analyze_market_index_detail(
             ),
             "enabledInChart": "exceed_charge" in enabled_sub_types,
         },
+        {
+            "key": "kd_st_filter",
+            "name": "KD/超級趨勢過濾",
+            "status": (
+                "▲建議買" if flags.get("kdst_buy_signal")
+                else ("▼建議賣" if flags.get("kdst_sell_signal")
+                else ("買進(1)" if flags.get("kdst_state_buy")
+                else ("多回檔(2)" if flags.get("kdst_state_pullback_bull")
+                else ("反彈(3)" if flags.get("kdst_state_rebound")
+                else ("空(6)" if flags.get("kdst_state_bear") else "震盪整理")))))
+            ),
+            "detail": f"K {(sub_detail.get('kd_st_filter') or {}).get('k', 50):.1f} · D {(sub_detail.get('kd_st_filter') or {}).get('d', 50):.1f} · {(sub_detail.get('kd_st_filter') or {}).get('params', '')}",
+            "tone": (
+                "bull" if any(flags.get(k, False) for k in ("kdst_buy_signal", "kdst_state_buy", "kdst_trend_bull"))
+                else ("bear" if any(flags.get(k, False) for k in ("kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear")) else "neutral")
+            ),
+            "enabledInChart": "kd_st_filter" in enabled_sub_types,
+        },
     ]
 
     all_items = flagship_items + subchart_items
@@ -4202,6 +4376,7 @@ def _evaluate_trade_advice_signal(
         ("bbp_rsi", "bbp_sync_bull", "bbp_exit_sell"),
         ("rs_macd", "rsmacd_bull", "rsmacd_bear"),
         ("exceed_charge", "ec_strong_bull_mom", "ec_high_ret_exit"),
+        ("kd_st_filter", "kdst_trend_bull", "kdst_trend_bear"),
         ("macd", "macd_bull", "macd_bear"),
         ("rsi", "rsi_bull", "rsi_overbought"),
     ]

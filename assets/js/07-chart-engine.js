@@ -2260,6 +2260,87 @@ function renderMainFinancialChart() {
       }, true);
     }
 
+    // KD/超級趨勢過濾 主圖疊加（EMA200 趨勢線 + Supertrend 軌道 + 建議買/賣標記，受「👁主圖顯示」kdStMain 與副圖開關控制）
+    if (vis.kdStMain !== false) {
+      const kdStSlotIdx = (state.subSlots || []).findIndex(sl => sl && sl.enabled !== false && sl.type === 'kd_st_filter' && sl.kdStShowMainOverlay !== false);
+      if (kdStSlotIdx >= 0) {
+        const ks = state.subSlots[kdStSlotIdx];
+        const applyKsDash = (style) => {
+          if (style === 'dashed') ctx.setLineDash([5, 3]);
+          else if (style === 'dotted') ctx.setLineDash([2, 3]);
+          else ctx.setLineDash([]);
+        };
+        // 1. EMA 趨勢均線
+        ctx.save();
+        ctx.strokeStyle = ks.kdStEmaColor || '#f59e0b';
+        ctx.lineWidth = Math.max(0.5, Math.min(5, Number(ks.kdStEmaWidth) || 1.5));
+        applyKsDash(ks.kdStEmaStyle || 'solid');
+        ctx.beginPath();
+        let emaStarted = false;
+        data.forEach((d, i) => {
+          const v = d.subData?.[kdStSlotIdx]?.ema;
+          if (!Number.isFinite(v)) { emaStarted = false; return; }
+          const x = getX(i), y = getMainY(v);
+          if (!emaStarted) { ctx.moveTo(x, y); emaStarted = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. Supertrend 軌道（分段著色：多頭綠／空頭紅）
+        ctx.save();
+        ctx.lineWidth = Math.max(0.5, Math.min(5, Number(ks.kdStStWidth) || 1.5));
+        applyKsDash(ks.kdStStStyle || 'dashed');
+        let prevStPt = null;
+        data.forEach((d, i) => {
+          const sd = d.subData?.[kdStSlotIdx];
+          if (!sd || !Number.isFinite(sd.st)) { prevStPt = null; return; }
+          const x = getX(i), y = getMainY(sd.st);
+          if (prevStPt && prevStPt.dir === sd.stDir) {
+            ctx.strokeStyle = sd.stDir === 1 ? (ks.kdStStUpColor || '#22c55e') : (ks.kdStStDnColor || '#ef4444');
+            ctx.beginPath();
+            ctx.moveTo(prevStPt.x, prevStPt.y);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+          }
+          prevStPt = { x, y, dir: sd.stDir };
+        });
+        ctx.restore();
+
+        // 3. 主圖建議買 / 建議賣標記
+        if (ks.kdStShowSignals !== false) {
+          ctx.save();
+          const bSz = Math.max(4, Math.min(18, Number(ks.kdStBuySize) || 8));
+          const sSz = Math.max(4, Math.min(18, Number(ks.kdStSellSize) || 8));
+          data.forEach((d, i) => {
+            const sd = d.subData?.[kdStSlotIdx];
+            if (!sd) return;
+            const x = getX(i);
+            if (sd.buySignal) {
+              const y = Math.min(mainTop + pricePlotH - bSz - 2, getMainY(d.low) + bSz + 4);
+              ctx.fillStyle = ks.kdStBuyColor || '#ef4444';
+              ctx.beginPath();
+              ctx.moveTo(x, y - bSz * 0.65);
+              ctx.lineTo(x - bSz * 0.58, y + bSz * 0.5);
+              ctx.lineTo(x + bSz * 0.58, y + bSz * 0.5);
+              ctx.closePath();
+              ctx.fill();
+            }
+            if (sd.sellSignal) {
+              const y = Math.max(mainTop + sSz + 2, getMainY(d.high) - sSz - 4);
+              ctx.fillStyle = ks.kdStSellColor || '#10b981';
+              ctx.beginPath();
+              ctx.moveTo(x, y + sSz * 0.65);
+              ctx.lineTo(x - sSz * 0.58, y - sSz * 0.5);
+              ctx.lineTo(x + sSz * 0.58, y - sSz * 0.5);
+              ctx.closePath();
+              ctx.fill();
+            }
+          });
+          ctx.restore();
+        }
+      }
+    }
+
     // 結合「投資建議」與「交易綜合評分」之最佳買賣點主圖圓形霓虹亮燈（可選於歷史K棒同步標示）
     const lampCfg = (typeof getChartTradeLampCfg === 'function')
       ? getChartTradeLampCfg()
@@ -3388,6 +3469,205 @@ function renderMainFinancialChart() {
     });
   };
 
+  // 副圖：KD/超級趨勢過濾（K/D、超買80/超賣20、建議買/賣、趨勢多盤空色帶、6種狀態分類、與ST乖離）
+  const drawKdStFilterSubchart = (subTop, subH, slot, sIdx) => {
+    const hm = getSubHeaderMetrics(subH);
+    const customFontPx = Math.max(8, Math.min(18, Number(slot.kdStFontSize) || hm.fontPx));
+    const customFontFam = ['mono', 'sans', 'serif'].includes(slot.kdStFontFamily) ? slot.kdStFontFamily : 'mono';
+    const effHeaderH = Math.max(hm.headerH, customFontPx + 6);
+    const stripH = (slot.kdStShowTrendStrip !== false || slot.kdStShowStateDots !== false) ? 10 : 0;
+    const innerTop = subTop + effHeaderH + 4;
+    const innerH = Math.max(16, subH - effHeaderH - stripH - 8);
+    const getY = (v) => innerTop + innerH - (Math.max(0, Math.min(100, v)) / 100) * innerH;
+
+    const applyDash = (style) => {
+      if (style === 'dashed') ctx.setLineDash([4, 3]);
+      else if (style === 'dotted') ctx.setLineDash([1.5, 2.5]);
+      else ctx.setLineDash([]);
+    };
+
+    const drawMarkerShape = (shape, cx, cy, sz, col) => {
+      const r = Math.max(2.5, sz * 0.55);
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.strokeStyle = 'rgba(11,14,20,0.85)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      if (shape === 'square') {
+        ctx.rect(cx - r, cy - r, r * 2, r * 2);
+      } else if (shape === 'diamond') {
+        ctx.moveTo(cx, cy - r * 1.15);
+        ctx.lineTo(cx + r * 1.1, cy);
+        ctx.lineTo(cx, cy + r * 1.15);
+        ctx.lineTo(cx - r * 1.1, cy);
+        ctx.closePath();
+      } else if (shape === 'triangle_up') {
+        ctx.moveTo(cx, cy - r * 1.2);
+        ctx.lineTo(cx + r * 1.1, cy + r * 0.95);
+        ctx.lineTo(cx - r * 1.1, cy + r * 0.95);
+        ctx.closePath();
+      } else if (shape === 'triangle_dn') {
+        ctx.moveTo(cx, cy + r * 1.2);
+        ctx.lineTo(cx + r * 1.1, cy - r * 0.95);
+        ctx.lineTo(cx - r * 1.1, cy - r * 0.95);
+        ctx.closePath();
+      } else if (shape === 'star') {
+        for (let k = 0; k < 10; k++) {
+          const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+          const rad = k % 2 === 0 ? r * 1.25 : r * 0.52;
+          const px = cx + Math.cos(ang) * rad;
+          const py = cy + Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else {
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // 1. 超買80 / 中軸50 / 超賣20 參考線 (Plot3, Plot4)
+    const y80 = getY(80);
+    const y50 = getY(50);
+    const y20 = getY(20);
+    if (slot.kdStShowOBOS !== false) {
+      ctx.save();
+      ctx.strokeStyle = slot.kdStObosColor || '#64748b';
+      ctx.lineWidth = Math.max(0.5, Math.min(4, Number(slot.kdStObosWidth) || 1.0));
+      applyDash(slot.kdStObosStyle || 'dashed');
+      [y80, y20].forEach(yy => {
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yy);
+        ctx.lineTo(padLeft + plotW, yy);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y50);
+      ctx.lineTo(padLeft + plotW, y50);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = `${Math.max(8, customFontPx - 1)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText('80', padLeft + plotW + 6, y80 + 3);
+    ctx.fillText('50', padLeft + plotW + 6, y50 + 3);
+    ctx.fillText('20', padLeft + plotW + 6, y20 + 3);
+
+    const actKVal = activeItem?.subData?.[sIdx]?.k;
+    paneScales.push({
+      kind: 'sub', slotIdx: sIdx, type: 'kd_st_filter',
+      top: subTop, bottom: subTop + subH, innerTop, innerH,
+      minVal: 0, maxVal: 100,
+      fmt: (v) => v.toFixed(1),
+      activeVal: actKVal,
+      activeY: Number.isFinite(actKVal) ? getY(actKVal) : null,
+    });
+
+    // 2. 底部趨勢色帶 (Plot7~9: 趨勢多/盤/空) 與 6狀態分類條 (Plot10~15)
+    if (stripH > 0) {
+      const bw = Math.max(1.5, Math.min(10, stepX * 0.72));
+      const stripTop = innerTop + innerH + 3;
+      const stateColMap = {
+        1: slot.kdStState1Color || '#ef4444',
+        2: slot.kdStState2Color || '#fb923c',
+        3: slot.kdStState3Color || '#facc15',
+        4: slot.kdStState4Color || '#94a3b8',
+        5: slot.kdStState5Color || '#38bdf8',
+        6: slot.kdStState6Color || '#10b981',
+      };
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd) return;
+        const x = getX(i);
+        if (slot.kdStShowTrendStrip !== false) {
+          ctx.fillStyle = sd.trendState === 1
+            ? (slot.kdStTrendBullColor || '#ef4444')
+            : (sd.trendState === -1 ? (slot.kdStTrendBearColor || '#10b981') : (slot.kdStTrendFlatColor || '#64748b'));
+          ctx.fillRect(x - bw / 2, stripTop, bw, 4);
+        }
+        if (slot.kdStShowStateDots !== false && sd.stateTag >= 1 && sd.stateTag <= 6) {
+          ctx.fillStyle = stateColMap[sd.stateTag] || '#94a3b8';
+          ctx.fillRect(x - bw / 2, stripTop + 5, bw, 3.5);
+        }
+      });
+    }
+
+    // 3. K值 (Plot1) & D值 (Plot2) 折線
+    if (slot.kdStShowKD !== false) {
+      const drawKdLine = (getter, color, width, style) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(0.5, Math.min(5, Number(width) || 1.4));
+        applyDash(style || 'solid');
+        ctx.beginPath();
+        let started = false;
+        data.forEach((d, i) => {
+          const v = getter(d.subData?.[sIdx]);
+          if (v == null || !Number.isFinite(v)) { started = false; return; }
+          const x = getX(i), y = getY(v);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawKdLine(sd => sd?.k, slot.kdStKColor || '#facc15', slot.kdStKWidth ?? 1.5, slot.kdStKStyle || 'solid');
+      drawKdLine(sd => sd?.d, slot.kdStDColor || '#38bdf8', slot.kdStDWidth ?? 1.4, slot.kdStDStyle || 'solid');
+    }
+
+    // 4. 建議買 (Plot5) & 建議賣 (Plot6) 訊號標記
+    if (slot.kdStShowSignals !== false) {
+      const bSz = Math.max(4, Math.min(20, Number(slot.kdStBuySize) || 8));
+      const sSz = Math.max(4, Math.min(20, Number(slot.kdStSellSize) || 8));
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        if (!sd || sd.k == null) return;
+        const x = getX(i);
+        const yK = Math.max(innerTop + 5, Math.min(innerTop + innerH - 5, getY(sd.k)));
+        if (sd.buySignal) {
+          drawMarkerShape(slot.kdStBuyShape || 'triangle_up', x, yK, bSz, slot.kdStBuyColor || '#ef4444');
+        }
+        if (sd.sellSignal) {
+          drawMarkerShape(slot.kdStSellShape || 'triangle_dn', x, yK, sSz, slot.kdStSellColor || '#10b981');
+        }
+      });
+    }
+
+    // 5. 標題列與查價數值
+    const actSd = activeItem?.subData?.[sIdx] || {};
+    const prevSd = prevItem?.subData?.[sIdx] || {};
+    const trendTxt = actSd.trendState === 1 ? '趨勢多' : (actSd.trendState === -1 ? '趨勢空' : '趨勢盤');
+    const trendCol = actSd.trendState === 1 ? (slot.kdStTrendBullColor || '#ef4444')
+      : (actSd.trendState === -1 ? (slot.kdStTrendBearColor || '#10b981') : (slot.kdStTrendFlatColor || '#94a3b8'));
+    const stNames = { 1: '買進', 2: '多回檔', 3: '反彈', 4: '回檔', 5: '跌深反彈', 6: '空' };
+    const stCols = {
+      1: slot.kdStState1Color || '#ef4444',
+      2: slot.kdStState2Color || '#fb923c',
+      3: slot.kdStState3Color || '#facc15',
+      4: slot.kdStState4Color || '#94a3b8',
+      5: slot.kdStState5Color || '#38bdf8',
+      6: slot.kdStState6Color || '#10b981',
+    };
+    const segs = [
+      { text: `K:${actSd.k != null ? actSd.k.toFixed(1) : '-'}`, color: slot.kdStKColor || '#facc15', arrow: diffArrow(actSd.k, prevSd.k) },
+      { text: `D:${actSd.d != null ? actSd.d.toFixed(1) : '-'}`, color: slot.kdStDColor || '#38bdf8', arrow: diffArrow(actSd.d, prevSd.d) },
+      { text: trendTxt, color: trendCol },
+      { text: `狀態:${stNames[actSd.stateTag] || '-'}`, color: stCols[actSd.stateTag] || '#94a3b8' },
+      { text: `ST乖離:${actSd.distATR != null && actSd.distATR < 900 ? actSd.distATR.toFixed(2) + 'ATR' : '-'}`, color: (actSd.distATR ?? 99) <= (Number(slot.kdStMaxDistATR) || 2.5) ? '#cbd5e1' : '#f59e0b' },
+    ];
+    if (actSd.buySignal) segs.push({ text: '▲建議買', color: slot.kdStBuyColor || '#ef4444' });
+    if (actSd.sellSignal) segs.push({ text: '▼建議賣', color: slot.kdStSellColor || '#10b981' });
+
+    const tfTag = slot.tfLevel === '1W' ? '[周]' : (slot.tfLevel === '1M' ? '[月]' : (slot.tfLevel === '1D' ? '[日]' : ''));
+    drawSubHeaderValues(ctx, padLeft + 6, subTop + Math.round(effHeaderH * 0.72), `${tfTag}KD/超級趨勢過濾(${slot.kdStKdLen ?? 5},${slot.kdStKLen ?? 3},${slot.kdStDLen ?? 3})`, segs, padLeft + plotW - 4, {
+      fontPx: customFontPx, fontFamily: customFontFam, barLeft: padLeft + 1, barTop: subTop + 1, barW: plotW - 2, barH: effHeaderH - 1,
+    });
+  };
+
   const subchartRenderers = {
     vol: drawVolSubchart,
     macd: drawMacdSubchart,
@@ -3395,7 +3675,8 @@ function renderMainFinancialChart() {
     tower: drawTowerSubchart,
     bbp_rsi: drawBbpRsiSubchart,
     rs_macd: drawRsMacdSubchart,
-    exceed_charge: drawExceedChargeSubchart
+    exceed_charge: drawExceedChargeSubchart,
+    kd_st_filter: drawKdStFilterSubchart
   };
   state.subSlots.forEach((slotCfg, idx) => {
     const rectSlot = subSlots[idx];
@@ -3692,12 +3973,18 @@ function drawSubHeaderValues(ctx, x, y, title, segments, maxX, opts = null) {
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `600 ${fontPx}px "Noto Sans TC", sans-serif`;
+  const famTitle = opts?.fontFamily === 'serif'
+    ? '"Noto Serif TC", Georgia, serif'
+    : (opts?.fontFamily === 'mono' ? '"JetBrains Mono", "Noto Sans TC", monospace' : '"Noto Sans TC", sans-serif');
+  const famVal = opts?.fontFamily === 'serif'
+    ? '"Noto Serif TC", Georgia, serif'
+    : (opts?.fontFamily === 'sans' ? '"Noto Sans TC", "Microsoft JhengHei", sans-serif' : '"JetBrains Mono", "Noto Sans TC", monospace');
+  ctx.font = `600 ${fontPx}px ${famTitle}`;
   ctx.fillStyle = '#a8b3c7';
   ctx.fillText(title, x, y);
   let curX = x + ctx.measureText(title).width + 8;
 
-  ctx.font = `${fontPx}px "JetBrains Mono", "Noto Sans TC", monospace`;
+  ctx.font = `${fontPx}px ${famVal}`;
   for (const seg of segments) {
     if (!seg || !seg.text) continue;
     const arrowChar = seg.arrow === 'up' ? '▲' : (seg.arrow === 'down' ? '▼' : '');

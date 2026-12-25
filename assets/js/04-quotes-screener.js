@@ -801,6 +801,24 @@ const SCREENER_CONDITION_GROUPS = [
       { key: 'ec_high_ret_exit', label: '高報酬出場點 (跌破動能均線)', tone: 'bear' },
     ],
   },
+  {
+    id: 'kd_st_filter', title: '副圖 · KD/超級趨勢過濾', category: 'sub',
+    isActive: (_f, _ma, subs) => subs.some(s => s.enabled !== false && s.type === 'kd_st_filter'),
+    paramText: (_f, _ma, subs) => {
+      const sl = subs.find(s => s.type === 'kd_st_filter');
+      return sl ? `EMA${sl.kdStEmaLen ?? 200} · ST(${sl.kdStAtrLen ?? 10},${sl.kdStAtrMult ?? 3}) · KD(${sl.kdStKdLen ?? 5},${sl.kdStKLen ?? 3},${sl.kdStDLen ?? 3})` : 'EMA200 · ST(10,3) · KD(5,3,3)';
+    },
+    items: [
+      { key: 'kdst_buy_signal', label: '▲建議買 (趨勢多＋KD金叉紅K＋乖離可控)', tone: 'bull' },
+      { key: 'kdst_state_buy', label: '狀態1 · 買進 (趨勢多＋KD偏強)', tone: 'bull' },
+      { key: 'kdst_state_pullback_bull', label: '狀態2 · 多回檔 (多頭趨勢整理)', tone: 'bull' },
+      { key: 'kdst_state_rebound', label: '狀態3 · 反彈 (盤整KD同步揚)', tone: 'bull' },
+      { key: 'kdst_trend_bull', label: '趨勢多 (非橫盤＋實體>EMA＋ST多)', tone: 'bull' },
+      { key: 'kdst_sell_signal', label: '▼建議賣 (趨勢空＋KD死叉黑K＋乖離可控)', tone: 'bear' },
+      { key: 'kdst_state_bear', label: '狀態6 · 空 (趨勢空＋KD偏弱)', tone: 'bear' },
+      { key: 'kdst_trend_bear', label: '趨勢空 (非橫盤＋實體<EMA＋ST空)', tone: 'bear' },
+    ],
+  },
 ];
 
 const SCREENER_COND_LABEL_MAP = (() => {

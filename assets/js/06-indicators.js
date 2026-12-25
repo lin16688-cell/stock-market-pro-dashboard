@@ -86,6 +86,8 @@ function computeSingleSubSlot(targetArr, slot, sIdx) {
     computeRsMacdSeries(targetArr, slot, sIdx);
   } else if (slot.type === 'exceed_charge') {
     computeExceedChargeSeries(targetArr, slot, sIdx);
+  } else if (slot.type === 'kd_st_filter') {
+    computeKdStFilterSeries(targetArr, slot, sIdx);
   }
 }
 
@@ -2032,6 +2034,170 @@ function computeTowerSeries(arr, slot, sIdx) {
       isBestBuy, isBestTakeProfit, isBestTakeProfitFirst,
       isBestClearSell, isBestClearSellFirst,
     };
+  }
+}
+
+// KD/超級趨勢過濾（100% 對齊 XQ 腳本：EMA200 + Supertrend + KD(5,3,3) + 橫盤濾網 + 實體占比 + ST乖離 + 6狀態分類）
+function computeKdStFilterSeries(arr, slot, sIdx) {
+  const n = arr.length;
+  if (!n) return;
+  const emaLen = Math.max(2, Math.min(500, parseInt(slot.kdStEmaLen, 10) || 200));
+  const atrLen = Math.max(2, Math.min(200, parseInt(slot.kdStAtrLen, 10) || 10));
+  const atrMult = Math.max(0.2, Math.min(10, Number(slot.kdStAtrMult) || 3.0));
+  const kdLen = Math.max(2, Math.min(120, parseInt(slot.kdStKdLen, 10) || 5));
+  const kLen = Math.max(1, Math.min(60, parseInt(slot.kdStKLen, 10) || 3));
+  const dLen = Math.max(1, Math.min(60, parseInt(slot.kdStDLen, 10) || 3));
+  const bodyRatio = Math.max(0, Math.min(1, Number(slot.kdStBodyRatio ?? 0.30)));
+  const maxDistATR = Math.max(0.1, Math.min(20, Number(slot.kdStMaxDistATR ?? 2.5)));
+  const flatCheckBars = Math.max(1, Math.min(100, parseInt(slot.kdStFlatCheckBars, 10) || 10));
+  const parsedFlatMax = parseInt(slot.kdStFlatCrossMax, 10);
+  const flatCrossMax = Number.isFinite(parsedFlatMax) ? Math.max(0, Math.min(50, parsedFlatMax)) : 2;
+  const strictOBOS = Number(slot.kdStStrictOBOS) === 1 ? 1 : 0;
+
+  const alphaEma = 2 / (emaLen + 1);
+  const emaArr = new Float64Array(n);
+  const closeArr = new Float64Array(n);
+  const trPref = new Float64Array(n + 1);
+
+  let prevFinalUp = 0;
+  let prevFinalDn = 0;
+  let prevStDir = 1;
+  let prevK = 50;
+  let prevD = 50;
+
+  for (let i = 0; i < n; i++) {
+    const b = arr[i];
+    const c = Number(b.close ?? b.price ?? 0);
+    const o = Number(b.open ?? c);
+    const h = Number(b.high ?? Math.max(o, c));
+    const l = Number(b.low ?? Math.min(o, c));
+    closeArr[i] = c;
+
+    // 1. EMA & ATR(SMA of TrueRange) & Supertrend
+    const ema = i === 0 ? c : (emaArr[i - 1] + alphaEma * (c - emaArr[i - 1]));
+    emaArr[i] = ema;
+
+    const prevC = i > 0 ? closeArr[i - 1] : c;
+    const tr = i === 0 ? Math.max(0, h - l) : Math.max(h - l, Math.abs(h - prevC), Math.abs(l - prevC));
+    trPref[i + 1] = trPref[i] + tr;
+    const atrWin = Math.min(i + 1, atrLen);
+    const atr = (trPref[i + 1] - trPref[i + 1 - atrWin]) / atrWin;
+
+    const hl2 = (h + l) / 2;
+    const basicUp = hl2 + atrMult * atr;
+    const basicDn = hl2 - atrMult * atr;
+    let finalUp, finalDn, stDir, st;
+    if (i === 0) {
+      finalUp = basicUp;
+      finalDn = basicDn;
+      stDir = 1;
+      st = finalDn;
+    } else {
+      finalUp = (basicUp < prevFinalUp || prevC > prevFinalUp) ? basicUp : prevFinalUp;
+      finalDn = (basicDn > prevFinalDn || prevC < prevFinalDn) ? basicDn : prevFinalDn;
+      if (prevStDir === 1 && c < finalDn) stDir = -1;
+      else if (prevStDir === -1 && c > finalUp) stDir = 1;
+      else stDir = prevStDir;
+      st = stDir === 1 ? finalDn : finalUp;
+    }
+    prevFinalUp = finalUp;
+    prevFinalDn = finalDn;
+    prevStDir = stDir;
+
+    // 2. Stochastic KD (XQ: RSV + recursive 1/kLen, 1/dLen from 50)
+    const winStart = Math.max(0, i - kdLen + 1);
+    let lowMin = Infinity;
+    let highMax = -Infinity;
+    for (let j = winStart; j <= i; j++) {
+      const bj = arr[j];
+      const bjC = Number(bj.close ?? bj.price ?? 0);
+      const bjH = Number(bj.high ?? bjC);
+      const bjL = Number(bj.low ?? bjC);
+      if (bjL < lowMin) lowMin = bjL;
+      if (bjH > highMax) highMax = bjH;
+    }
+    const rsv = (highMax > lowMin) ? ((c - lowMin) / (highMax - lowMin)) * 100 : 50;
+    const kVal = ((kLen - 1) * prevK + rsv) / kLen;
+    const dVal = ((dLen - 1) * prevD + kVal) / dLen;
+    const goldCross = i > 0 && prevK <= prevD && kVal > dVal;
+    const deadCross = i > 0 && prevK >= prevD && kVal < dVal;
+
+    // 3. 橫盤濾網與訊號 K 過濾
+    let crossCount = 0;
+    if (i + 1 > emaLen + flatCheckBars) {
+      for (let j = 0; j < flatCheckBars; j++) {
+        const idx = i - j;
+        const pIdx = idx - 1;
+        if (pIdx < 0) break;
+        if (
+          (closeArr[idx] > emaArr[idx] && closeArr[pIdx] <= emaArr[pIdx]) ||
+          (closeArr[idx] < emaArr[idx] && closeArr[pIdx] >= emaArr[pIdx])
+        ) {
+          crossCount++;
+        }
+      }
+    }
+    const isSideways = crossCount > flatCrossMax;
+
+    const bodyTop = Math.max(o, c);
+    const bodyBot = Math.min(o, c);
+    const range = h - l;
+    const body = Math.abs(c - o);
+    const isRedK = c > o && range > 0 && (body / range) >= bodyRatio;
+    const isGreenK = c < o && range > 0 && (body / range) >= bodyRatio;
+
+    let trendState = 0;
+    if (!isSideways && bodyBot > ema && stDir === 1) trendState = 1;
+    else if (!isSideways && bodyTop < ema && stDir === -1) trendState = -1;
+
+    const distATR = atr > 0 ? Math.abs(c - st) / atr : 999;
+    const condOBOSBuy = strictOBOS === 1 ? (kVal <= 80 && dVal <= 80) : true;
+    const condOBOSSell = strictOBOS === 1 ? (kVal >= 20 && dVal >= 20) : true;
+
+    // 4. 建議買 / 建議賣
+    let buySignal = false;
+    let sellSignal = false;
+    if (i + 1 >= emaLen) {
+      if (trendState === 1 && goldCross && isRedK && condOBOSBuy && distATR <= maxDistATR) {
+        buySignal = true;
+      }
+      if (trendState === -1 && deadCross && isGreenK && condOBOSSell && distATR <= maxDistATR) {
+        sellSignal = true;
+      }
+    }
+
+    // 5. 狀態分類 (1買進 / 2多回檔 / 3反彈 / 4回檔 / 5跌深反彈 / 6空)
+    let stateTag = 0;
+    if (trendState === 1) {
+      stateTag = (kVal > dVal || (i > 0 && kVal > prevK && dVal > 50)) ? 1 : 2;
+    } else if (trendState === 0) {
+      stateTag = (kVal > dVal && i > 0 && kVal > prevK && dVal > prevD) ? 3 : 4;
+    } else if (trendState === -1) {
+      stateTag = (kVal > dVal) ? 5 : 6;
+    }
+
+    arr[i].subData[sIdx] = {
+      ema,
+      atr,
+      st,
+      stDir,
+      rsv,
+      k: kVal,
+      d: dVal,
+      goldCross,
+      deadCross,
+      crossCount,
+      isSideways,
+      isRedK,
+      isGreenK,
+      trendState,
+      distATR,
+      buySignal,
+      sellSignal,
+      stateTag,
+    };
+    prevK = kVal;
+    prevD = dVal;
   }
 }
 

@@ -475,6 +475,108 @@ function renderSubSlotsUI() {
             </div>
           </details>
         </div>`;
+    } else if (slot.type === 'kd_st_filter') {
+      const kCol = (k, t, defCol) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
+      const kNum = (k, t, v, min = 1, max = 500, step = 1, wCls = 'w-9') => `<label class="flex items-center gap-0.5 text-slate-400"><span>${t}</span><input type="number" value="${v}" min="${min}" max="${max}" step="${step}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value, false)" class="${wCls} bg-terminal-bg border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none"></label>`;
+      const kChk = (k, t, cls = 'accent-sky-400') => `<label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot[k] !== false ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, '${k}', this.checked)" class="${cls} rounded"><span>${t}</span></label>`;
+      const kLineCtrl = (label, colK, defCol, widK, defW, styK, defS) => {
+        const curW = Number(slot[widK] ?? defW);
+        const curS = String(slot[styK] || defS);
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-300 shrink-0">${label}</span>
+            <input type="number" value="${curW}" min="0.5" max="5" step="0.5" title="${label}粗細" oninput="onSubSlotParamChange(${idx}, '${widK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${widK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+            <select title="${label}線條樣式" onchange="onSubSlotParamChange(${idx}, '${styK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+              <option value="solid" ${curS === 'solid' ? 'selected' : ''}>實</option>
+              <option value="dashed" ${curS === 'dashed' ? 'selected' : ''}>虛</option>
+              <option value="dotted" ${curS === 'dotted' ? 'selected' : ''}>點</option>
+            </select>
+          </div>`;
+      };
+      const kMarkCtrl = (label, colK, defCol, szK, defSz, shpK, defShp) => {
+        const curSz = Number(slot[szK] ?? defSz);
+        const curShp = String(slot[shpK] || defShp);
+        const opts = [['triangle_up', '▲上'], ['triangle_dn', '▼下'], ['diamond', '◆菱'], ['circle', '●圓'], ['square', '■方'], ['star', '★星']];
+        return `
+          <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+            <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+            <span class="text-slate-200 shrink-0">${label}</span>
+            <input type="number" value="${curSz}" min="4" max="20" step="1" title="${label}大小(px)" oninput="onSubSlotParamChange(${idx}, '${szK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${szK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+            <select title="${label}標記樣式" onchange="onSubSlotParamChange(${idx}, '${shpK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+              ${opts.map(([v, t]) => `<option value="${v}" ${curShp === v ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>`;
+      };
+      const curObos = Number(slot.kdStStrictOBOS) === 1 ? 1 : 0;
+      const curFam = ['mono', 'sans', 'serif'].includes(slot.kdStFontFamily) ? slot.kdStFontFamily : 'mono';
+      paramsHtml = `
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 flex-wrap">
+            ${kNum('kdStEmaLen', 'EMA', slot.kdStEmaLen ?? 200, 2, 500, 1, 'w-11')}
+            ${kNum('kdStAtrLen', 'ATR', slot.kdStAtrLen ?? 10, 2, 200)}
+            ${kNum('kdStAtrMult', '倍', slot.kdStAtrMult ?? 3.0, 0.2, 10, 0.1, 'w-10')}
+            ${kNum('kdStKdLen', 'KD', slot.kdStKdLen ?? 5, 2, 120, 1, 'w-8')}
+            ${kNum('kdStKLen', 'K平', slot.kdStKLen ?? 3, 1, 60, 1, 'w-8')}
+            ${kNum('kdStDLen', 'D平', slot.kdStDLen ?? 3, 1, 60, 1, 'w-8')}
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">
+            ${kNum('kdStBodyRatio', '實體比', slot.kdStBodyRatio ?? 0.30, 0, 1, 0.05, 'w-11')}
+            ${kNum('kdStMaxDistATR', 'ST乖離', slot.kdStMaxDistATR ?? 2.5, 0.1, 20, 0.1, 'w-10')}
+            ${kNum('kdStFlatCheckBars', '橫盤K', slot.kdStFlatCheckBars ?? 10, 1, 100, 1, 'w-9')}
+            ${kNum('kdStFlatCrossMax', '穿次', slot.kdStFlatCrossMax ?? 2, 0, 50, 1, 'w-8')}
+            <label class="flex items-center gap-0.5 text-slate-400"><span>超買賣</span>
+              <select onchange="onSubSlotParamChange(${idx}, 'kdStStrictOBOS', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-white text-[10px] cursor-pointer">
+                <option value="0" ${curObos === 0 ? 'selected' : ''}>智慧放行</option>
+                <option value="1" ${curObos === 1 ? 'selected' : ''}>嚴格排除</option>
+              </select>
+            </label>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+            ${kChk('kdStShowKD', 'K/D線', 'accent-yellow-400')}
+            ${kChk('kdStShowOBOS', '80/20線', 'accent-slate-400')}
+            ${kChk('kdStShowSignals', '建議買賣', 'accent-rose-400')}
+            ${kChk('kdStShowTrendStrip', '趨勢條', 'accent-emerald-400')}
+            ${kChk('kdStShowStateDots', '6狀態條', 'accent-amber-400')}
+            ${kChk('kdStShowMainOverlay', '主圖疊加', 'accent-cyan-400')}
+            <label class="flex items-center gap-0.5 text-slate-400"><span>字型</span>
+              <select onchange="onSubSlotParamChange(${idx}, 'kdStFontFamily', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-white text-[10px] cursor-pointer">
+                <option value="mono" ${curFam === 'mono' ? 'selected' : ''}>等寬</option>
+                <option value="sans" ${curFam === 'sans' ? 'selected' : ''}>黑體</option>
+                <option value="serif" ${curFam === 'serif' ? 'selected' : ''}>明體</option>
+              </select>
+            </label>
+            ${kNum('kdStFontSize', '字大', slot.kdStFontSize ?? 10, 8, 18, 1, 'w-8')}
+          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-amber-300 select-none">線條粗細/樣式/顏色、買賣標記 與 趨勢/6狀態色 自訂</summary>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${kLineCtrl('K值', 'kdStKColor', '#facc15', 'kdStKWidth', 1.5, 'kdStKStyle', 'solid')}
+                ${kLineCtrl('D值', 'kdStDColor', '#38bdf8', 'kdStDWidth', 1.4, 'kdStDStyle', 'solid')}
+                ${kLineCtrl('80/20', 'kdStObosColor', '#64748b', 'kdStObosWidth', 1.0, 'kdStObosStyle', 'dashed')}
+                ${kLineCtrl('主圖EMA', 'kdStEmaColor', '#f59e0b', 'kdStEmaWidth', 1.5, 'kdStEmaStyle', 'solid')}
+                ${kLineCtrl('主圖ST', 'kdStStUpColor', '#22c55e', 'kdStStWidth', 1.5, 'kdStStStyle', 'dashed')}
+                ${kCol('kdStStDnColor', 'ST空', '#ef4444')}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${kMarkCtrl('建議買', 'kdStBuyColor', '#ef4444', 'kdStBuySize', 8, 'kdStBuyShape', 'triangle_up')}
+                ${kMarkCtrl('建議賣', 'kdStSellColor', '#10b981', 'kdStSellSize', 8, 'kdStSellShape', 'triangle_dn')}
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
+                ${kCol('kdStTrendBullColor', '趨勢多', '#ef4444')}
+                ${kCol('kdStTrendFlatColor', '趨勢盤', '#64748b')}
+                ${kCol('kdStTrendBearColor', '趨勢空', '#10b981')}
+                ${kCol('kdStState1Color', '1買進', '#ef4444')}
+                ${kCol('kdStState2Color', '2多回檔', '#fb923c')}
+                ${kCol('kdStState3Color', '3反彈', '#facc15')}
+                ${kCol('kdStState4Color', '4回檔', '#94a3b8')}
+                ${kCol('kdStState5Color', '5跌深反彈', '#38bdf8')}
+                ${kCol('kdStState6Color', '6空', '#10b981')}
+              </div>
+            </div>
+          </details>
+        </div>`;
     } else {
       paramsHtml = `
         <div class="space-y-1 font-mono text-[10px]">
@@ -532,6 +634,7 @@ function renderSubSlotsUI() {
             <option value="bbp_rsi" ${slot.type === 'bbp_rsi' ? 'selected' : ''}>BBP+RSI共振</option>
             <option value="rs_macd" ${slot.type === 'rs_macd' ? 'selected' : ''}>RS-MACD</option>
             <option value="exceed_charge" ${slot.type === 'exceed_charge' ? 'selected' : ''}>充能爆發(EXCEED)</option>
+            <option value="kd_st_filter" ${slot.type === 'kd_st_filter' ? 'selected' : ''}>KD/超級趨勢過濾</option>
           </select>
           </div>
         </div>
@@ -557,11 +660,14 @@ function onSubSlotTypeChange(slotIdx, newType) {
 function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
   const slot = state.subSlots[slotIdx];
   let needsRecalc = true;
-  if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow') || field.startsWith('ecShow')) {
+  if (field.endsWith('Enabled') || field.startsWith('towerShow') || field.startsWith('bbpShow') || field.startsWith('rsShow') || field.startsWith('ecShow') || field.startsWith('kdStShow')) {
     slot[field] = Boolean(val);
     needsRecalc = false;
   } else if (field === 'tfLevel') {
     slot[field] = String(val || 'auto');
+  } else if (field === 'kdStFontFamily') {
+    slot[field] = ['mono', 'sans', 'serif'].includes(String(val)) ? String(val) : 'mono';
+    needsRecalc = false;
   } else if (field.endsWith('Color')) {
     slot[field] = String(val);
     needsRecalc = false;
@@ -573,18 +679,23 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
     const allowedShapes = ['dot', 'circle', 'square', 'diamond', 'cross', 'triangle_up', 'triangle_dn', 'star'];
     slot[field] = allowedShapes.includes(String(val)) ? String(val) : 'dot';
     needsRecalc = false;
-  } else if (field === 'ecFontSize') {
+  } else if (field === 'ecFontSize' || field === 'kdStFontSize') {
     if (skipRebuild && String(val).trim() === '') return;
     const parsedFs = parseInt(val, 10);
     if (skipRebuild && (isNaN(parsedFs) || parsedFs < 8)) return;
     slot[field] = Math.max(8, Math.min(18, isNaN(parsedFs) ? 10 : parsedFs));
     needsRecalc = false;
-  } else if (field.startsWith('ecKcMult')) {
+  } else if (field.startsWith('ecKcMult') || field === 'kdStAtrMult' || field === 'kdStBodyRatio' || field === 'kdStMaxDistATR') {
     if (skipRebuild && String(val).trim() === '') return;
     const parsedMult = parseFloat(val);
-    if (skipRebuild && (isNaN(parsedMult) || parsedMult <= 0)) return;
-    const defM = field === 'ecKcMultLow' ? 2.0 : (field === 'ecKcMultMid' ? 1.5 : 1.0);
-    slot[field] = Math.max(0.2, Math.min(5.0, isNaN(parsedMult) ? defM : parsedMult));
+    if (skipRebuild && (isNaN(parsedMult) || (field !== 'kdStBodyRatio' && parsedMult <= 0))) return;
+    if (field === 'kdStAtrMult') slot[field] = Math.max(0.2, Math.min(10.0, isNaN(parsedMult) ? 3.0 : parsedMult));
+    else if (field === 'kdStBodyRatio') slot[field] = Math.max(0.0, Math.min(1.0, isNaN(parsedMult) ? 0.30 : parsedMult));
+    else if (field === 'kdStMaxDistATR') slot[field] = Math.max(0.1, Math.min(20.0, isNaN(parsedMult) ? 2.5 : parsedMult));
+    else {
+      const defM = field === 'ecKcMultLow' ? 2.0 : (field === 'ecKcMultMid' ? 1.5 : 1.0);
+      slot[field] = Math.max(0.2, Math.min(5.0, isNaN(parsedMult) ? defM : parsedMult));
+    }
   } else if (field.endsWith('Width')) {
     if (skipRebuild && String(val).trim() === '') return;
     const parsedF = parseFloat(val);
@@ -613,6 +724,9 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
       rsRsiShortLen: [2, 120, 5], rsRsiLongLen: [2, 240, 60], rsRsiLongMaLen: [2, 240, 10], rsShortPeakLen: [0, 120, 5],
       ecLength: [2, 240, 20], ecMaLength: [2, 240, 20], ecMinSqzLevel: [1, 3, 1],
       ecMinSqzBars: [1, 60, 1], ecReleaseWindow: [1, 60, 8], ecHighWinExitBars: [1, 20, 2],
+      kdStEmaLen: [2, 500, 200], kdStAtrLen: [2, 200, 10], kdStKdLen: [2, 120, 5],
+      kdStKLen: [1, 60, 3], kdStDLen: [1, 60, 3], kdStFlatCheckBars: [1, 100, 10],
+      kdStFlatCrossMax: [0, 50, 2], kdStStrictOBOS: [0, 1, 0],
     }[field] || [1, 240, 5];
     const parsed = parseInt(val, 10);
     if (skipRebuild && (isNaN(parsed) || parsed < bounds[0])) return;
@@ -1569,6 +1683,7 @@ const MAIN_CHART_VIS_GROUPS = [
       { key: 'visibleHigh', label: '區間最高價標示',          dot: '#ef4444', isEnabled: () => true },
       { key: 'visibleLow',  label: '區間最低價標示',          dot: '#10b981', isEnabled: () => true },
       { key: 'tradeLamp',   label: '最佳買賣點亮燈(買/賣圓燈)', dot: '#ff5252', isEnabled: () => state.chartTradeLampCfg?.enabled !== false },
+      { key: 'kdStMain',    label: 'KD/超級趨勢過濾(主圖疊加)', dot: '#f59e0b', isEnabled: () => (state.subSlots || []).some(s => s && s.enabled !== false && s.type === 'kd_st_filter' && s.kdStShowMainOverlay !== false) },
     ],
   },
 ];

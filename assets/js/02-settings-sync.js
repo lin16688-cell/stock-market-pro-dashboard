@@ -185,7 +185,7 @@ function reloadStateFromLocalStorage() {
   } catch (_e) {}
   try {
     const savedSub = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-    if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge'].includes(s.type))) {
+    if (Array.isArray(savedSub) && savedSub.length === 3 && savedSub.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge', 'kd_st_filter'].includes(s.type))) {
       state.subSlots = savedSub.map((s, i) => {
         const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
         if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';

@@ -179,6 +179,57 @@ const DEFAULT_SUB_SLOT = () => ({
   ecHrExitColor: '#a3e635',
   ecHrExitSize: 7,
   ecHrExitShape: 'circle',
+  // KD/超級趨勢過濾 (EMA200 + Supertrend + KD(5,3,3) + 橫盤濾網 + 訊號K實體占比 + ST乖離 + 6狀態分類)
+  kdStEmaLen: 200,
+  kdStAtrLen: 10,
+  kdStAtrMult: 3.0,
+  kdStKdLen: 5,
+  kdStKLen: 3,
+  kdStDLen: 3,
+  kdStBodyRatio: 0.30,
+  kdStMaxDistATR: 2.5,
+  kdStFlatCheckBars: 10,
+  kdStFlatCrossMax: 2,
+  kdStStrictOBOS: 0,
+  kdStFontFamily: 'mono',
+  kdStFontSize: 10,
+  kdStShowKD: true,
+  kdStShowOBOS: true,
+  kdStShowSignals: true,
+  kdStShowTrendStrip: true,
+  kdStShowStateDots: true,
+  kdStShowMainOverlay: true,
+  kdStKColor: '#facc15',
+  kdStKWidth: 1.5,
+  kdStKStyle: 'solid',
+  kdStDColor: '#38bdf8',
+  kdStDWidth: 1.4,
+  kdStDStyle: 'solid',
+  kdStObosColor: '#64748b',
+  kdStObosWidth: 1.0,
+  kdStObosStyle: 'dashed',
+  kdStEmaColor: '#f59e0b',
+  kdStEmaWidth: 1.5,
+  kdStEmaStyle: 'solid',
+  kdStStUpColor: '#22c55e',
+  kdStStDnColor: '#ef4444',
+  kdStStWidth: 1.5,
+  kdStStStyle: 'dashed',
+  kdStBuyColor: '#ef4444',
+  kdStBuySize: 8,
+  kdStBuyShape: 'triangle_up',
+  kdStSellColor: '#10b981',
+  kdStSellSize: 8,
+  kdStSellShape: 'triangle_dn',
+  kdStTrendBullColor: '#ef4444',
+  kdStTrendFlatColor: '#64748b',
+  kdStTrendBearColor: '#10b981',
+  kdStState1Color: '#ef4444',
+  kdStState2Color: '#fb923c',
+  kdStState3Color: '#facc15',
+  kdStState4Color: '#94a3b8',
+  kdStState5Color: '#38bdf8',
+  kdStState6Color: '#10b981',
 });
 
 // 主圖自動標示標籤樣式（區間最高／最低、對標壓力、波段K高低、3K買點、除權息）
@@ -333,6 +384,7 @@ const DEFAULT_MAIN_CHART_VIS = () => ({
   visibleHigh: true,  // 螢幕顯示區間最高價標示（可自由拖曳與開關）
   visibleLow: true,   // 螢幕顯示區間最低價標示（可自由拖曳與開關）
   tradeLamp: true,    // 最佳買賣點亮燈提示（投資建議＋評分 買/賣圓形霓虹燈）
+  kdStMain: true,     // KD/超級趨勢過濾 主圖疊加（EMA200／Supertrend／建議買賣標記）
 });
 
 function normalizeMainChartVis(raw) {
@@ -785,7 +837,7 @@ const state = {
   subSlots: (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('subchart_slots_v3') || 'null');
-      if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge'].includes(s.type))) {
+      if (Array.isArray(saved) && saved.length === 3 && saved.every(s => s && ['vol', 'macd', 'rsi', 'tower', 'bbp_rsi', 'rs_macd', 'exceed_charge', 'kd_st_filter'].includes(s.type))) {
         return saved.map((s, i) => {
           const merged = { ...DEFAULT_SUB_SLOT(), ...DEFAULT_PARAMS.subSlots[i], ...s };
           if (!['auto', '1D', '1W', '1M'].includes(merged.tfLevel)) merged.tfLevel = 'auto';

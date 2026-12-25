@@ -799,6 +799,9 @@ function computeTradeSignalDecision(item, prevItem, prev2Item = null) {
       if (sd.state === 'rebound' || sd.isRebound) hasSubReboundSignal = true;
     } else if (slot.type === 'exceed_charge') {
       if (sd.highWinSell || sd.highRetExit) hasActiveExitSignal = true;
+    } else if (slot.type === 'kd_st_filter') {
+      if (sd.sellSignal) hasActiveExitSignal = true;
+      if (sd.stateTag === 3 || sd.stateTag === 5) hasSubReboundSignal = true;
     }
   });
 
@@ -3333,6 +3336,35 @@ function buildSubchartsStatusData(item, prevItem, dec) {
         pushSub(label, slot.ecWeakBearColor || '#86efac', `弱空收斂 · ${momTxt} · ${sqzTag}`, 'text-cyan-300', '空方動能收斂止穩，觀察翻正轉折訊號', 'text-cyan-200', 0);
       } else {
         pushSub(label, slot.ecStrongBearColor || '#10b981', `強空動能 · ${momTxt} · ${sqzTag}`, 'text-terminal-down font-semibold', '深綠強空動能擴大，保守觀望嚴控風險', 'text-emerald-200', -2);
+      }
+      return;
+    }
+
+    if (slot.type === 'kd_st_filter') {
+      const label = `${pref}KD/超級趨勢過濾(${slot.kdStKdLen ?? 5},${slot.kdStKLen ?? 3},${slot.kdStDLen ?? 3})`;
+      if (!sd || sd.k == null) {
+        pushSub(label, slot.kdStKColor || '#facc15', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
+        return;
+      }
+      const kdTxt = `K ${sd.k.toFixed(1)}${fmtDeltaTri(sd.k, pSd?.k)} · D ${sd.d.toFixed(1)}${fmtDeltaTri(sd.d, pSd?.d)}`;
+      const distTxt = Number.isFinite(sd.distATR) && sd.distATR < 900 ? ` · 乖離 ${sd.distATR.toFixed(2)}ATR` : '';
+      const trendTxt = sd.trendState === 1 ? '趨勢多' : (sd.trendState === -1 ? '趨勢空' : '趨勢盤');
+      if (sd.buySignal) {
+        pushSub(label, slot.kdStBuyColor || '#ef4444', `▲建議買 · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', 'EMA趨勢多＋Supertrend翻多＋KD黃金交叉紅K且乖離可控，高勝率順勢買點', 'text-rose-200', 2);
+      } else if (sd.sellSignal) {
+        pushSub(label, slot.kdStSellColor || '#10b981', `▼建議賣 · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', 'EMA趨勢空＋Supertrend翻空＋KD死亡交叉黑K，宜減碼出清或偏空避險', 'text-emerald-200', -2);
+      } else if (sd.stateTag === 1) {
+        pushSub(label, slot.kdStState1Color || '#ef4444', `買進(1) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', '多方趨勢延續且KD偏強，順勢偏多續抱或拉回布局', 'text-rose-200', 2);
+      } else if (sd.stateTag === 2) {
+        pushSub(label, slot.kdStState2Color || '#fb923c', `多回檔(2) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-orange-300 font-semibold', '多頭架構中短線回檔整理，觀察守穩EMA與ST再伺機低接', 'text-orange-200', 1);
+      } else if (sd.stateTag === 3) {
+        pushSub(label, slot.kdStState3Color || '#facc15', `反彈(3) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-yellow-300 font-semibold', '盤整區KD同步上揚展開反彈，短線操作留意壓力', 'text-yellow-200', 1);
+      } else if (sd.stateTag === 4) {
+        pushSub(label, slot.kdStState4Color || '#94a3b8', `回檔(4) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-slate-300', '橫盤震盪整理回檔，建議觀望待明確突破方向', 'text-slate-300', 0);
+      } else if (sd.stateTag === 5) {
+        pushSub(label, slot.kdStState5Color || '#38bdf8', `跌深反彈(5) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-sky-300 font-semibold', '空頭趨勢中的跌深反彈，未站回EMA前宜逢高調節勿追高', 'text-sky-200', -1);
+      } else {
+        pushSub(label, slot.kdStState6Color || '#10b981', `空(6) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', '空頭趨勢且KD偏弱，嚴控風險保守空手觀望', 'text-emerald-200', -2);
       }
     }
   });
