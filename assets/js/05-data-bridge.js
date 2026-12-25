@@ -1465,20 +1465,28 @@ function syncDailyBarWithLiveQuote(quote, isGlobalQuote = false, isFutQuote = fa
         (quote.date > twDateStr && (twHHMM >= '15:00' || twNow.getDay() === 0 || twNow.getDay() === 6)))
       : (quote.date < twDateStr || (quote.date === twDateStr && twHHMM >= '09:00')));
   const rawLastForDup = state.rawDailyKlineData.length ? state.rawDailyKlineData[state.rawDailyKlineData.length - 1] : null;
-  const isSameOhlcvAsLast = Boolean(
+  const isSameOhlcAsLast = Boolean(
     rawLastForDup &&
-    Number(quote.open || quote.price) === Number(rawLastForDup.open) &&
-    Number(quote.high || quote.price) === Number(rawLastForDup.high) &&
-    Number(quote.low || quote.price) === Number(rawLastForDup.low) &&
-    Number(quote.price) === Number(rawLastForDup.close) &&
-    Number(quote.volume || 0) === Number(rawLastForDup.volume || 0)
+    Math.abs(Number(quote.open || quote.price) - Number(rawLastForDup.open)) < 0.005 &&
+    Math.abs(Number(quote.high || quote.price) - Number(rawLastForDup.high)) < 0.005 &&
+    Math.abs(Number(quote.low || quote.price) - Number(rawLastForDup.low)) < 0.005 &&
+    Math.abs(Number(quote.price) - Number(rawLastForDup.close)) < 0.005
+  );
+  const qPcNum = Number(quote.prevClose || 0);
+  const lastPcNum = Number(rawLastForDup?.prevClose || 0);
+  const lastClsNum = Number(rawLastForDup?.close || 0);
+  const isStaleHolidayQuote = Boolean(
+    rawLastForDup &&
+    qPcNum > 0 && lastPcNum > 0 &&
+    Math.abs(qPcNum - lastPcNum) < 0.005 &&
+    Math.abs(qPcNum - lastClsNum) >= 0.005
   );
   const qCodeUpper = String(quote.code || '').toUpperCase();
   const isIdxQuote = !isGlobalQuote && !isFutQuote && (['TAIEX', 'TPEX', '^TWII'].includes(qCodeUpper) || String(state.stockMeta?.sector || '').includes('指數'));
   const idxLiveAmtYuan = isIdxQuote
     ? (Number(quote.amount) > 0 ? Math.round(Number(quote.amount)) : (Number(quote.volume) > 0 ? Math.round(Number(quote.volume) * 10000) : 0))
     : 0;
-  const canPushNewDailyBar = isWeekday && marketOpenedForNewBar && !isSameOhlcvAsLast && (isGlobalQuote || isIdxQuote || Number(quote.volume || 0) > 0);
+  const canPushNewDailyBar = isWeekday && marketOpenedForNewBar && !isSameOhlcAsLast && !isStaleHolidayQuote && (isGlobalQuote || isIdxQuote || Number(quote.volume || 0) > 0);
   if (state.rawDailyKlineData.length) {
     const rawLast = state.rawDailyKlineData[state.rawDailyKlineData.length - 1];
     if (quote.date === rawLast.date || !isWeekday) {

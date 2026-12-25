@@ -1784,14 +1784,25 @@ def _merge_today_live_bar(
         return {**payload, "klineData": new_kd}
 
     if q_date > last_date:
-        same_ohlcv = (
-            round(o, 2) == round(float(last.get("open") or 0), 2)
-            and round(h, 2) == round(float(last.get("high") or 0), 2)
-            and round(l, 2) == round(float(last.get("low") or 0), 2)
-            and round(c, 2) == round(float(last.get("close") or 0), 2)
-            and vol == int(last.get("volume") or 0)
+        last_o = round(float(last.get("open") or 0), 2)
+        last_h = round(float(last.get("high") or 0), 2)
+        last_l = round(float(last.get("low") or 0), 2)
+        last_c = round(float(last.get("close") or 0), 2)
+        last_pc = round(float(last.get("prevClose") or 0), 2)
+        q_pc = round(float(q.get("prevClose") or 0), 2)
+        same_ohlc = (
+            abs(round(o, 2) - last_o) < 1e-4
+            and abs(round(h, 2) - last_h) < 1e-4
+            and abs(round(l, 2) - last_l) < 1e-4
+            and abs(round(c, 2) - last_c) < 1e-4
         )
-        if same_ohlcv:
+        stale_prev_close = (
+            q_pc > 0
+            and last_pc > 0
+            and abs(q_pc - last_pc) < 1e-4
+            and abs(q_pc - last_c) > 1e-4
+        )
+        if same_ohlc or stale_prev_close:
             return payload
         # 若期貨下午盤已開盤（q_date 為次一營業日 T+1），但 FinMind 尚未發布剛收盤之 T 日線，
         # 以 TAIFEX 官方 1 分 K 補齊 T 日完整日棒，避免跨盤日中間漏掉一根日 K
