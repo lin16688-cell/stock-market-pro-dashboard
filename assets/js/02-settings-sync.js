@@ -31,6 +31,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'global_quote_orders_v1',
   'xq_group_orders_v1',
   'smart_screener_cfg_v1',
+  'invest_report_pdf_cfg_v1',
   'chart_drawings_v1',
   'stock_watchlist_v1',
   'stock_query_history_v1',

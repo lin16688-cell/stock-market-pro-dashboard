@@ -2279,6 +2279,39 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except Exception as err:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(err), "items": []}, status=500)
             return
+        if parsed.path == "/api/invest_report_pdf_data":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 256 * 1024)).decode("utf-8", "replace")
+                req_body = json.loads(raw) if raw.strip() else {}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from invest_report_pdf_data import build_invest_report_pdf_payload
+
+                live_snap = self.store.snapshot().get("quotes", {})
+                snap_map, _snap_stats = fetch_full_market_snapshot()
+                all_pairs: list[tuple[str, str]] = []
+                seen_p: set[str] = set()
+                for src_map in (live_snap or {}, snap_map or {}):
+                    for c, q in src_map.items():
+                        if c not in seen_p and isinstance(q, dict):
+                            seen_p.add(c)
+                            all_pairs.append((c, resolve_symbol_market(c, str(q.get("market") or ""))))
+                merged_quotes = resolve_quotes_batch(
+                    symbols=all_pairs,
+                    dde_quotes=live_snap,
+                    snap_quotes=snap_map,
+                    require_today=False,
+                )
+                result = build_invest_report_pdf_payload(
+                    base_date_str=req_body.get("baseDate"),
+                    data_dir=ROOT_DIR / "data",
+                    merged_quotes=merged_quotes,
+                    exclude_etf=bool(req_body.get("excludeEtf", True)),
+                )
+                self._send_json(result)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
         if parsed.path == "/api/screener_backtest_history":
             try:
                 length = int(self.headers.get("Content-Length") or "0")

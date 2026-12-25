@@ -1922,6 +1922,642 @@ function renderInvestReportUI() {
   `;
 }
 
+// ============================================================================
+// 投資報告 A4 PDF 輸出功能（設定基準日、字型大小與顏色、完整 6 大市場總覽＋智慧選股投資報告）
+// ============================================================================
+function getDefaultInvestReportPdfCfg() {
+  const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  return {
+    baseDate: todayIso,
+    reportTitle: '台股專業盤後投資分析報告',
+    fontFamily: 'sans',       // 'sans' | 'serif' | 'mono'
+    titleFontSize: 18,        // 14 ~ 28 px
+    sectionFontSize: 12.5,    // 10 ~ 18 px
+    bodyFontSize: 10.5,       // 8 ~ 15 px
+    tableFontSize: 9.5,       // 7.5 ~ 13 px
+    pageBg: '#ffffff',
+    textColor: '#1e293b',
+    titleColor: '#0f172a',
+    accentColor: '#1d4ed8',
+    tableHeaderBg: '#e2e8f0',
+    tableHeaderText: '#0f172a',
+    upColor: '#dc2626',
+    downColor: '#059669',
+  };
+}
+
+function getInvestReportPdfCfg() {
+  const def = getDefaultInvestReportPdfCfg();
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem('invest_report_pdf_cfg_v1') || 'null');
+  } catch (_e) {}
+  const s = (saved && typeof saved === 'object') ? saved : {};
+  const hex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  const clamp = (v, lo, hi, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+  };
+  return {
+    baseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.baseDate || '')) ? String(s.baseDate) : def.baseDate,
+    reportTitle: String(s.reportTitle || def.reportTitle).trim().slice(0, 40) || def.reportTitle,
+    fontFamily: ['sans', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
+    titleFontSize: clamp(s.titleFontSize, 14, 28, def.titleFontSize),
+    sectionFontSize: clamp(s.sectionFontSize, 10, 18, def.sectionFontSize),
+    bodyFontSize: clamp(s.bodyFontSize, 8, 15, def.bodyFontSize),
+    tableFontSize: clamp(s.tableFontSize, 7.5, 13, def.tableFontSize),
+    pageBg: hex(s.pageBg, def.pageBg),
+    textColor: hex(s.textColor, def.textColor),
+    titleColor: hex(s.titleColor, def.titleColor),
+    accentColor: hex(s.accentColor, def.accentColor),
+    tableHeaderBg: hex(s.tableHeaderBg, def.tableHeaderBg),
+    tableHeaderText: hex(s.tableHeaderText, def.tableHeaderText),
+    upColor: hex(s.upColor, def.upColor),
+    downColor: hex(s.downColor, def.downColor),
+  };
+}
+
+function saveInvestReportPdfCfg(nextCfg) {
+  try {
+    localStorage.setItem('invest_report_pdf_cfg_v1', JSON.stringify(nextCfg));
+  } catch (_e) {}
+}
+
+function updateInvestReportPdfField(field, val) {
+  const cur = getInvestReportPdfCfg();
+  if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize'].includes(field)) {
+    const n = parseFloat(val);
+    if (!Number.isFinite(n)) return;
+    cur[field] = n;
+  } else {
+    cur[field] = String(val ?? '');
+  }
+  saveInvestReportPdfCfg(cur);
+  if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
+    renderInvestReportPdfModalBody();
+  }
+}
+
+function applyInvestReportPdfTheme(preset) {
+  const cur = getInvestReportPdfCfg();
+  if (preset === 'print_white') {
+    Object.assign(cur, {
+      pageBg: '#ffffff', textColor: '#1e293b', titleColor: '#0f172a',
+      accentColor: '#1d4ed8', tableHeaderBg: '#e2e8f0', tableHeaderText: '#0f172a',
+      upColor: '#dc2626', downColor: '#059669',
+    });
+  } else if (preset === 'warm_ivory') {
+    Object.assign(cur, {
+      pageBg: '#fdfbf7', textColor: '#292524', titleColor: '#1c1917',
+      accentColor: '#b45309', tableHeaderBg: '#f5efe6', tableHeaderText: '#1c1917',
+      upColor: '#dc2626', downColor: '#15803d',
+    });
+  } else if (preset === 'dark_finance') {
+    Object.assign(cur, {
+      pageBg: '#0f172a', textColor: '#e2e8f0', titleColor: '#f8fafc',
+      accentColor: '#38bdf8', tableHeaderBg: '#1e293b', tableHeaderText: '#f8fafc',
+      upColor: '#f87171', downColor: '#34d399',
+    });
+  }
+  saveInvestReportPdfCfg(cur);
+  renderInvestReportPdfModalBody();
+}
+
+function resetInvestReportPdfCfg() {
+  saveInvestReportPdfCfg(getDefaultInvestReportPdfCfg());
+  renderInvestReportPdfModalBody();
+}
+
+function openInvestReportPdfModal() {
+  const modal = document.getElementById('investReportPdfModal');
+  if (!modal) return;
+  renderInvestReportPdfModalBody();
+  modal.classList.remove('hidden');
+}
+
+function closeInvestReportPdfModal() {
+  document.getElementById('investReportPdfModal')?.classList.add('hidden');
+}
+
+function renderInvestReportPdfModalBody() {
+  const body = document.getElementById('investReportPdfModalBody');
+  if (!body) return;
+  const c = getInvestReportPdfCfg();
+  const esc = (s) => String(s ?? '').replace(/"/g, '&quot;');
+  body.innerHTML = `
+    <div class="space-y-3">
+      <div class="bg-slate-900/80 border border-amber-500/35 rounded-lg p-2.5 space-y-2">
+        <div class="text-amber-300 font-semibold">基準日期與報告標題（A4 直式 PDF，以設定基準日最近一日收盤價為主）</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="flex flex-col gap-0.5 text-slate-300">
+            <span>設定基準日</span>
+            <input type="date" value="${esc(c.baseDate)}" onchange="updateInvestReportPdfField('baseDate', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white font-mono">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-300">
+            <span>報告標題</span>
+            <input type="text" maxlength="40" value="${esc(c.reportTitle)}" oninput="updateInvestReportPdfField('reportTitle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white">
+          </label>
+        </div>
+        <div class="text-[10px] text-slate-400 leading-relaxed">
+          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢族群與強弱勢股前20 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選30）。
+        </div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-sky-300 font-semibold">字型樣式與字型大小設定</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>字型樣式</span>
+            <select onchange="updateInvestReportPdfField('fontFamily', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1.5 py-1 text-white text-[11px] font-sans cursor-pointer">
+              <option value="sans" ${c.fontFamily === 'sans' ? 'selected' : ''}>黑體無襯線</option>
+              <option value="serif" ${c.fontFamily === 'serif' ? 'selected' : ''}>明體襯線</option>
+              <option value="mono" ${c.fontFamily === 'mono' ? 'selected' : ''}>等寬字體</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>主標題 (${c.titleFontSize}px)</span>
+            <input type="range" min="14" max="28" step="1" value="${c.titleFontSize}" oninput="updateInvestReportPdfField('titleFontSize', this.value)" class="accent-amber-400 mt-1 cursor-pointer">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>章節標題 (${c.sectionFontSize}px)</span>
+            <input type="range" min="10" max="18" step="0.5" value="${c.sectionFontSize}" oninput="updateInvestReportPdfField('sectionFontSize', this.value)" class="accent-amber-400 mt-1 cursor-pointer">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>內文大小 (${c.bodyFontSize}px)</span>
+            <input type="range" min="8" max="15" step="0.5" value="${c.bodyFontSize}" oninput="updateInvestReportPdfField('bodyFontSize', this.value)" class="accent-sky-400 mt-1 cursor-pointer">
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-400"><span>表格字體 (${c.tableFontSize}px)</span>
+            <input type="range" min="7.5" max="13" step="0.5" value="${c.tableFontSize}" oninput="updateInvestReportPdfField('tableFontSize', this.value)" class="accent-sky-400 mt-1 cursor-pointer">
+          </label>
+        </div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-emerald-300 font-semibold">色彩主題與各項顏色自訂</span>
+          <div class="flex items-center gap-1 text-[10px]">
+            <button type="button" onclick="applyInvestReportPdfTheme('print_white')" class="px-1.5 py-0.5 rounded bg-white text-slate-900 font-semibold cursor-pointer">經典印刷白</button>
+            <button type="button" onclick="applyInvestReportPdfTheme('warm_ivory')" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-semibold cursor-pointer">暖白護眼</button>
+            <button type="button" onclick="applyInvestReportPdfTheme('dark_finance')" class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 border border-sky-500/40 font-semibold cursor-pointer">金融深色</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] text-slate-200">
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.pageBg}" oninput="updateInvestReportPdfField('pageBg', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>紙面底色</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.titleColor}" oninput="updateInvestReportPdfField('titleColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>標題文字</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.textColor}" oninput="updateInvestReportPdfField('textColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>內文文字</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.accentColor}" oninput="updateInvestReportPdfField('accentColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>強調邊框</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.tableHeaderBg}" oninput="updateInvestReportPdfField('tableHeaderBg', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>表頭底色</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.tableHeaderText}" oninput="updateInvestReportPdfField('tableHeaderText', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>表頭文字</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.upColor}" oninput="updateInvestReportPdfField('upColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>上漲/多方</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="color" value="${c.downColor}" oninput="updateInvestReportPdfField('downColor', this.value)" class="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"><span>下跌/空方</span></label>
+        </div>
+      </div>
+
+      <div id="investReportPdfStatusMsg" class="hidden px-2.5 py-1.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200 text-[10.5px]"></div>
+    </div>
+  `;
+}
+
+function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const famCss = cfg.fontFamily === 'serif'
+    ? '"Noto Serif TC", "PMingLiU", Georgia, serif'
+    : (cfg.fontFamily === 'mono'
+      ? '"JetBrains Mono", "Consolas", "Noto Sans TC", monospace'
+      : '"Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif');
+
+  const isDarkBg = (() => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(cfg.pageBg || '#ffffff');
+    if (!m) return false;
+    const n = parseInt(m[1], 16);
+    const lum = (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+    return lum < 128;
+  })();
+  const borderCol = isDarkBg ? 'rgba(148,163,184,0.28)' : '#cbd5e1';
+  const rowAltBg = isDarkBg ? 'rgba(30,41,59,0.55)' : '#f8fafc';
+  const mutedCol = isDarkBg ? '#94a3b8' : '#64748b';
+
+  const fmtVal = (v, dec = 2) => (v == null || isNaN(Number(v))) ? '-' : Number(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const fmtChg = (v, dec = 2) => (v == null || isNaN(Number(v))) ? '-' : `${Number(v) > 0 ? '+' : ''}${fmtVal(v, dec)}`;
+  const fmtPct = (v) => (v == null || isNaN(Number(v))) ? '-' : `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%`;
+  const chgColor = (v) => (Number(v) > 0 ? cfg.upColor : (Number(v) < 0 ? cfg.downColor : cfg.textColor));
+
+  const renderQuoteTable = (rows, showCode = true) => `
+    <table>
+      <thead>
+        <tr>
+          <th class="l">名稱</th>
+          ${showCode ? '<th class="l">代碼</th>' : ''}
+          <th class="r">收盤價</th>
+          <th class="r">漲跌</th>
+          <th class="r">漲跌幅</th>
+          <th class="r">基準收盤日</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${(rows || []).map(r => `
+          <tr>
+            <td class="l bold">${esc(r.name || r.code)}</td>
+            ${showCode ? `<td class="l mono muted">${esc(r.code)}</td>` : ''}
+            <td class="r mono bold">${r.close != null ? `${fmtVal(r.close, r.decimals ?? 2)}${r.unit === '%' ? '%' : ''}` : '-'}</td>
+            <td class="r mono" style="color:${chgColor(r.change)}">${fmtChg(r.change, r.decimals ?? 2)}</td>
+            <td class="r mono bold" style="color:${chgColor(r.changePct)}">${fmtPct(r.changePct)}</td>
+            <td class="r mono muted">${esc(r.date || '-')}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+
+  // 5. 三大法人合計 & 臺股期貨法人未平倉
+  const spotInst = pdfData?.institutional?.spot || {};
+  const futInst = pdfData?.institutional?.futures || {};
+  const spotHtml = spotInst.ok && spotInst.rows?.length
+    ? `<table>
+        <thead><tr><th class="l">法人別 (${esc(spotInst.date)})</th><th class="r">買進(億)</th><th class="r">賣出(億)</th><th class="r">買賣超(億)</th></tr></thead>
+        <tbody>
+          ${spotInst.rows.map(r => {
+            const isTot = String(r.name || '').includes('合計');
+            return `<tr style="${isTot ? `font-weight:700;background:${rowAltBg};` : ''}">
+              <td class="l">${esc(r.name)}</td>
+              <td class="r mono">${fmtVal(r.buyBillion, 2)}</td>
+              <td class="r mono">${fmtVal(r.sellBillion, 2)}</td>
+              <td class="r mono bold" style="color:${chgColor(r.netBillion)}">${fmtChg(r.netBillion, 2)}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+    : `<div class="empty-note">查無 ${esc(pdfData?.baseDate || '')} 近期 TWSE 三大法人資料</div>`;
+
+  const futHtml = futInst.ok && futInst.rows?.length
+    ? `<table>
+        <thead><tr><th class="l">臺股期貨 TX (${esc(futInst.date)})</th><th class="r">交易淨口</th><th class="r">未平倉多</th><th class="r">未平倉空</th><th class="r">未平倉淨額</th></tr></thead>
+        <tbody>
+          ${futInst.rows.map(r => {
+            const isTot = String(r.name || '').includes('合計');
+            return `<tr style="${isTot ? `font-weight:700;background:${rowAltBg};` : ''}">
+              <td class="l">${esc(r.name)}</td>
+              <td class="r mono" style="color:${chgColor(r.tradeNet)}">${fmtChg(r.tradeNet, 0)}</td>
+              <td class="r mono">${fmtVal(r.oiLong, 0)}</td>
+              <td class="r mono">${fmtVal(r.oiShort, 0)}</td>
+              <td class="r mono bold" style="color:${chgColor(r.oiNet)}">${fmtChg(r.oiNet, 0)}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+    : `<div class="empty-note">查無 ${esc(pdfData?.baseDate || '')} 近期 TAIFEX 臺股期貨法人未平倉資料</div>`;
+
+  // 6. 今日強弱勢族群 & 強弱勢股前20
+  const mv = pdfData?.marketMovers || {};
+  const renderSectorTable = (list, isStrong) => (list && list.length)
+    ? `<table>
+        <thead><tr><th class="l">${isStrong ? '強勢族群' : '弱勢族群'}</th><th class="r">均漲跌</th><th class="r">漲/跌家數</th><th class="l">代表個股</th></tr></thead>
+        <tbody>
+          ${list.map(s => `<tr>
+            <td class="l bold">${esc(s.sector)}</td>
+            <td class="r mono bold" style="color:${chgColor(s.avgPct)}">${fmtPct(s.avgPct)}</td>
+            <td class="r mono">${s.upCount}/${s.downCount} (${s.count})</td>
+            <td class="l muted">${esc((isStrong ? s.topLeaders : s.weakLeaders || []).join('、'))}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`
+    : '<div class="empty-note">暫無族群資料</div>';
+
+  const renderMover20Table = (list, titleLabel) => (list && list.length)
+    ? `<table>
+        <thead><tr><th class="r">#</th><th class="l">${titleLabel}</th><th class="l">族群</th><th class="r">收盤</th><th class="r">漲跌幅</th><th class="r">量(張)</th></tr></thead>
+        <tbody>
+          ${list.map((r, i) => `<tr>
+            <td class="r mono muted">${i + 1}</td>
+            <td class="l bold"><span class="mono">${esc(r.code)}</span> ${esc(r.name)}</td>
+            <td class="l muted">${esc(r.sector)}</td>
+            <td class="r mono">${fmtVal(r.close, 2)}</td>
+            <td class="r mono bold" style="color:${chgColor(r.changePct)}">${fmtPct(r.changePct)}</td>
+            <td class="r mono muted">${fmtVal(r.volume, 0)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`
+    : '<div class="empty-note">暫無排行資料</div>';
+
+  // 7. 智慧選股「投資報告」完整內容
+  let investSecHtml = '<div class="empty-note">尚未載入「智慧選股 → 投資報告」資料</div>';
+  if (investRes && investRes.marketReport) {
+    const mr = investRes.marketReport;
+    const pv = mr.priceVolume || {};
+    const sum = mr.summary || {};
+    const br = investRes.marketBreadth || {};
+    const fsItems = mr.flagshipItems || [];
+    const subItems = mr.subchartItems || [];
+    const bullList = investRes.bullTop30 || [];
+    const bearList = investRes.bearTop30 || [];
+    const tfLbl = investRes.timeframeLabel || '日K';
+    const toneColor = (t) => (t === 'bull' ? cfg.upColor : (t === 'bear' ? cfg.downColor : cfg.textColor));
+
+    const renderAiPickTable = (list, sideTitle) => (list && list.length)
+      ? `<table>
+          <thead><tr><th class="r">#</th><th class="l">${sideTitle}</th><th class="r">AI評分</th><th class="r">收盤價</th><th class="r">漲跌幅</th><th class="l">關鍵共振訊號</th></tr></thead>
+          <tbody>
+            ${list.map((r, i) => {
+              const tags = ((r.aiScore >= 0 ? r.bullTags : r.bearTags) || []).slice(0, 3).join(' · ');
+              const maTxt = r.bestMaPeriod ? `MA${r.bestMaPeriod} · ` : '';
+              return `<tr>
+                <td class="r mono muted">${i + 1}</td>
+                <td class="l bold"><span class="mono">${esc(r.code)}</span> ${esc(r.name)}</td>
+                <td class="r mono bold" style="color:${chgColor(r.aiScore)}">${esc(r.aiLabel)} ${r.aiScore > 0 ? '+' : ''}${r.aiScore}</td>
+                <td class="r mono">${fmtVal(r.price, 2)}</td>
+                <td class="r mono bold" style="color:${chgColor(r.changePct)}">${fmtPct(r.changePct)}</td>
+                <td class="l muted">${esc(maTxt + tags)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>`
+      : '<div class="empty-note">暫無符合個股</div>';
+
+    investSecHtml = `
+      <div class="card">
+        <div class="flex-between">
+          <div>
+            <span class="bold" style="font-size:${cfg.sectionFontSize}px;color:${cfg.titleColor};">加權指數 TAIEX（${esc(tfLbl)} · 基準 ${esc(mr.lastDate || '-')}）</span>
+            <span class="mono bold" style="margin-left:8px;font-size:${cfg.sectionFontSize + 1}px;color:${chgColor(mr.change)};">
+              ${fmtVal(mr.price, 2)} (${fmtChg(mr.change, 2)} / ${fmtPct(mr.changePct)})
+            </span>
+          </div>
+          <div class="mono bold" style="color:${toneColor(sum.stanceTone)};">
+            ${esc(sum.stanceLabel || '盤勢分析')} · AI ${sum.aiScore > 0 ? '+' : ''}${sum.aiScore ?? 0}（多${sum.bullCount || 0} / 空${sum.bearCount || 0} / 中${sum.neutralCount || 0}）
+          </div>
+        </div>
+        <div class="muted mono" style="margin-top:4px;">
+          開 ${fmtVal(mr.open, 1)} · 高 ${fmtVal(mr.high, 1)} · 低 ${fmtVal(mr.low, 1)} ｜ MA5 ${fmtVal(pv.ma5, 1)} · MA10 ${fmtVal(pv.ma10, 1)} · MA20 ${fmtVal(pv.ma20, 1)} · MA60 ${fmtVal(pv.ma60, 1)} ｜ 均線：${esc(pv.maAlignment || '-')} (20MA乖離 ${fmtPct(pv.bias20Pct)})
+        </div>
+        <div class="muted" style="margin-top:3px;">
+          K棒型態：<b style="color:${toneColor(pv.candleTone)}">${esc(pv.candlePattern || '-')}</b> ｜ 價量配合：<b style="color:${toneColor(pv.priceVolTone)}">${esc(pv.priceVolVerdict || '-')}</b> ｜ 成交量能：${esc(pv.volState || '-')} ｜ 活躍台股廣度(${br.scanned || 0}檔)：多 ${br.bullishCount || 0} · 中 ${br.neutralCount || 0} · 空 ${br.bearishCount || 0}（漲 ${br.upCount || 0} / 跌 ${br.downCount || 0}）
+        </div>
+        <ul class="bullets">
+          ${(sum.bullets || []).map(b => `<li>${esc(b)}</li>`).join('')}
+        </ul>
+        ${sum.strategyNote ? `<div class="note-box"><b>操作參考：</b>${esc(sum.strategyNote)}</div>` : ''}
+      </div>
+
+      <div class="grid-2" style="margin-top:8px;">
+        <div>
+          <div class="sub-h">主圖旗艦指標 & 自動最佳均線 (V44)</div>
+          <table>
+            <thead><tr><th class="l">指標模組</th><th class="l">狀態</th><th class="l">細節</th></tr></thead>
+            <tbody>
+              ${fsItems.map(it => `<tr>
+                <td class="l bold">${esc(it.name)}</td>
+                <td class="l bold" style="color:${toneColor(it.tone)}">${esc(it.status)}</td>
+                <td class="l muted">${esc(it.detail)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="sub-h">各副圖指標多空狀態分析</div>
+          <table>
+            <thead><tr><th class="l">副圖指標</th><th class="l">狀態</th><th class="l">細節</th></tr></thead>
+            <tbody>
+              ${subItems.map(it => `<tr>
+                <td class="l bold">${it.enabledInChart ? '● ' : ''}${esc(it.name)}</td>
+                <td class="l bold" style="color:${toneColor(it.tone)}">${esc(it.status)}</td>
+                <td class="l muted">${esc(it.detail)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.upColor};">AI 篩選 · 多方精選（共 ${bullList.length} 檔 · 剔除重挫與破最佳均線）</div>
+        ${renderAiPickTable(bullList, '多方個股')}
+      </div>
+      <div class="sec-break">
+        <div class="sub-h" style="color:${cfg.downColor};">AI 篩選 · 空方精選（共 ${bearList.length} 檔 · 弱勢／破線空方）</div>
+        ${renderAiPickTable(bearList, '空方個股')}
+      </div>
+    `;
+  }
+
+  return `<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<title>${esc(cfg.reportTitle)} (${esc(pdfData?.baseDate || cfg.baseDate)})</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm 10.5mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  html, body {
+    margin: 0; padding: 0;
+    background: ${cfg.pageBg};
+    color: ${cfg.textColor};
+    font-family: ${famCss};
+    font-size: ${cfg.bodyFontSize}px;
+    line-height: 1.42;
+  }
+  .print-bar {
+    position: sticky; top: 0; z-index: 99;
+    background: #0f172a; color: #f8fafc; padding: 8px 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border-bottom: 2px solid #f59e0b; font-family: "Noto Sans TC", sans-serif; font-size: 12px;
+  }
+  .print-bar button {
+    padding: 5px 12px; border-radius: 6px; border: 0; cursor: pointer; font-weight: 700; font-size: 12px;
+  }
+  .btn-print { background: #f59e0b; color: #0f172a; }
+  .btn-close { background: #334155; color: #f8fafc; }
+  .sheet {
+    width: 210mm; max-width: 100%; margin: 0 auto; padding: 8mm 9mm 12mm;
+    background: ${cfg.pageBg};
+  }
+  @media print {
+    .print-bar { display: none !important; }
+    .sheet { width: auto; padding: 0; margin: 0; }
+  }
+  .hdr {
+    border-bottom: 2.5px solid ${cfg.accentColor};
+    padding-bottom: 6px; margin-bottom: 10px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  }
+  .hdr-title { font-size: ${cfg.titleFontSize}px; font-weight: 800; color: ${cfg.titleColor}; letter-spacing: 0.5px; }
+  .hdr-meta { font-size: ${Math.max(8, cfg.bodyFontSize - 1)}px; color: ${mutedCol}; text-align: right; font-family: "JetBrains Mono", monospace; }
+  .sec-title {
+    margin: 11px 0 5px; padding: 3px 8px;
+    font-size: ${cfg.sectionFontSize}px; font-weight: 800; color: ${cfg.titleColor};
+    border-left: 4px solid ${cfg.accentColor};
+    background: ${rowAltBg};
+    break-after: avoid; page-break-after: avoid;
+  }
+  .sub-h {
+    margin: 7px 0 4px; font-size: ${Math.max(9.5, cfg.sectionFontSize - 1)}px; font-weight: 700; color: ${cfg.titleColor};
+    break-after: avoid; page-break-after: avoid;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; align-items: start; }
+  .card {
+    border: 1px solid ${borderCol}; border-radius: 6px; padding: 7px 9px;
+    background: ${rowAltBg}; break-inside: avoid;
+  }
+  .flex-between { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .bullets { margin: 5px 0 4px 16px; padding: 0; }
+  .bullets li { margin-bottom: 2px; }
+  .note-box { margin-top: 5px; padding-top: 4px; border-top: 1px dashed ${borderCol}; }
+  table { width: 100%; border-collapse: collapse; font-size: ${cfg.tableFontSize}px; margin-bottom: 4px; }
+  th, td { padding: 3px 5px; border: 1px solid ${borderCol}; vertical-align: middle; }
+  thead th { background: ${cfg.tableHeaderBg}; color: ${cfg.tableHeaderText}; font-weight: 700; white-space: nowrap; }
+  tbody tr:nth-child(even) { background: ${rowAltBg}; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  .l { text-align: left; }
+  .r { text-align: right; }
+  .bold { font-weight: 700; }
+  .mono { font-family: "JetBrains Mono", "Consolas", monospace; font-variant-numeric: tabular-nums; }
+  .muted { color: ${mutedCol}; }
+  .empty-note { padding: 6px 8px; border: 1px dashed ${borderCol}; color: ${mutedCol}; font-size: ${cfg.tableFontSize}px; }
+  .sec-break { margin-top: 8px; }
+  .footer-note { margin-top: 12px; padding-top: 6px; border-top: 1px solid ${borderCol}; font-size: 8.5px; color: ${mutedCol}; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <div class="print-bar">
+    <span>📄 A4 投資報告預覽（點右側按鈕選擇「另存為 PDF」、紙張 A4、勾選「背景圖形」）</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-print" onclick="window.print()">🖨 列印 / 另存 A4 PDF</button>
+      <button class="btn-close" onclick="window.close()">✕ 關閉</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="hdr">
+      <div>
+        <div class="hdr-title">${esc(cfg.reportTitle)}</div>
+        <div class="muted" style="margin-top:2px;">以設定基準日最近一日真實收盤價為準 · A4 格式</div>
+      </div>
+      <div class="hdr-meta">
+        <div>設定基準日：<b>${esc(pdfData?.baseDate || cfg.baseDate)}</b></div>
+        <div>產出時間：${esc(pdfData?.generatedAt || '')}</div>
+      </div>
+    </div>
+
+    <div class="sec-title">一、國際股市最新收盤價</div>
+    ${renderQuoteTable(pdfData?.globalStocks, true)}
+
+    <div class="grid-2">
+      <div>
+        <div class="sec-title">二、國際能源與貴金屬期貨</div>
+        ${renderQuoteTable(pdfData?.commodities, false)}
+      </div>
+      <div>
+        <div class="sec-title">三、恐慌指數／美國10年公債／比特幣</div>
+        ${renderQuoteTable(pdfData?.riskAssets, false)}
+      </div>
+    </div>
+
+    <div class="sec-title">四、最新國際匯率</div>
+    ${renderQuoteTable(pdfData?.fxRates, true)}
+
+    <div class="sec-title">五、三大法人合計 與 臺股期貨法人未平倉概況</div>
+    <div class="grid-2">
+      <div>${spotHtml}</div>
+      <div>${futHtml}</div>
+    </div>
+
+    <div class="sec-title">六、今日強弱勢族群 與 強勢股前20／弱勢股前20（掃描 ${mv.totalScanned || 0} 檔 · ${esc(mv.date || '')}）</div>
+    <div class="grid-2">
+      <div>${renderSectorTable(mv.strongSectors, true)}</div>
+      <div>${renderSectorTable(mv.weakSectors, false)}</div>
+    </div>
+    <div class="grid-2" style="margin-top:6px;">
+      <div>${renderMover20Table(mv.topGainers20, '強勢股前 20')}</div>
+      <div>${renderMover20Table(mv.topLosers20, '弱勢股前 20')}</div>
+    </div>
+
+    <div class="sec-title">七、智慧選股「投資報告」大盤技術結構與多空精選</div>
+    ${investSecHtml}
+
+    <div class="footer-note">
+      <span>資料來源：Yahoo Finance、TWSE 臺灣證券交易所、TAIFEX 臺灣期貨交易所、本機看盤儀表板即時引擎（全真實市場資料）</span>
+      <span>基準日 ${esc(pdfData?.baseDate || cfg.baseDate)} · 僅供研究參考，投資請自負風險</span>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+async function exportInvestReportPdf(format = 'pdf') {
+  const cfg = getInvestReportPdfCfg();
+  const statusEl = document.getElementById('investReportPdfStatusMsg');
+  const pdfBtn = document.getElementById('exportInvestReportPdfBtn');
+  const htmlBtn = document.getElementById('downloadInvestReportHtmlBtn');
+  const setStatus = (msg, isErr = false) => {
+    if (!statusEl) return;
+    statusEl.classList.remove('hidden');
+    statusEl.className = isErr
+      ? 'px-2.5 py-1.5 rounded bg-rose-950/70 border border-rose-500/50 text-rose-200 text-[10.5px]'
+      : 'px-2.5 py-1.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200 text-[10.5px]';
+    statusEl.textContent = msg;
+  };
+
+  if (pdfBtn) pdfBtn.disabled = true;
+  if (htmlBtn) htmlBtn.disabled = true;
+  try {
+    setStatus('正在向本機 Bridge 抓取國際股市、油金、VIX/美債/BTC、匯率、三大法人、台指期未平倉與強弱勢前20真實收盤資料…');
+    if (!state.investReportLastResult && typeof runSmartScreener === 'function') {
+      const prevMode = state.smartScreener?.mode;
+      if (prevMode !== 'invest_report') state.smartScreener.mode = 'invest_report';
+      await runSmartScreener(true);
+    }
+
+    const resp = await fetch(`${state.bridgeUrl}/api/invest_report_pdf_data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        baseDate: cfg.baseDate,
+        excludeEtf: Boolean(state.smartScreener?.excludeEtf),
+      }),
+    });
+    const pdfData = await resp.json();
+    if (!resp.ok || !pdfData || !pdfData.ok) {
+      throw new Error(pdfData?.error || `HTTP ${resp.status}`);
+    }
+
+    const htmlDoc = buildInvestReportPdfHtml(pdfData, state.investReportLastResult, cfg);
+    const fname = `台股投資分析報告_${String(pdfData.baseDate || cfg.baseDate).replace(/\//g, '-')}.html`;
+
+    if (format === 'html') {
+      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      setStatus(`已下載離線 A4 報告檔：${fname}（用瀏覽器開啟按 Ctrl+P 即可存為 A4 PDF）`);
+      return;
+    }
+
+    const win = window.open('', '_blank', 'width=960,height=1024,scrollbars=yes,resizable=yes');
+    if (win) {
+      win.document.open();
+      win.document.write(htmlDoc);
+      win.document.close();
+      setStatus('已開啟 A4 PDF 列印預覽視窗！請在列印對話框選擇「另存為 PDF」、紙張「A4」。');
+      setTimeout(() => {
+        try { win.focus(); win.print(); } catch (_e) {}
+      }, 450);
+    } else {
+      // 若內嵌視窗（如 XQ 瀏覽器）攔截彈窗，自動改下載 HTML 報告檔
+      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      setStatus(`瀏覽器封鎖了彈出視窗，已自動下載 ${fname}，開啟後按 Ctrl+P 即可存成 A4 PDF。`);
+    }
+  } catch (err) {
+    setStatus(`輸出失敗：${err?.message || err}（請確認本機 Bridge 已啟動）`, true);
+  } finally {
+    if (pdfBtn) pdfBtn.disabled = false;
+    if (htmlBtn) htmlBtn.disabled = false;
+  }
+}
+
 function renderSmartScreenerList() {
   const listEl = document.getElementById('smartScreenerList');
   const statusEl = document.getElementById('screenerStatusBar');
