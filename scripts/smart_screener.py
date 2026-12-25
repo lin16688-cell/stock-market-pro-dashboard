@@ -4217,7 +4217,10 @@ def run_investment_report(
                 continue
         return best_bar
 
-    ref_mkt_date = backtest_date or str(market_report.get("lastDate") or "")[:10]
+    taiex_latest_bar = _lookup_peer_bar("TAIEX", "")
+    latest_open_mkt_date = str((taiex_latest_bar or {}).get("date") or "")[:10]
+    ref_mkt_date = str(market_report.get("lastDate") or "")[:10] or backtest_date
+    is_latest_session = (not backtest_date) or (bool(latest_open_mkt_date) and backtest_date >= latest_open_mkt_date)
     peers: list[dict[str, Any]] = []
 
     # 1) 櫃買指數 TPEx（與大盤基準日 ref_mkt_date 對齊）
@@ -4265,10 +4268,10 @@ def run_investment_report(
         })
 
     # 2) 台指期近全 FITXN*1：嚴格對齊大盤開盤基準日 ref_mkt_date（避免夜盤跨休假日結算日順延覆蓋掉同基準日日盤收盤資料）
-    fut_q = None if backtest_date else effective_quotes.get("FITXN*1")
+    fut_q = effective_quotes.get("FITXN*1") if is_latest_session else None
     fut_q_date = str((fut_q or {}).get("date") or "")[:10]
     fut_same_bar = _lookup_peer_bar("FITXN*1", ref_mkt_date)
-    fut_latest_bar = None if backtest_date else _lookup_peer_bar("FITXN*1", "")
+    fut_latest_bar = _lookup_peer_bar("FITXN*1", "") if is_latest_session else None
 
     def _build_fut_peer(label: str, f_date: str, f_px: float, f_prev: float, f_vol: int, is_night: bool = False) -> dict[str, Any]:
         f_chg = (f_px - f_prev) if f_prev > 0 else 0.0
@@ -4309,9 +4312,9 @@ def run_investment_report(
             is_night=False,
         ))
 
-    # 若非歷史回測且已有盤後夜盤（期交所將 T 日 15:00~次日 05:00 夜盤結算日掛在次一營業日，如遇休市順延至 12/28），
+    # 若為最新交易日（含未設基準日或基準日設為最新交易日／休假日），且已有盤後夜盤（結算日順延 > ref_mkt_date），
     # 顯示日期一律標示實際交易日 ref_mkt_date（例如 12/24 夜盤），避免顯示尚未到來的未來日期
-    if not backtest_date:
+    if is_latest_session:
         night_disp_date = ref_mkt_date if len(ref_mkt_date) >= 10 else ""
         night_lbl = f"台指期夜盤({night_disp_date[5:]})" if night_disp_date else "台指期夜盤"
         if fut_q and fut_q_date > ref_mkt_date and float(fut_q.get("price") or 0) > 0:
