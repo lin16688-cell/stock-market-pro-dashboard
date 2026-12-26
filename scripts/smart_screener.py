@@ -4732,7 +4732,7 @@ def _evaluate_trade_advice_signal(
         ("bbp_rsi", "bbp_sync_bull", "bbp_exit_sell"),
         ("rs_macd", "rsmacd_bull", "rsmacd_bear"),
         ("exceed_charge", "ec_strong_bull_mom", "ec_high_ret_exit"),
-        ("kd_st_filter", "kdst_trend_bull", "kdst_trend_bear"),
+        ("kd_st_filter", "kdst_state_buy_or_rebound", "kdst_trend_bear"),
         ("macd", "macd_bull", "macd_bear"),
         ("rsi", "rsi_bull", "rsi_overbought"),
     ]
