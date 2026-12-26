@@ -1385,7 +1385,7 @@ function closeScreenerCondModal() {
 }
 
 function setSmartScreenerSortBy(sortBy) {
-  const allowed = ['default', 'ai_desc', 'ai_asc', 'pct_desc', 'pct_asc', 'vol_desc', 'amt_desc', 'cond_desc', 'advice_desc'];
+  const allowed = ['default', 'ai_desc', 'ai_asc', 'pct_desc', 'pct_asc', 'vol_desc', 'amt_desc', 'cond_desc', 'advice_desc', 'code_asc', 'code_desc'];
   state.smartScreener.sortBy = allowed.includes(sortBy) ? sortBy : 'default';
   saveSmartScreenerConfig();
   updateSmartScreenerUI();
@@ -3189,6 +3189,8 @@ function renderSmartScreenerList() {
             || (Number(b.tradeAdviceScore || 0) - Number(a.tradeAdviceScore || 0))
             || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
         }
+        if (sortMode === 'code_asc') return String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true });
+        if (sortMode === 'code_desc') return String(b.code || '').localeCompare(String(a.code || ''), undefined, { numeric: true });
         return 0;
       });
   if (!items.length) {
