@@ -2178,7 +2178,7 @@ function renderInvestReportPdfModalBody() {
           </label>
         </div>
         <div class="text-[10px] text-slate-400 leading-relaxed">
-          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢族群與強弱勢股前20 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
+          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢前5大族群(各前5名)、強弱勢股及三大法人／主力買賣超前${Math.max(10, Math.min(30, c.topN))} · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
         </div>
       </div>
 
@@ -2320,30 +2320,46 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       </table>`
     : `<div class="empty-note">查無 ${esc(pdfData?.baseDate || '')} 近期 TAIFEX 臺股期貨法人未平倉資料</div>`;
 
-  // 6. 今日強弱勢族群 & 強弱勢股前20
+  // 6. 今日強弱勢族群前 5 大（含各族群前 5 名）＆ 強弱勢股前 10~30（族群性＋漲跌幅排名）＆ 三大法人／主力買賣超前 10~30
   const mv = pdfData?.marketMovers || {};
-  const renderSectorTable = (list, isStrong) => (list && list.length)
-    ? `<table>
-        <thead><tr><th class="l">${isStrong ? '強勢族群' : '弱勢族群'}</th><th class="r">均漲跌</th><th class="r">漲/跌家數</th><th class="l">代表個股</th></tr></thead>
-        <tbody>
-          ${list.map(s => `<tr>
-            <td class="l bold">${esc(s.sector)}</td>
-            <td class="r mono bold" style="color:${chgColor(s.avgPct)}">${fmtPct(s.avgPct)}</td>
-            <td class="r mono">${s.upCount}/${s.downCount} (${s.count})</td>
-            <td class="l muted">${esc((isStrong ? s.topLeaders : s.weakLeaders || []).join('、'))}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>`
+  const chips = pdfData?.chipRankings || {};
+  const sec6TopN = Number(mv.topN || chips.topN || Math.max(10, Math.min(30, Number(cfg.topN) || 20)));
+
+  const renderSectorTop5Cards = (list, isStrong) => (list && list.length)
+    ? list.map((s, idx) => {
+        const stocks = isStrong ? (s.topStocks || []) : (s.weakStocks || []);
+        const headCol = isStrong ? cfg.upColor : cfg.downColor;
+        return `<div class="card" style="margin-bottom:5px;padding:4px 6px;">
+          <div class="flex-between" style="border-bottom:1px solid ${borderCol};padding-bottom:2px;margin-bottom:3px;">
+            <span class="bold" style="color:${headCol};">${idx + 1}. ${esc(s.sector)}</span>
+            <span class="mono bold" style="color:${chgColor(s.avgPct)};">${fmtPct(s.avgPct)} <span class="muted" style="font-weight:400;">(漲${s.upCount}/跌${s.downCount}·共${s.count})</span></span>
+          </div>
+          ${stocks.length
+            ? `<table style="margin-bottom:0;">
+                <thead><tr><th class="r">#</th><th class="l">個股</th><th class="r">收盤</th><th class="r">漲跌幅</th><th class="r">量(張)</th></tr></thead>
+                <tbody>
+                  ${stocks.map((st, si) => `<tr>
+                    <td class="r mono muted">${si + 1}</td>
+                    <td class="l bold"><span class="mono">${esc(st.code)}</span> ${esc(st.name)}</td>
+                    <td class="r mono">${fmtVal(st.close, 2)}</td>
+                    <td class="r mono bold" style="color:${chgColor(st.changePct)}">${fmtPct(st.changePct)}</td>
+                    <td class="r mono muted">${fmtVal(st.volume, 0)}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>`
+            : `<div class="muted">${esc((isStrong ? s.topLeaders : s.weakLeaders || []).join('、'))}</div>`}
+        </div>`;
+      }).join('')
     : '<div class="empty-note">暫無族群資料</div>';
 
-  const renderMover20Table = (list, titleLabel) => (list && list.length)
+  const renderMoverTable = (list, titleLabel) => (list && list.length)
     ? `<table>
-        <thead><tr><th class="r">#</th><th class="l">${titleLabel}</th><th class="l">族群</th><th class="r">收盤</th><th class="r">漲跌幅</th><th class="r">量(張)</th></tr></thead>
+        <thead><tr><th class="r">#</th><th class="l">${titleLabel}</th><th class="l">族群(均漲跌)</th><th class="r">收盤</th><th class="r">漲跌幅</th><th class="r">量(張)</th></tr></thead>
         <tbody>
           ${list.map((r, i) => `<tr>
             <td class="r mono muted">${i + 1}</td>
             <td class="l bold"><span class="mono">${esc(r.code)}</span> ${esc(r.name)}</td>
-            <td class="l muted">${esc(r.sector)}</td>
+            <td class="l muted">${esc(r.sector)}${r.sectorAvgPct != null ? ` <span class="mono" style="color:${chgColor(r.sectorAvgPct)}">(${fmtPct(r.sectorAvgPct)})</span>` : ''}</td>
             <td class="r mono">${fmtVal(r.close, 2)}</td>
             <td class="r mono bold" style="color:${chgColor(r.changePct)}">${fmtPct(r.changePct)}</td>
             <td class="r mono muted">${fmtVal(r.volume, 0)}</td>
@@ -2351,6 +2367,39 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
         </tbody>
       </table>`
     : '<div class="empty-note">暫無排行資料</div>';
+
+  const renderChipRankTable = (list, titleLabel, isBuy, isMainForce) => (list && list.length)
+    ? `<table>
+        <thead>
+          <tr>
+            <th class="r">#</th>
+            <th class="l">${titleLabel}</th>
+            <th class="l">族群</th>
+            <th class="r">收盤 / 漲跌%</th>
+            <th class="r">${isMainForce ? '當日主力' : '當日法人'}(張/億)</th>
+            <th class="r">累計張數 / 金額(億)</th>
+            <th class="r">入榜天數(首日)</th>
+            <th class="r">入榜期間漲幅%</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map((r, i) => {
+            const lotsCol = isBuy ? cfg.upColor : cfg.downColor;
+            const dayTag = isMainForce ? `${r.entryDays}日榜` : `${r.entryDays}天`;
+            return `<tr>
+              <td class="r mono muted">${i + 1}</td>
+              <td class="l bold"><span class="mono">${esc(r.code)}</span> ${esc(r.name)}</td>
+              <td class="l muted">${esc(r.sector)}</td>
+              <td class="r mono">${fmtVal(r.close, 2)} <span class="bold" style="color:${chgColor(r.changePct)}">(${fmtPct(r.changePct)})</span></td>
+              <td class="r mono bold" style="color:${lotsCol}">${fmtChg(r.netLots, 0)}張 <span class="muted" style="font-weight:500;">/ ${fmtChg(r.netAmountBillion, 2)}億</span></td>
+              <td class="r mono bold" style="color:${lotsCol}">${fmtChg(r.cumLots, 0)}張 <span class="muted" style="font-weight:500;">/ ${fmtChg(r.cumAmountBillion, 2)}億</span></td>
+              <td class="r mono">${dayTag} <span class="muted">(${esc(r.firstEntryDate || '-')})</span></td>
+              <td class="r mono bold" style="color:${chgColor(r.periodGainPct)}">${fmtPct(r.periodGainPct)} <span class="muted" style="font-weight:400;">(${fmtVal(r.firstEntryClose, 1)}起)</span></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+    : `<div class="empty-note">查無 ${esc(titleLabel)} 資料</div>`;
 
   // 7. 智慧選股「投資報告」完整內容
   let investSecHtml = '<div class="empty-note">尚未載入「智慧選股 → 投資報告」資料</div>';
@@ -2627,14 +2676,39 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       <div>${futHtml}</div>
     </div>
 
-    <div class="sec-title">六、今日強弱勢族群 與 強勢股前20／弱勢股前20（掃描 ${mv.totalScanned || 0} 檔 · ${esc(mv.date || '')}）</div>
+    <div class="sec-title">六、今日強弱勢前 5 大族群（含各族群前 5 名）、強弱勢股前 ${sec6TopN} 及 三大法人／主力買賣超前 ${sec6TopN}（掃描 ${mv.totalScanned || 0} 檔 · ${esc(mv.date || '')}）</div>
     <div class="grid-2">
-      <div>${renderSectorTable(mv.strongSectors, true)}</div>
-      <div>${renderSectorTable(mv.weakSectors, false)}</div>
+      <div>
+        <div class="sub-h" style="color:${cfg.upColor};">強勢族群前 5 大（各列前 5 名個股）</div>
+        ${renderSectorTop5Cards(mv.strongSectors, true)}
+      </div>
+      <div>
+        <div class="sub-h" style="color:${cfg.downColor};">弱勢族群前 5 大（各列前 5 名個股）</div>
+        ${renderSectorTop5Cards(mv.weakSectors, false)}
+      </div>
     </div>
-    <div class="grid-2" style="margin-top:6px;">
-      <div>${renderMover20Table(mv.topGainers20, '強勢股前 20')}</div>
-      <div>${renderMover20Table(mv.topLosers20, '弱勢股前 20')}</div>
+    <div class="sec-break">
+      <div class="sub-h">強勢股／弱勢股前 ${sec6TopN} 名（依族群性強度及個股漲跌幅排名）</div>
+      <div class="grid-2">
+        <div>${renderMoverTable(mv.topGainers20, `強勢股前 ${sec6TopN}`)}</div>
+        <div>${renderMoverTable(mv.topLosers20, `弱勢股前 ${sec6TopN}`)}</div>
+      </div>
+    </div>
+    <div class="sec-break">
+      <div class="sub-h" style="color:${cfg.upColor};">三大法人買超前 ${sec6TopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
+      ${renderChipRankTable(chips.instBuy, '三大法人買超個股', true, false)}
+    </div>
+    <div class="sec-break">
+      <div class="sub-h" style="color:${cfg.downColor};">三大法人賣超前 ${sec6TopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
+      ${renderChipRankTable(chips.instSell, '三大法人賣超個股', false, false)}
+    </div>
+    <div class="sec-break">
+      <div class="sub-h" style="color:${cfg.upColor};">主力買超前 ${sec6TopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
+      ${renderChipRankTable(chips.mainBuy, '主力買超個股', true, true)}
+    </div>
+    <div class="sec-break">
+      <div class="sub-h" style="color:${cfg.downColor};">主力賣超前 ${sec6TopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
+      ${renderChipRankTable(chips.mainSell, '主力賣超個股', false, true)}
     </div>
 
     <div class="sec-title">七、智慧選股「投資報告」大盤技術結構與多空精選</div>
@@ -2713,6 +2787,7 @@ async function exportInvestReportPdf(format = 'pdf') {
       body: JSON.stringify({
         baseDate: effectiveBaseDate,
         excludeEtf: Boolean(state.smartScreener?.excludeEtf),
+        topN: Math.max(10, Math.min(30, wantTopN)),
       }),
     });
     const pdfData = await resp.json();

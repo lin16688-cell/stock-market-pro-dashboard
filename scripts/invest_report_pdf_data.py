@@ -463,12 +463,426 @@ def _load_tw_industry_map(data_dir: Path) -> tuple[dict[str, str], dict[str, str
     return sectors, names
 
 
+def _fetch_twse_day_t86_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float]]]:
+    """Fetch TWSE T86 (三大法人買賣超張數) and MI_INDEX (收盤價/漲跌幅%) for a single date."""
+    ymd = d.strftime("%Y%m%d")
+    inst_lots: dict[str, float] = {}
+    closes: dict[str, tuple[str, float, float]] = {}
+
+    def _get_json(u: str) -> dict[str, Any]:
+        req = urllib.request.Request(u, headers={**HEADERS, "Accept": "application/json"})
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    try:
+        t86 = _get_json(f"https://www.twse.com.tw/rwd/zh/fund/T86?date={ymd}&selectType=ALLBUT0999&response=json")
+        if t86.get("stat") == "OK" and t86.get("data"):
+            for r in t86["data"]:
+                if not isinstance(r, list) or len(r) < 10:
+                    continue
+                c = str(r[0]).strip()
+                if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                    continue
+                net_sh = _parse_tw_num(r[-1])
+                if net_sh is not None:
+                    inst_lots[c] = round(net_sh / 1000.0, 2)
+    except Exception:
+        pass
+
+    if not inst_lots:
+        return {}, {}
+
+    try:
+        mi = _get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={ymd}&type=ALLBUT0999&response=json")
+        for tb in (mi.get("tables") or []):
+            if "每日收盤行情" not in str(tb.get("title") or ""):
+                continue
+            for r in (tb.get("data") or []):
+                if not isinstance(r, list) or len(r) < 11:
+                    continue
+                c = str(r[0]).strip()
+                if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                    continue
+                nm = str(r[1]).strip()
+                cls_p = _parse_tw_num(r[8])
+                diff_v = _parse_tw_num(r[10]) or 0.0
+                sign_raw = str(r[9] or "")
+                if "-" in sign_raw:
+                    diff_v = -abs(diff_v)
+                elif "+" in sign_raw:
+                    diff_v = abs(diff_v)
+                else:
+                    diff_v = 0.0
+                if cls_p and cls_p > 0:
+                    prev_p = cls_p - diff_v
+                    pct = (diff_v / prev_p * 100.0) if prev_p > 0 else 0.0
+                    closes[c] = (nm, round(cls_p, 2), round(pct, 2))
+    except Exception:
+        pass
+    return inst_lots, closes
+
+
+def _fetch_tpex_day_inst_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float]]]:
+    """Fetch TPEx 三大法人買賣超張數 and 上櫃收盤價 for a single date."""
+    d_slash = d.strftime("%Y/%m/%d")
+    inst_lots: dict[str, float] = {}
+    closes: dict[str, tuple[str, float, float]] = {}
+
+    def _get_json(u: str) -> dict[str, Any]:
+        req = urllib.request.Request(u, headers={**HEADERS, "Accept": "application/json"})
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    try:
+        tp_i = _get_json(f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={d_slash}&response=json")
+        tb0 = (tp_i.get("tables") or [{}])[0]
+        for r in (tb0.get("data") or []):
+            if not isinstance(r, list) or len(r) < 10:
+                continue
+            c = str(r[0]).strip()
+            if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                continue
+            net_sh = _parse_tw_num(r[-1])
+            if net_sh is not None:
+                inst_lots[c] = round(net_sh / 1000.0, 2)
+    except Exception:
+        pass
+
+    if not inst_lots:
+        return {}, {}
+
+    try:
+        tp_q = _get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={d_slash}&response=json")
+        qtb0 = (tp_q.get("tables") or [{}])[0]
+        for r in (qtb0.get("data") or []):
+            if not isinstance(r, list) or len(r) < 5:
+                continue
+            c = str(r[0]).strip()
+            if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                continue
+            nm = str(r[1]).strip()
+            cls_p = _parse_tw_num(r[2])
+            diff_v = _parse_tw_num(r[3]) or 0.0
+            if cls_p and cls_p > 0:
+                prev_p = cls_p - diff_v
+                pct = (diff_v / prev_p * 100.0) if prev_p > 0 else 0.0
+                closes[c] = (nm, round(cls_p, 2), round(pct, 2))
+    except Exception:
+        pass
+    return inst_lots, closes
+
+
+def _load_or_fetch_daily_chip_day(d: dt.date, cache_dir: Path) -> dict[str, Any] | None:
+    """Load or fetch one trading day's combined TWSE+TPEx institutional net lots & close prices."""
+    ymd = d.strftime("%Y%m%d")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fp = cache_dir / f"chip_{ymd}.json"
+    if fp.exists():
+        try:
+            obj = json.loads(fp.read_text(encoding="utf-8"))
+            if isinstance(obj, dict) and obj.get("instNet"):
+                return obj
+            if isinstance(obj, dict) and obj.get("closed"):
+                return None
+        except Exception:
+            pass
+
+    tw_i, tw_c = _fetch_twse_day_t86_and_close(d)
+    if not tw_i:
+        # Cache holiday/non-trading day (only for dates in the past so today before close isn't falsely cached)
+        if d < dt.datetime.now(TZ_TW).date():
+            try:
+                fp.write_text(json.dumps({"date": d.strftime("%Y/%m/%d"), "closed": True}), encoding="utf-8")
+            except Exception:
+                pass
+        return None
+    tp_i, tp_c = _fetch_tpex_day_inst_and_close(d)
+    inst_net = {**tp_i, **tw_i}
+    closes: dict[str, list[Any]] = {}
+    for c, v in tp_c.items():
+        closes[c] = [v[0], v[1], v[2]]
+    for c, v in tw_c.items():
+        closes[c] = [v[0], v[1], v[2]]
+    out = {
+        "date": d.strftime("%Y/%m/%d"),
+        "instNet": inst_net,
+        "closes": closes,
+    }
+    try:
+        fp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    except Exception:
+        pass
+    return out
+
+
+def _fetch_moneydj_mainforce_page(side: str, market_id: int, days: int) -> list[dict[str, Any]]:
+    """Fetch real MoneyDJ/SysJust 主力買超(F) or 主力賣超(FA) Top 50 for TSE(0) or OTC(1)."""
+    prefix = "zg_F" if side == "buy" else "zg_FA"
+    url = f"https://djinfo.cathaysec.com.tw/z/zg/{prefix}_{market_id}_{days}.djhtm"
+    rows_out: list[dict[str, Any]] = []
+    try:
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, context=SSL_CTX, timeout=8) as resp:
+            txt = resp.read().decode("big5", errors="replace")
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", txt, re.S):
+            m_stk = re.search(r"Link2Stk\('([^']+)'\)", tr)
+            if not m_stk:
+                continue
+            code = m_stk.group(1).strip()
+            tds = [
+                re.sub(r"<[^>]+>", "", td).replace("&nbsp;", "").strip()
+                for td in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+            ]
+            if len(tds) < 8:
+                continue
+            name = tds[1]
+            if name.startswith(code):
+                name = name[len(code):].strip()
+            close_p = _parse_tw_num(tds[2]) or 0.0
+            pct_v = _parse_tw_num(tds[4].replace("%", "")) or 0.0
+            net_lots = _parse_tw_num(tds[7])
+            if net_lots is None:
+                continue
+            rows_out.append(
+                {
+                    "code": code,
+                    "name": name or code,
+                    "close": round(close_p, 2),
+                    "changePct": round(pct_v, 2),
+                    "netLots": int(round(net_lots)),
+                }
+            )
+    except Exception:
+        pass
+    return rows_out
+
+
+def fetch_inst_and_mainforce_rankings(
+    target_date: dt.date,
+    data_dir: Path,
+    exclude_etf: bool = True,
+    top_n: int = 20,
+    sector_map: dict[str, str] | None = None,
+    name_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Compute Top 10~30 三大法人買/賣超 and 主力買/賣超 with multi-day entry days, cum lots/amount, and period gain%."""
+    rank_n = max(10, min(30, int(top_n or 20)))
+    if sector_map is None or name_map is None:
+        sector_map, name_map = _load_tw_industry_map(data_dir)
+    cache_dir = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache"
+
+    # 1. Gather up to 10 recent trading days on or before target_date (parallel fetch with disk cache)
+    cand_dates: list[dt.date] = []
+    cur_d = target_date
+    while len(cand_dates) < 18:
+        if cur_d.weekday() < 5:
+            cand_dates.append(cur_d)
+        cur_d -= dt.timedelta(days=1)
+
+    day_objs_by_date: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        futs = {pool.submit(_load_or_fetch_daily_chip_day, d, cache_dir): d for d in cand_dates[:14]}
+        for f, d in futs.items():
+            try:
+                res = f.result()
+                if res:
+                    day_objs_by_date[res["date"]] = res
+            except Exception:
+                pass
+
+    sorted_days = [day_objs_by_date[k] for k in sorted(day_objs_by_date.keys())][-10:]
+    if not sorted_days:
+        return {
+            "ok": False,
+            "date": "",
+            "topN": rank_n,
+            "windowDays": 0,
+            "instBuy": [],
+            "instSell": [],
+            "mainBuy": [],
+            "mainSell": [],
+        }
+
+    latest_day = sorted_days[-1]
+    latest_date_str = latest_day["date"]
+    latest_closes = latest_day.get("closes") or {}
+
+    def _filter_ok(code: str) -> bool:
+        if not re.fullmatch(r"\d{4,6}[A-Z]?", code):
+            return False
+        sec = sector_map.get(code, "")
+        if exclude_etf and _is_etf_code(code, sec):
+            return False
+        return True
+
+    # 2. Daily Top N sets across the 10-day window for 三大法人買超 / 賣超
+    daily_buy_top: list[set[str]] = []
+    daily_sell_top: list[set[str]] = []
+    for dobj in sorted_days:
+        inet = dobj.get("instNet") or {}
+        valid_pos = sorted(((c, v) for c, v in inet.items() if v > 0 and _filter_ok(c)), key=lambda x: x[1], reverse=True)[:rank_n]
+        valid_neg = sorted(((c, v) for c, v in inet.items() if v < 0 and _filter_ok(c)), key=lambda x: x[1])[:rank_n]
+        daily_buy_top.append({c for c, _ in valid_pos})
+        daily_sell_top.append({c for c, _ in valid_neg})
+
+    def _build_inst_rank_rows(side: str) -> list[dict[str, Any]]:
+        inet_latest = latest_day.get("instNet") or {}
+        if side == "buy":
+            top_items = sorted(((c, v) for c, v in inet_latest.items() if v > 0 and _filter_ok(c)), key=lambda x: x[1], reverse=True)[:rank_n]
+            top_sets = daily_buy_top
+        else:
+            top_items = sorted(((c, v) for c, v in inet_latest.items() if v < 0 and _filter_ok(c)), key=lambda x: x[1])[:rank_n]
+            top_sets = daily_sell_top
+
+        rows_out: list[dict[str, Any]] = []
+        for code, net_lots_today in top_items:
+            c_info = latest_closes.get(code)
+            nm = (c_info[0] if c_info else "") or name_map.get(code) or code
+            cls_now = float(c_info[1]) if (c_info and len(c_info) >= 2) else 0.0
+            pct_now = float(c_info[2]) if (c_info and len(c_info) >= 3) else 0.0
+            sec = sector_map.get(code) or "其他"
+
+            entry_indices = [idx for idx, sset in enumerate(top_sets) if code in sset]
+            entry_days = len(entry_indices)
+            first_idx = entry_indices[0] if entry_indices else (len(sorted_days) - 1)
+            first_date = sorted_days[first_idx]["date"]
+            f_cinfo = (sorted_days[first_idx].get("closes") or {}).get(code)
+            first_close = float(f_cinfo[1]) if (f_cinfo and len(f_cinfo) >= 2 and float(f_cinfo[1]) > 0) else cls_now
+
+            cum_lots = 0.0
+            cum_amt_b = 0.0
+            for idx in range(first_idx, len(sorted_days)):
+                d_net = float((sorted_days[idx].get("instNet") or {}).get(code) or 0.0)
+                d_ci = (sorted_days[idx].get("closes") or {}).get(code)
+                d_px = float(d_ci[1]) if (d_ci and len(d_ci) >= 2 and float(d_ci[1]) > 0) else cls_now
+                cum_lots += d_net
+                cum_amt_b += (d_net * 1000.0 * d_px) / 1e8
+
+            period_gain = ((cls_now - first_close) / first_close * 100.0) if (first_close > 0 and cls_now > 0) else 0.0
+            today_amt_b = (net_lots_today * 1000.0 * cls_now) / 1e8 if cls_now > 0 else 0.0
+            rows_out.append(
+                {
+                    "code": code,
+                    "name": nm,
+                    "sector": sec,
+                    "close": round(cls_now, 2),
+                    "changePct": round(pct_now, 2),
+                    "netLots": int(round(net_lots_today)),
+                    "netAmountBillion": round(today_amt_b, 2),
+                    "cumLots": int(round(cum_lots)),
+                    "cumAmountBillion": round(cum_amt_b, 2),
+                    "entryDays": entry_days,
+                    "firstEntryDate": first_date[5:] if len(first_date) >= 10 else first_date,
+                    "firstEntryClose": round(first_close, 2),
+                    "periodGainPct": round(period_gain, 2),
+                }
+            )
+        return rows_out
+
+    inst_buy = _build_inst_rank_rows("buy")
+    inst_sell = _build_inst_rank_rows("sell")
+
+    # 3. 主力買/賣超前 N 名（嘉實資訊 MoneyDJ／XQ 同源；涵蓋上市+上櫃 1/2/3/4/5/10 日實測排行）
+    mf_windows = (1, 2, 3, 4, 5, 10)
+    mf_pages: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        futs_mf = {
+            pool.submit(_fetch_moneydj_mainforce_page, side, mkt_id, w): (side, mkt_id, w)
+            for side in ("buy", "sell")
+            for mkt_id in (0, 1)
+            for w in mf_windows
+        }
+        for f, key in futs_mf.items():
+            try:
+                mf_pages[key] = f.result()
+            except Exception:
+                mf_pages[key] = []
+
+    def _build_mainforce_rows(side: str) -> list[dict[str, Any]]:
+        # Combine TSE + OTC for each window
+        win_maps: dict[int, dict[str, dict[str, Any]]] = {}
+        for w in mf_windows:
+            combined = (mf_pages.get((side, 0, w)) or []) + (mf_pages.get((side, 1, w)) or [])
+            filtered = [x for x in combined if _filter_ok(x["code"])]
+            if side == "buy":
+                filtered.sort(key=lambda x: x["netLots"], reverse=True)
+            else:
+                filtered.sort(key=lambda x: x["netLots"])
+            win_maps[w] = {x["code"]: x for x in filtered[:max(rank_n, 40)]}
+
+        today_list = list(win_maps[1].values())[:rank_n]
+        rows_out: list[dict[str, Any]] = []
+        n_days = len(sorted_days)
+        for item in today_list:
+            code = item["code"]
+            c_info = latest_closes.get(code)
+            cls_now = float(c_info[1]) if (c_info and len(c_info) >= 2 and float(c_info[1]) > 0) else float(item["close"] or 0.0)
+            pct_now = float(c_info[2]) if (c_info and len(c_info) >= 3) else float(item["changePct"] or 0.0)
+            nm = (c_info[0] if c_info else "") or item["name"] or name_map.get(code) or code
+            sec = sector_map.get(code) or "其他"
+            today_lots = int(item["netLots"])
+            if side == "sell" and today_lots > 0:
+                today_lots = -today_lots
+
+            # Find longest matching multi-day ranking window (1..10 days) for cumulative lots & first-entry close
+            matched_ws = [w for w in mf_windows if code in win_maps[w]]
+            best_w = max(matched_ws) if matched_ws else 1
+            cum_lots_raw = int(win_maps[best_w][code]["netLots"]) if code in win_maps[best_w] else today_lots
+            if side == "sell" and cum_lots_raw > 0:
+                cum_lots_raw = -cum_lots_raw
+
+            first_idx = max(0, n_days - best_w)
+            first_date = sorted_days[first_idx]["date"]
+            f_ci = (sorted_days[first_idx].get("closes") or {}).get(code)
+            first_close = float(f_ci[1]) if (f_ci and len(f_ci) >= 2 and float(f_ci[1]) > 0) else cls_now
+            avg_px = (cls_now + first_close) / 2.0 if (cls_now > 0 and first_close > 0) else cls_now
+
+            today_amt_b = (today_lots * 1000.0 * cls_now) / 1e8 if cls_now > 0 else 0.0
+            cum_amt_b = (cum_lots_raw * 1000.0 * avg_px) / 1e8 if avg_px > 0 else 0.0
+            period_gain = ((cls_now - first_close) / first_close * 100.0) if (first_close > 0 and cls_now > 0) else 0.0
+
+            rows_out.append(
+                {
+                    "code": code,
+                    "name": nm,
+                    "sector": sec,
+                    "close": round(cls_now, 2),
+                    "changePct": round(pct_now, 2),
+                    "netLots": today_lots,
+                    "netAmountBillion": round(today_amt_b, 2),
+                    "cumLots": cum_lots_raw,
+                    "cumAmountBillion": round(cum_amt_b, 2),
+                    "entryDays": best_w,
+                    "firstEntryDate": first_date[5:] if len(first_date) >= 10 else first_date,
+                    "firstEntryClose": round(first_close, 2),
+                    "periodGainPct": round(period_gain, 2),
+                }
+            )
+        return rows_out
+
+    main_buy = _build_mainforce_rows("buy")
+    main_sell = _build_mainforce_rows("sell")
+
+    return {
+        "ok": True,
+        "date": latest_date_str,
+        "topN": rank_n,
+        "windowDays": len(sorted_days),
+        "instBuy": inst_buy,
+        "instSell": inst_sell,
+        "mainBuy": main_buy,
+        "mainSell": main_sell,
+    }
+
+
 def compute_tw_sector_and_movers(
     data_dir: Path,
     merged_quotes: dict[str, dict[str, Any]] | None = None,
     exclude_etf: bool = True,
+    top_n: int = 20,
 ) -> dict[str, Any]:
-    """Compute real strong/weak sectors & Top 20 gainers/losers from live/official TWSE+TPEx market snapshot."""
+    """Compute Top 5 strong/weak sectors (each with Top 5 stocks) & sector-grouped Top 10~30 movers."""
+    mover_n = max(10, min(30, int(top_n or 20)))
     sector_map, name_map = _load_tw_industry_map(data_dir)
 
     records: list[dict[str, Any]] = []
@@ -510,6 +924,7 @@ def compute_tw_sector_and_movers(
         return {
             "ok": False,
             "date": data_date,
+            "topN": mover_n,
             "totalScanned": 0,
             "strongSectors": [],
             "weakSectors": [],
@@ -526,14 +941,16 @@ def compute_tw_sector_and_movers(
         by_sec.setdefault(sec, []).append(r)
 
     sector_stats: list[dict[str, Any]] = []
+    sec_avg_map: dict[str, float] = {}
     for sec, grp in by_sec.items():
         if len(grp) < 3:
             continue
         avg_pct = sum(x["changePct"] for x in grp) / len(grp)
+        sec_avg_map[sec] = avg_pct
         up_cnt = sum(1 for x in grp if x["changePct"] > 0)
         dn_cnt = sum(1 for x in grp if x["changePct"] < 0)
-        leaders_up = sorted(grp, key=lambda x: x["changePct"], reverse=True)[:3]
-        leaders_dn = sorted(grp, key=lambda x: x["changePct"])[:3]
+        leaders_up = sorted(grp, key=lambda x: (x["changePct"], x["volume"]), reverse=True)[:5]
+        leaders_dn = sorted(grp, key=lambda x: (x["changePct"], -x["volume"]))[:5]
         sector_stats.append(
             {
                 "sector": sec,
@@ -541,19 +958,59 @@ def compute_tw_sector_and_movers(
                 "count": len(grp),
                 "upCount": up_cnt,
                 "downCount": dn_cnt,
-                "topLeaders": [f"{x['name']}({x['changePct']:+.1f}%)" for x in leaders_up],
-                "weakLeaders": [f"{x['name']}({x['changePct']:+.1f}%)" for x in leaders_dn],
+                "topLeaders": [f"{x['name']}({x['changePct']:+.1f}%)" for x in leaders_up[:3]],
+                "weakLeaders": [f"{x['name']}({x['changePct']:+.1f}%)" for x in leaders_dn[:3]],
+                "topStocks": [
+                    {
+                        "code": x["code"],
+                        "name": x["name"],
+                        "close": x["close"],
+                        "changePct": x["changePct"],
+                        "volume": x["volume"],
+                    }
+                    for x in leaders_up
+                ],
+                "weakStocks": [
+                    {
+                        "code": x["code"],
+                        "name": x["name"],
+                        "close": x["close"],
+                        "changePct": x["changePct"],
+                        "volume": x["volume"],
+                    }
+                    for x in leaders_dn
+                ],
             }
         )
 
-    strong_sectors = sorted(sector_stats, key=lambda x: x["avgPct"], reverse=True)[:6]
-    weak_sectors = sorted(sector_stats, key=lambda x: x["avgPct"])[:6]
-    top_gainers = sorted(records, key=lambda x: (x["changePct"], x["volume"]), reverse=True)[:20]
-    top_losers = sorted(records, key=lambda x: (x["changePct"], -x["volume"]))[:20]
+    # 強／弱勢族群取前 5 大
+    strong_sectors = sorted(sector_stats, key=lambda x: x["avgPct"], reverse=True)[:5]
+    weak_sectors = sorted(sector_stats, key=lambda x: x["avgPct"])[:5]
+
+    # 強／弱勢股前 10~30 名：先取漲跌幅領先股，再依「族群性（族群均漲跌幅）及個股漲跌幅」排序呈現群聚效應
+    raw_gainers = sorted([r for r in records if r["changePct"] > 0], key=lambda x: (x["changePct"], x["volume"]), reverse=True)[:mover_n]
+    top_gainers = sorted(
+        [
+            {**x, "sectorAvgPct": round(sec_avg_map.get(x["sector"], -99.0), 2) if x["sector"] in sec_avg_map else None}
+            for x in raw_gainers
+        ],
+        key=lambda x: (sec_avg_map.get(x["sector"], -99.0), x["changePct"], x["volume"]),
+        reverse=True,
+    )
+
+    raw_losers = sorted([r for r in records if r["changePct"] < 0], key=lambda x: (x["changePct"], -x["volume"]))[:mover_n]
+    top_losers = sorted(
+        [
+            {**x, "sectorAvgPct": round(sec_avg_map.get(x["sector"], 99.0), 2) if x["sector"] in sec_avg_map else None}
+            for x in raw_losers
+        ],
+        key=lambda x: (sec_avg_map.get(x["sector"], 99.0), x["changePct"], -x["volume"]),
+    )
 
     return {
         "ok": True,
         "date": data_date or dt.datetime.now(TZ_TW).strftime("%Y/%m/%d"),
+        "topN": mover_n,
         "totalScanned": len(records),
         "strongSectors": strong_sectors,
         "weakSectors": weak_sectors,
@@ -567,16 +1024,20 @@ def build_invest_report_pdf_payload(
     data_dir: Path,
     merged_quotes: dict[str, dict[str, Any]] | None = None,
     exclude_etf: bool = True,
+    top_n: int = 20,
 ) -> dict[str, Any]:
     target_date = _parse_base_date(base_date_str)
+    rank_n = max(10, min(30, int(top_n or 20)))
     all_specs = GLOBAL_STOCK_SPECS + COMMODITY_SPECS + RISK_ASSET_SPECS + FX_SPECS
     results_by_code: dict[str, dict[str, Any]] = {}
+    sector_map, name_map = _load_tw_industry_map(data_dir)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as pool:
         fut_map = {pool.submit(_fetch_yahoo_close_on_or_before, sp, target_date): sp["code"] for sp in all_specs}
         fut_spot = pool.submit(fetch_twse_institutional_summary, target_date)
         fut_tx = pool.submit(fetch_taifex_tx_institutional_oi, target_date)
-        fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf)
+        fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf, rank_n)
+        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, rank_n, sector_map, name_map)
 
         for fut, code in fut_map.items():
             try:
@@ -587,12 +1048,14 @@ def build_invest_report_pdf_payload(
         spot_inst = fut_spot.result()
         tx_inst = fut_tx.result()
         movers = fut_movers.result()
+        chip_ranks = fut_chips.result()
 
-    trading_date = spot_inst.get("date") or tx_inst.get("date") or movers.get("date") or target_date.strftime("%Y/%m/%d")
+    trading_date = spot_inst.get("date") or tx_inst.get("date") or chip_ranks.get("date") or movers.get("date") or target_date.strftime("%Y/%m/%d")
     return {
         "ok": True,
         "queryDate": target_date.strftime("%Y/%m/%d"),
         "baseDate": trading_date,
+        "topN": rank_n,
         "generatedAt": dt.datetime.now(TZ_TW).strftime("%Y/%m/%d %H:%M:%S"),
         "globalStocks": [results_by_code.get(sp["code"], sp) for sp in GLOBAL_STOCK_SPECS],
         "commodities": [results_by_code.get(sp["code"], sp) for sp in COMMODITY_SPECS],
@@ -603,4 +1066,5 @@ def build_invest_report_pdf_payload(
             "futures": tx_inst,
         },
         "marketMovers": movers,
+        "chipRankings": chip_ranks,
     }
