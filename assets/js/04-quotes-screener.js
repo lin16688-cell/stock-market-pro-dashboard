@@ -1332,6 +1332,10 @@ function syncScreenerControlsUI() {
     const allOpt = poolSel.querySelector('option[value="all_tw"]');
     if (allOpt) allOpt.textContent = sc.excludeEtf ? '全市場(上市/上櫃)' : '全市場(上市/上櫃/ETF)';
   }
+  const sortSel = document.getElementById('screenerSortSelect');
+  if (sortSel) {
+    sortSel.value = sc.sortBy || 'default';
+  }
   const exEtf1 = document.getElementById('screenerExcludeEtfChk');
   if (exEtf1) exEtf1.checked = Boolean(sc.excludeEtf);
   const exEtf2 = document.getElementById('investReportExcludeEtfChk');
@@ -1378,6 +1382,14 @@ function openScreenerCondModal() {
 
 function closeScreenerCondModal() {
   document.getElementById('screenerCondModal')?.classList.add('hidden');
+}
+
+function setSmartScreenerSortBy(sortBy) {
+  const allowed = ['default', 'ai_desc', 'ai_asc', 'pct_desc', 'pct_asc', 'vol_desc', 'amt_desc', 'cond_desc', 'advice_desc'];
+  state.smartScreener.sortBy = allowed.includes(sortBy) ? sortBy : 'default';
+  saveSmartScreenerConfig();
+  updateSmartScreenerUI();
+  renderSmartScreenerList();
 }
 
 function setScreenerModalOption(field, value) {
@@ -3154,7 +3166,31 @@ function renderSmartScreenerList() {
     }
   }
 
-  const items = res.items || [];
+  const rawItems = res.items || [];
+  const sortMode = sc?.sortBy || 'default';
+  const getEffPct = (x) => {
+    if (isBt && x.backtest && x.backtest.dirRetLatest != null) return Number(x.backtest.dirRetLatest);
+    return Number(x.changePct ?? 0);
+  };
+  const getEffAmt = (x) => Number(x.price || 0) * Number(x.volume || 0);
+  const items = (sortMode === 'default' || rawItems.length <= 1)
+    ? rawItems
+    : [...rawItems].sort((a, b) => {
+        if (sortMode === 'ai_desc') return (Number(b.aiScore || 0) - Number(a.aiScore || 0)) || (Number(b.volume || 0) - Number(a.volume || 0));
+        if (sortMode === 'ai_asc') return (Number(a.aiScore || 0) - Number(b.aiScore || 0)) || (Number(b.volume || 0) - Number(a.volume || 0));
+        if (sortMode === 'pct_desc') return (getEffPct(b) - getEffPct(a)) || (Number(b.volume || 0) - Number(a.volume || 0));
+        if (sortMode === 'pct_asc') return (getEffPct(a) - getEffPct(b)) || (Number(b.volume || 0) - Number(a.volume || 0));
+        if (sortMode === 'vol_desc') return (Number(b.volume || 0) - Number(a.volume || 0)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
+        if (sortMode === 'amt_desc') return (getEffAmt(b) - getEffAmt(a)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
+        if (sortMode === 'cond_desc') return (Number(b.matchedCount || 0) - Number(a.matchedCount || 0)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
+        if (sortMode === 'advice_desc') {
+          const rankK = (k) => (k === 'buy' ? 0 : (k === 'rebound' ? 1 : (k === 'watch' ? 2 : 3)));
+          return (rankK(a.tradeAdviceKey) - rankK(b.tradeAdviceKey))
+            || (Number(b.tradeAdviceScore || 0) - Number(a.tradeAdviceScore || 0))
+            || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
+        }
+        return 0;
+      });
   if (!items.length) {
     const emptyMsg = isBt
       ? `回測日期 ${res.backtestDate}（${res.timeframeLabel || ''}）無完全符合條件之標的；若為分K回測請選擇近 5~30 個交易日內日期。`
