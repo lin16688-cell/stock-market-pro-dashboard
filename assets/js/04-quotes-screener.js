@@ -2299,7 +2299,7 @@ function renderInvestReportPdfModalBody() {
           </label>
         </div>
         <div class="text-[10px] text-slate-400 leading-relaxed">
-          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢前5大族群(各前${c.sectorTopK}名)、強弱勢股前${Math.max(10, Math.min(30, c.topN))}及三大法人／主力買賣超前${c.chipTopN}名(近${c.chipWindowDays}日統計) · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
+          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢前5大族群(各前${c.sectorTopK}名)、強弱勢股前${Math.max(10, Math.min(30, c.topN))}、三大法人／主力買賣超前${c.chipTopN}名(近${c.chipWindowDays}日統計)及「全方位共同選股」 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
         </div>
       </div>
 
@@ -2678,6 +2678,141 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
     `;
   }
 
+  // 全方位共同選股（第六項結尾）：交叉比對 7 大維度（強/弱勢族群前5大、強/弱勢股、三大法人買/賣超、主力買/賣超、AI精選、即時智慧選股、條件勾選）
+  const omniTopN = Number(cfg.topN || investRes?.topN || 30);
+  const hasOmniCustom = Array.isArray(investRes?.customConditions) && investRes.customConditions.length > 0;
+  const _collectOmniConsensus = (isBull) => {
+    const dims = [];
+    const secList = isBull ? (mv.strongSectors || []) : (mv.weakSectors || []);
+    const secFlat = [];
+    secList.forEach(s => {
+      const arr = isBull ? (s.topStocks || []) : (s.weakStocks || []);
+      arr.forEach(st => secFlat.push({ ...st, sector: s.sector || st.sector || '' }));
+    });
+    dims.push({ key: 'sector', label: isBull ? '強勢族群前5' : '弱勢族群前5', list: secFlat });
+    dims.push({ key: 'mover', label: isBull ? `強勢股前${sec6TopN}` : `弱勢股前${sec6TopN}`, list: isBull ? (mv.topGainers20 || []) : (mv.topLosers20 || []) });
+    dims.push({ key: 'inst', label: isBull ? `法人買超前${chipTopN}` : `法人賣超前${chipTopN}`, list: isBull ? (chips.instBuy || []) : (chips.instSell || []) });
+    dims.push({ key: 'main', label: isBull ? `主力買超前${chipTopN}` : `主力賣超前${chipTopN}`, list: isBull ? (chips.mainBuy || []) : (chips.mainSell || []) });
+    dims.push({ key: 'ai', label: isBull ? 'AI多方精選' : 'AI空方精選', list: ((isBull ? investRes?.bullTop30 : investRes?.bearTop30) || []).slice(0, omniTopN) });
+    dims.push({ key: 'rt', label: isBull ? '即時選股多' : '即時選股空', list: ((isBull ? investRes?.realtimeBullTop30 : investRes?.realtimeBearTop30) || []).slice(0, omniTopN) });
+    if (hasOmniCustom) {
+      dims.push({ key: 'custom', label: isBull ? '條件勾選多' : '條件勾選空', list: ((isBull ? investRes?.customBullTop30 : investRes?.customBearTop30) || []).slice(0, omniTopN) });
+    }
+
+    const totalDims = dims.length;
+    const byCode = new Map();
+    dims.forEach(d => {
+      const seenInDim = new Set();
+      (d.list || []).forEach(r => {
+        const code = String(r?.code || '').trim();
+        if (!code || seenInDim.has(code)) return;
+        seenInDim.add(code);
+        let entry = byCode.get(code);
+        if (!entry) {
+          entry = {
+            code,
+            name: String(r.name || code),
+            sector: String(r.sector || ''),
+            close: r.close ?? r.price ?? null,
+            changePct: r.changePct != null ? Number(r.changePct) : null,
+            aiScore: r.aiScore != null ? Number(r.aiScore) : null,
+            sources: [],
+          };
+          byCode.set(code, entry);
+        } else {
+          if ((!entry.name || entry.name === code) && r.name && r.name !== code) entry.name = String(r.name);
+          if (!entry.sector && r.sector) entry.sector = String(r.sector);
+          if (entry.close == null && (r.close != null || r.price != null)) entry.close = r.close ?? r.price;
+          if (entry.changePct == null && r.changePct != null) entry.changePct = Number(r.changePct);
+          if (entry.aiScore == null && r.aiScore != null) entry.aiScore = Number(r.aiScore);
+        }
+        entry.sources.push(d.label);
+      });
+    });
+
+    const rows = Array.from(byCode.values())
+      .filter(x => x.sources.length >= 2)
+      .sort((a, b) => {
+        if (b.sources.length !== a.sources.length) return b.sources.length - a.sources.length;
+        const aiA = a.aiScore != null ? (isBull ? a.aiScore : -a.aiScore) : -999;
+        const aiB = b.aiScore != null ? (isBull ? b.aiScore : -b.aiScore) : -999;
+        if (aiB !== aiA) return aiB - aiA;
+        const pA = a.changePct != null ? (isBull ? a.changePct : -a.changePct) : -999;
+        const pB = b.changePct != null ? (isBull ? b.changePct : -b.changePct) : -999;
+        return pB - pA;
+      });
+    const fullCount = rows.filter(x => x.sources.length === totalDims).length;
+    return { rows: rows.slice(0, omniTopN), totalMatched: rows.length, fullCount, totalDims };
+  };
+
+  const omniBull = _collectOmniConsensus(true);
+  const omniBear = _collectOmniConsensus(false);
+
+  const renderOmniTable = (pack, isBull) => {
+    const colTone = isBull ? cfg.upColor : cfg.downColor;
+    const badgeBgFull = isDarkBg ? 'rgba(245,158,11,0.22)' : '#fef3c7';
+    const badgeBorderFull = isDarkBg ? '#fbbf24' : '#d97706';
+    const badgeTxtFull = isDarkBg ? '#fde68a' : '#92400e';
+    const badgeBgSub = isBull
+      ? (isDarkBg ? 'rgba(239,68,68,0.16)' : '#fee2e2')
+      : (isDarkBg ? 'rgba(16,185,129,0.16)' : '#dcfce7');
+    if (!pack.rows.length) {
+      return `<div class="empty-note">本日暫無跨 ${pack.totalDims} 大維度共同符合（≥ 2 項共振）之${isBull ? '多方' : '空方'}個股</div>`;
+    }
+    return `<table>
+      <thead>
+        <tr>
+          <th class="r" style="width:24px;">#</th>
+          <th class="l" style="width:108px;">${isBull ? '多方共同個股' : '空方共同個股'}</th>
+          <th class="l" style="width:66px;">族群</th>
+          <th class="r" style="width:52px;">收盤</th>
+          <th class="r" style="width:54px;">漲跌幅</th>
+          <th class="r" style="width:46px;">AI分</th>
+          <th class="l" style="width:74px;">共振強度</th>
+          <th class="l">符合榜單來源（共 ${pack.totalDims} 項維度）</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${pack.rows.map((r, i) => {
+          const isFull = r.sources.length === pack.totalDims;
+          const badgeHtml = isFull
+            ? `<span class="mono bold" style="display:inline-block;padding:0 4px;border-radius:3px;border:1px solid ${badgeBorderFull};background:${badgeBgFull};color:${badgeTxtFull};">★全符合 ${r.sources.length}/${pack.totalDims}</span>`
+            : `<span class="mono bold" style="display:inline-block;padding:0 4px;border-radius:3px;background:${badgeBgSub};color:${colTone};">${r.sources.length}/${pack.totalDims} 共振</span>`;
+          const aiTxt = r.aiScore != null ? `${r.aiScore > 0 ? '+' : ''}${r.aiScore}` : '-';
+          return `<tr>
+            <td class="r mono muted">${i + 1}</td>
+            <td class="l bold"><span class="mono">${esc(r.code)}</span> ${esc(r.name)}</td>
+            <td class="l muted">${esc(r.sector || '其他')}</td>
+            <td class="r mono">${r.close != null ? fmtVal(r.close, 2) : '-'}</td>
+            <td class="r mono bold" style="color:${chgColor(r.changePct)}">${r.changePct != null ? fmtPct(r.changePct) : '-'}</td>
+            <td class="r mono bold" style="color:${r.aiScore != null ? chgColor(r.aiScore) : mutedCol}">${aiTxt}</td>
+            <td class="l">${badgeHtml}</td>
+            <td class="l" style="font-size:${Math.max(7.5, cfg.tableFontSize - 0.5)}px;line-height:1.35;">${r.sources.map(s => `<span style="display:inline-block;margin:0 3px 1px 0;padding:0 3px;border-radius:2px;border:1px solid ${borderCol};">${esc(s)}</span>`).join('')}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+  };
+
+  const omniDimsDesc = hasOmniCustom
+    ? '強/弱勢族群前5大 · 強/弱勢股 · 三大法人買/賣超 · 主力買/賣超 · AI精選 · 即時智慧選股 · 條件勾選（共 7 大維度）'
+    : '強/弱勢族群前5大 · 強/弱勢股 · 三大法人買/賣超 · 主力買/賣超 · AI精選 · 即時智慧選股（共 6 大維度）';
+
+  const omniConsensusHtml = `
+    <div class="sec-break">
+      <div class="sub-h" style="color:${cfg.accentColor};border-bottom:1.5px solid ${cfg.accentColor};padding-bottom:2px;">
+        ★ 全方位共同選股（跨榜單多面向共振交集 · ${omniDimsDesc}）
+      </div>
+      <div class="sub-h" style="color:${cfg.upColor};margin-top:5px;">
+        多方全方位共同選股（全部符合 ${omniBull.fullCount} 檔 · 共振 ≥ 2 項共 ${omniBull.totalMatched} 檔）
+      </div>
+      ${renderOmniTable(omniBull, true)}
+      <div class="sub-h" style="color:${cfg.downColor};margin-top:6px;">
+        空方全方位共同選股（全部符合 ${omniBear.fullCount} 檔 · 共振 ≥ 2 項共 ${omniBear.totalMatched} 檔）
+      </div>
+      ${renderOmniTable(omniBear, false)}
+    </div>`;
+
   const reportMarketDate = investRes?.marketReport?.lastDate || pdfData?.baseDate || cfg.baseDate || '-';
 
   return `<!DOCTYPE html>
@@ -2834,6 +2969,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       <div class="sub-h" style="color:${cfg.downColor};">主力賣超前 ${chipTopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
       ${renderChipRankTable(chips.mainSell, '主力賣超個股', false, true)}
     </div>
+    ${omniConsensusHtml}
 
     <div class="sec-title">七、智慧選股「投資報告」大盤技術結構與多空精選</div>
     ${investSecHtml}
