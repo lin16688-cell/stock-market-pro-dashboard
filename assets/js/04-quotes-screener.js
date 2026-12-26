@@ -2032,6 +2032,7 @@ function getDefaultInvestReportPdfCfg() {
     baseDate: '',             // 空白＝自動依「回測日期」，無回測日期則以最新收盤日為主
     reportTitle: '台股專業盤後投資分析報告',
     topN: 30,                 // 10 | 20 | 30 | 50 檔
+    chipTopN: 20,             // 10 ~ 100 名（三大法人／主力買賣超排名）
     fontFamily: 'sans',       // 'sans' | 'serif' | 'mono'
     titleFontSize: 18,        // 14 ~ 28 px
     sectionFontSize: 12.5,    // 10 ~ 18 px
@@ -2064,6 +2065,7 @@ function getInvestReportPdfCfg() {
     baseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(s.baseDate || '')) ? String(s.baseDate) : '',
     reportTitle: String(s.reportTitle || def.reportTitle).trim().slice(0, 40) || def.reportTitle,
     topN: [10, 20, 30, 50].includes(Number(s.topN)) ? Number(s.topN) : def.topN,
+    chipTopN: Math.round(clamp(s.chipTopN, 10, 100, def.chipTopN)),
     fontFamily: ['sans', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
     titleFontSize: clamp(s.titleFontSize, 14, 28, def.titleFontSize),
     sectionFontSize: clamp(s.sectionFontSize, 10, 18, def.sectionFontSize),
@@ -2092,6 +2094,10 @@ function updateInvestReportPdfField(field, val) {
     const n = parseInt(val, 10);
     if (![10, 20, 30, 50].includes(n)) return;
     cur.topN = n;
+  } else if (field === 'chipTopN') {
+    const n = parseInt(val, 10);
+    if (!Number.isFinite(n)) return;
+    cur.chipTopN = Math.max(10, Math.min(100, n));
   } else if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize'].includes(field)) {
     const n = parseFloat(val);
     if (!Number.isFinite(n)) return;
@@ -2100,7 +2106,7 @@ function updateInvestReportPdfField(field, val) {
     cur[field] = String(val ?? '');
   }
   saveInvestReportPdfCfg(cur);
-  if (['baseDate', 'topN', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
+  if (['baseDate', 'topN', 'chipTopN', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
     renderInvestReportPdfModalBody();
   }
 }
@@ -2155,7 +2161,7 @@ function renderInvestReportPdfModalBody() {
     <div class="space-y-3">
       <div class="bg-slate-900/80 border border-amber-500/35 rounded-lg p-2.5 space-y-2">
         <div class="text-amber-300 font-semibold">基準日期與報告標題（有設定基準／回測日以該日為主；未設定以最新收盤日為主）</div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div class="flex flex-col gap-0.5 text-slate-300">
             <span>設定基準日（空白＝${state.smartScreener?.backtestDate ? `沿用回測日 ${esc(state.smartScreener.backtestDate)}` : '最新收盤日'}）</span>
             <div class="flex items-center gap-1">
@@ -2168,7 +2174,7 @@ function renderInvestReportPdfModalBody() {
             <input type="text" maxlength="40" value="${esc(c.reportTitle)}" oninput="updateInvestReportPdfField('reportTitle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-2 py-1 text-white">
           </label>
           <label class="flex flex-col gap-0.5 text-slate-300">
-            <span>輸出檔數（多／空各前 N 檔）</span>
+            <span>選股輸出檔數（多／空各前 N 檔）</span>
             <select onchange="updateInvestReportPdfField('topN', this.value)" class="bg-terminal-panel border border-amber-500/45 rounded px-2 py-1 text-amber-200 font-mono font-bold cursor-pointer">
               <option value="10" ${c.topN === 10 ? 'selected' : ''}>10 檔</option>
               <option value="20" ${c.topN === 20 ? 'selected' : ''}>20 檔</option>
@@ -2176,9 +2182,19 @@ function renderInvestReportPdfModalBody() {
               <option value="50" ${c.topN === 50 ? 'selected' : ''}>50 檔</option>
             </select>
           </label>
+          <div class="flex flex-col gap-0.5 text-slate-300">
+            <span>三大法人／主力買賣超排名（10～100 名）</span>
+            <div class="flex items-center gap-1.5">
+              <select onchange="updateInvestReportPdfField('chipTopN', this.value)" class="flex-1 bg-terminal-panel border border-sky-500/45 rounded px-2 py-1 text-sky-200 font-mono font-bold cursor-pointer">
+                ${[10, 20, 30, 50, 80, 100].map(n => `<option value="${n}" ${c.chipTopN === n ? 'selected' : ''}>前 ${n} 名${n === 20 ? '（預設）' : ''}</option>`).join('')}
+                ${![10, 20, 30, 50, 80, 100].includes(c.chipTopN) ? `<option value="${c.chipTopN}" selected>自訂前 ${c.chipTopN} 名</option>` : ''}
+              </select>
+              <input type="number" min="10" max="100" step="5" value="${c.chipTopN}" onchange="updateInvestReportPdfField('chipTopN', this.value)" title="可直接輸入 10~100 任意名次" class="w-16 bg-terminal-panel border border-sky-500/45 rounded px-1.5 py-1 text-center text-white font-mono">
+            </div>
+          </div>
         </div>
         <div class="text-[10px] text-slate-400 leading-relaxed">
-          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢前5大族群(各前5名)、強弱勢股及三大法人／主力買賣超前${Math.max(10, Math.min(30, c.topN))} · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
+          輸出包含：1. 國際股市(道瓊/NASDAQ/S&P500/費半/日經/南韓) · 2. 油金期貨(倫敦油/道瓊油/黃金/白銀) · 3. VIX/美10年債/BTC · 4. 匯率(美元指數/台幣/日幣/韓幣/人民幣) · 5. 三大法人合計與臺股期貨法人未平倉 · 6. 強弱勢前5大族群(各前5名)、強弱勢股前${Math.max(10, Math.min(30, c.topN))}及三大法人／主力買賣超前${c.chipTopN}名 · 7. 智慧選股「投資報告」完整內容（大盤/價量/旗艦/副圖/多空精選各前 ${c.topN} 檔）。
         </div>
       </div>
 
@@ -2320,10 +2336,11 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       </table>`
     : `<div class="empty-note">查無 ${esc(pdfData?.baseDate || '')} 近期 TAIFEX 臺股期貨法人未平倉資料</div>`;
 
-  // 6. 今日強弱勢族群前 5 大（含各族群前 5 名）＆ 強弱勢股前 10~30（族群性＋漲跌幅排名）＆ 三大法人／主力買賣超前 10~30
+  // 6. 今日強弱勢族群前 5 大（含各族群前 5 名）＆ 強弱勢股前 10~30（族群性＋漲跌幅排名）＆ 三大法人／主力買賣超前 10~100
   const mv = pdfData?.marketMovers || {};
   const chips = pdfData?.chipRankings || {};
-  const sec6TopN = Number(mv.topN || chips.topN || Math.max(10, Math.min(30, Number(cfg.topN) || 20)));
+  const sec6TopN = Number(mv.topN || Math.max(10, Math.min(30, Number(cfg.topN) || 20)));
+  const chipTopN = Number(chips.topN || Math.max(10, Math.min(100, Number(cfg.chipTopN) || 20)));
 
   const renderSectorTop5Cards = (list, isStrong) => (list && list.length)
     ? list.map((s, idx) => {
@@ -2676,7 +2693,7 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       <div>${futHtml}</div>
     </div>
 
-    <div class="sec-title">六、今日強弱勢前 5 大族群（含各族群前 5 名）、強弱勢股前 ${sec6TopN} 及 三大法人／主力買賣超前 ${sec6TopN}（掃描 ${mv.totalScanned || 0} 檔 · ${esc(mv.date || '')}）</div>
+    <div class="sec-title">六、今日強弱勢前 5 大族群（含各族群前 5 名）、強弱勢股前 ${sec6TopN} 及 三大法人／主力買賣超前 ${chipTopN}（掃描 ${mv.totalScanned || 0} 檔 · ${esc(mv.date || '')}）</div>
     <div class="grid-2">
       <div>
         <div class="sub-h" style="color:${cfg.upColor};">強勢族群前 5 大（各列前 5 名個股）</div>
@@ -2695,19 +2712,19 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
       </div>
     </div>
     <div class="sec-break">
-      <div class="sub-h" style="color:${cfg.upColor};">三大法人買超前 ${sec6TopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
+      <div class="sub-h" style="color:${cfg.upColor};">三大法人買超前 ${chipTopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
       ${renderChipRankTable(chips.instBuy, '三大法人買超個股', true, false)}
     </div>
     <div class="sec-break">
-      <div class="sub-h" style="color:${cfg.downColor};">三大法人賣超前 ${sec6TopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
+      <div class="sub-h" style="color:${cfg.downColor};">三大法人賣超前 ${chipTopN} 名（近 ${chips.windowDays || 10} 交易日入榜統計 · ${esc(chips.date || mv.date || '')}）</div>
       ${renderChipRankTable(chips.instSell, '三大法人賣超個股', false, false)}
     </div>
     <div class="sec-break">
-      <div class="sub-h" style="color:${cfg.upColor};">主力買超前 ${sec6TopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
+      <div class="sub-h" style="color:${cfg.upColor};">主力買超前 ${chipTopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
       ${renderChipRankTable(chips.mainBuy, '主力買超個股', true, true)}
     </div>
     <div class="sec-break">
-      <div class="sub-h" style="color:${cfg.downColor};">主力賣超前 ${sec6TopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
+      <div class="sub-h" style="color:${cfg.downColor};">主力賣超前 ${chipTopN} 名（上市＋上櫃 · 累計張數／金額與首次入榜收盤價起算漲幅%）</div>
       ${renderChipRankTable(chips.mainSell, '主力賣超個股', false, true)}
     </div>
 
@@ -2788,6 +2805,7 @@ async function exportInvestReportPdf(format = 'pdf') {
         baseDate: effectiveBaseDate,
         excludeEtf: Boolean(state.smartScreener?.excludeEtf),
         topN: Math.max(10, Math.min(30, wantTopN)),
+        chipTopN: Math.max(10, Math.min(100, Number(cfg.chipTopN) || 20)),
       }),
     });
     const pdfData = await resp.json();

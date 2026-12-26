@@ -665,8 +665,8 @@ def fetch_inst_and_mainforce_rankings(
     sector_map: dict[str, str] | None = None,
     name_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Compute Top 10~30 三大法人買/賣超 and 主力買/賣超 with multi-day entry days, cum lots/amount, and period gain%."""
-    rank_n = max(10, min(30, int(top_n or 20)))
+    """Compute Top 10~100 三大法人買/賣超 and 主力買/賣超 with multi-day entry days, cum lots/amount, and period gain%."""
+    rank_n = max(10, min(100, int(top_n or 20)))
     if sector_map is None or name_map is None:
         sector_map, name_map = _load_tw_industry_map(data_dir)
     cache_dir = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache"
@@ -808,7 +808,7 @@ def fetch_inst_and_mainforce_rankings(
                 filtered.sort(key=lambda x: x["netLots"], reverse=True)
             else:
                 filtered.sort(key=lambda x: x["netLots"])
-            win_maps[w] = {x["code"]: x for x in filtered[:max(rank_n, 40)]}
+            win_maps[w] = {x["code"]: x for x in filtered[:max(rank_n, 100)]}
 
         today_list = list(win_maps[1].values())[:rank_n]
         rows_out: list[dict[str, Any]] = []
@@ -1025,9 +1025,11 @@ def build_invest_report_pdf_payload(
     merged_quotes: dict[str, dict[str, Any]] | None = None,
     exclude_etf: bool = True,
     top_n: int = 20,
+    chip_top_n: int | None = None,
 ) -> dict[str, Any]:
     target_date = _parse_base_date(base_date_str)
     rank_n = max(10, min(30, int(top_n or 20)))
+    chip_n = max(10, min(100, int(chip_top_n if chip_top_n is not None else (top_n or 20))))
     all_specs = GLOBAL_STOCK_SPECS + COMMODITY_SPECS + RISK_ASSET_SPECS + FX_SPECS
     results_by_code: dict[str, dict[str, Any]] = {}
     sector_map, name_map = _load_tw_industry_map(data_dir)
@@ -1037,7 +1039,7 @@ def build_invest_report_pdf_payload(
         fut_spot = pool.submit(fetch_twse_institutional_summary, target_date)
         fut_tx = pool.submit(fetch_taifex_tx_institutional_oi, target_date)
         fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf, rank_n)
-        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, rank_n, sector_map, name_map)
+        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map)
 
         for fut, code in fut_map.items():
             try:

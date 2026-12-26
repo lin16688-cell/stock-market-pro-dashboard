@@ -2324,6 +2324,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     merged_quotes=merged_quotes,
                     exclude_etf=bool(req_body.get("excludeEtf", True)),
                     top_n=int(req_body.get("topN") or 20),
+                    chip_top_n=int(req_body.get("chipTopN") or req_body.get("topN") or 20),
                 )
                 self._send_json(result)
             except Exception as err:  # noqa: BLE001
