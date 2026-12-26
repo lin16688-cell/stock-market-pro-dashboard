@@ -3031,28 +3031,29 @@ def _resolve_all_tw_market_targets(
     top_gainers = sorted(liquid_all, key=lambda x: (x["changePct"], x["volume"]), reverse=True)
     top_losers = sorted(liquid_all, key=lambda x: (x["changePct"], -x["volume"]))
 
-    # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF）
+    # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF），依 limit (180/300/500) 等比例放大配額
+    scale = max(1.0, float(limit) / 180.0)
     if is_backtest:
         # 歷史回測模式：嚴格依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
         if exclude_etf:
-            _pick(tse_common, 95)
-            _pick(otc_common, 70)
+            _pick(tse_common, int(round(95 * scale)))
+            _pick(otc_common, int(round(70 * scale)))
         else:
-            _pick(tse_common, 75)
-            _pick(otc_common, 55)
-            _pick(etf_list, 26)
+            _pick(tse_common, int(round(75 * scale)))
+            _pick(otc_common, int(round(55 * scale)))
+            _pick(etf_list, int(round(26 * scale)))
     else:
         if exclude_etf:
-            _pick(tse_common, 65)
-            _pick(otc_common, 50)
+            _pick(tse_common, int(round(65 * scale)))
+            _pick(otc_common, int(round(50 * scale)))
         else:
-            _pick(tse_common, 52)
-            _pick(otc_common, 42)
-            _pick(etf_list, 24)
+            _pick(tse_common, int(round(52 * scale)))
+            _pick(otc_common, int(round(42 * scale)))
+            _pick(etf_list, int(round(24 * scale)))
 
         # 2. 即時模式才納入全市場動能領漲與重挫股（確保中小型強勢突破與弱勢破線股不遺漏）
-        _pick(top_gainers, 26)
-        _pick(top_losers, 26)
+        _pick(top_gainers, int(round(26 * scale)))
+        _pick(top_losers, int(round(26 * scale)))
 
     # 3. 納入使用者自訂 XQ/關注台股
     for s in (custom_symbols or []):
@@ -4919,6 +4920,13 @@ def run_smart_screener(
     sub_slots = req_body.get("subSlots") or DEFAULT_SUB_SLOTS
     custom_symbols = req_body.get("symbols") or []
 
+    try:
+        req_scan_limit = int(req_body.get("scanLimit") or 180)
+    except (TypeError, ValueError):
+        req_scan_limit = 180
+    scan_limit = req_scan_limit if req_scan_limit in (180, 300, 500) else max(60, min(500, req_scan_limit))
+    eff_all_tw_limit = scan_limit if not is_minute_tf else min(scan_limit, 240)
+
     targets, universe_count = _resolve_pool_symbols(
         pool,
         custom_symbols,
@@ -4926,7 +4934,7 @@ def run_smart_screener(
         data_dir,
         live_quotes=live_quotes,
         exclude_etf=exclude_etf,
-        all_tw_limit=180 if not is_minute_tf else 140,
+        all_tw_limit=eff_all_tw_limit,
         is_backtest=bool(backtest_date),
     )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)

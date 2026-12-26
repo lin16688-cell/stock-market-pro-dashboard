@@ -1344,6 +1344,12 @@ function syncScreenerControlsUI() {
   if (sortSel) {
     sortSel.value = sc.sortBy || 'default';
   }
+  const limSel = document.getElementById('screenerScanLimitSelect');
+  if (limSel) {
+    const curLim = [180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180;
+    limSel.value = String(curLim);
+    limSel.classList.toggle('hidden', (sc.pool || 'all_tw') !== 'all_tw');
+  }
   const exEtf1 = document.getElementById('screenerExcludeEtfChk');
   if (exEtf1) exEtf1.checked = Boolean(sc.excludeEtf);
   const exEtf2 = document.getElementById('investReportExcludeEtfChk');
@@ -1402,6 +1408,14 @@ function openScreenerCondModal() {
 
 function closeScreenerCondModal() {
   document.getElementById('screenerCondModal')?.classList.add('hidden');
+}
+
+function setSmartScreenerScanLimit(val) {
+  const n = parseInt(val, 10);
+  state.smartScreener.scanLimit = [180, 300, 500].includes(n) ? n : 180;
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  runSmartScreener(true);
 }
 
 function setSmartScreenerSortBy(sortBy) {
@@ -1604,6 +1618,7 @@ async function runSmartScreener(forceRun = true) {
       timeframe: reqTf,
       mainTimeframe: state.klineTimeframe || '1D',
       pool: sc.pool || 'all_tw',
+      scanLimit: [180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180,
       excludeEtf: Boolean(sc.excludeEtf),
       backtestDate: btDateVal,
       topN: repTopN,
