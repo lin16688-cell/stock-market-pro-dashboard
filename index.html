@@ -849,6 +849,13 @@
             </div>
             <div id="investReportToolbar" class="hidden flex flex-wrap items-center gap-1 w-full min-w-0">
               <span id="investReportTfBadge" class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-mono font-semibold">隨主圖:日K</span>
+              <div id="investReportDateBox" class="inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0" title="與即時智慧選股共用回測基準日（點擊切換報告基準日）">
+                <button type="button" onclick="openBacktestCalendarModal()" class="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-violet-200 hover:bg-violet-500/20 transition-colors cursor-pointer whitespace-nowrap">
+                  <span>📅</span>
+                  <span id="investReportDateText">基準日:最新</span>
+                </button>
+                <button type="button" id="clearInvestReportDateBtn" onclick="setSmartScreenerBacktestDate('')" title="恢復為最新收盤日" class="hidden px-1.5 py-0.5 text-[9.5px] text-amber-300 hover:bg-slate-800 border-l border-terminal-border/70 cursor-pointer whitespace-nowrap">最新</button>
+              </div>
               <label title="勾選後排除所有 ETF / ETN，僅以全市場上市與上櫃個股產出多空精選" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border hover:border-amber-400/60 text-[10px] text-slate-200 cursor-pointer select-none whitespace-nowrap">
                 <input type="checkbox" id="investReportExcludeEtfChk" onchange="setSmartScreenerExcludeEtf(this.checked)" class="accent-amber-400 rounded cursor-pointer">
                 <span>排除ETF</span>
@@ -1358,7 +1365,7 @@
   <script src="./assets/js/01-state.js?v=20261225a"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261225c"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261226a"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261226o"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261226p"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261226d"></script>
   <script src="./assets/js/06-indicators.js?v=20261225a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261226a"></script>

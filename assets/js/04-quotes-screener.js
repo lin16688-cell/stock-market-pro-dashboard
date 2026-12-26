@@ -929,6 +929,14 @@ function setSmartScreenerExcludeEtf(checked) {
 function setSmartScreenerBacktestDate(val) {
   const norm = String(val || '').trim().replace(/\//g, '-').slice(0, 10);
   state.smartScreener.backtestDate = /^\d{4}-\d{2}-\d{2}$/.test(norm) ? norm : '';
+  // 同步清空 PDF 輸出視窗先前殘留的舊基準日，使投資報告與 A4 PDF 自動跟隨「即時智慧選股」回測日期
+  if (typeof getInvestReportPdfCfg === 'function' && typeof saveInvestReportPdfCfg === 'function') {
+    const pdfCfg = getInvestReportPdfCfg();
+    if (pdfCfg.baseDate) {
+      pdfCfg.baseDate = '';
+      saveInvestReportPdfCfg(pdfCfg);
+    }
+  }
   saveSmartScreenerConfig();
   syncScreenerControlsUI();
   syncSmartScreenerRealtimeTimer();
@@ -1355,6 +1363,18 @@ function syncScreenerControlsUI() {
       ? 'inline-flex items-center rounded border border-violet-400 bg-violet-500/20 overflow-hidden shrink-0'
       : 'inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0';
   }
+  const repDateTxt = document.getElementById('investReportDateText');
+  const repClearBtn = document.getElementById('clearInvestReportDateBtn');
+  const repDateBox = document.getElementById('investReportDateBox');
+  if (repDateTxt) {
+    repDateTxt.textContent = hasBtDate ? `基準:${String(sc.backtestDate).replace(/-/g, '/')}` : '基準日:最新';
+  }
+  if (repClearBtn) repClearBtn.classList.toggle('hidden', !hasBtDate);
+  if (repDateBox) {
+    repDateBox.className = hasBtDate
+      ? 'inline-flex items-center rounded border border-violet-400 bg-violet-500/20 overflow-hidden shrink-0'
+      : 'inline-flex items-center rounded border border-violet-500/45 bg-terminal-bg overflow-hidden shrink-0';
+  }
   if (btBanner && isReport) btBanner.classList.add('hidden');
   const histBtn = document.getElementById('openBacktestHistoryBtn');
   if (histBtn) {
@@ -1695,9 +1715,11 @@ function renderInvestReportUI() {
 
   if (statusEl) {
     const univCnt = Number(res.universeCount || 0);
+    const btBadgeRep = res.backtestDate ? `<span class="px-1 py-0 rounded bg-violet-500/25 text-violet-200 border border-violet-400/50 font-mono font-semibold">回測基準:${escH(res.backtestDate)}</span>` : '';
     const exBadge = res.excludeEtf ? '<span class="px-1 py-0 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold">排除ETF</span>' : '';
     const scopeTxt = univCnt > 0 ? `全市場 ${univCnt.toLocaleString()} 檔(深掃 ${res.scannedCount || 0})` : `掃描 ${res.scannedCount || 0} 檔`;
     statusEl.innerHTML = `
+      ${btBadgeRep}
       <span class="px-1 py-0 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 font-mono font-semibold">隨主圖:${escH(tfLbl)}</span>
       ${exBadge}
       <span class="text-slate-300 font-mono">大盤基準 <b class="text-white">${escH(mr.lastDate || '-')}</b> · ${scopeTxt} · 多<b class="text-rose-300">${bullList.length}</b> / 空<b class="text-emerald-300">${bearList.length}</b></span>

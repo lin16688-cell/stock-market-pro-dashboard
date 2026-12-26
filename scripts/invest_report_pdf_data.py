@@ -1062,7 +1062,6 @@ def build_invest_report_pdf_payload(
         fut_map = {pool.submit(_fetch_yahoo_close_on_or_before, sp, target_date): sp["code"] for sp in all_specs}
         fut_spot = pool.submit(fetch_twse_institutional_summary, target_date)
         fut_tx = pool.submit(fetch_taifex_tx_institutional_oi, target_date)
-        fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf, rank_n, sec_k)
         fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map, win_n)
 
         for fut, code in fut_map.items():
@@ -1073,8 +1072,47 @@ def build_invest_report_pdf_payload(
 
         spot_inst = fut_spot.result()
         tx_inst = fut_tx.result()
-        movers = fut_movers.result()
         chip_ranks = fut_chips.result()
+
+    # 若為歷史基準日（target_date < 最新盤後快照日），優先以該歷史基準日的官方收盤資料 (chip_YYYYMMDD.json)
+    # 計算第六項強／弱勢前 5 大族群與強／弱勢股，確保全 7 項報告皆對齊同一指定基準日
+    effective_quotes_for_movers = merged_quotes
+    chip_date_str = str(chip_ranks.get("date") or "")
+    snap_date_str = ""
+    if merged_quotes:
+        for _q in merged_quotes.values():
+            if isinstance(_q, dict) and _q.get("date"):
+                snap_date_str = str(_q["date"])[:10]
+                break
+    if chip_date_str and (not snap_date_str or chip_date_str < snap_date_str):
+        try:
+            ymd_key = chip_date_str.replace("/", "")
+            chip_fp = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache" / f"chip_{ymd_key}.json"
+            if chip_fp.exists():
+                chip_day_obj = json.loads(chip_fp.read_text(encoding="utf-8"))
+                hist_closes = chip_day_obj.get("closes") or {}
+                if hist_closes:
+                    hist_quotes: dict[str, dict[str, Any]] = {}
+                    for c_code, c_arr in hist_closes.items():
+                        if not isinstance(c_arr, list) or len(c_arr) < 3:
+                            continue
+                        nm_h, cls_h, pct_h = c_arr[0], float(c_arr[1] or 0), float(c_arr[2] or 0)
+                        if cls_h <= 0:
+                            continue
+                        prev_h = cls_h / (1.0 + pct_h / 100.0) if abs(1.0 + pct_h / 100.0) > 1e-6 else cls_h
+                        hist_quotes[c_code] = {
+                            "name": nm_h,
+                            "price": cls_h,
+                            "prevClose": round(prev_h, 4),
+                            "volume": 1000,
+                            "date": chip_date_str,
+                        }
+                    if hist_quotes:
+                        effective_quotes_for_movers = hist_quotes
+        except Exception:
+            pass
+
+    movers = compute_tw_sector_and_movers(data_dir, effective_quotes_for_movers, exclude_etf, rank_n, sec_k)
 
     trading_date = spot_inst.get("date") or tx_inst.get("date") or chip_ranks.get("date") or movers.get("date") or target_date.strftime("%Y/%m/%d")
     return {
