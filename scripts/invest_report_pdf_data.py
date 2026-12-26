@@ -463,11 +463,11 @@ def _load_tw_industry_map(data_dir: Path) -> tuple[dict[str, str], dict[str, str
     return sectors, names
 
 
-def _fetch_twse_day_t86_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float]]]:
-    """Fetch TWSE T86 (三大法人買賣超張數) and MI_INDEX (收盤價/漲跌幅%) for a single date."""
+def _fetch_twse_day_t86_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float, int]]]:
+    """Fetch TWSE T86 (三大法人買賣超張數) and MI_INDEX (收盤價/漲跌幅%/成交張數) for a single date."""
     ymd = d.strftime("%Y%m%d")
     inst_lots: dict[str, float] = {}
-    closes: dict[str, tuple[str, float, float]] = {}
+    closes: dict[str, tuple[str, float, float, int]] = {}
 
     def _get_json(u: str) -> dict[str, Any]:
         req = urllib.request.Request(u, headers={**HEADERS, "Accept": "application/json"})
@@ -504,6 +504,8 @@ def _fetch_twse_day_t86_and_close(d: dt.date) -> tuple[dict[str, float], dict[st
                 if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
                     continue
                 nm = str(r[1]).strip()
+                vol_sh = _parse_tw_num(r[2]) or 0.0
+                vol_lots = int(round(vol_sh / 1000.0)) if vol_sh > 0 else 0
                 cls_p = _parse_tw_num(r[8])
                 diff_v = _parse_tw_num(r[10]) or 0.0
                 sign_raw = str(r[9] or "")
@@ -516,17 +518,17 @@ def _fetch_twse_day_t86_and_close(d: dt.date) -> tuple[dict[str, float], dict[st
                 if cls_p and cls_p > 0:
                     prev_p = cls_p - diff_v
                     pct = (diff_v / prev_p * 100.0) if prev_p > 0 else 0.0
-                    closes[c] = (nm, round(cls_p, 2), round(pct, 2))
+                    closes[c] = (nm, round(cls_p, 2), round(pct, 2), vol_lots)
     except Exception:
         pass
     return inst_lots, closes
 
 
-def _fetch_tpex_day_inst_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float]]]:
-    """Fetch TPEx 三大法人買賣超張數 and 上櫃收盤價 for a single date."""
+def _fetch_tpex_day_inst_and_close(d: dt.date) -> tuple[dict[str, float], dict[str, tuple[str, float, float, int]]]:
+    """Fetch TPEx 三大法人買賣超張數 and 上櫃收盤價/成交張數 for a single date."""
     d_slash = d.strftime("%Y/%m/%d")
     inst_lots: dict[str, float] = {}
-    closes: dict[str, tuple[str, float, float]] = {}
+    closes: dict[str, tuple[str, float, float, int]] = {}
 
     def _get_json(u: str) -> dict[str, Any]:
         req = urllib.request.Request(u, headers={**HEADERS, "Accept": "application/json"})
@@ -563,17 +565,19 @@ def _fetch_tpex_day_inst_and_close(d: dt.date) -> tuple[dict[str, float], dict[s
             nm = str(r[1]).strip()
             cls_p = _parse_tw_num(r[2])
             diff_v = _parse_tw_num(r[3]) or 0.0
+            vol_sh = (_parse_tw_num(r[8]) or 0.0) if len(r) > 8 else 0.0
+            vol_lots = int(round(vol_sh / 1000.0)) if vol_sh > 0 else 0
             if cls_p and cls_p > 0:
                 prev_p = cls_p - diff_v
                 pct = (diff_v / prev_p * 100.0) if prev_p > 0 else 0.0
-                closes[c] = (nm, round(cls_p, 2), round(pct, 2))
+                closes[c] = (nm, round(cls_p, 2), round(pct, 2), vol_lots)
     except Exception:
         pass
     return inst_lots, closes
 
 
-def _load_or_fetch_daily_chip_day(d: dt.date, cache_dir: Path) -> dict[str, Any] | None:
-    """Load or fetch one trading day's combined TWSE+TPEx institutional net lots & close prices."""
+def _load_or_fetch_daily_chip_day(d: dt.date, cache_dir: Path, require_vol: bool = False) -> dict[str, Any] | None:
+    """Load or fetch one trading day's combined TWSE+TPEx institutional net lots, close prices & real volume (lots)."""
     ymd = d.strftime("%Y%m%d")
     cache_dir.mkdir(parents=True, exist_ok=True)
     fp = cache_dir / f"chip_{ymd}.json"
@@ -581,7 +585,12 @@ def _load_or_fetch_daily_chip_day(d: dt.date, cache_dir: Path) -> dict[str, Any]
         try:
             obj = json.loads(fp.read_text(encoding="utf-8"))
             if isinstance(obj, dict) and obj.get("instNet"):
-                return obj
+                if not require_vol:
+                    return obj
+                closes_existing = obj.get("closes") or {}
+                sample_v = next(iter(closes_existing.values()), None) if closes_existing else None
+                if isinstance(sample_v, list) and len(sample_v) >= 4:
+                    return obj
             if isinstance(obj, dict) and obj.get("closed"):
                 return None
         except Exception:
@@ -600,9 +609,9 @@ def _load_or_fetch_daily_chip_day(d: dt.date, cache_dir: Path) -> dict[str, Any]
     inst_net = {**tp_i, **tw_i}
     closes: dict[str, list[Any]] = {}
     for c, v in tp_c.items():
-        closes[c] = [v[0], v[1], v[2]]
+        closes[c] = [v[0], v[1], v[2], v[3]]
     for c, v in tw_c.items():
-        closes[c] = [v[0], v[1], v[2]]
+        closes[c] = [v[0], v[1], v[2], v[3]]
     out = {
         "date": d.strftime("%Y/%m/%d"),
         "instNet": inst_net,
@@ -1111,10 +1120,10 @@ def build_invest_report_pdf_payload(
                 break
     if chip_date_str and (not snap_date_str or chip_date_str < snap_date_str):
         try:
-            ymd_key = chip_date_str.replace("/", "")
-            chip_fp = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache" / f"chip_{ymd_key}.json"
-            if chip_fp.exists():
-                chip_day_obj = json.loads(chip_fp.read_text(encoding="utf-8"))
+            d_chip = dt.datetime.strptime(chip_date_str, "%Y/%m/%d").date()
+            chip_cache_dir = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache"
+            chip_day_obj = _load_or_fetch_daily_chip_day(d_chip, chip_cache_dir, require_vol=True)
+            if chip_day_obj:
                 hist_closes = chip_day_obj.get("closes") or {}
                 if hist_closes:
                     hist_quotes: dict[str, dict[str, Any]] = {}
@@ -1122,14 +1131,15 @@ def build_invest_report_pdf_payload(
                         if not isinstance(c_arr, list) or len(c_arr) < 3:
                             continue
                         nm_h, cls_h, pct_h = c_arr[0], float(c_arr[1] or 0), float(c_arr[2] or 0)
-                        if cls_h <= 0:
+                        vol_h = int(round(float(c_arr[3] or 0))) if len(c_arr) >= 4 else 0
+                        if cls_h <= 0 or vol_h <= 0:
                             continue
                         prev_h = cls_h / (1.0 + pct_h / 100.0) if abs(1.0 + pct_h / 100.0) > 1e-6 else cls_h
                         hist_quotes[c_code] = {
                             "name": nm_h,
                             "price": cls_h,
                             "prevClose": round(prev_h, 4),
-                            "volume": 1000,
+                            "volume": vol_h,
                             "date": chip_date_str,
                         }
                     if hist_quotes:
