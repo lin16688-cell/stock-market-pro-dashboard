@@ -2899,6 +2899,54 @@ async function exportInvestReportPdf(format = 'pdf') {
   }
 }
 
+async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate) {
+  try {
+    if (typeof onQuoteRowSelect === 'function') {
+      await Promise.resolve(onQuoteRowSelect(code, market, name, isGlobal));
+    }
+    const targetDay = String(asOfDate || '').trim().slice(0, 10);
+    if (!targetDay) return;
+    // 等待主圖 K 線資料載入完成（最多 3 秒）
+    for (let t = 0; t < 30; t++) {
+      if (state.currentStockId === code && Array.isArray(state.klineData) && state.klineData.length) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    if (state.currentStockId !== code || !Array.isArray(state.klineData) || !state.klineData.length) return;
+    const arr = state.klineData;
+    let targetIdx = arr.findIndex(b => String(b?.date || '').slice(0, 10) === targetDay);
+    if (targetIdx < 0) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (String(arr[i]?.date || '').slice(0, 10) <= targetDay) {
+          targetIdx = i;
+          break;
+        }
+      }
+    }
+    if (targetIdx < 0) return;
+
+    // 確保目標回測 K 棒落在可視畫面內
+    const visBars = Math.max(20, Number(state.visibleBars) || 90);
+    const curEnd = Number(state.viewEndIndex) || arr.length;
+    const curStart = Math.max(0, curEnd - visBars);
+    if (targetIdx < curStart + 3 || targetIdx > curEnd - 2) {
+      state.viewEndIndex = Math.min(arr.length, Math.max(visBars, targetIdx + Math.floor(visBars * 0.35)));
+    }
+    state.chartMode = 'kline';
+    state.crosshairEnabled = true;
+    state.crosshairLocked = true;
+    const item = arr[targetIdx];
+    state.crosshairAnchor = { mode: 'kline', date: item.date, fullIdx: targetIdx, pinLatest: false };
+    const visStartNow = Math.max(0, (Number(state.viewEndIndex) || arr.length) - visBars);
+    state.hoverIndex = Math.max(0, targetIdx - visStartNow);
+    if (typeof updateCrosshairButtonUI === 'function') updateCrosshairButtonUI();
+    if (typeof renderChart === 'function') renderChart();
+    else if (typeof drawChart === 'function') drawChart();
+    if (typeof showActionToast === 'function') {
+      showActionToast(`已將主圖十字游標定位於回測基準日 ${targetDay}（${code} ${name}）`);
+    }
+  } catch (_e) {}
+}
+
 function renderSmartScreenerList() {
   const listEl = document.getElementById('smartScreenerList');
   const statusEl = document.getElementById('screenerStatusBar');
@@ -3163,9 +3211,10 @@ function renderSmartScreenerList() {
       const bt = r.backtest;
       const dec = getPriceDecimals(r.code, bt.entryPrice);
       const isLong = bt.direction === 'long';
+      const asOfShort = String(bt.asOfDate || '').slice(5, 10);
       const dirBadge = isLong
-        ? '<span class="px-1 py-0 rounded bg-rose-500/25 text-rose-200 border border-rose-500/45 text-[9px] font-bold shrink-0">多</span>'
-        : '<span class="px-1 py-0 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-500/45 text-[9px] font-bold shrink-0">空</span>';
+        ? `<span class="px-1 py-0 rounded bg-rose-500/25 text-rose-200 border border-rose-500/45 text-[9px] font-bold shrink-0" title="以 ${bt.asOfDate} 收盤資料判定多方">${asOfShort ? asOfShort + '判多' : '多'}</span>`
+        : `<span class="px-1 py-0 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-500/45 text-[9px] font-bold shrink-0" title="以 ${bt.asOfDate} 收盤資料判定空方">${asOfShort ? asOfShort + '判空' : '空'}</span>`;
       const winBadge = bt.isWin === true
         ? '<span class="px-1 py-0 rounded bg-rose-500/30 text-rose-200 border border-rose-400/60 text-[9px] font-bold shrink-0">勝</span>'
         : (bt.isWin === false
@@ -3174,8 +3223,9 @@ function renderSmartScreenerList() {
       const dRet = bt.dirRetLatest;
       const dRetCls = dRet == null ? 'text-slate-400' : (dRet > 0 ? 'text-terminal-up' : (dRet < 0 ? 'text-terminal-down' : 'text-slate-300'));
       const fmtMini = (v) => (v == null ? '-' : `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
+      const safeAsOf = String(bt.asOfDate || '').replace(/'/g, '');
       return `
-        <div onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (回測基準: ${bt.asOfDate} → 最新: ${bt.latestDate})" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div onclick="selectBacktestStockAtDate('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal}, '${safeAsOf}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊主圖將自動鎖定游標於回測基準日 ${bt.asOfDate} → 驗證至 ${bt.latestDate}）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
           <div class="flex items-center justify-between gap-1.5 tabular-nums">
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>

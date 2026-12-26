@@ -2652,6 +2652,7 @@ def evaluate_ai_recommendation(
     upper_shadow_ratio: float | None = None,
     vol_ratio_20: float | None = None,
     taiex_above_ma20: bool | None = None,
+    balanced_both: bool = False,
 ) -> dict[str, Any]:
     raw_score = 0.0
     max_weight = 0.0
@@ -2828,6 +2829,9 @@ def evaluate_ai_recommendation(
         if "river" in active_mods:
             if flags.get("river_dw_reso", False):
                 raw_score += max_weight * 0.10
+            elif balanced_both:
+                # 多空全選模式下：不硬封頂，改以溫和扣分讓強勢多方股在大盤修正日仍可入選
+                raw_score -= max_weight * 0.06
             else:
                 risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
         if flags.get("rsi_overbought", False):
@@ -2841,10 +2845,15 @@ def evaluate_ai_recommendation(
         if vol_ratio_20 is not None and vol_ratio_20 > 1.35:
             raw_score -= max_weight * 0.12
             bear_tags.append(f"爆量防拉回({vol_ratio_20:.1f}x)")
-            risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
+            if not balanced_both:
+                risk_cap_max = min(risk_cap_max, buy_th - 2) if risk_cap_max is not None else (buy_th - 2)
         if taiex_above_ma20 is False:
-            buy_th = min(78, buy_th + 15)
-            strong_th = min(88, strong_th + 12)
+            if balanced_both:
+                buy_th = min(68, buy_th + 6)
+                strong_th = min(82, strong_th + 6)
+            else:
+                buy_th = min(78, buy_th + 15)
+                strong_th = min(88, strong_th + 12)
 
     score = int(round(max(-100.0, min(100.0, (raw_score / max(1.0, max_weight)) * 100.0))))
 
@@ -5039,6 +5048,7 @@ def run_smart_screener(
             upper_shadow_ratio=upper_sh,
             vol_ratio_20=vol_r20,
             taiex_above_ma20=taiex_above_20_sc,
+            balanced_both=(mode == "realtime_ai" and realtime_dir == "both"),
         )
         trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
         if mode == "ai_buy":
@@ -5178,7 +5188,17 @@ def run_smart_screener(
     elif mode == "realtime_ai" and realtime_dir == "trade_advice":
         matched_items.sort(key=lambda x: (0 if x.get("tradeAdviceKey") == "buy" else 1, -int(x.get("tradeAdviceScore") or 0), -x["aiScore"], -x["volume"]))
     elif mode == "realtime_ai" and realtime_dir == "both":
-        matched_items.sort(key=lambda x: (-abs(x["aiScore"]), -x["aiScore"], -x["volume"]))
+        # 多空全選交錯排序：將最強多方與最強空方交替呈現，避免單邊高分將另一邊完全擠到清單最底端
+        bulls_b = sorted([x for x in matched_items if x["aiScore"] >= 0], key=lambda x: (-x["aiScore"], -x["volume"]))
+        bears_b = sorted([x for x in matched_items if x["aiScore"] < 0], key=lambda x: (x["aiScore"], -x["volume"]))
+        interleaved: list[dict[str, Any]] = []
+        max_len_b = max(len(bulls_b), len(bears_b))
+        for idx_b in range(max_len_b):
+            if idx_b < len(bulls_b):
+                interleaved.append(bulls_b[idx_b])
+            if idx_b < len(bears_b):
+                interleaved.append(bears_b[idx_b])
+        matched_items = interleaved
     elif mode == "custom":
         matched_items.sort(key=lambda x: (-x["matchedCount"], -x["aiScore"], -x["volume"]))
     else:
