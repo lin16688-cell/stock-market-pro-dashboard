@@ -2327,6 +2327,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     chip_top_n=int(req_body.get("chipTopN") or req_body.get("topN") or 20),
                     sector_top_k=int(req_body.get("sectorTopK") or 5),
                     chip_window_days=int(req_body.get("chipWindowDays") or 10),
+                    exclude_warrants=bool(req_body.get("excludeWarrants", True)),
                 )
                 self._send_json(result)
             except Exception as err:  # noqa: BLE001

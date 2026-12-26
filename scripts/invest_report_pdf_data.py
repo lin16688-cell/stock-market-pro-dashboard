@@ -657,6 +657,20 @@ def _fetch_moneydj_mainforce_page(side: str, market_id: int, days: int) -> list[
     return rows_out
 
 
+def _is_warrant_code(code: str, name: str = "") -> bool:
+    """Detect Taiwan call/put/bull/bear warrants (認購/認售/牛熊權證)."""
+    c = str(code or "").strip().upper()
+    nm = str(name or "").strip()
+    if len(c) == 6:
+        p2 = c[:2]
+        # 上市權證 03xxxx~08xxxx (含 P/C/B/F/Q/X/Y 結尾)、上櫃權證 70xxxx~73xxxx (含 P/U 等結尾)
+        if p2 in {"03", "04", "05", "06", "07", "08", "70", "71", "72", "73"}:
+            return True
+    if nm and re.search(r"[0-9A-Za-z][購售牛熊]\d", nm):
+        return True
+    return False
+
+
 def fetch_inst_and_mainforce_rankings(
     target_date: dt.date,
     data_dir: Path,
@@ -665,6 +679,7 @@ def fetch_inst_and_mainforce_rankings(
     sector_map: dict[str, str] | None = None,
     name_map: dict[str, str] | None = None,
     window_days: int = 10,
+    exclude_warrants: bool = True,
 ) -> dict[str, Any]:
     """Compute Top 10~100 三大法人買/賣超 and 主力買/賣超 with configurable 10~100 trading-day entry stats."""
     rank_n = max(10, min(100, int(top_n or 20)))
@@ -718,12 +733,17 @@ def fetch_inst_and_mainforce_rankings(
     latest_date_str = latest_day["date"]
     latest_closes = latest_day.get("closes") or {}
 
-    def _filter_ok(code: str) -> bool:
+    def _filter_ok(code: str, nm_hint: str = "") -> bool:
         if not re.fullmatch(r"\d{4,6}[A-Z]?", code):
             return False
         sec = sector_map.get(code, "")
         if exclude_etf and _is_etf_code(code, sec):
             return False
+        if exclude_warrants:
+            c_info = latest_closes.get(code)
+            nm_chk = nm_hint or (c_info[0] if c_info else "") or name_map.get(code, "")
+            if _is_warrant_code(code, nm_chk):
+                return False
         return True
 
     # 2. Daily Top N sets across the 10-day window for 三大法人買超 / 賣超
@@ -814,7 +834,7 @@ def fetch_inst_and_mainforce_rankings(
         win_maps: dict[int, dict[str, dict[str, Any]]] = {}
         for w in mf_windows:
             combined = (mf_pages.get((side, 0, w)) or []) + (mf_pages.get((side, 1, w)) or [])
-            filtered = [x for x in combined if _filter_ok(x["code"])]
+            filtered = [x for x in combined if _filter_ok(x["code"], str(x.get("name") or ""))]
             if side == "buy":
                 filtered.sort(key=lambda x: x["netLots"], reverse=True)
             else:
@@ -892,6 +912,7 @@ def compute_tw_sector_and_movers(
     exclude_etf: bool = True,
     top_n: int = 20,
     sector_top_k: int = 5,
+    exclude_warrants: bool = True,
 ) -> dict[str, Any]:
     """Compute Top 5 strong/weak sectors (each with Top 3/5/10 stocks) & sector-grouped Top 10~30 movers."""
     mover_n = max(10, min(30, int(top_n or 20)))
@@ -910,7 +931,10 @@ def compute_tw_sector_and_movers(
             if not re.fullmatch(r"\d{4,6}[A-Z]?", c):
                 continue
             sec = str(q.get("sector") or sector_map.get(c) or "").strip()
+            nm_raw = str(q.get("name") or name_map.get(c) or c)
             if exclude_etf and _is_etf_code(c, sec):
+                continue
+            if exclude_warrants and _is_warrant_code(c, nm_raw):
                 continue
             price = _parse_tw_num(q.get("price") or q.get("close"))
             prev_c = _parse_tw_num(q.get("prevClose"))
@@ -1044,6 +1068,7 @@ def build_invest_report_pdf_payload(
     chip_top_n: int | None = None,
     sector_top_k: int = 5,
     chip_window_days: int = 10,
+    exclude_warrants: bool = True,
 ) -> dict[str, Any]:
     target_date = _parse_base_date(base_date_str)
     rank_n = max(10, min(30, int(top_n or 20)))
@@ -1062,7 +1087,7 @@ def build_invest_report_pdf_payload(
         fut_map = {pool.submit(_fetch_yahoo_close_on_or_before, sp, target_date): sp["code"] for sp in all_specs}
         fut_spot = pool.submit(fetch_twse_institutional_summary, target_date)
         fut_tx = pool.submit(fetch_taifex_tx_institutional_oi, target_date)
-        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map, win_n)
+        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map, win_n, exclude_warrants)
 
         for fut, code in fut_map.items():
             try:
@@ -1112,7 +1137,7 @@ def build_invest_report_pdf_payload(
         except Exception:
             pass
 
-    movers = compute_tw_sector_and_movers(data_dir, effective_quotes_for_movers, exclude_etf, rank_n, sec_k)
+    movers = compute_tw_sector_and_movers(data_dir, effective_quotes_for_movers, exclude_etf, rank_n, sec_k, exclude_warrants)
 
     trading_date = spot_inst.get("date") or tx_inst.get("date") or chip_ranks.get("date") or movers.get("date") or target_date.strftime("%Y/%m/%d")
     return {

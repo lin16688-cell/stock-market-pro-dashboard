@@ -2101,6 +2101,7 @@ function getDefaultInvestReportPdfCfg() {
     chipTopN: 20,             // 10 ~ 100 名（三大法人／主力買賣超排名）
     sectorTopK: 5,            // 3 | 5 | 10 名（前 5 大族群各列個股數）
     chipWindowDays: 10,       // 10 | 20 | 30 | 60 | 100 交易日（入榜統計區間）
+    excludeWarrants: true,    // 排除權證（認購／認售／牛熊證）
     fontFamily: 'sans',       // 'sans' | 'serif' | 'mono'
     titleFontSize: 18,        // 14 ~ 28 px
     sectionFontSize: 12.5,    // 10 ~ 18 px
@@ -2136,6 +2137,7 @@ function getInvestReportPdfCfg() {
     chipTopN: Math.round(clamp(s.chipTopN, 10, 100, def.chipTopN)),
     sectorTopK: [3, 5, 10].includes(Number(s.sectorTopK)) ? Number(s.sectorTopK) : def.sectorTopK,
     chipWindowDays: [10, 20, 30, 60, 100].includes(Number(s.chipWindowDays)) ? Number(s.chipWindowDays) : def.chipWindowDays,
+    excludeWarrants: s.excludeWarrants !== false,
     fontFamily: ['sans', 'serif', 'mono'].includes(s.fontFamily) ? s.fontFamily : def.fontFamily,
     titleFontSize: clamp(s.titleFontSize, 14, 28, def.titleFontSize),
     sectionFontSize: clamp(s.sectionFontSize, 10, 18, def.sectionFontSize),
@@ -2176,6 +2178,8 @@ function updateInvestReportPdfField(field, val) {
     const n = parseInt(val, 10);
     if (![10, 20, 30, 60, 100].includes(n)) return;
     cur.chipWindowDays = n;
+  } else if (field === 'excludeWarrants') {
+    cur.excludeWarrants = Boolean(val);
   } else if (['titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize'].includes(field)) {
     const n = parseFloat(val);
     if (!Number.isFinite(n)) return;
@@ -2184,7 +2188,7 @@ function updateInvestReportPdfField(field, val) {
     cur[field] = String(val ?? '');
   }
   saveInvestReportPdfCfg(cur);
-  if (['baseDate', 'topN', 'chipTopN', 'sectorTopK', 'chipWindowDays', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
+  if (['baseDate', 'topN', 'chipTopN', 'sectorTopK', 'chipWindowDays', 'excludeWarrants', 'titleFontSize', 'sectionFontSize', 'bodyFontSize', 'tableFontSize', 'fontFamily'].includes(field)) {
     renderInvestReportPdfModalBody();
   }
 }
@@ -2287,6 +2291,11 @@ function renderInvestReportPdfModalBody() {
               <option value="60" ${c.chipWindowDays === 60 ? 'selected' : ''}>近 60 交易日（季線）</option>
               <option value="100" ${c.chipWindowDays === 100 ? 'selected' : ''}>近 100 交易日（半年）</option>
             </select>
+          </label>
+          <label class="sm:col-span-2 flex items-center gap-2 px-2.5 py-1.5 rounded bg-terminal-panel/90 border border-rose-500/35 text-slate-200 cursor-pointer hover:border-rose-400/60 transition-colors">
+            <input type="checkbox" ${c.excludeWarrants !== false ? 'checked' : ''} onchange="updateInvestReportPdfField('excludeWarrants', this.checked)" class="accent-rose-400 w-3.5 h-3.5 cursor-pointer">
+            <span class="font-semibold text-rose-200">排除認購／認售權證</span>
+            <span class="text-[10px] text-slate-400">（勾選後強弱勢股與法人排行只列個股，排除 03～08 / 70～73 認購、認售、牛熊證）</span>
           </label>
         </div>
         <div class="text-[10px] text-slate-400 leading-relaxed">
@@ -2929,6 +2938,7 @@ async function exportInvestReportPdf(format = 'pdf') {
       body: JSON.stringify({
         baseDate: effectiveBaseDate,
         excludeEtf: Boolean(state.smartScreener?.excludeEtf),
+        excludeWarrants: cfg.excludeWarrants !== false,
         topN: Math.max(10, Math.min(30, wantTopN)),
         chipTopN: Math.max(10, Math.min(100, Number(cfg.chipTopN) || 20)),
         sectorTopK: [3, 5, 10].includes(Number(cfg.sectorTopK)) ? Number(cfg.sectorTopK) : 5,
