@@ -3049,83 +3049,11 @@ def _resolve_all_tw_market_targets(
     top_gainers = sorted(liquid_all, key=lambda x: (x["changePct"], x["volume"]), reverse=True)
     top_losers = sorted(liquid_all, key=lambda x: (x["changePct"], -x["volume"]))
 
-    # 0. 若使用者明確傳入自選／關注／目前查看個股，優先保留最多 45 檔配額，避免中小型追蹤股被今日量能門檻擠掉
-    custom_cap = min(45, max(15, limit // 4))
-    custom_added = 0
-    for s in (custom_symbols or []):
-        if len(out) >= limit or custom_added >= custom_cap:
-            break
-        if not isinstance(s, dict):
-            continue
-        c = str(s.get("code") or "").strip()
-        if not c or c in picked:
-            continue
-        d_info = dir_map.get(c, {})
-        q_info = (live_quotes or {}).get(c) or {}
-        mkt = str(s.get("market") or d_info.get("market") or q_info.get("market") or "tse").lower()
-        raw_nm = str(s.get("name") or "").strip()
-        name = (raw_nm if (raw_nm and raw_nm != c) else "") or str(d_info.get("name") or q_info.get("name") or c)
-        if mkt not in ("tse", "otc") or c.upper() in {"TAIEX", "TPEX", "^TWII"} or "*" in c:
-            continue
-        if exclude_etf and is_tw_etf(c, name):
-            continue
-        picked.add(c)
-        out.append({"code": c, "name": name, "market": mkt})
-        custom_added += 1
-
     # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF），依 limit (180/300/500) 等比例放大配額
+    # 維持主流流動性股的完整配額，絕不被自選清單或歷史當日極端漲跌股擠出
     scale = max(1.0, float(limit) / 180.0)
     if is_backtest:
-        # 歷史回測模式：若本機已有基準日當日全市場收盤／法人快取 (chip_YYYYMMDD.json)，
-        # 優先納入「基準日當天」強勢／弱勢動能與法人高活躍股（純基準日當日資訊，無未來偏誤）
-        bt_digits = re.sub(r"[^0-9]", "", str(backtest_date or ""))
-        if len(bt_digits) == 8 and cache_dir is not None:
-            chip_fp = cache_dir / "daily_rank_cache" / f"chip_{bt_digits}.json"
-            if chip_fp.exists():
-                try:
-                    chip_obj = json.loads(chip_fp.read_text(encoding="utf-8"))
-                    bt_closes = chip_obj.get("closes") or {}
-                    bt_inst = chip_obj.get("instNet") or {}
-                    bt_rows: list[dict[str, Any]] = []
-                    for c_code, c_val in bt_closes.items():
-                        if not isinstance(c_val, list) or len(c_val) < 3:
-                            continue
-                        d_info = dir_map.get(c_code, {})
-                        mkt = str(d_info.get("market") or "").lower()
-                        if mkt not in ("tse", "otc"):
-                            continue
-                        nm = str(c_val[0] or d_info.get("name") or c_code)
-                        if exclude_etf and is_tw_etf(c_code, nm):
-                            continue
-                        px_bt = float(c_val[1] or 0.0)
-                        pct_bt = float(c_val[2] or 0.0)
-                        inst_abs = abs(float(bt_inst.get(c_code) or 0.0))
-                        if px_bt > 0:
-                            bt_rows.append({
-                                "code": c_code,
-                                "name": nm,
-                                "market": mkt,
-                                "changePct": pct_bt,
-                                "instAbs": inst_abs,
-                            })
-                    if bt_rows:
-                        bt_inst_top = sorted(bt_rows, key=lambda x: x["instAbs"], reverse=True)
-                        bt_gain_top = sorted(
-                            (x for x in bt_rows if x["instAbs"] >= 20 or x["changePct"] >= 5.0),
-                            key=lambda x: (x["changePct"], x["instAbs"]),
-                            reverse=True,
-                        )
-                        bt_loss_top = sorted(
-                            (x for x in bt_rows if x["instAbs"] >= 20 or x["changePct"] <= -5.0),
-                            key=lambda x: (x["changePct"], -x["instAbs"]),
-                        )
-                        _pick(bt_inst_top, int(round(36 * scale)))
-                        _pick(bt_gain_top, int(round(28 * scale)))
-                        _pick(bt_loss_top, int(round(20 * scale)))
-                except Exception:  # noqa: BLE001
-                    pass
-
-        # 歷史回測模式剩餘配額依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
+        # 歷史回測模式：嚴格依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
         if exclude_etf:
             _pick(tse_common, int(round(95 * scale)))
             _pick(otc_common, int(round(70 * scale)))
@@ -3146,7 +3074,7 @@ def _resolve_all_tw_market_targets(
         _pick(top_gainers, int(round(26 * scale)))
         _pick(top_losers, int(round(26 * scale)))
 
-    # 3. 納入剩餘使用者自訂 XQ/關注台股
+    # 3. 納入使用者自訂 XQ/關注/目前查看台股（先補滿 limit，若目前查看個股或前幾檔關注股仍未入列則額外附加不擠壓主流池）
     for s in (custom_symbols or []):
         if len(out) >= limit:
             break
@@ -3172,7 +3100,21 @@ def _resolve_all_tw_market_targets(
         all_by_vol = sorted(universe, key=lambda x: x["volume"], reverse=True)
         _pick(all_by_vol, limit - len(out))
 
-    return out[:limit], universe_count
+    # 5. 確保目前正在查看的個股（custom_symbols 第 1 檔）不會被漏掃，額外附加而不擠壓既有主流池
+    result_targets = out[:limit]
+    if custom_symbols and isinstance(custom_symbols[0], dict):
+        c0 = str(custom_symbols[0].get("code") or "").strip()
+        if c0 and c0 not in picked:
+            d0 = dir_map.get(c0, {})
+            q0 = (live_quotes or {}).get(c0) or {}
+            m0 = str(custom_symbols[0].get("market") or d0.get("market") or q0.get("market") or "tse").lower()
+            rnm0 = str(custom_symbols[0].get("name") or "").strip()
+            nm0 = (rnm0 if (rnm0 and rnm0 != c0) else "") or str(d0.get("name") or q0.get("name") or c0)
+            if m0 in ("tse", "otc") and c0.upper() not in {"TAIEX", "TPEX", "^TWII"} and "*" not in c0:
+                if not (exclude_etf and is_tw_etf(c0, nm0)):
+                    result_targets.append({"code": c0, "name": nm0, "market": m0})
+
+    return result_targets, universe_count
 
 
 def _resolve_pool_symbols(
