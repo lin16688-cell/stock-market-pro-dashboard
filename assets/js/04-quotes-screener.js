@@ -2906,12 +2906,12 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
     }
     const targetDay = String(asOfDate || '').trim().slice(0, 10);
     if (!targetDay) return;
-    // 等待主圖 K 線資料載入完成（最多 3 秒）
-    for (let t = 0; t < 30; t++) {
-      if (state.currentStockId === code && Array.isArray(state.klineData) && state.klineData.length) break;
+    // 等待主圖 K 線真正載入「此檔個股」的資料完成（避免誤讀上一檔殘留的 state.klineData）
+    for (let t = 0; t < 40; t++) {
+      if (state.klineLoadedStockId === code && state.currentStockId === code && Array.isArray(state.klineData) && state.klineData.length) break;
       await new Promise(r => setTimeout(r, 100));
     }
-    if (state.currentStockId !== code || !Array.isArray(state.klineData) || !state.klineData.length) return;
+    if (state.klineLoadedStockId !== code || state.currentStockId !== code || !Array.isArray(state.klineData) || !state.klineData.length) return;
     const arr = state.klineData;
     let targetIdx = arr.findIndex(b => String(b?.date || '').slice(0, 10) === targetDay);
     if (targetIdx < 0) {
@@ -2925,7 +2925,7 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
     if (targetIdx < 0) return;
 
     // 確保目標回測 K 棒落在可視畫面內
-    const visBars = Math.max(20, Number(state.visibleBars) || 90);
+    const visBars = Math.max(20, Number(state.visibleCount || state.visibleBars) || 90);
     const curEnd = Number(state.viewEndIndex) || arr.length;
     const curStart = Math.max(0, curEnd - visBars);
     if (targetIdx < curStart + 3 || targetIdx > curEnd - 2) {
@@ -2941,6 +2941,7 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
     if (typeof updateCrosshairButtonUI === 'function') updateCrosshairButtonUI();
     if (typeof renderChart === 'function') renderChart();
     else if (typeof drawChart === 'function') drawChart();
+    if (typeof renderSmartScreenerList === 'function') renderSmartScreenerList();
     if (typeof showActionToast === 'function') {
       showActionToast(`已將主圖十字游標定位於回測基準日 ${targetDay}（${code} ${name}）`);
     }
@@ -2980,6 +2981,7 @@ function renderSmartScreenerList() {
 
       if (
         r.code === state.currentStockId &&
+        state.klineLoadedStockId === r.code &&
         curLastBar &&
         Number(curLastBar.close) > 0 &&
         String(curLastBar.date || '') >= String(bt.latestDate || '') &&

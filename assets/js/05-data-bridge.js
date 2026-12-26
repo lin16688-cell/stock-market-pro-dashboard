@@ -596,6 +596,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     : (market === 'global'
       ? `國際行情 · ${gInfo?.categoryLabel || 'Global'}`
       : (market === 'fut' ? '期貨 · TAIFEX' : (market === 'otc' ? '上櫃 · TPEx' : '上市 · TWSE')));
+  state.klineLoadedStockId = '';
   state.stockMeta = { code: stockId, name, sector: sectorText, enName: `${stockId} · ${name} 載入中...`, pe: '-', yieldRate: '-', marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0, quarters: [], grossMargin: [], opMargin: [], netMargin: [] };
   const cachedGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];
   state.liveQuote = (cachedGQuote && cachedGQuote.price != null) ? {
@@ -1260,6 +1261,7 @@ async function applyKlineTimeframe() {
   }
 
   state.klineData = series;
+  state.klineLoadedStockId = state.currentStockId;
   const total = series.length;
   let prefBars = cfg.defaultBars;
   try {
