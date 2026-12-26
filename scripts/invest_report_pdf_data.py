@@ -664,33 +664,44 @@ def fetch_inst_and_mainforce_rankings(
     top_n: int = 20,
     sector_map: dict[str, str] | None = None,
     name_map: dict[str, str] | None = None,
+    window_days: int = 10,
 ) -> dict[str, Any]:
-    """Compute Top 10~100 三大法人買/賣超 and 主力買/賣超 with multi-day entry days, cum lots/amount, and period gain%."""
+    """Compute Top 10~100 三大法人買/賣超 and 主力買/賣超 with configurable 10~100 trading-day entry stats."""
     rank_n = max(10, min(100, int(top_n or 20)))
+    win_n = int(window_days or 10)
+    if win_n not in (10, 20, 30, 60, 100):
+        win_n = max(10, min(100, win_n))
     if sector_map is None or name_map is None:
         sector_map, name_map = _load_tw_industry_map(data_dir)
     cache_dir = data_dir.parent / "bridge" / "on_demand_cache" / "daily_rank_cache"
 
-    # 1. Gather up to 10 recent trading days on or before target_date (parallel fetch with disk cache)
-    cand_dates: list[dt.date] = []
-    cur_d = target_date
-    while len(cand_dates) < 18:
-        if cur_d.weekday() < 5:
-            cand_dates.append(cur_d)
-        cur_d -= dt.timedelta(days=1)
-
+    # 1. Gather up to `win_n` recent trading days on or before target_date (disk-cached + batched parallel fetch)
     day_objs_by_date: dict[str, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        futs = {pool.submit(_load_or_fetch_daily_chip_day, d, cache_dir): d for d in cand_dates[:14]}
-        for f, d in futs.items():
-            try:
-                res = f.result()
-                if res:
-                    day_objs_by_date[res["date"]] = res
-            except Exception:
-                pass
+    cur_d = target_date
+    max_calendar_lookback = int(win_n * 1.75) + 15
+    scanned_cal = 0
+    while len(day_objs_by_date) < win_n and scanned_cal < max_calendar_lookback:
+        batch_dates: list[dt.date] = []
+        need_more = win_n - len(day_objs_by_date)
+        batch_target = min(14, max(6, need_more + 3))
+        while len(batch_dates) < batch_target and scanned_cal < max_calendar_lookback:
+            if cur_d.weekday() < 5:
+                batch_dates.append(cur_d)
+            cur_d -= dt.timedelta(days=1)
+            scanned_cal += 1
+        if not batch_dates:
+            break
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {pool.submit(_load_or_fetch_daily_chip_day, d, cache_dir): d for d in batch_dates}
+            for f, _d in futs.items():
+                try:
+                    res = f.result()
+                    if res:
+                        day_objs_by_date[res["date"]] = res
+                except Exception:
+                    pass
 
-    sorted_days = [day_objs_by_date[k] for k in sorted(day_objs_by_date.keys())][-10:]
+    sorted_days = [day_objs_by_date[k] for k in sorted(day_objs_by_date.keys())][-win_n:]
     if not sorted_days:
         return {
             "ok": False,
@@ -782,8 +793,8 @@ def fetch_inst_and_mainforce_rankings(
     inst_buy = _build_inst_rank_rows("buy")
     inst_sell = _build_inst_rank_rows("sell")
 
-    # 3. 主力買/賣超前 N 名（嘉實資訊 MoneyDJ／XQ 同源；涵蓋上市+上櫃 1/2/3/4/5/10 日實測排行）
-    mf_windows = (1, 2, 3, 4, 5, 10)
+    # 3. 主力買/賣超前 N 名（嘉實資訊 MoneyDJ／XQ 同源；依設定區間動態涵蓋 1/2/3/4/5/10/20/30 日實測排行）
+    mf_windows = tuple(w for w in (1, 2, 3, 4, 5, 10, 20, 30) if w <= win_n) or (1, 2, 3, 4, 5, 10)
     mf_pages: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
         futs_mf = {
@@ -880,9 +891,13 @@ def compute_tw_sector_and_movers(
     merged_quotes: dict[str, dict[str, Any]] | None = None,
     exclude_etf: bool = True,
     top_n: int = 20,
+    sector_top_k: int = 5,
 ) -> dict[str, Any]:
-    """Compute Top 5 strong/weak sectors (each with Top 5 stocks) & sector-grouped Top 10~30 movers."""
+    """Compute Top 5 strong/weak sectors (each with Top 3/5/10 stocks) & sector-grouped Top 10~30 movers."""
     mover_n = max(10, min(30, int(top_n or 20)))
+    sec_k = int(sector_top_k or 5)
+    if sec_k not in (3, 5, 10):
+        sec_k = max(3, min(10, sec_k))
     sector_map, name_map = _load_tw_industry_map(data_dir)
 
     records: list[dict[str, Any]] = []
@@ -949,8 +964,8 @@ def compute_tw_sector_and_movers(
         sec_avg_map[sec] = avg_pct
         up_cnt = sum(1 for x in grp if x["changePct"] > 0)
         dn_cnt = sum(1 for x in grp if x["changePct"] < 0)
-        leaders_up = sorted(grp, key=lambda x: (x["changePct"], x["volume"]), reverse=True)[:5]
-        leaders_dn = sorted(grp, key=lambda x: (x["changePct"], -x["volume"]))[:5]
+        leaders_up = sorted(grp, key=lambda x: (x["changePct"], x["volume"]), reverse=True)[:sec_k]
+        leaders_dn = sorted(grp, key=lambda x: (x["changePct"], -x["volume"]))[:sec_k]
         sector_stats.append(
             {
                 "sector": sec,
@@ -1011,6 +1026,7 @@ def compute_tw_sector_and_movers(
         "ok": True,
         "date": data_date or dt.datetime.now(TZ_TW).strftime("%Y/%m/%d"),
         "topN": mover_n,
+        "sectorTopK": sec_k,
         "totalScanned": len(records),
         "strongSectors": strong_sectors,
         "weakSectors": weak_sectors,
@@ -1026,10 +1042,18 @@ def build_invest_report_pdf_payload(
     exclude_etf: bool = True,
     top_n: int = 20,
     chip_top_n: int | None = None,
+    sector_top_k: int = 5,
+    chip_window_days: int = 10,
 ) -> dict[str, Any]:
     target_date = _parse_base_date(base_date_str)
     rank_n = max(10, min(30, int(top_n or 20)))
     chip_n = max(10, min(100, int(chip_top_n if chip_top_n is not None else (top_n or 20))))
+    sec_k = int(sector_top_k or 5)
+    if sec_k not in (3, 5, 10):
+        sec_k = max(3, min(10, sec_k))
+    win_n = int(chip_window_days or 10)
+    if win_n not in (10, 20, 30, 60, 100):
+        win_n = max(10, min(100, win_n))
     all_specs = GLOBAL_STOCK_SPECS + COMMODITY_SPECS + RISK_ASSET_SPECS + FX_SPECS
     results_by_code: dict[str, dict[str, Any]] = {}
     sector_map, name_map = _load_tw_industry_map(data_dir)
@@ -1038,8 +1062,8 @@ def build_invest_report_pdf_payload(
         fut_map = {pool.submit(_fetch_yahoo_close_on_or_before, sp, target_date): sp["code"] for sp in all_specs}
         fut_spot = pool.submit(fetch_twse_institutional_summary, target_date)
         fut_tx = pool.submit(fetch_taifex_tx_institutional_oi, target_date)
-        fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf, rank_n)
-        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map)
+        fut_movers = pool.submit(compute_tw_sector_and_movers, data_dir, merged_quotes, exclude_etf, rank_n, sec_k)
+        fut_chips = pool.submit(fetch_inst_and_mainforce_rankings, target_date, data_dir, exclude_etf, chip_n, sector_map, name_map, win_n)
 
         for fut, code in fut_map.items():
             try:
