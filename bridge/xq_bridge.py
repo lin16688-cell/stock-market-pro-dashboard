@@ -14,10 +14,10 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import ctypes
-from ctypes import wintypes
 import datetime as dt
 import io
 import json
+import os
 import re
 import ssl
 import subprocess
@@ -30,6 +30,11 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:
+    wintypes = None  # type: ignore[assignment]
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config" / "stocks.json"
@@ -2460,6 +2465,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Not found"}, status=404)
             return
 
+        if parsed.path in {"/healthz", "/api/health"}:
+            self._send_json({
+                "ok": True,
+                "mode": "local" if sys.platform == "win32" else "cloud",
+                "platform": sys.platform,
+            })
+            return
+
         if parsed.path in {"/api/status", "/api/quotes"}:
             qs_st = urllib.parse.parse_qs(parsed.query)
             ensure_live = qs_st.get("ensure_live", ["0"])[0].strip() == "1"
@@ -3089,9 +3102,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="XQ Direct DDE + TWSE MIS Local Bridge")
+    ON_DEMAND_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    default_port = int(os.environ.get("PORT", "8765") or "8765")
+    parser = argparse.ArgumentParser(description="XQ Direct DDE + TWSE MIS Local/Cloud Bridge")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=default_port)
     parser.add_argument("--services", default="XQLite,XQ", help="Comma-separated DDE service names")
     parser.add_argument("--topic", default="Quote")
     parser.add_argument("--interval", type=float, default=1.0, help="Polling interval in seconds")

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: stock-market-pro-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: "python3 --version"
+    startCommand: "python3 bridge/xq_bridge.py --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: PYTHONUNBUFFERED
+        value: "1"

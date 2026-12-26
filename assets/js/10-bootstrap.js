@@ -1,6 +1,6 @@
 /* Module: 10-bootstrap.js — Smart bridge URL resolution, UI view state persistence, lifecycle listeners, and bootstrap */
 
-async function fetchLatestRemoteTunnelUrl() {
+async function fetchLatestRemoteEndpoints() {
   const nowTs = Date.now();
   const sources = [`./data/tunnel_url.json?t=${nowTs}`];
   if (window.location.hostname.endsWith('github.io')) {
@@ -14,19 +14,32 @@ async function fetchLatestRemoteTunnelUrl() {
       clearTimeout(tid);
       if (!r.ok) return null;
       const data = await r.json();
-      if (data && typeof data.url === 'string' && data.url.startsWith('https://')) {
-        return {
-          url: data.url.replace(/\/+$/, ''),
-          updatedAtMs: Date.parse(data.updatedAt || '') || 0,
-        };
+      if (data && typeof data === 'object') {
+        const tUrl = (typeof data.url === 'string' && data.url.startsWith('https://')) ? data.url.replace(/\/+$/, '') : '';
+        const cUrl = (typeof data.cloudUrl === 'string' && data.cloudUrl.startsWith('https://')) ? data.cloudUrl.replace(/\/+$/, '') : '';
+        if (tUrl || cUrl) {
+          return {
+            tunnelUrl: tUrl,
+            cloudUrl: cUrl,
+            updatedAtMs: Date.parse(data.updatedAt || '') || 0,
+          };
+        }
       }
     } catch (_e) {}
     return null;
   }));
   const valid = results.filter(Boolean);
-  if (!valid.length) return '';
+  if (!valid.length) return { tunnelUrl: '', cloudUrl: '' };
   valid.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  return valid[0].url;
+  return {
+    tunnelUrl: valid[0].tunnelUrl || valid.find(x => x.tunnelUrl)?.tunnelUrl || '',
+    cloudUrl: valid[0].cloudUrl || valid.find(x => x.cloudUrl)?.cloudUrl || '',
+  };
+}
+
+async function fetchLatestRemoteTunnelUrl() {
+  const ep = await fetchLatestRemoteEndpoints();
+  return ep.tunnelUrl || ep.cloudUrl || '';
 }
 
 async function resolveSmartBridgeUrl() {
@@ -76,15 +89,29 @@ async function resolveSmartBridgeUrl() {
     }
   }
 
-  // 4. 遠端／手機端自動讀取最新 Cloudflare HTTPS 通道網址並驗證連通
+  // 4. 遠端／平板／手機端：先試本機 Cloudflare 通道（若家裡電腦有開機可享 XQ 即時），不通則自動無縫切換至 24H 雲端後端 (cloudUrl)
   try {
-    const nextUrl = await fetchLatestRemoteTunnelUrl();
-    if (nextUrl) {
-      state.bridgeUrl = nextUrl;
+    const { tunnelUrl, cloudUrl } = await fetchLatestRemoteEndpoints();
+    if (tunnelUrl && await probeStatus(tunnelUrl, 3000)) {
+      state.bridgeUrl = tunnelUrl;
+      state.bridgeReachable = true;
       const inp = document.getElementById('bridgeUrlInput');
-      if (inp) inp.value = nextUrl;
-      state.bridgeReachable = await probeStatus(nextUrl, 3000);
+      if (inp) inp.value = tunnelUrl;
       return;
+    }
+    if (cloudUrl) {
+      state.bridgeUrl = cloudUrl;
+      const inp = document.getElementById('bridgeUrlInput');
+      if (inp) inp.value = cloudUrl;
+      // 免費雲端伺服器若剛從休眠喚醒，首次回應可能需數秒；先以 /healthz 溫和探測 12 秒
+      const cloudOk = await probeStatus(cloudUrl, 12000);
+      state.bridgeReachable = cloudOk;
+      return;
+    }
+    if (tunnelUrl) {
+      state.bridgeUrl = tunnelUrl;
+      const inp = document.getElementById('bridgeUrlInput');
+      if (inp) inp.value = tunnelUrl;
     }
   } catch (_e) {}
   state.bridgeReachable = false;

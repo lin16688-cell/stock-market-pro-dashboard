@@ -57,14 +57,20 @@ def _remote_tunnel_url(flags: int) -> str:
 def sync_tunnel_url(url: str) -> None:
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        old = ""
+        old_obj: dict[str, str] = {}
         if TUNNEL_JSON.exists():
-            old = json.loads(TUNNEL_JSON.read_text(encoding="utf-8")).get("url", "")
+            try:
+                old_obj = json.loads(TUNNEL_JSON.read_text(encoding="utf-8"))
+            except Exception:
+                old_obj = {}
+        old = str(old_obj.get("url", ""))
         if old != url:
-            payload = {
+            payload: dict[str, str] = {
                 "url": url,
                 "updatedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
             }
+            if isinstance(old_obj.get("cloudUrl"), str) and old_obj.get("cloudUrl", "").strip():
+                payload["cloudUrl"] = old_obj["cloudUrl"].strip()
             TUNNEL_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             _run_git(["add", "data/tunnel_url.json"], flags)
             c_res = _run_git(["commit", "-m", "chore: update remote mobile tunnel URL"], flags)
