@@ -254,6 +254,196 @@ document.addEventListener('visibilitychange', async () => {
   }
 });
 
+function initQuickStockJumpKeyboard() {
+  if (window.__quickStockJumpInited) return;
+  window.__quickStockJumpInited = true;
+
+  let boxEl = null;
+  let inpEl = null;
+  let listEl = null;
+  let matches = [];
+  let activeIdx = 0;
+
+  const _ensureBox = () => {
+    if (boxEl) return;
+    boxEl = document.createElement('div');
+    boxEl.id = 'quickStockJumpBox';
+    boxEl.className = 'hidden fixed bottom-6 right-6 z-[10050] w-[300px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0d121d]/95 backdrop-blur-md border border-sky-400/70 shadow-2xl overflow-hidden font-sans';
+    boxEl.innerHTML = `
+      <div class="px-3 py-1.5 bg-[#151c2c] border-b border-terminal-border/80 flex items-center justify-between text-[11px]">
+        <span class="font-bold text-sky-300 tracking-wide">⌨ 快速鍵入股號換股</span>
+        <span class="text-[10px] text-slate-400 font-mono">Enter 換股 · Esc 關閉</span>
+      </div>
+      <div class="p-2">
+        <input id="quickStockJumpInput" type="text" autocomplete="off" spellcheck="false" placeholder="輸入股號或名稱（如 2330、00981A、NVDA）" class="w-full px-2.5 py-1.5 rounded-lg bg-[#080b12] border border-sky-500/60 focus:border-sky-400 focus:outline-none text-white font-mono text-sm font-bold tracking-wider uppercase" />
+      </div>
+      <div id="quickStockJumpList" class="max-h-[260px] overflow-y-auto px-1.5 pb-1.5 space-y-0.5 text-xs"></div>
+    `;
+    document.body.appendChild(boxEl);
+    inpEl = boxEl.querySelector('#quickStockJumpInput');
+    listEl = boxEl.querySelector('#quickStockJumpList');
+
+    inpEl.addEventListener('input', () => {
+      activeIdx = 0;
+      _renderMatches(inpEl.value);
+    });
+    inpEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        _closeBox();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (matches.length) {
+          activeIdx = (activeIdx + 1) % matches.length;
+          _paintList();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (matches.length) {
+          activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+          _paintList();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        _commitSelection();
+      }
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (boxEl && !boxEl.classList.contains('hidden') && !boxEl.contains(e.target)) {
+        _closeBox();
+      }
+    });
+  };
+
+  const _closeBox = () => {
+    if (!boxEl) return;
+    boxEl.classList.add('hidden');
+    if (inpEl) {
+      inpEl.value = '';
+      inpEl.blur();
+    }
+    matches = [];
+    activeIdx = 0;
+  };
+
+  const _buildUniverse = () => {
+    const out = [];
+    const seen = new Set();
+    const pushItem = (code, name, market, isGlobal = false) => {
+      const c = String(code || '').trim();
+      if (!c || seen.has(c.toUpperCase())) return;
+      seen.add(c.toUpperCase());
+      out.push({ code: c, name: String(name || c), market: market || 'tse', isGlobal });
+    };
+    (state.marketDirectory || []).forEach(s => pushItem(s.code, s.name, s.market, s.market === 'global'));
+    (state.stocksIndexList || []).forEach(s => pushItem(s.code, s.name, s.market, s.market === 'global'));
+    Object.entries(state.globalQuotesMap || {}).forEach(([c, q]) => {
+      if (q && typeof q === 'object') pushItem(c, q.name || c, 'global', true);
+    });
+    return out;
+  };
+
+  const _renderMatches = (rawQ) => {
+    const q = String(rawQ || '').trim();
+    const qUp = q.toUpperCase();
+    if (!qUp) {
+      matches = [];
+      if (listEl) listEl.innerHTML = '<div class="px-2 py-2 text-[11px] text-slate-400 text-center">請輸入股號或代號後按 Enter</div>';
+      return;
+    }
+    const univ = _buildUniverse();
+    const scored = [];
+    for (const item of univ) {
+      const cUp = item.code.toUpperCase();
+      const nUp = item.name.toUpperCase();
+      let rank = 99;
+      if (cUp === qUp) rank = 0;
+      else if (cUp.startsWith(qUp)) rank = 1;
+      else if (nUp.startsWith(qUp)) rank = 2;
+      else if (cUp.includes(qUp)) rank = 3;
+      else if (nUp.includes(qUp)) rank = 4;
+      if (rank < 99) scored.push({ ...item, _rank: rank });
+    }
+    scored.sort((a, b) => (a._rank - b._rank) || (a.code.length - b.code.length) || a.code.localeCompare(b.code));
+    matches = scored.slice(0, 8);
+    if (activeIdx >= matches.length) activeIdx = 0;
+    _paintList();
+  };
+
+  const _mktBadge = (m, isGlobal) => {
+    if (isGlobal || m === 'global') return '<span class="px-1 rounded bg-violet-500/20 text-violet-300 text-[9px]">國際</span>';
+    if (m === 'fut') return '<span class="px-1 rounded bg-amber-500/20 text-amber-300 text-[9px]">期</span>';
+    if (m === 'idx') return '<span class="px-1 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">指</span>';
+    if (m === 'otc') return '<span class="px-1 rounded bg-emerald-500/20 text-emerald-300 text-[9px]">櫃</span>';
+    return '<span class="px-1 rounded bg-sky-500/20 text-sky-300 text-[9px]">市</span>';
+  };
+
+  const _paintList = () => {
+    if (!listEl) return;
+    const rawQ = String(inpEl?.value || '').trim().toUpperCase();
+    if (!matches.length) {
+      listEl.innerHTML = `<div class="px-2.5 py-2 text-[11px] text-amber-300/90 text-center">按 <b class="font-mono">Enter</b> 直接查詢 <span class="font-mono font-bold text-white">${rawQ.replace(/</g, '&lt;')}</span></div>`;
+      return;
+    }
+    listEl.innerHTML = matches.map((m, idx) => {
+      const isAct = idx === activeIdx;
+      return `
+        <div data-qj-idx="${idx}" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${isAct ? 'bg-sky-500/30 border border-sky-400/70 text-white' : 'hover:bg-slate-800/80 border border-transparent text-slate-200'}">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-mono font-bold ${isAct ? 'text-amber-300' : 'text-white'} shrink-0">${m.code}</span>
+            <span class="truncate text-[11.5px]">${m.name}</span>
+          </div>
+          ${_mktBadge(m.market, m.isGlobal)}
+        </div>`;
+    }).join('');
+    listEl.querySelectorAll('[data-qj-idx]').forEach(el => {
+      el.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        activeIdx = Number(el.dataset.qjIdx) || 0;
+        _commitSelection();
+      });
+    });
+  };
+
+  const _commitSelection = () => {
+    const raw = String(inpEl?.value || '').trim().toUpperCase();
+    const target = matches[activeIdx] || (raw ? { code: raw, name: raw, market: /^[A-Z^]/.test(raw) ? 'global' : 'tse', isGlobal: /^[A-Z^]/.test(raw) && !['TAIEX', 'TPEX', 'FITXN*1'].includes(raw) } : null);
+    _closeBox();
+    if (!target || !target.code) return;
+    if (target.isGlobal && typeof onQuoteRowSelect === 'function') {
+      onQuoteRowSelect(target.code, 'global', target.name, true);
+    } else if (typeof selectMarketStock === 'function') {
+      selectMarketStock(target.code, target.market || 'tse', target.name || target.code);
+    }
+    if (typeof showActionToast === 'function') {
+      showActionToast(`⌨ 已切換至 ${target.code} ${target.name !== target.code ? target.name : ''}`);
+    }
+  };
+
+  const _hasOpenBackdropModal = () => {
+    const modals = document.querySelectorAll('.fixed.inset-0:not(.hidden)');
+    return modals.length > 0;
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    const t = e.target;
+    const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if (_hasOpenBackdropModal()) return;
+    if (!/^[0-9a-zA-Z]$/.test(e.key)) return;
+
+    e.preventDefault();
+    _ensureBox();
+    boxEl.classList.remove('hidden');
+    inpEl.value = e.key.toUpperCase();
+    activeIdx = 0;
+    _renderMatches(inpEl.value);
+    inpEl.focus();
+    inpEl.setSelectionRange(inpEl.value.length, inpEl.value.length);
+  });
+}
+
 async function bootstrapDashboardApp() {
   if (window.__dashboardBootstrapped) return;
   window.__dashboardBootstrapped = true;
@@ -306,6 +496,7 @@ async function bootstrapDashboardApp() {
   if (globalSel) globalSel.value = state.instCardMode === 'global' ? (state.globalQuoteCategory || 'global_stocks') : '';
   syncScreenerControlsUI();
   bindEvents();
+  initQuickStockJumpKeyboard();
   await loadStocksIndex();
   await loadStockData(state.currentStockId);
   const minEnd = state.visibleCount;
