@@ -2937,6 +2937,8 @@ def _resolve_all_tw_market_targets(
     exclude_etf: bool = False,
     limit: int = 180,
     is_backtest: bool = False,
+    backtest_date: str = "",
+    cache_dir: Path | None = None,
 ) -> tuple[list[dict[str, str]], int]:
     """Build a balanced full-market (TWSE + TPEx + ETF) candidate pool from all ~2,418 stocks.
 
@@ -3031,10 +3033,81 @@ def _resolve_all_tw_market_targets(
     top_gainers = sorted(liquid_all, key=lambda x: (x["changePct"], x["volume"]), reverse=True)
     top_losers = sorted(liquid_all, key=lambda x: (x["changePct"], -x["volume"]))
 
+    # 0. 若使用者明確傳入自選／關注／目前查看個股，優先保留最多 45 檔配額，避免中小型追蹤股被今日量能門檻擠掉
+    custom_cap = min(45, max(15, limit // 4))
+    custom_added = 0
+    for s in (custom_symbols or []):
+        if len(out) >= limit or custom_added >= custom_cap:
+            break
+        if not isinstance(s, dict):
+            continue
+        c = str(s.get("code") or "").strip()
+        if not c or c in picked:
+            continue
+        d_info = dir_map.get(c, {})
+        mkt = str(s.get("market") or d_info.get("market") or "tse").lower()
+        name = str(s.get("name") or d_info.get("name") or c)
+        if mkt not in ("tse", "otc") or c.upper() in {"TAIEX", "TPEX", "^TWII"} or "*" in c:
+            continue
+        if exclude_etf and is_tw_etf(c, name):
+            continue
+        picked.add(c)
+        out.append({"code": c, "name": name, "market": mkt})
+        custom_added += 1
+
     # 1. 上市熱門 + 上櫃熱門 + ETF熱門（若未排除ETF），依 limit (180/300/500) 等比例放大配額
     scale = max(1.0, float(limit) / 180.0)
     if is_backtest:
-        # 歷史回測模式：嚴格依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
+        # 歷史回測模式：若本機已有基準日當日全市場收盤／法人快取 (chip_YYYYMMDD.json)，
+        # 優先納入「基準日當天」強勢／弱勢動能與法人高活躍股（純基準日當日資訊，無未來偏誤）
+        bt_digits = re.sub(r"[^0-9]", "", str(backtest_date or ""))
+        if len(bt_digits) == 8 and cache_dir is not None:
+            chip_fp = cache_dir / "daily_rank_cache" / f"chip_{bt_digits}.json"
+            if chip_fp.exists():
+                try:
+                    chip_obj = json.loads(chip_fp.read_text(encoding="utf-8"))
+                    bt_closes = chip_obj.get("closes") or {}
+                    bt_inst = chip_obj.get("instNet") or {}
+                    bt_rows: list[dict[str, Any]] = []
+                    for c_code, c_val in bt_closes.items():
+                        if not isinstance(c_val, list) or len(c_val) < 3:
+                            continue
+                        d_info = dir_map.get(c_code, {})
+                        mkt = str(d_info.get("market") or "").lower()
+                        if mkt not in ("tse", "otc"):
+                            continue
+                        nm = str(c_val[0] or d_info.get("name") or c_code)
+                        if exclude_etf and is_tw_etf(c_code, nm):
+                            continue
+                        px_bt = float(c_val[1] or 0.0)
+                        pct_bt = float(c_val[2] or 0.0)
+                        inst_abs = abs(float(bt_inst.get(c_code) or 0.0))
+                        if px_bt > 0:
+                            bt_rows.append({
+                                "code": c_code,
+                                "name": nm,
+                                "market": mkt,
+                                "changePct": pct_bt,
+                                "instAbs": inst_abs,
+                            })
+                    if bt_rows:
+                        bt_inst_top = sorted(bt_rows, key=lambda x: x["instAbs"], reverse=True)
+                        bt_gain_top = sorted(
+                            (x for x in bt_rows if x["instAbs"] >= 20 or x["changePct"] >= 5.0),
+                            key=lambda x: (x["changePct"], x["instAbs"]),
+                            reverse=True,
+                        )
+                        bt_loss_top = sorted(
+                            (x for x in bt_rows if x["instAbs"] >= 20 or x["changePct"] <= -5.0),
+                            key=lambda x: (x["changePct"], -x["instAbs"]),
+                        )
+                        _pick(bt_inst_top, int(round(36 * scale)))
+                        _pick(bt_gain_top, int(round(28 * scale)))
+                        _pick(bt_loss_top, int(round(20 * scale)))
+                except Exception:  # noqa: BLE001
+                    pass
+
+        # 歷史回測模式剩餘配額依結構性流動性均衡抽樣，絕不混入「今日漲跌排行」造成事後偏誤
         if exclude_etf:
             _pick(tse_common, int(round(95 * scale)))
             _pick(otc_common, int(round(70 * scale)))
@@ -3055,7 +3128,7 @@ def _resolve_all_tw_market_targets(
         _pick(top_gainers, int(round(26 * scale)))
         _pick(top_losers, int(round(26 * scale)))
 
-    # 3. 納入使用者自訂 XQ/關注台股
+    # 3. 納入剩餘使用者自訂 XQ/關注台股
     for s in (custom_symbols or []):
         if len(out) >= limit:
             break
@@ -3091,6 +3164,7 @@ def _resolve_pool_symbols(
     exclude_etf: bool = False,
     all_tw_limit: int = 180,
     is_backtest: bool = False,
+    backtest_date: str = "",
 ) -> tuple[list[dict[str, str]], int]:
     dir_map = _load_directory_map()
     if pool == "all_tw":
@@ -3100,6 +3174,8 @@ def _resolve_pool_symbols(
             exclude_etf=exclude_etf,
             limit=all_tw_limit,
             is_backtest=is_backtest,
+            backtest_date=backtest_date,
+            cache_dir=cache_dir,
         )
 
     def _filter_etf(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -4134,21 +4210,35 @@ def run_investment_report(
         req_top_n = 30
     top_n = req_top_n if req_top_n in (10, 20, 30, 50) else max(10, min(50, req_top_n))
 
+    try:
+        req_scan_limit = int(req_body.get("scanLimit") or 0)
+    except (TypeError, ValueError):
+        req_scan_limit = 0
+    default_pool_limit = (220 if top_n >= 50 else 180) if not is_minute_tf else (180 if top_n >= 50 else 140)
+    if req_scan_limit in (180, 300, 500):
+        pool_limit = req_scan_limit if not is_minute_tf else min(req_scan_limit, 240)
+    elif req_scan_limit > 0:
+        pool_limit = max(140, min(500, req_scan_limit)) if not is_minute_tf else max(120, min(240, req_scan_limit))
+    else:
+        pool_limit = default_pool_limit
+
     cond_sig = ",".join(sorted(conditions))
-    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{backtest_date}|{match_logic}|{cond_sig}|{top_n}"
+    cache_key = f"{effective_tf}|{ai_only_active}|{sensitivity}|{exclude_etf}|{backtest_date}|{match_logic}|{cond_sig}|{top_n}|{pool_limit}"
     if not force_run:
         with _INVEST_REPORT_LOCK:
             hit = _INVEST_REPORT_CACHE.get(cache_key)
             if hit and (time.monotonic() - hit[0]) < _INVEST_REPORT_TTL_SEC:
                 return hit[1]
 
-    # 以全市場（上市 / 上櫃 / ETF，可排除ETF）均衡抽樣高活躍與動能領漲領跌股
-    pool_limit = (220 if top_n >= 50 else 180) if not is_minute_tf else (180 if top_n >= 50 else 140)
+    # 以全市場（上市 / 上櫃 / ETF，可排除ETF）均衡抽樣高活躍與動能領漲領跌股；回測時自動結合基準日全市場行情
     stock_targets, universe_count = _resolve_all_tw_market_targets(
         live_quotes=live_quotes or {},
         custom_symbols=custom_symbols,
         exclude_etf=exclude_etf,
         limit=pool_limit,
+        is_backtest=bool(backtest_date),
+        backtest_date=backtest_date,
+        cache_dir=cache_dir,
     )
 
     # 統一經由 Data Gateway 檢核並依優先序取用報價（P1 XQ -> P2 MIS -> P3 Yahoo -> P4 收盤快照）
@@ -4512,17 +4602,30 @@ def run_investment_report(
     )[:top_n]
 
     # 條件勾選（僅當使用者有勾選條件時才產出多／空各前 top_n 檔；未勾選則為空且不顯示）
+    # 綜合考量：條件命中數 + AI評分(60%) + 主圖綜合建議評分(40%) + 當日動能，避免強勢漲停股因短線乖離扣分而被無量微漲股擠出前 top_n
     custom_bull_top30: list[dict[str, Any]] = []
     custom_bear_top30: list[dict[str, Any]] = []
     if conditions:
         cond_hits = [x for x in evaluated if x.get("condOk")]
+        def _custom_bull_rank(x: dict[str, Any]) -> tuple[Any, ...]:
+            ta_sc = float((x.get("tradeAdvice") or {}).get("score") or 50.0)
+            pct_boost = min(15.0, max(-10.0, float(x.get("changePct") or 0.0) * 1.5))
+            comp = float(x["aiScore"]) * 0.6 + ta_sc * 0.4 + pct_boost
+            return (-len(x.get("matchedConditions") or []), -round(comp, 2), -x["changePct"], -x["volume"])
+
+        def _custom_bear_rank(x: dict[str, Any]) -> tuple[Any, ...]:
+            ta_sc = float((x.get("tradeAdvice") or {}).get("score") or 50.0)
+            pct_boost = min(15.0, max(-10.0, -float(x.get("changePct") or 0.0) * 1.5))
+            comp = -float(x["aiScore"]) * 0.6 + (100.0 - ta_sc) * 0.4 + pct_boost
+            return (-len(x.get("matchedConditions") or []), -round(comp, 2), x["changePct"], -x["volume"])
+
         custom_bull_top30 = sorted(
             [x for x in cond_hits if (x["aiScore"] > 0 or (x["aiScore"] == 0 and x["changePct"] >= 0))],
-            key=lambda x: (-len(x.get("matchedConditions") or []), -x["aiScore"], -x["changePct"], -x["volume"]),
+            key=_custom_bull_rank,
         )[:top_n]
         custom_bear_top30 = sorted(
             [x for x in cond_hits if (x["aiScore"] < 0 or (x["aiScore"] == 0 and x["changePct"] < 0))],
-            key=lambda x: (-len(x.get("matchedConditions") or []), x["aiScore"], x["changePct"], -x["volume"]),
+            key=_custom_bear_rank,
         )[:top_n]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -4534,6 +4637,7 @@ def run_investment_report(
         "excludeEtf": exclude_etf,
         "backtestDate": backtest_date,
         "topN": top_n,
+        "scanLimit": pool_limit,
         "universeCount": universe_count,
         "requestedTimeframe": "follow",
         "timeframe": effective_tf,
@@ -4936,6 +5040,7 @@ def run_smart_screener(
         exclude_etf=exclude_etf,
         all_tw_limit=eff_all_tw_limit,
         is_backtest=bool(backtest_date),
+        backtest_date=backtest_date,
     )
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
 

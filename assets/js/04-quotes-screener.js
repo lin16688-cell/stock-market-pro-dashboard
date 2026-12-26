@@ -1564,7 +1564,16 @@ async function runSmartScreener(forceRun = true) {
     const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
     const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
     const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
-    symbols = [...xqSyms, ...wlSyms];
+    const curSym = state.currentStockId
+      ? [{ code: state.currentStockId, name: state.currentStockName || state.currentStockId, market: state.currentStockMarket || 'tse' }]
+      : [];
+    const histSyms = (state.queryHistory || []).slice(0, 15).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+    const seenSym = new Set();
+    symbols = [...curSym, ...wlSyms, ...histSyms, ...xqSyms].filter(s => {
+      if (!s || !s.code || seenSym.has(s.code)) return false;
+      seenSym.add(s.code);
+      return true;
+    });
   } else if (sc.pool === 'xq_current') {
     const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
     symbols = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
@@ -1587,7 +1596,7 @@ async function runSmartScreener(forceRun = true) {
   }
 
   state.screenerScanning = true;
-  const btDateVal = isReport ? '' : String(sc.backtestDate || '').trim();
+  const btDateVal = String(sc.backtestDate || '').trim();
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = btDateVal ? '回測中' : '掃描中'; }
   if (repBtnEl) { repBtnEl.disabled = true; repBtnEl.textContent = '分析中...'; }
   const reqTf = isReport ? 'follow' : (sc.timeframe || '1D');
@@ -1622,7 +1631,7 @@ async function runSmartScreener(forceRun = true) {
       excludeEtf: Boolean(sc.excludeEtf),
       backtestDate: btDateVal,
       topN: repTopN,
-      saveHistory: Boolean(btDateVal),
+      saveHistory: !isReport && Boolean(btDateVal),
       force: Boolean(forceRun),
       conditions: sc.conditions || [],
       matchLogic: sc.matchLogic || 'AND',
@@ -1814,7 +1823,7 @@ function renderInvestReportUI() {
     return list.map((r, idx) => {
       const isCurrent = state.currentStockId === r.code;
       const safeName = (r.name || r.code).replace(/'/g, "\\'");
-      const liveQ = state.liveQuotesMap[r.code];
+      const liveQ = !res.backtestDate ? state.liveQuotesMap[r.code] : null;
       const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
       const dispPrice = hasFreshLiveQ ? liveQ.price : r.price;
       const dispPrev = (hasFreshLiveQ && liveQ.prevClose > 0) ? liveQ.prevClose : (r.prevClose > 0 ? r.prevClose : 0);
@@ -1839,8 +1848,11 @@ function renderInvestReportUI() {
         ? r.matchedConditions.slice(0, 2).map(mc => `<span class="px-1 py-0 rounded bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[9px] truncate max-w-[110px]">✓${escH(mc)}</span>`).join('')
         : '';
       const bmaChip = r.bestMaPeriod ? `<span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[9px]">MA${r.bestMaPeriod}</span>` : '';
+      const rowClickExpr = res.backtestDate
+        ? `selectBacktestStockAtDate('${r.code}', '${r.market || 'tse'}', '${safeName}', false, '${String(res.backtestDate).replace(/'/g, "\\'")}')`
+        : `onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', false)`;
       return `
-        <div data-report-stock-code="${r.code}" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', false)" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊直接切換左側主圖K線與副圖）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/75'}">
+        <div data-report-stock-code="${r.code}" onclick="${rowClickExpr}" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊直接切換左側主圖K線與副圖）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/75'}">
           <div class="flex items-center justify-between gap-1 tabular-nums">
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[9px] w-4 text-right shrink-0 ${isBullSide ? 'text-rose-400/90' : 'text-emerald-400/90'}">${idx + 1}.</span>
@@ -2844,19 +2856,37 @@ async function exportInvestReportPdf(format = 'pdf') {
     const normDateSlash = effectiveBaseDate ? effectiveBaseDate.replace(/-/g, '/') : '';
     setStatus(`正在抓取${normDateSlash ? `基準日 ${normDateSlash}` : '最新收盤日'}之國際股市、油金、VIX/美債/BTC、匯率、三大法人、台指期未平倉與投資報告資料…`);
 
-    // 同步以相同基準日（或最新收盤日）與輸出檔數重算「智慧選股 → 投資報告」
+    // 同步以相同基準日（或最新收盤日）、深掃上限、條件與輸出檔數重算「智慧選股 → 投資報告」
     let investResForPdf = state.investReportLastResult;
+    const sc = state.smartScreener || {};
     const curResDate = String(investResForPdf?.backtestDate || '').trim();
     const wantTopN = Number(cfg.topN) || 30;
     const curResTopN = Number(investResForPdf?.topN || 30);
-    if (!investResForPdf || curResDate !== normDateSlash || curResTopN !== wantTopN) {
-      const sc = state.smartScreener || {};
+    const wantScanLimit = [180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180;
+    const curResScanLimit = Number(investResForPdf?.scanLimit || 180);
+    const wantCondSig = [...(sc.conditions || [])].sort().join(',');
+    const curResCondSig = [...(investResForPdf?.customConditions || [])].sort().join(',');
+    if (!investResForPdf || curResDate !== normDateSlash || curResTopN !== wantTopN || curResScanLimit !== wantScanLimit || curResCondSig !== wantCondSig) {
+      const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
+      const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
+      const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+      const curSym = state.currentStockId
+        ? [{ code: state.currentStockId, name: state.currentStockName || state.currentStockId, market: state.currentStockMarket || 'tse' }]
+        : [];
+      const histSyms = (state.queryHistory || []).slice(0, 15).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+      const seenSym = new Set();
+      const repSymbols = [...curSym, ...wlSyms, ...histSyms, ...xqSyms].filter(s => {
+        if (!s || !s.code || seenSym.has(s.code)) return false;
+        seenSym.add(s.code);
+        return true;
+      });
       const invResp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'invest_report',
           mainTimeframe: state.klineTimeframe || '1D',
+          scanLimit: wantScanLimit,
           excludeEtf: Boolean(sc.excludeEtf),
           backtestDate: effectiveBaseDate,
           topN: wantTopN,
@@ -2867,6 +2897,7 @@ async function exportInvestReportPdf(format = 'pdf') {
           flagshipCfg: state.flagshipCfg,
           maConfigs: state.maConfigs,
           subSlots: state.subSlots,
+          symbols: repSymbols,
           force: true,
         }),
       });
