@@ -1564,8 +1564,12 @@ async function runSmartScreener(forceRun = true) {
     const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
     const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
     const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+    const curObj = (state.queryHistory || []).find(s => s.code === state.currentStockId)
+      || (state.watchlist || []).find(s => s.code === state.currentStockId)
+      || (state.stocksIndexList || []).find(s => s.code === state.currentStockId)
+      || state.liveQuotesMap[state.currentStockId];
     const curSym = state.currentStockId
-      ? [{ code: state.currentStockId, name: state.currentStockName || state.currentStockId, market: state.currentStockMarket || 'tse' }]
+      ? [{ code: state.currentStockId, name: (curObj?.name && curObj.name !== state.currentStockId) ? curObj.name : '', market: curObj?.market || state.currentStockMarket || 'tse' }]
       : [];
     const histSyms = (state.queryHistory || []).slice(0, 15).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
     const seenSym = new Set();
@@ -2870,8 +2874,12 @@ async function exportInvestReportPdf(format = 'pdf') {
       const grp = state.xqGroups?.[state.selectedXqGroupIdx] || state.xqGroups?.[0];
       const xqSyms = (grp?.items || []).filter(r => r.kind !== 'header' && r.code).map(r => ({ code: r.code, name: r.name, market: r.market || 'tse' }));
       const wlSyms = (state.watchlist || []).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
+      const curObj = (state.queryHistory || []).find(s => s.code === state.currentStockId)
+        || (state.watchlist || []).find(s => s.code === state.currentStockId)
+        || (state.stocksIndexList || []).find(s => s.code === state.currentStockId)
+        || state.liveQuotesMap[state.currentStockId];
       const curSym = state.currentStockId
-        ? [{ code: state.currentStockId, name: state.currentStockName || state.currentStockId, market: state.currentStockMarket || 'tse' }]
+        ? [{ code: state.currentStockId, name: (curObj?.name && curObj.name !== state.currentStockId) ? curObj.name : '', market: curObj?.market || state.currentStockMarket || 'tse' }]
         : [];
       const histSyms = (state.queryHistory || []).slice(0, 15).map(s => ({ code: s.code, name: s.name, market: s.market || 'tse' }));
       const seenSym = new Set();

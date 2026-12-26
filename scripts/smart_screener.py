@@ -3045,8 +3045,10 @@ def _resolve_all_tw_market_targets(
         if not c or c in picked:
             continue
         d_info = dir_map.get(c, {})
-        mkt = str(s.get("market") or d_info.get("market") or "tse").lower()
-        name = str(s.get("name") or d_info.get("name") or c)
+        q_info = (live_quotes or {}).get(c) or {}
+        mkt = str(s.get("market") or d_info.get("market") or q_info.get("market") or "tse").lower()
+        raw_nm = str(s.get("name") or "").strip()
+        name = (raw_nm if (raw_nm and raw_nm != c) else "") or str(d_info.get("name") or q_info.get("name") or c)
         if mkt not in ("tse", "otc") or c.upper() in {"TAIEX", "TPEX", "^TWII"} or "*" in c:
             continue
         if exclude_etf and is_tw_etf(c, name):
@@ -3138,8 +3140,10 @@ def _resolve_all_tw_market_targets(
         if not c or c in picked:
             continue
         d_info = dir_map.get(c, {})
-        mkt = str(s.get("market") or d_info.get("market") or "tse").lower()
-        name = str(s.get("name") or d_info.get("name") or c)
+        q_info = (live_quotes or {}).get(c) or {}
+        mkt = str(s.get("market") or d_info.get("market") or q_info.get("market") or "tse").lower()
+        raw_nm = str(s.get("name") or "").strip()
+        name = (raw_nm if (raw_nm and raw_nm != c) else "") or str(d_info.get("name") or q_info.get("name") or c)
         if mkt not in ("tse", "otc") or c.upper() in {"TAIEX", "TPEX", "^TWII"} or "*" in c:
             continue
         if exclude_etf and is_tw_etf(c, name):
