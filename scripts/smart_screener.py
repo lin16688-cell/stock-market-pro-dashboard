@@ -220,6 +220,22 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "kdst_trend_bear": "KD超趨·趨勢空",
 }
 
+_BEAR_SCREENER_CONDITIONS: set[str] = {
+    "st_bear", "st_flip_sell", "kdj_below_target", "step_dn2", "us_bear",
+    "wma_cond_bear", "wma_dist_bear", "river_bear", "river_sell_sig",
+    "trend_4_strong_bear", "trend_3_bull_rev", "atr_bear",
+    "bestma_below", "bestma_cross_dn", "ma_bear_align", "ma_death_cross",
+    "macd_bear", "macd_death", "tower_green", "tower_flip_green", "tower_take_profit",
+    "bbp_exit_sell", "rsmacd_bear", "ec_high_win_sell", "ec_high_ret_exit",
+    "kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear",
+}
+
+_NEUTRAL_SCREENER_CONDITIONS: set[str] = {
+    "trend_7_entangle", "vol_expand", "vol_shrink",
+    "rsi_oversold", "rsi_overbought",
+    "ec_sqz_release", "ec_sqz_high", "ec_sqz_any",
+}
+
 
 def _expected_latest_daily_tw() -> str:
     tz_tw = dt.timezone(dt.timedelta(hours=8))
@@ -5205,6 +5221,16 @@ def run_smart_screener(
                 bt_dir = "long"
             elif mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
                 bt_dir = "short"
+            elif mode == "custom" and conditions:
+                matched_keys = [c for c in conditions if flags.get(c, False)]
+                has_bull_c = any(c not in _BEAR_SCREENER_CONDITIONS and c not in _NEUTRAL_SCREENER_CONDITIONS for c in matched_keys)
+                has_bear_c = any(c in _BEAR_SCREENER_CONDITIONS for c in matched_keys)
+                if has_bull_c and not has_bear_c:
+                    bt_dir = "long"
+                elif has_bear_c and not has_bull_c:
+                    bt_dir = "short"
+                else:
+                    bt_dir = "long" if ai["aiScore"] >= 0 else "short"
             else:
                 bt_dir = "long" if ai["aiScore"] >= 0 else "short"
             sign = 1.0 if bt_dir == "long" else -1.0
