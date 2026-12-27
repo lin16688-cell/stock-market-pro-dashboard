@@ -733,3 +733,36 @@ body.main-chart-fullscreen #mainChartFsStockBadge {
   animation: chartTradeLampBlink var(--lamp-blink-duration, 0.833s) ease-in-out infinite;
   will-change: opacity, filter;
 }
+
+/* ==================== 5 級權限隱藏與自動重新編排版面 ==================== */
+body.auth-gate-locked {
+  overflow: hidden !important;
+}
+.rbac-hidden {
+  display: none !important;
+}
+/* 一般高級：隱藏右側卡片 2/3 後，自動將主圖與右側 AI 選股卡重新拉滿整頁高度，零留白 */
+@media (min-width: 1024px) {
+  body.rbac-tier-standard-plus #leftChartSection {
+    left: 0% !important;
+    top: 0% !important;
+    width: 70.4% !important;
+    height: 100% !important;
+  }
+  body.rbac-tier-standard-plus #rightCard0 {
+    left: 71.0% !important;
+    top: 0% !important;
+    width: 29.0% !important;
+    height: 100% !important;
+  }
+  body.rbac-tier-standard-plus #rightCard1,
+  body.rbac-tier-standard-plus #rightCard2 {
+    display: none !important;
+  }
+}
+@media (max-width: 1023px) {
+  body.rbac-tier-standard-plus #rightCard0 {
+    max-height: none !important;
+    min-height: 420px !important;
+  }
+}

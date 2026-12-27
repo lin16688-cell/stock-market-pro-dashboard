@@ -64,6 +64,7 @@ from market_data_service import (  # noqa: E402
     load_market_directory,
     resolve_symbol_market,
 )
+from auth_service import AuthService, sanitize_user_public  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Windows Native DDEML Client (works on 32-bit and 64-bit Windows Python)
@@ -2229,6 +2230,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
 # ---------------------------------------------------------------------------
 class BridgeHandler(BaseHTTPRequestHandler):
     store: LiveQuoteStore
+    auth: AuthService = AuthService(ON_DEMAND_CACHE_DIR)
     fetch_locks_guard = threading.Lock()
     fetch_locks: dict[str, threading.Lock] = {}
     user_settings_lock = threading.Lock()
@@ -2247,8 +2249,34 @@ class BridgeHandler(BaseHTTPRequestHandler):
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def _is_direct_localhost(self) -> bool:
+        try:
+            client_ip = str(self.client_address[0] or "")
+            if client_ip not in {"127.0.0.1", "::1"}:
+                return False
+            for h in ("CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "Forwarded", "CF-Ray"):
+                if self.headers.get(h):
+                    return False
+            host = str(self.headers.get("Host") or "").strip().lower()
+            return host.startswith("127.0.0.1") or host.startswith("localhost")
+        except Exception:
+            return False
+
+    def _extract_auth_token(self, parsed_query: str = "", body_obj: dict[str, Any] | None = None) -> str:
+        auth_hdr = str(self.headers.get("Authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            return auth_hdr[7:].strip()
+        if isinstance(body_obj, dict) and body_obj.get("token"):
+            return str(body_obj.get("token") or "").strip()
+        if parsed_query:
+            qs = urllib.parse.parse_qs(parsed_query)
+            tok = qs.get("token", [""])[0].strip()
+            if tok:
+                return tok
+        return ""
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
@@ -2257,6 +2285,65 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/auth/auto_local":
+            if not self._is_direct_localhost():
+                self._send_json({"ok": False, "error": "僅限本機 127.0.0.1 直接連線自動登入"}, status=403)
+                return
+            res = self.auth.auto_login_local_creator()
+            self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
+        if parsed.path == "/api/auth/login":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 64 * 1024)).decode("utf-8", "replace")
+                body = json.loads(raw) if raw.strip() else {}
+                res = self.auth.login(
+                    username=str(body.get("username") or ""),
+                    password=str(body.get("password") or ""),
+                    remember=bool(body.get("remember", True)),
+                )
+                self._send_json(res, status=200 if res.get("ok") else 401)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
+
+        if parsed.path == "/api/auth/change_password":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 64 * 1024)).decode("utf-8", "replace")
+                body = json.loads(raw) if raw.strip() else {}
+                tok = self._extract_auth_token(parsed.query, body)
+                caller, err_msg = self.auth.verify_token(tok, force_remote=False)
+                if not caller:
+                    self._send_json({"ok": False, "error": err_msg or "請先登入"}, status=401)
+                    return
+                res = self.auth.change_own_password(
+                    caller,
+                    old_pwd=str(body.get("oldPassword") or ""),
+                    new_pwd=str(body.get("newPassword") or ""),
+                )
+                self._send_json(res, status=200 if res.get("ok") else 400)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
+
+        if parsed.path == "/api/auth/users":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 128 * 1024)).decode("utf-8", "replace")
+                body = json.loads(raw) if raw.strip() else {}
+                tok = self._extract_auth_token(parsed.query, body)
+                caller, err_msg = self.auth.verify_token(tok, force_remote=True)
+                if not caller:
+                    self._send_json({"ok": False, "error": err_msg or "請先登入"}, status=401)
+                    return
+                res = self.auth.admin_mutate_user(caller, body)
+                status = int(res.pop("status", 200 if res.get("ok") else 400))
+                self._send_json(res, status=status)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
         if parsed.path == "/api/smart_screener":
             try:
                 length = int(self.headers.get("Content-Length") or "0")
@@ -2476,6 +2563,38 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "mode": "local" if sys.platform == "win32" else "cloud",
                 "platform": sys.platform,
             })
+            return
+
+        if parsed.path == "/api/auth/status":
+            tok = self._extract_auth_token(parsed.query)
+            caller, err_msg = self.auth.verify_token(tok, force_remote=False) if tok else (None, "")
+            self._send_json({
+                "ok": True,
+                "directLocalhost": self._is_direct_localhost(),
+                "authenticated": bool(caller),
+                "user": sanitize_user_public(caller) if caller else None,
+                "error": err_msg if (tok and not caller) else "",
+            })
+            return
+
+        if parsed.path == "/api/auth/me":
+            tok = self._extract_auth_token(parsed.query)
+            caller, err_msg = self.auth.verify_token(tok, force_remote=False)
+            if not caller:
+                self._send_json({"ok": False, "error": err_msg or "尚未登入"}, status=401)
+                return
+            self._send_json({"ok": True, "user": sanitize_user_public(caller)})
+            return
+
+        if parsed.path == "/api/auth/users":
+            tok = self._extract_auth_token(parsed.query)
+            caller, err_msg = self.auth.verify_token(tok, force_remote=True)
+            if not caller:
+                self._send_json({"ok": False, "error": err_msg or "尚未登入"}, status=401)
+                return
+            res = self.auth.list_users_for_admin(caller)
+            status = int(res.pop("status", 200 if res.get("ok") else 400))
+            self._send_json(res, status=status)
             return
 
         if parsed.path in {"/api/status", "/api/quotes"}:

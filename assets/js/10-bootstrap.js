@@ -449,6 +449,9 @@ async function bootstrapDashboardApp() {
   window.__dashboardBootstrapped = true;
   if (typeof initSplitChildPaneRuntime === 'function') initSplitChildPaneRuntime();
   await resolveSmartBridgeUrl();
+  if (typeof initDashboardAuthGate === 'function') {
+    await initDashboardAuthGate();
+  }
   const initialTasks = state.bridgeReachable !== false
     ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
     : [hydrateSettingsFromBridge(), Promise.resolve(false)];
@@ -509,6 +512,7 @@ async function bootstrapDashboardApp() {
   switchChartMode(state.chartMode);
   renderAllCharts();
   switchInstCardMode(state.instCardMode);
+  if (typeof applyRbacPermissionsUI === 'function') applyRbacPermissionsUI();
   connectLiveBridge();
   if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
   // 真實價量與字體縮放載入完成後再執行一次防重疊校正（避免開頁空白期誤判零碰撞）

@@ -34,7 +34,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261227a" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261228a" />
   <style>
     /* 分割子視窗精簡隔離模式：完全隱藏頂部重複 header 與右側三卡，使子視窗顯示內容與格式 100% 對齊主視窗 */
     html.split-child-mode,
@@ -44,6 +44,7 @@
     html.split-child-mode #rightCard1,
     html.split-child-mode #rightCard2,
     html.split-child-mode #layoutLockBtnHome,
+    html.split-child-mode #authUserBadgeHome,
     html.split-child-mode #versionInfoBadgeHome,
     html.split-child-mode #splitPaneToolbarGroup,
     html.split-child-mode #mainChartFullscreenBtn,
@@ -265,8 +266,9 @@
           <div id="bestMaBadgeHome" data-layout-item="hdr-best-ma" class="inline-flex items-center shrink-0"></div>
         </div>
 
-        <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
-        <div id="layoutLockBtnHome" data-layout-exempt="true" class="flex items-center shrink-0 ml-auto self-start mt-0.5">
+        <!-- 固定右側：登入權限徽章 + 版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
+        <div id="layoutLockBtnHome" data-layout-exempt="true" class="flex items-center gap-1.5 shrink-0 ml-auto self-start mt-0.5">
+          <div id="authUserBadgeHome" data-layout-exempt="true" class="hidden inline-flex items-center shrink-0"></div>
           <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
@@ -1370,6 +1372,81 @@
     </div>
   </div>
 
+  <!-- 帳號權限登入驗證門檻（外部裝置／未登入自動鎖定） -->
+  <div id="authLoginOverlay" class="hidden fixed inset-0 z-[10090] bg-[#070a10]/96 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-[390px] rounded-2xl bg-[#111622] border border-sky-500/45 shadow-2xl overflow-hidden font-sans">
+      <div class="px-5 py-4 bg-gradient-to-r from-[#141c2e] to-[#111622] border-b border-terminal-border">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500/25 to-amber-500/25 border border-red-500/45 flex items-center justify-center font-mono font-bold text-red-400 text-xs shrink-0">TW</div>
+          <div>
+            <div class="text-sm font-bold text-white tracking-wide">台股專業金融看盤儀表板</div>
+            <div class="text-[11px] text-slate-400">請登入授權帳號以自動啟用對應使用權限</div>
+          </div>
+        </div>
+      </div>
+      <form onsubmit="submitDashboardLogin(event)" class="p-5 space-y-3.5 text-xs">
+        <div id="authLoginError" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 border border-rose-500/45 text-rose-300 text-[11px] font-medium"></div>
+        <label class="block space-y-1">
+          <span class="text-slate-300 font-semibold">登入帳號</span>
+          <input id="authLoginUsername" type="text" autocomplete="username" required placeholder="請輸入您的帳號" class="w-full bg-terminal-bg border border-terminal-border focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-white font-mono text-sm">
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-300 font-semibold">登入密碼</span>
+          <input id="authLoginPassword" type="password" autocomplete="current-password" required placeholder="請輸入您的密碼" class="w-full bg-terminal-bg border border-terminal-border focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-white font-mono text-sm">
+        </label>
+        <label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+          <input id="authLoginRemember" type="checkbox" checked class="accent-sky-400 rounded cursor-pointer">
+          <span>記住本裝置登入狀態（7 天免重複輸入）</span>
+        </label>
+        <button id="authLoginSubmitBtn" type="submit" class="w-full py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm tracking-wide cursor-pointer transition-colors">登入看盤系統</button>
+        <div id="authLoginEndpointHint" class="text-[10px] font-mono text-slate-500 text-center truncate"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 最高／核心管理者：使用者帳號、權限等級與授權期限管理視窗 -->
+  <div id="authAdminModal" class="hidden fixed inset-0 z-[10080] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3" onclick="if(event.target===this) closeAuthAdminModal()">
+    <div class="w-full max-w-[740px] rounded-xl bg-[#111520] border border-amber-500/50 shadow-2xl overflow-hidden text-xs font-sans">
+      <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+        <span class="font-bold text-amber-300 flex items-center gap-1.5">👥 使用者權限與授權期限管理</span>
+        <button type="button" onclick="closeAuthAdminModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div id="authAdminModalBody" class="p-3.5 max-h-[80vh] overflow-y-auto"></div>
+      <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-end">
+        <button type="button" onclick="closeAuthAdminModal()" class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 修改個人登入密碼視窗 -->
+  <div id="authChangePwdModal" class="hidden fixed inset-0 z-[10082] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3" onclick="if(event.target===this) closeAuthChangePwdModal()">
+    <div class="w-full max-w-[360px] rounded-xl bg-[#111520] border border-sky-500/50 shadow-2xl overflow-hidden text-xs font-sans">
+      <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+        <span class="font-bold text-sky-300">🔑 修改登入密碼</span>
+        <button type="button" onclick="closeAuthChangePwdModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <form onsubmit="submitAuthChangePwd(event)" class="p-3.5 space-y-2.5">
+        <div id="authChangePwdErr" class="hidden px-2.5 py-1.5 rounded bg-rose-500/15 border border-rose-500/45 text-rose-300 text-[11px]"></div>
+        <label class="block space-y-1">
+          <span class="text-slate-300">目前密碼</span>
+          <input id="authOldPwdInput" type="password" required class="w-full bg-terminal-bg border border-terminal-border rounded px-2.5 py-1.5 text-white font-mono">
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-300">新密碼（至少 4 碼）</span>
+          <input id="authNewPwdInput" type="password" required minlength="4" class="w-full bg-terminal-bg border border-terminal-border rounded px-2.5 py-1.5 text-white font-mono">
+        </label>
+        <label class="block space-y-1">
+          <span class="text-slate-300">再次確認新密碼</span>
+          <input id="authNewPwdConfirmInput" type="password" required minlength="4" class="w-full bg-terminal-bg border border-terminal-border rounded px-2.5 py-1.5 text-white font-mono">
+        </label>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeAuthChangePwdModal()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">取消</button>
+          <button type="submit" class="px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold cursor-pointer">儲存新密碼</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
   <script src="./assets/js/01-state.js?v=20261227b"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261227b"></script>
@@ -1381,7 +1458,8 @@
   <script src="./assets/js/08-chart-events.js?v=20261227g"></script>
   <script src="./assets/js/09-layout-style.js?v=20261224l"></script>
   <script src="./assets/js/11-split-panes.js?v=20261223i"></script>
-  <script src="./assets/js/10-bootstrap.js?v=20261227b"></script>
+  <script src="./assets/js/12-auth-rbac.js?v=20261228a"></script>
+  <script src="./assets/js/10-bootstrap.js?v=20261228a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="font-bold text-amber-300">🔓 版面調整</span>
