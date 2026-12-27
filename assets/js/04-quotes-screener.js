@@ -760,8 +760,11 @@ const SCREENER_CONDITION_GROUPS = [
     items: [
       { key: 'bbp_sync_bull', label: '多頭共振 (R1>50 & BBP>50)', tone: 'bull' },
       { key: 'bbp_entry_buy', label: '多頭進場訊號', tone: 'bull' },
-      { key: 'bbp_common_buy', label: '共同買點強度上升', tone: 'bull' },
+      { key: 'bbp_common_buy', label: '共同買點', tone: 'bull' },
+      { key: 'bbp_bull_trend', label: '多方趨勢 (R1>R2 & BBP>50)', tone: 'bull' },
+      { key: 'bbp_cond1_bull', label: '多 (BBP/RSI 轉強標記)', tone: 'bull' },
       { key: 'bbp_exit_sell', label: '空頭進場訊號', tone: 'bear' },
+      { key: 'bbp_cond2_bear', label: '空 (BBP/RSI 轉弱標記)', tone: 'bear' },
     ],
   },
   {

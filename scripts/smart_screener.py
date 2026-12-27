@@ -188,7 +188,10 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "bbp_sync_bull": "BBP多頭共振",
     "bbp_entry_buy": "BBP多頭進場",
     "bbp_common_buy": "BBP共同買點",
+    "bbp_bull_trend": "BBP多方趨勢",
+    "bbp_cond1_bull": "BBP多(轉強)",
     "bbp_exit_sell": "BBP空頭進場",
+    "bbp_cond2_bear": "BBP空(轉弱)",
     # 副圖 RS-MACD
     "rsmacd_rsi_long_above_ma": "RS-MACD長RSI站上均線",
     "rsmacd_rebound": "RS-MACD反彈(▲白)",
@@ -226,7 +229,7 @@ _BEAR_SCREENER_CONDITIONS: set[str] = {
     "trend_4_strong_bear", "trend_3_bull_rev", "atr_bear",
     "bestma_below", "bestma_cross_dn", "ma_bear_align", "ma_death_cross",
     "macd_bear", "macd_death", "tower_green", "tower_flip_green", "tower_take_profit",
-    "bbp_exit_sell", "rsmacd_bear", "ec_high_win_sell", "ec_high_ret_exit",
+    "bbp_exit_sell", "bbp_cond2_bear", "rsmacd_bear", "ec_high_win_sell", "ec_high_ret_exit",
     "kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear",
 }
 
@@ -2018,15 +2021,18 @@ def _eval_single_sub_type(
         b1 = max(1, int(slot.get("bbpLen1") or 5))
         b2 = max(1, int(slot.get("bbpLen2") or 20))
         rl1 = max(1, int(slot.get("bbpRsiLen") or 5))
+        rl2 = max(1, int(slot.get("bbpRsiLen2") or 20))
         r_neu = float(slot.get("bbpRsiNeutral") or 50)
         lb = max(1, int(slot.get("bbpLookback") or 20))
         r1_arr = _calc_rsi_series(closes, rl1)
+        r2_arr = _calc_rsi_series(closes, rl2)
         ke = 2.0 / (b2 + 1)
         ema_val = closes[0]
         bbp_pcts: list[float] = [0.0] * n
         bulls: list[float] = [0.0] * n
-        p11 = p12 = p20 = p21 = False
+        p11 = p12 = p14 = p20 = p21 = c1 = c2 = False
         prev_bbp_rsi = 50.0
+        prev_r1 = 50.0
         last_bbp_rsi = 50.0
         last_rv = 50.0
         for i in range(n):
@@ -2041,15 +2047,20 @@ def _eval_single_sub_type(
             auto_s = (40.0 / max_b) if max_b != 0 else 1.0
             bbp_rsi = 50.0 + bbp_pcts[i] * auto_s
             rv = r1_arr[i]
+            rv2 = r2_arr[i]
             if i == n - 1:
                 prev_bull = bulls[i - 1]
                 p11 = rv > 50.0 and bbp_rsi > 50.0
                 p12 = bull_p > prev_bull and rv > 50.0 and bbp_rsi > prev_bbp_rsi
+                p14 = rv > rv2 and bbp_rsi > 50.0
                 p20 = c > ema_val and bbp_rsi > 50.0 and bbp_rsi > prev_bbp_rsi and rv > r_neu
                 p21 = c < ema_val and bbp_rsi < 50.0 and bbp_rsi < prev_bbp_rsi and rv < r_neu
+                c1 = ((rv > prev_r1) and (bbp_rsi > prev_bbp_rsi)) or (((rv > 50.0) or (bbp_rsi > 50.0)) and (rv > prev_r1))
+                c2 = (not c1) and (((rv > prev_r1) and (bbp_rsi > prev_bbp_rsi)) or (((rv < 50.0) or (bbp_rsi < 50.0)) and (rv < prev_r1)))
                 last_bbp_rsi = bbp_rsi
                 last_rv = rv
             prev_bbp_rsi = bbp_rsi
+            prev_r1 = rv
         if detail_out is not None:
             detail_out["bbp_rsi"] = {
                 "params": f"E({b1},{b2}) R{rl1}",
@@ -2059,8 +2070,11 @@ def _eval_single_sub_type(
         return {
             "bbp_sync_bull": p11,
             "bbp_common_buy": p12,
+            "bbp_bull_trend": p14,
             "bbp_entry_buy": p20,
+            "bbp_cond1_bull": c1,
             "bbp_exit_sell": p21,
+            "bbp_cond2_bear": c2,
         }
 
     if sub_type == "rs_macd":

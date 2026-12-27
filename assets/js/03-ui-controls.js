@@ -285,8 +285,8 @@ function renderSubSlotsUI() {
             ${cCol('bbpBearPosColor', '多熊')}
             ${cCol('bbpBearNegColor', '空熊')}
             ${cCol('bbpBullNegColor', '空牛')}
-            ${cCol('bbpCond1Color', '標1')}
-            ${cCol('bbpCond2Color', '標2')}
+            ${cCol('bbpCond1Color', '多')}
+            ${cCol('bbpCond2Color', '空')}
           </div>
         </div>`;
     } else if (slot.type === 'rs_macd') {
