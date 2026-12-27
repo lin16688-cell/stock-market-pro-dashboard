@@ -294,7 +294,7 @@ const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   showScore: true,
   hideWhenIdle: false,
   showBarMarkers: false,
-  intradayBuyBlinkEnabled: true, // 個股分K模式中，投資建議觸發「反彈／買進」配合最佳買點亮燈「買」時一閃一滅提醒
+  intradayBuyBlinkEnabled: true, // 分K模式（含個股／加權／櫃買／台指期等）中，投資建議觸發「反彈／買進」配合最佳買點亮燈「買」時一閃一滅提醒
   intradayBuyBlinkFreq: 1.2,     // 閃／滅頻率（次/秒，0.3 ~ 5.0 Hz；數值越大閃爍越快）
   minBuyScore: 60,
   maxSellScore: 50,

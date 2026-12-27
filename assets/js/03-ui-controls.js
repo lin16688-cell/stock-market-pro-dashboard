@@ -1926,7 +1926,7 @@ function renderMainVisDrawerUI() {
           <span>賣≤</span>
           <input type="number" min="0" max="100" step="5" value="${lc.maxSellScore ?? 50}" onchange="updateChartTradeLampField('maxSellScore', this.value)" class="w-11 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white">
         </label>
-        <label class="inline-flex items-center gap-1 cursor-pointer text-amber-300" title="個股分K模式中，投資建議觸發「反彈／買進」配合最佳買點亮燈「買」時一閃一滅提醒">
+        <label class="inline-flex items-center gap-1 cursor-pointer text-amber-300" title="分K模式（含個股／加權／櫃買／台指期等）中，投資建議觸發「反彈／買進」配合最佳買點亮燈「買」時一閃一滅提醒">
           <input type="checkbox" ${lc.intradayBuyBlinkEnabled !== false ? 'checked' : ''} onchange="updateChartTradeLampField('intradayBuyBlinkEnabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
           <span>分K閃爍</span>
         </label>

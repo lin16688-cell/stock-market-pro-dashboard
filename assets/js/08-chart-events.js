@@ -1634,7 +1634,7 @@ function renderChartTradeLampModalBody() {
         </div>
         <div class="pt-2 mt-1 border-t border-rose-500/25 space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300" title="個股於分K線模式（1/3/5/10/15/30/60分）中，投資建議觸發「反彈／買進」並符合最佳買點亮燈「買」條件時，以一閃一滅方式提醒">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300" title="於分K線模式（1/3/5/10/15/30/60分，含個股／加權／櫃買／台指期等）中，投資建議觸發「反彈／買進」並符合最佳買點亮燈「買」條件時，以一閃一滅方式提醒">
               <input type="checkbox" ${lc.intradayBuyBlinkEnabled !== false ? 'checked' : ''} onchange="updateChartTradeLampField('intradayBuyBlinkEnabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
               <span>⚡ 分K「反彈／買進」一閃一滅提醒</span>
             </label>

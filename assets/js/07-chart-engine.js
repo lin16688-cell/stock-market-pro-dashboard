@@ -5136,16 +5136,12 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   }
   el.classList.remove('hidden');
 
-  const codeU = String(state.currentStockId || '').toUpperCase();
-  const secStr = String(state.stockMeta?.sector || '');
-  const isIndexSymbol = ['TAIEX', 'TPEX', '^TWII'].includes(codeU) || secStr.includes('指數');
   const isMinuteTf = state.chartMode === 'kline' && String(state.klineTimeframe || '').endsWith('m');
   const blinkEnabled = cfg.intradayBuyBlinkEnabled !== false;
   const blinkFreq = Math.max(0.3, Math.min(5.0, Number(cfg.intradayBuyBlinkFreq) || 1.2));
   const shouldBlink = Boolean(
     blinkEnabled &&
     isMinuteTf &&
-    !isIndexSymbol &&
     lampState === 'buy' &&
     (key === 'buy' || key === 'rebound')
   );
