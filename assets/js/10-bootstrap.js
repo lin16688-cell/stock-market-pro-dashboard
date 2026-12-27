@@ -451,7 +451,7 @@ async function bootstrapDashboardApp() {
   await resolveSmartBridgeUrl();
   const initialTasks = state.bridgeReachable !== false
     ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
-    : [Promise.resolve(false), Promise.resolve(false)];
+    : [hydrateSettingsFromBridge(), Promise.resolve(false)];
   const [, initialQuoteOk] = await Promise.all(initialTasks);
   if (!initialQuoteOk && typeof pollDirectCnyesQuoteFallback === 'function') {
     await pollDirectCnyesQuoteFallback(state.currentStockId);

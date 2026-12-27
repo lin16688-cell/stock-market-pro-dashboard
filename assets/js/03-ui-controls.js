@@ -1003,21 +1003,33 @@ function saveAsNewDefaultPreset() {
     elementStyles: JSON.parse(JSON.stringify(state.elementStyles || {})),
     tradeScoreCfg: state.tradeScoreCfg ? JSON.parse(JSON.stringify(state.tradeScoreCfg)) : null,
     tradeSignalBadgeCfg: state.tradeSignalBadgeCfg ? JSON.parse(JSON.stringify(state.tradeSignalBadgeCfg)) : null,
+    mainChartVis: state.mainChartVis ? JSON.parse(JSON.stringify(state.mainChartVis)) : null,
+    chartTradeLampCfg: state.chartTradeLampCfg ? JSON.parse(JSON.stringify(state.chartTradeLampCfg)) : null,
+    bestMaBadgeStyle: state.bestMaBadgeStyle ? JSON.parse(JSON.stringify(state.bestMaBadgeStyle)) : null,
+    versionInfoBadgeCfg: state.versionInfoBadgeCfg ? JSON.parse(JSON.stringify(state.versionInfoBadgeCfg)) : null,
+    crosshairStyle: state.crosshairStyle ? JSON.parse(JSON.stringify(state.crosshairStyle)) : null,
+    chartTagStyle: state.chartTagStyle ? JSON.parse(JSON.stringify(state.chartTagStyle)) : null,
+    limitLampCfg: state.limitLampCfg ? JSON.parse(JSON.stringify(state.limitLampCfg)) : null,
+    backtestEndLineCfg: (() => {
+      try { return JSON.parse(localStorage.getItem('backtest_end_line_cfg_v1') || 'null'); } catch (_e) { return null; }
+    })(),
     crosshairTooltipPos: state.crosshairTooltipPos ? JSON.parse(JSON.stringify(state.crosshairTooltipPos)) : null,
     priceAdjustMode: state.priceAdjustMode || 'raw',
     visibleBarsMap,
   };
   localStorage.setItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
-  // 立即套用當前裝置之防重疊排版並同步至 Bridge，確保桌機／平板／手機開啟皆自動依螢幕自適應且不重疊
+  localStorage.setItem('applied_default_preset_ts_v1', String(preset.savedAt));
+  // 立即套用當前裝置之防重疊排版並同步至 Bridge 與 24H 雲端後端，確保他台電腦／平板／手機開啟皆自動同步最新預設介面
   state.layoutRatios = cleanLayoutRatios;
   localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
   if (typeof applyAllCardFontScales === 'function') applyAllCardFontScales();
   if (typeof applyLayoutRatios === 'function') applyLayoutRatios();
   if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
   if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(true);
+  if (typeof syncSettingsToCloudMirror === 'function') syncSettingsToCloudMirror();
   requestAnimationFrame(() => { if (typeof renderAllCharts === 'function') renderAllCharts(); });
   updateResetPresetMenuUI();
-  showActionToast('★ 已儲存新設定預設值！系統將依桌機／平板／手機螢幕自動編排且保持卡片零重疊');
+  showActionToast('★ 已儲存新設定預設值並同步至本機與雲端！他台電腦開啟將自動套用此介面');
 }
 
 function resetAllIndicatorParams(forceFactory = false) {
@@ -1079,6 +1091,52 @@ function resetAllIndicatorParams(forceFactory = false) {
       state.tradeSignalBadgeCfg = JSON.parse(JSON.stringify(customPreset.tradeSignalBadgeCfg));
       localStorage.setItem('trade_signal_badge_cfg_v1', JSON.stringify(state.tradeSignalBadgeCfg));
       if (typeof updateTradeSignalBadgeUI === 'function') updateTradeSignalBadgeUI();
+    }
+    if (customPreset.mainChartVis && typeof customPreset.mainChartVis === 'object') {
+      state.mainChartVis = typeof normalizeMainChartVis === 'function'
+        ? normalizeMainChartVis(customPreset.mainChartVis)
+        : JSON.parse(JSON.stringify(customPreset.mainChartVis));
+      localStorage.setItem('main_chart_vis_cfg_v1', JSON.stringify(state.mainChartVis));
+      if (typeof updateMainVisBtnBadge === 'function') updateMainVisBtnBadge();
+    }
+    if (customPreset.chartTradeLampCfg && typeof customPreset.chartTradeLampCfg === 'object') {
+      state.chartTradeLampCfg = typeof normalizeChartTradeLampCfg === 'function'
+        ? normalizeChartTradeLampCfg(customPreset.chartTradeLampCfg)
+        : JSON.parse(JSON.stringify(customPreset.chartTradeLampCfg));
+      localStorage.setItem('chart_trade_lamp_cfg_v1', JSON.stringify(state.chartTradeLampCfg));
+    }
+    if (customPreset.bestMaBadgeStyle && typeof customPreset.bestMaBadgeStyle === 'object') {
+      state.bestMaBadgeStyle = JSON.parse(JSON.stringify(customPreset.bestMaBadgeStyle));
+      localStorage.setItem('best_ma_badge_style_v1', JSON.stringify(state.bestMaBadgeStyle));
+      if (typeof refreshBestMaBadgeLayout === 'function') refreshBestMaBadgeLayout();
+    }
+    if (customPreset.versionInfoBadgeCfg && typeof customPreset.versionInfoBadgeCfg === 'object') {
+      state.versionInfoBadgeCfg = JSON.parse(JSON.stringify(customPreset.versionInfoBadgeCfg));
+      localStorage.setItem('version_info_badge_cfg_v1', JSON.stringify(state.versionInfoBadgeCfg));
+      if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+    }
+    if (customPreset.crosshairStyle && typeof customPreset.crosshairStyle === 'object') {
+      state.crosshairStyle = typeof normalizeCrosshairStyle === 'function'
+        ? normalizeCrosshairStyle(customPreset.crosshairStyle)
+        : JSON.parse(JSON.stringify(customPreset.crosshairStyle));
+      localStorage.setItem('crosshair_style_cfg_v1', JSON.stringify(state.crosshairStyle));
+      if (typeof renderCrosshairStyleConfigUI === 'function') renderCrosshairStyleConfigUI();
+    }
+    if (customPreset.chartTagStyle && typeof customPreset.chartTagStyle === 'object') {
+      state.chartTagStyle = typeof normalizeChartTagStyle === 'function'
+        ? normalizeChartTagStyle(customPreset.chartTagStyle)
+        : JSON.parse(JSON.stringify(customPreset.chartTagStyle));
+      localStorage.setItem('chart_tag_style_cfg_v1', JSON.stringify(state.chartTagStyle));
+    }
+    if (customPreset.limitLampCfg && typeof customPreset.limitLampCfg === 'object') {
+      state.limitLampCfg = typeof normalizeLimitLampCfg === 'function'
+        ? normalizeLimitLampCfg(customPreset.limitLampCfg)
+        : JSON.parse(JSON.stringify(customPreset.limitLampCfg));
+      localStorage.setItem('limit_lamp_cfg_v1', JSON.stringify(state.limitLampCfg));
+      if (typeof applyLimitLampTheme === 'function') applyLimitLampTheme();
+    }
+    if (customPreset.backtestEndLineCfg && typeof customPreset.backtestEndLineCfg === 'object') {
+      localStorage.setItem('backtest_end_line_cfg_v1', JSON.stringify(customPreset.backtestEndLineCfg));
     }
     if (customPreset.crosshairTooltipPos !== undefined) {
       state.crosshairTooltipPos = customPreset.crosshairTooltipPos ? JSON.parse(JSON.stringify(customPreset.crosshairTooltipPos)) : null;

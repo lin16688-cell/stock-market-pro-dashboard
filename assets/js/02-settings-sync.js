@@ -135,6 +135,79 @@ localStorage.setItem = function(k, v) {
   }
 };
 
+let _cachedCloudMirrorUrl = null;
+async function syncSettingsToCloudMirror(snapOverride = null) {
+  if (window.__IS_SPLIT_CHILD_PANE) return;
+  try {
+    if (_cachedCloudMirrorUrl === null) {
+      _cachedCloudMirrorUrl = '';
+      const r = await fetch(`./data/tunnel_url.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (typeof j?.cloudUrl === 'string' && j.cloudUrl.startsWith('https://')) {
+          _cachedCloudMirrorUrl = j.cloudUrl.replace(/\/+$/, '');
+        }
+      }
+    }
+    const cloudUrl = _cachedCloudMirrorUrl;
+    if (!cloudUrl) return;
+    if (state.bridgeUrl && state.bridgeUrl.replace(/\/+$/, '') === cloudUrl) return;
+    const snap = snapOverride || collectPersistedSettingsSnapshot();
+    fetch(`${cloudUrl}/api/user_settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(snap),
+    }).catch(() => {});
+  } catch (_e) {}
+}
+
+function applyDefaultPresetSnapshotToStorage(preset) {
+  if (!preset || typeof preset !== 'object') return false;
+  const mobileGuard = isMobileViewportForLayoutSync();
+  const putJson = (key, val) => {
+    if (val === undefined || val === null) return;
+    if (mobileGuard && DESKTOP_LAYOUT_ONLY_KEYS.has(key)) return;
+    _origStorageSetItem(key, typeof val === 'string' ? val : JSON.stringify(val));
+  };
+  if (Array.isArray(preset.maConfigs)) putJson('ma_configs_v2', preset.maConfigs);
+  if (Array.isArray(preset.subSlots)) putJson('subchart_slots_v3', preset.subSlots);
+  if (preset.flagshipCfg && typeof preset.flagshipCfg === 'object') putJson('flagship_main_cfg_v1', preset.flagshipCfg);
+  if (preset.tfConfigs && typeof preset.tfConfigs === 'object') putJson('kline_tf_configs_v3', preset.tfConfigs);
+  if (preset.layoutRatios && typeof preset.layoutRatios === 'object') putJson('dashboard_layout_ratios_v1', preset.layoutRatios);
+  if (preset.widgetLayoutOrders && typeof preset.widgetLayoutOrders === 'object') putJson('dashboard_widget_layout_v1', preset.widgetLayoutOrders);
+  if (preset.cardFontScales && typeof preset.cardFontScales === 'object') putJson('dashboard_card_font_scales_v1', preset.cardFontScales);
+  if (preset.headerFreeCoords !== undefined && !mobileGuard) {
+    if (preset.headerFreeCoords) _origStorageSetItem('dashboard_header_free_pos_v1', JSON.stringify(preset.headerFreeCoords));
+    else localStorage.removeItem('dashboard_header_free_pos_v1');
+  }
+  if (preset.lockBtnPos !== undefined && !mobileGuard) {
+    if (preset.lockBtnPos) _origStorageSetItem('dashboard_lock_btn_pos_v1', JSON.stringify(preset.lockBtnPos));
+    else localStorage.removeItem('dashboard_lock_btn_pos_v1');
+  }
+  if (preset.elementStyles && typeof preset.elementStyles === 'object') putJson('dashboard_element_styles_v1', preset.elementStyles);
+  if (preset.tradeScoreCfg && typeof preset.tradeScoreCfg === 'object') putJson('trade_score_cfg_v1', preset.tradeScoreCfg);
+  if (preset.tradeSignalBadgeCfg && typeof preset.tradeSignalBadgeCfg === 'object') putJson('trade_signal_badge_cfg_v1', preset.tradeSignalBadgeCfg);
+  if (preset.mainChartVis && typeof preset.mainChartVis === 'object') putJson('main_chart_vis_cfg_v1', preset.mainChartVis);
+  if (preset.chartTradeLampCfg && typeof preset.chartTradeLampCfg === 'object') putJson('chart_trade_lamp_cfg_v1', preset.chartTradeLampCfg);
+  if (preset.bestMaBadgeStyle && typeof preset.bestMaBadgeStyle === 'object') putJson('best_ma_badge_style_v1', preset.bestMaBadgeStyle);
+  if (preset.versionInfoBadgeCfg && typeof preset.versionInfoBadgeCfg === 'object') putJson('version_info_badge_cfg_v1', preset.versionInfoBadgeCfg);
+  if (preset.crosshairStyle && typeof preset.crosshairStyle === 'object') putJson('crosshair_style_cfg_v1', preset.crosshairStyle);
+  if (preset.chartTagStyle && typeof preset.chartTagStyle === 'object') putJson('chart_tag_style_cfg_v1', preset.chartTagStyle);
+  if (preset.limitLampCfg && typeof preset.limitLampCfg === 'object') putJson('limit_lamp_cfg_v1', preset.limitLampCfg);
+  if (preset.backtestEndLineCfg && typeof preset.backtestEndLineCfg === 'object') putJson('backtest_end_line_cfg_v1', preset.backtestEndLineCfg);
+  if (preset.priceAdjustMode) _origStorageSetItem('kline_price_adjust_v1', String(preset.priceAdjustMode));
+  if (preset.visibleBarsMap && typeof preset.visibleBarsMap === 'object') putJson('last_visible_bars_by_tf_v1', preset.visibleBarsMap);
+  if (preset.crosshairTooltipPos !== undefined) {
+    if (preset.crosshairTooltipPos) _origStorageSetItem('crosshair_tooltip_pos_v1', JSON.stringify(preset.crosshairTooltipPos));
+    else localStorage.removeItem('crosshair_tooltip_pos_v1');
+  }
+  _origStorageSetItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+  if (Number(preset.savedAt) > 0) {
+    _origStorageSetItem('applied_default_preset_ts_v1', String(Number(preset.savedAt)));
+  }
+  return true;
+}
+
 function reloadStateFromLocalStorage() {
   const lsStock = localStorage.getItem('last_view_stock_v1');
   if (lsStock) state.currentStockId = lsStock;
@@ -423,42 +496,97 @@ function adjustAllCardFonts(delta) {
 }
 
 async function hydrateSettingsFromBridge() {
-  if (!state.bridgeUrl) {
-    _settingsHydrated = true;
-    return;
-  }
-  try {
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 4500);
-    const resp = await fetch(`${state.bridgeUrl}/api/user_settings`, { signal: ctrl.signal, cache: 'no-store' });
-    clearTimeout(tid);
-    if (resp.ok) {
-      _settingsHydrationOk = true;
-      const data = await resp.json();
-      const remoteTs = Number(data?.updatedAt || 0);
-      const remoteSettings = data?.settings;
-      if (remoteSettings && typeof remoteSettings === 'object') {
-        _lastHydratedRemoteSettings = { ...remoteSettings };
-        _lastSyncedSettingsJson = JSON.stringify(remoteSettings);
-      }
-      const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
-      const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1');
-      if (remoteSettings && typeof remoteSettings === 'object' && remoteTs > 0 && (localEmpty || remoteTs > localTs)) {
-        PERSISTED_SETTING_KEYS.forEach(k => {
-          if (typeof remoteSettings[k] === 'string') {
-            _origStorageSetItem(k, remoteSettings[k]);
+  const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1');
+  let remotePreset = null;
+  let hydratedFromBridge = false;
+
+  if (state.bridgeUrl) {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 4500);
+      const resp = await fetch(`${state.bridgeUrl}/api/user_settings`, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tid);
+      if (resp.ok) {
+        _settingsHydrationOk = true;
+        const data = await resp.json();
+        const remoteTs = Number(data?.updatedAt || 0);
+        const remoteSettings = data?.settings;
+        if (remoteSettings && typeof remoteSettings === 'object') {
+          _lastHydratedRemoteSettings = { ...remoteSettings };
+          _lastSyncedSettingsJson = JSON.stringify(remoteSettings);
+          if (typeof remoteSettings.custom_default_indicator_preset_v1 === 'string') {
+            try {
+              const parsed = JSON.parse(remoteSettings.custom_default_indicator_preset_v1);
+              if (parsed && typeof parsed === 'object' && Number(parsed.savedAt) > 0) {
+                remotePreset = parsed;
+              }
+            } catch (_e) {}
           }
-        });
-        _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
-        reloadStateFromLocalStorage();
-      } else if (localTs > remoteTs && !isMobileViewportForLayoutSync()) {
-        _settingsHydrated = true;
-        _localSettingsDirty = true;
-        scheduleSyncSettingsToBridge(true);
-        return;
+        }
+        const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
+        if (remoteSettings && typeof remoteSettings === 'object' && remoteTs > 0 && (localEmpty || remoteTs > localTs)) {
+          PERSISTED_SETTING_KEYS.forEach(k => {
+            if (typeof remoteSettings[k] === 'string') {
+              _origStorageSetItem(k, remoteSettings[k]);
+            }
+          });
+          _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
+          if (remotePreset && Number(remotePreset.savedAt) > 0) {
+            _origStorageSetItem('applied_default_preset_ts_v1', String(Number(remotePreset.savedAt)));
+          }
+          reloadStateFromLocalStorage();
+          hydratedFromBridge = true;
+        } else if (localTs > remoteTs && !isMobileViewportForLayoutSync()) {
+          _settingsHydrated = true;
+          _localSettingsDirty = true;
+          scheduleSyncSettingsToBridge(true);
+        }
+      }
+    } catch (_e) {}
+  }
+
+  // 檢查靜態預設檔 (./data/default_user_preset.json) 與遠端最新「新設定預設值」：
+  // 確保外部電腦／全新瀏覽器（即使連到雲端後端或舊快取）皆能自動套用最新儲存之預設介面
+  let staticPreset = null;
+  try {
+    const ctrl2 = new AbortController();
+    const tid2 = setTimeout(() => ctrl2.abort(), 3000);
+    const r2 = await fetch(`./data/default_user_preset.json?t=${Date.now()}`, { signal: ctrl2.signal, cache: 'no-store' });
+    clearTimeout(tid2);
+    if (r2.ok) {
+      const j2 = await r2.json();
+      if (j2 && typeof j2 === 'object' && Number(j2.savedAt) > 0) {
+        staticPreset = j2;
       }
     }
   } catch (_e) {}
+
+  let localPresetSavedAt = 0;
+  try {
+    const lp = JSON.parse(localStorage.getItem('custom_default_indicator_preset_v1') || 'null');
+    if (lp && typeof lp === 'object') localPresetSavedAt = Number(lp.savedAt || 0);
+  } catch (_e) {}
+  const lastAppliedTs = Math.max(
+    Number(localStorage.getItem('applied_default_preset_ts_v1') || 0),
+    localPresetSavedAt
+  );
+
+  let bestPreset = null;
+  if (remotePreset && staticPreset) {
+    bestPreset = Number(remotePreset.savedAt) >= Number(staticPreset.savedAt) ? remotePreset : staticPreset;
+  } else {
+    bestPreset = remotePreset || staticPreset;
+  }
+
+  if (bestPreset && Number(bestPreset.savedAt) > 0) {
+    const bestTs = Number(bestPreset.savedAt);
+    if (bestTs > lastAppliedTs || (localEmpty && !hydratedFromBridge)) {
+      applyDefaultPresetSnapshotToStorage(bestPreset);
+      _origStorageSetItem('dashboard_settings_updated_at_v1', String(Math.max(bestTs, Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0))));
+      reloadStateFromLocalStorage();
+    }
+  }
+
   _settingsHydrated = true;
   try {
     const lsFlag = JSON.parse(localStorage.getItem('flagship_main_cfg_v1') || 'null');
