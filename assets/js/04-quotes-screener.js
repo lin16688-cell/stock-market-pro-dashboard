@@ -3398,7 +3398,7 @@ function renderSmartScreenerList() {
   }
 
   const isBt = Boolean(res.backtestDate);
-  const hasCustomBtEnd = Boolean(res.backtestEndDate);
+  const hasCustomBtEnd = Boolean(res.backtestEndDate || sc.backtestEndDate);
   if (isBt && !hasCustomBtEnd && Array.isArray(res.items) && res.items.length) {
     // 確保「回測日期 → 驗證日期」一律以最新一根 K 線收盤價（主圖 K 線或最新即時/收盤報價）同步重算漲跌%、總勝率與均報
     let btUpdated = false;
@@ -3694,12 +3694,20 @@ function renderSmartScreenerList() {
         : (bt.isWin === false
           ? '<span class="px-1 py-0 rounded bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 text-[9px] font-bold shrink-0">敗</span>'
           : '<span class="px-1 py-0 rounded bg-slate-800 text-slate-400 text-[9px] shrink-0">待驗</span>');
-      const dRet = bt.dirRetLatest;
+      const entryPx = Number(bt.entryPrice);
+      const endPx = Number(bt.latestPrice);
+      const hasValidEnd = Number.isFinite(entryPx) && entryPx > 0 && Number.isFinite(endPx) && endPx > 0 && Number(bt.barsAfter || 0) > 0;
+      const priceDiff = hasValidEnd ? (endPx - entryPx) : null;
+      const diffCls = priceDiff == null ? 'text-slate-400' : (priceDiff > 0 ? 'text-terminal-up font-bold' : (priceDiff < 0 ? 'text-terminal-down font-bold' : 'text-slate-300 font-bold'));
+      const diffTxt = priceDiff == null ? '' : `${priceDiff > 0 ? '+' : ''}${fmtNum(priceDiff, dec)}`;
+      const dRet = hasValidEnd
+        ? (bt.dirRetLatest != null ? Number(bt.dirRetLatest) : Number((((endPx - entryPx) / entryPx) * 100 * (isLong ? 1 : -1)).toFixed(2)))
+        : null;
       const dRetCls = dRet == null ? 'text-slate-400' : (dRet > 0 ? 'text-terminal-up' : (dRet < 0 ? 'text-terminal-down' : 'text-slate-300'));
       const fmtMini = (v) => (v == null ? '-' : `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
       const safeAsOf = String(bt.asOfDate || '').replace(/'/g, '');
       return `
-        <div onclick="selectBacktestStockAtDate('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal}, '${safeAsOf}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（點擊主圖將自動鎖定游標於回測基準日 ${bt.asOfDate} → 驗證至 ${bt.latestDate}）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div onclick="selectBacktestStockAtDate('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal}, '${safeAsOf}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''}（回測日 ${bt.asOfDate} 收盤 ${fmtNum(entryPx, dec)} → 驗證至 ${bt.latestDate} 收盤 ${fmtNum(endPx, dec)}，價差 ${diffTxt || '-'}）" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
           <div class="flex items-center justify-between gap-1.5 tabular-nums">
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
@@ -3711,7 +3719,8 @@ function renderSmartScreenerList() {
             <div class="flex items-center gap-1 font-mono text-[10.5px] shrink-0">
               <span class="text-slate-400">${fmtNum(bt.entryPrice, dec)}→</span>
               <span class="text-white font-semibold">${fmtNum(bt.latestPrice, dec)}</span>
-              <span class="${dRetCls} font-bold min-w-[3.4rem] text-right">${dRet == null ? '-' : `${dRet >= 0 ? '+' : ''}${dRet.toFixed(2)}%`}</span>
+              ${diffTxt ? `<span class="${diffCls} min-w-[2.9rem] text-right" title="驗證區間價差（驗證至收盤 − 回測日收盤）">${diffTxt}</span>` : ''}
+              <span class="${dRetCls} font-bold min-w-[3.4rem] text-right" title="驗證區間報酬%（${bt.asOfDate} → ${bt.latestDate}）">${dRet == null ? '-' : `${dRet >= 0 ? '+' : ''}${dRet.toFixed(2)}%`}</span>
               ${winBadge}
             </div>
           </div>
