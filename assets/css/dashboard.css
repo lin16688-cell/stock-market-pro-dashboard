@@ -713,3 +713,23 @@ body.main-chart-fullscreen #leftChartSection .free-resize-corner {
 body.main-chart-fullscreen #mainChartFsStockBadge {
   display: inline-flex;
 }
+
+/* ==================== 個股分K「反彈／買進」配合最佳買點亮燈 一閃一滅提醒 ==================== */
+@keyframes chartTradeLampBlink {
+  0%, 42% {
+    opacity: 1;
+    filter: brightness(1.18);
+  }
+  50%, 92% {
+    opacity: 0.14;
+    filter: brightness(0.45);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1.18);
+  }
+}
+#chartNeonTradeLamp.chart-trade-lamp-blink {
+  animation: chartTradeLampBlink var(--lamp-blink-duration, 0.833s) ease-in-out infinite;
+  will-change: opacity, filter;
+}

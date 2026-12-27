@@ -5089,6 +5089,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const vis = (typeof getMainChartVis === 'function') ? getMainChartVis() : (state.mainChartVis || {});
   const cfg = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || null);
   if (!cfg || cfg.enabled === false || vis.tradeLamp === false || state.chartMode !== 'kline') {
+    el.classList.remove('chart-trade-lamp-blink');
     el.classList.add('hidden');
     return;
   }
@@ -5115,9 +5116,10 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
   const allowWatchBuy = cfg.includeWatchInBuy !== false;
   const isWatchBuy = allowWatchBuy && key === 'watch' && (!Number.isFinite(score) || score >= minBuySc);
+  const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
 
   let lampState = 'idle'; // 'buy' | 'sell' | 'idle'
-  if (!isReduceBlocked && cfg.showBuy !== false && (key === 'buy' || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
+  if (!isReduceBlocked && cfg.showBuy !== false && (key === 'buy' || isReboundBuy || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
     if (!Number.isFinite(score) || score >= minBuySc || key === 'buy') {
       lampState = 'buy';
     }
@@ -5128,10 +5130,25 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   }
 
   if (lampState === 'idle' && cfg.hideWhenIdle) {
+    el.classList.remove('chart-trade-lamp-blink');
     el.classList.add('hidden');
     return;
   }
   el.classList.remove('hidden');
+
+  const codeU = String(state.currentStockId || '').toUpperCase();
+  const secStr = String(state.stockMeta?.sector || '');
+  const isIndexSymbol = ['TAIEX', 'TPEX', '^TWII'].includes(codeU) || secStr.includes('指數');
+  const isMinuteTf = state.chartMode === 'kline' && String(state.klineTimeframe || '').endsWith('m');
+  const blinkEnabled = cfg.intradayBuyBlinkEnabled !== false;
+  const blinkFreq = Math.max(0.3, Math.min(5.0, Number(cfg.intradayBuyBlinkFreq) || 1.2));
+  const shouldBlink = Boolean(
+    blinkEnabled &&
+    isMinuteTf &&
+    !isIndexSymbol &&
+    lampState === 'buy' &&
+    (key === 'buy' || key === 'rebound')
+  );
 
   const container = document.getElementById('chartContainer');
   const cw = container?.clientWidth || 800;
@@ -5170,6 +5187,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const renderSig = [
     lampState, label, subTxt, bgCol, borderCol, textCol, fontFam,
     sz, fs, bw, gPct, bgOp, posRx, posRy, cw, ch,
+    shouldBlink ? `B:${blinkFreq.toFixed(1)}` : 'N',
   ].join('|');
   if (el._lastSig === renderSig) return;
   el._lastSig = renderSig;
@@ -5229,8 +5247,17 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   el.style.left = `${lx}px`;
   el.style.top = `${ly}px`;
 
+  if (shouldBlink) {
+    el.style.setProperty('--lamp-blink-duration', `${(1 / blinkFreq).toFixed(3)}s`);
+    el.classList.add('chart-trade-lamp-blink');
+  } else {
+    el.classList.remove('chart-trade-lamp-blink');
+    el.style.removeProperty('--lamp-blink-duration');
+  }
+
   const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機'));
-  el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分${scoreGradeLabel ? `(${scoreGradeLabel})` : ''} · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
+  const blinkHint = shouldBlink ? ` · ⚡ 分K「${key === 'rebound' ? '反彈' : '買進'}」閃爍提醒中 (${blinkFreq.toFixed(1)}次/秒)` : '';
+  el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分${scoreGradeLabel ? `(${scoreGradeLabel})` : ''}${blinkHint} · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
 }
 
 function renderRightIntradayChart() {

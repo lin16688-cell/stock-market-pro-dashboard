@@ -294,6 +294,8 @@ const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   showScore: true,
   hideWhenIdle: false,
   showBarMarkers: false,
+  intradayBuyBlinkEnabled: true, // 個股分K模式中，投資建議觸發「反彈／買進」配合最佳買點亮燈「買」時一閃一滅提醒
+  intradayBuyBlinkFreq: 1.2,     // 閃／滅頻率（次/秒，0.3 ~ 5.0 Hz；數值越大閃爍越快）
   minBuyScore: 60,
   maxSellScore: 50,
   size: 72,
@@ -340,6 +342,8 @@ function normalizeChartTradeLampCfg(raw) {
     showScore: s.showScore !== undefined ? Boolean(s.showScore) : def.showScore,
     hideWhenIdle: s.hideWhenIdle !== undefined ? Boolean(s.hideWhenIdle) : def.hideWhenIdle,
     showBarMarkers: s.showBarMarkers !== undefined ? Boolean(s.showBarMarkers) : def.showBarMarkers,
+    intradayBuyBlinkEnabled: s.intradayBuyBlinkEnabled !== undefined ? Boolean(s.intradayBuyBlinkEnabled) : def.intradayBuyBlinkEnabled,
+    intradayBuyBlinkFreq: clamp(s.intradayBuyBlinkFreq, 0.3, 5.0, def.intradayBuyBlinkFreq, 1),
     minBuyScore: clamp(s.minBuyScore, 0, 100, def.minBuyScore),
     maxSellScore: clamp(s.maxSellScore, 0, 100, def.maxSellScore),
     size: clamp(s.size, 36, 150, def.size),

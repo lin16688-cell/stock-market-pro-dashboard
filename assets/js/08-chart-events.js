@@ -1522,7 +1522,7 @@ function saveChartTradeLampCfg(nextCfg) {
 
 function updateChartTradeLampField(field, val) {
   const cur = getChartTradeLampCfg();
-  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers'].includes(field)) {
+  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled'].includes(field)) {
     cur[field] = Boolean(val);
   } else if (field === 'fontFamily') {
     cur.fontFamily = ['sans', 'mono', 'serif'].includes(val) ? val : 'sans';
@@ -1536,6 +1536,10 @@ function updateChartTradeLampField(field, val) {
     const f = parseFloat(val);
     if (!Number.isFinite(f)) return;
     cur.bgOpacity = Math.max(0.2, Math.min(1, Number(f.toFixed(2))));
+  } else if (field === 'intradayBuyBlinkFreq') {
+    const f = parseFloat(val);
+    if (!Number.isFinite(f)) return;
+    cur.intradayBuyBlinkFreq = Math.max(0.3, Math.min(5.0, Number(f.toFixed(1))));
   } else {
     const n = parseInt(val, 10);
     if (!Number.isFinite(n)) return;
@@ -1553,7 +1557,7 @@ function updateChartTradeLampField(field, val) {
     renderMainVisDrawerUI();
   }
   const lampModal = document.getElementById('chartTradeLampModal');
-  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
     renderChartTradeLampModalBody();
   }
 }
@@ -1627,6 +1631,24 @@ function renderChartTradeLampModalBody() {
             <span>賣出評分門檻 ≤</span>
             <input type="number" min="0" max="100" step="5" value="${lc.maxSellScore}" onchange="updateChartTradeLampField('maxSellScore', this.value)" class="w-14 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-white text-center">
           </label>
+        </div>
+        <div class="pt-2 mt-1 border-t border-rose-500/25 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300" title="個股於分K線模式（1/3/5/10/15/30/60分）中，投資建議觸發「反彈／買進」並符合最佳買點亮燈「買」條件時，以一閃一滅方式提醒">
+              <input type="checkbox" ${lc.intradayBuyBlinkEnabled !== false ? 'checked' : ''} onchange="updateChartTradeLampField('intradayBuyBlinkEnabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+              <span>⚡ 分K「反彈／買進」一閃一滅提醒</span>
+            </label>
+            <div class="flex items-center gap-1 text-[10px]">
+              <button type="button" onclick="updateChartTradeLampField('intradayBuyBlinkFreq', 0.6)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.intradayBuyBlinkFreq ?? 1.2) - 0.6) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">慢</button>
+              <button type="button" onclick="updateChartTradeLampField('intradayBuyBlinkFreq', 1.2)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.intradayBuyBlinkFreq ?? 1.2) - 1.2) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">中</button>
+              <button type="button" onclick="updateChartTradeLampField('intradayBuyBlinkFreq', 2.5)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.intradayBuyBlinkFreq ?? 1.2) - 2.5) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">快</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[10.5px] ${lc.intradayBuyBlinkEnabled !== false ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
+            <span class="shrink-0">閃/滅頻率</span>
+            <input type="range" min="0.3" max="5" step="0.1" value="${lc.intradayBuyBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('intradayBuyBlinkFreq', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
+            <span class="shrink-0 text-amber-300">${Number(lc.intradayBuyBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.intradayBuyBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
+          </div>
         </div>
       </div>
 
