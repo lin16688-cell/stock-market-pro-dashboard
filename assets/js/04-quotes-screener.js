@@ -1599,11 +1599,20 @@ function setSmartScreenerScanLimit(val) {
 }
 
 function setSmartScreenerSortBy(sortBy) {
-  const allowed = ['default', 'ai_desc', 'ai_asc', 'pct_desc', 'pct_asc', 'vol_desc', 'amt_desc', 'cond_desc', 'advice_desc', 'code_asc', 'code_desc'];
+  const allowed = ['default', 'ai_desc', 'ai_asc', 'pct_desc', 'pct_asc', 'price_desc', 'price_asc', 'vol_desc', 'amt_desc', 'cond_desc', 'advice_desc', 'code_asc', 'code_desc'];
   state.smartScreener.sortBy = allowed.includes(sortBy) ? sortBy : 'default';
   saveSmartScreenerConfig();
-  updateSmartScreenerUI();
+  if (typeof syncScreenerControlsUI === 'function') syncScreenerControlsUI();
   renderSmartScreenerList();
+}
+
+function toggleSmartScreenerQuickSort(group) {
+  const cur = state.smartScreener?.sortBy || 'default';
+  let next = 'default';
+  if (group === 'code') next = cur === 'code_asc' ? 'code_desc' : 'code_asc';
+  else if (group === 'pct') next = cur === 'pct_desc' ? 'pct_asc' : 'pct_desc';
+  else if (group === 'price') next = cur === 'price_desc' ? 'price_asc' : 'price_desc';
+  setSmartScreenerSortBy(next);
 }
 
 function setScreenerModalOption(field, value) {
@@ -3755,8 +3764,18 @@ function renderSmartScreenerList() {
             <button type="button" onclick="resetBacktestEndLineCfg()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[9.5px] cursor-pointer">↺ 預設</button>
           </div>`
         : '';
-      const bestTxt = btSum.bestPick ? `最佳 ${btSum.bestPick.code}${btSum.bestPick.name} (${fmtPct(btSum.bestPick.dirRetPct)})` : '';
-      const worstTxt = btSum.worstPick ? `最弱 ${btSum.worstPick.code}${btSum.worstPick.name} (${fmtPct(btSum.worstPick.dirRetPct)})` : '';
+      const _renderPickBtn = (pickObj, prefix, colorCls) => {
+        if (!pickObj || !pickObj.code) return '';
+        const rowMatch = (res.items || []).find(x => x.code === pickObj.code);
+        const pMkt = rowMatch?.market || 'tse';
+        const pIsGlobal = pMkt === 'global';
+        const pName = String(pickObj.name || rowMatch?.name || pickObj.code);
+        const safePName = pName.replace(/'/g, "\\'");
+        const safeAsOf = String(rowMatch?.backtest?.asOfDate || btSum.backtestDate || '').replace(/'/g, '');
+        return `<button type="button" onclick="selectBacktestStockAtDate('${pickObj.code}', '${pMkt}', '${safePName}', ${pIsGlobal}, '${safeAsOf}')" title="點擊切換主圖檢視 ${pickObj.code} ${pName}（自動鎖定回測基準日）" class="${colorCls} hover:underline cursor-pointer font-mono text-left">${prefix} ${pickObj.code}${pName} (${fmtPct(pickObj.dirRetPct)})</button>`;
+      };
+      const bestHtml = _renderPickBtn(btSum.bestPick, '最佳', 'text-rose-300 hover:text-rose-200');
+      const worstHtml = _renderPickBtn(btSum.worstPick, '最弱', 'text-emerald-300 hover:text-emerald-200');
       const hasBm = btSum.benchmarkRetLatest != null;
       const bmCls = hasBm && btSum.benchmarkRetLatest >= 0 ? 'text-rose-300' : 'text-emerald-300';
       const alphaCls = btSum.alphaLatest != null && btSum.alphaLatest >= 0 ? 'text-amber-300' : 'text-emerald-300';
@@ -3786,7 +3805,7 @@ function renderSmartScreenerList() {
         </div>
         ${endLinePanelHtml}
         ${bmRowHtml}
-        ${(bestTxt || worstTxt) ? `<div class="mt-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono text-slate-400"><span class="text-rose-300/90">${bestTxt}</span><span class="text-emerald-300/90">${worstTxt}</span></div>` : ''}
+        ${(bestHtml || worstHtml) ? `<div class="mt-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono text-slate-400">${bestHtml}${worstHtml}</div>` : ''}
       `;
       btBanner.classList.remove('hidden');
     } else {
@@ -3800,6 +3819,12 @@ function renderSmartScreenerList() {
     if (isBt && x.backtest && x.backtest.dirRetLatest != null) return Number(x.backtest.dirRetLatest);
     return Number(x.changePct ?? 0);
   };
+  const getEffPrice = (x) => {
+    if (isBt && x.backtest && Number(x.backtest.latestPrice) > 0) return Number(x.backtest.latestPrice);
+    const lq = x.market === 'global' ? state.globalQuotesMap[x.code] : state.liveQuotesMap[x.code];
+    if (!isBt && lq && Number(lq.price) > 0) return Number(lq.price);
+    return Number(x.price || 0);
+  };
   const getEffAmt = (x) => Number(x.price || 0) * Number(x.volume || 0);
   const items = (sortMode === 'default' || rawItems.length <= 1)
     ? rawItems
@@ -3808,6 +3833,8 @@ function renderSmartScreenerList() {
         if (sortMode === 'ai_asc') return (Number(a.aiScore || 0) - Number(b.aiScore || 0)) || (Number(b.volume || 0) - Number(a.volume || 0));
         if (sortMode === 'pct_desc') return (getEffPct(b) - getEffPct(a)) || (Number(b.volume || 0) - Number(a.volume || 0));
         if (sortMode === 'pct_asc') return (getEffPct(a) - getEffPct(b)) || (Number(b.volume || 0) - Number(a.volume || 0));
+        if (sortMode === 'price_desc') return (getEffPrice(b) - getEffPrice(a)) || (getEffPct(b) - getEffPct(a));
+        if (sortMode === 'price_asc') return (getEffPrice(a) - getEffPrice(b)) || (getEffPct(b) - getEffPct(a));
         if (sortMode === 'vol_desc') return (Number(b.volume || 0) - Number(a.volume || 0)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
         if (sortMode === 'amt_desc') return (getEffAmt(b) - getEffAmt(a)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
         if (sortMode === 'cond_desc') return (Number(b.matchedCount || 0) - Number(a.matchedCount || 0)) || (Number(b.aiScore || 0) - Number(a.aiScore || 0));
@@ -3853,16 +3880,23 @@ function renderSmartScreenerList() {
         ${trigTime ? `<span data-style-group="sc-trigger-time" data-style-label="智慧選股 · 觸發日期/時間" class="text-[8.5px] font-mono text-slate-400 mt-0.5 tabular-nums">${trigTime}</span>` : ''}
       </span>`;
   };
-  const headerBarHtml = (showTradeAdviceCol && !isBt)
-    ? `<div class="sticky top-0 z-10 flex items-center justify-between px-1.5 py-0.5 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
-         <span>代號 / 名稱（雙擊看觸發紀錄）</span>
-         <div class="flex items-center gap-2 shrink-0">
-           <span class="text-cyan-300 font-semibold">即時建議 / 觸發時間</span>
-           <span class="min-w-[3.5rem] text-right">現價</span>
-           <span class="min-w-[3.5rem] text-right">漲幅%</span>
-         </div>
-       </div>`
-    : '';
+  const sortPillCls = (active) => active
+    ? 'px-1.5 py-0 rounded bg-amber-500/25 border border-amber-400/70 text-amber-200 font-bold cursor-pointer'
+    : 'px-1.5 py-0 rounded bg-slate-900/80 border border-slate-700/80 text-slate-400 hover:text-white hover:border-slate-500 cursor-pointer';
+  const codeArrow = sortMode === 'code_asc' ? '↑' : (sortMode === 'code_desc' ? '↓' : '');
+  const pctArrow = sortMode === 'pct_desc' ? '↓' : (sortMode === 'pct_asc' ? '↑' : '');
+  const pxArrow = sortMode === 'price_desc' ? '↓' : (sortMode === 'price_asc' ? '↑' : '');
+  const headerBarHtml = `
+    <div class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
+      <div class="flex flex-wrap items-center gap-1">
+        <span class="text-slate-500">排序:</span>
+        <button type="button" onclick="setSmartScreenerSortBy('default')" class="${sortPillCls(sortMode === 'default')}">預設</button>
+        <button type="button" onclick="toggleSmartScreenerQuickSort('code')" title="依股號 小→大 / 大→小 切換" class="${sortPillCls(sortMode === 'code_asc' || sortMode === 'code_desc')}">股號${codeArrow}</button>
+        <button type="button" onclick="toggleSmartScreenerQuickSort('pct')" title="依${isBt ? '區間獲利%' : '當日漲幅%'}正負大小 高→低 / 低→高 切換" class="${sortPillCls(sortMode === 'pct_desc' || sortMode === 'pct_asc')}">${isBt ? '獲利%' : '漲幅%'}${pctArrow}</button>
+        <button type="button" onclick="toggleSmartScreenerQuickSort('price')" title="依股價 高→低 / 低→高 切換" class="${sortPillCls(sortMode === 'price_desc' || sortMode === 'price_asc')}">股價${pxArrow}</button>
+      </div>
+      ${(showTradeAdviceCol && !isBt) ? '<span class="text-cyan-300/90 text-[9px]">雙擊看觸發紀錄</span>' : `<span class="text-slate-500 text-[9px]">共 ${items.length} 檔</span>`}
+    </div>`;
   listEl.innerHTML = headerBarHtml + items.map(r => {
     const isCurrent = state.currentStockId === r.code;
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
