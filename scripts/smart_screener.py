@@ -4463,10 +4463,12 @@ def run_investment_report(
             taiex_above_ma20=taiex_above_20_inv,
         )
         trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
+        cond_matched_keys: list[str] = []
         cond_matched_labels: list[str] = []
         cond_ok = False
         if conditions:
-            cond_matched_labels = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
+            cond_matched_keys = [c for c in conditions if flags.get(c, False)]
+            cond_matched_labels = [SCREENER_CONDITION_LABELS[c] for c in cond_matched_keys]
             cond_ok = (len(cond_matched_labels) == len(conditions)) if match_logic == "AND" else (len(cond_matched_labels) > 0)
 
         if chg > 0:
@@ -4504,6 +4506,7 @@ def run_investment_report(
             "belowBestMa": bool(flags.get("bestma_below", False)),
             "tradeAdvice": trade_advice,
             "condOk": cond_ok,
+            "matchedConditionKeys": cond_matched_keys,
             "matchedConditions": cond_matched_labels,
         })
 
@@ -4581,12 +4584,22 @@ def run_investment_report(
             comp = -float(x["aiScore"]) * 0.6 + (100.0 - ta_sc) * 0.4 + pct_boost
             return (-len(x.get("matchedConditions") or []), -round(comp, 2), x["changePct"], -x["volume"])
 
+        def _custom_side(x: dict[str, Any]) -> str:
+            mkeys = x.get("matchedConditionKeys") or []
+            has_b = any(c not in _BEAR_SCREENER_CONDITIONS and c not in _NEUTRAL_SCREENER_CONDITIONS for c in mkeys)
+            has_s = any(c in _BEAR_SCREENER_CONDITIONS for c in mkeys)
+            if has_b and not has_s:
+                return "bull"
+            if has_s and not has_b:
+                return "bear"
+            return "bull" if (x["aiScore"] > 0 or (x["aiScore"] == 0 and x["changePct"] >= 0)) else "bear"
+
         custom_bull_top30 = sorted(
-            [x for x in cond_hits if (x["aiScore"] > 0 or (x["aiScore"] == 0 and x["changePct"] >= 0))],
+            [x for x in cond_hits if _custom_side(x) == "bull"],
             key=_custom_bull_rank,
         )[:top_n]
         custom_bear_top30 = sorted(
-            [x for x in cond_hits if (x["aiScore"] < 0 or (x["aiScore"] == 0 and x["changePct"] < 0))],
+            [x for x in cond_hits if _custom_side(x) == "bear"],
             key=_custom_bear_rank,
         )[:top_n]
 
