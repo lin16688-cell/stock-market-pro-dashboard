@@ -189,6 +189,7 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "bbp_entry_buy": "BBP多頭進場",
     "bbp_common_buy": "BBP共同買點",
     "bbp_bull_trend": "BBP多方趨勢",
+    "bbp_bull_trend_strong": "BBP多頭趨勢",
     "bbp_cond1_bull": "BBP多(轉強)",
     "bbp_exit_sell": "BBP空頭進場",
     "bbp_cond2_bear": "BBP空(轉弱)",
@@ -2030,7 +2031,7 @@ def _eval_single_sub_type(
         ema_val = closes[0]
         bbp_pcts: list[float] = [0.0] * n
         bulls: list[float] = [0.0] * n
-        p11 = p12 = p14 = p20 = p21 = c1 = c2 = False
+        p11 = p12 = p14 = p14s = p20 = p21 = c1 = c2 = False
         prev_bbp_rsi = 50.0
         prev_r1 = 50.0
         last_bbp_rsi = 50.0
@@ -2053,6 +2054,7 @@ def _eval_single_sub_type(
                 p11 = rv > 50.0 and bbp_rsi > 50.0
                 p12 = bull_p > prev_bull and rv > 50.0 and bbp_rsi > prev_bbp_rsi
                 p14 = rv > rv2 and bbp_rsi > 50.0
+                p14s = (c > ema_val) and (rv > rv2) and (rv > 50.0) and (bbp_rsi > 50.0)
                 p20 = c > ema_val and bbp_rsi > 50.0 and bbp_rsi > prev_bbp_rsi and rv > r_neu
                 p21 = c < ema_val and bbp_rsi < 50.0 and bbp_rsi < prev_bbp_rsi and rv < r_neu
                 c1 = ((rv > prev_r1) and (bbp_rsi > prev_bbp_rsi)) or (((rv > 50.0) or (bbp_rsi > 50.0)) and (rv > prev_r1))
@@ -2071,6 +2073,7 @@ def _eval_single_sub_type(
             "bbp_sync_bull": p11,
             "bbp_common_buy": p12,
             "bbp_bull_trend": p14,
+            "bbp_bull_trend_strong": p14s,
             "bbp_entry_buy": p20,
             "bbp_cond1_bull": c1,
             "bbp_exit_sell": p21,
