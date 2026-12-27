@@ -4979,6 +4979,9 @@ def run_smart_screener(
     pool = str(req_body.get("pool") or "all_tw")
     exclude_etf = bool(req_body.get("excludeEtf", False))
     backtest_date = _normalize_backtest_date(req_body.get("backtestDate"))
+    backtest_end_date = _normalize_backtest_date(req_body.get("backtestEndDate"))
+    if backtest_end_date and (not backtest_date or backtest_end_date < backtest_date):
+        backtest_end_date = ""
     save_history = bool(req_body.get("saveHistory", True))
     req_tf = str(req_body.get("timeframe") or "1D").strip()
     main_tf = str(req_body.get("mainTimeframe") or "1D").strip()
@@ -5071,7 +5074,13 @@ def run_smart_screener(
 
         if backtest_date:
             hist_bars = [b for b in raw_bars if str(b.get("date", ""))[:10] <= backtest_date]
-            future_bars = [b for b in raw_bars if str(b.get("date", ""))[:10] > backtest_date]
+            if backtest_end_date:
+                future_bars = [
+                    b for b in raw_bars
+                    if backtest_date < str(b.get("date", ""))[:10] <= backtest_end_date
+                ]
+            else:
+                future_bars = [b for b in raw_bars if str(b.get("date", ""))[:10] > backtest_date]
             if len(hist_bars) < 3:
                 continue
             if _date_gap_days(str(hist_bars[-1].get("date", ""))[:10], backtest_date) > max_gap_days:
@@ -5315,6 +5324,7 @@ def run_smart_screener(
         "excludeEtf": exclude_etf,
         "universeCount": universe_count,
         "backtestDate": backtest_date,
+        "backtestEndDate": backtest_end_date,
         "requestedTimeframe": req_tf,
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
@@ -5331,7 +5341,13 @@ def run_smart_screener(
         bm_raw = bars_by_code.get("TAIEX") or []
         if bm_raw:
             bm_hist = [b for b in bm_raw if str(b.get("date", ""))[:10] <= backtest_date]
-            bm_fut = [b for b in bm_raw if str(b.get("date", ""))[:10] > backtest_date]
+            if backtest_end_date:
+                bm_fut = [
+                    b for b in bm_raw
+                    if backtest_date < str(b.get("date", ""))[:10] <= backtest_end_date
+                ]
+            else:
+                bm_fut = [b for b in bm_raw if str(b.get("date", ""))[:10] > backtest_date]
             if bm_hist and bm_fut and _date_gap_days(str(bm_hist[-1].get("date", ""))[:10], backtest_date) <= max_gap_days:
                 bm_entry = float(bm_hist[-1]["close"])
                 if bm_entry > 0:

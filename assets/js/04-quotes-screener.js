@@ -1410,6 +1410,21 @@ function closeScreenerCondModal() {
   document.getElementById('screenerCondModal')?.classList.add('hidden');
 }
 
+function setSmartScreenerBacktestEndDate(dateVal) {
+  const clean = String(dateVal || '').trim().replace(/\//g, '-');
+  const start = String(state.smartScreener?.backtestDate || '').trim().replace(/\//g, '-');
+  if (clean && start && clean < start) {
+    if (typeof showActionToast === 'function') {
+      showActionToast(`驗證截止日 (${clean}) 不可早於回測起始日 (${start})`);
+    }
+    renderSmartScreenerList();
+    return;
+  }
+  state.smartScreener.backtestEndDate = clean;
+  saveSmartScreenerConfig();
+  runSmartScreener(true);
+}
+
 function setSmartScreenerScanLimit(val) {
   const n = parseInt(val, 10);
   state.smartScreener.scanLimit = [180, 300, 500].includes(n) ? n : 180;
@@ -1708,6 +1723,7 @@ async function runSmartScreener(forceRun = true) {
       scanLimit: [180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180,
       excludeEtf: Boolean(sc.excludeEtf),
       backtestDate: btDateVal,
+      backtestEndDate: isReport ? '' : String(sc.backtestEndDate || '').trim(),
       topN: repTopN,
       saveHistory: !isReport && Boolean(btDateVal),
       force: Boolean(forceRun),
@@ -3382,7 +3398,8 @@ function renderSmartScreenerList() {
   }
 
   const isBt = Boolean(res.backtestDate);
-  if (isBt && Array.isArray(res.items) && res.items.length) {
+  const hasCustomBtEnd = Boolean(res.backtestEndDate);
+  if (isBt && !hasCustomBtEnd && Array.isArray(res.items) && res.items.length) {
     // 確保「回測日期 → 驗證日期」一律以最新一根 K 線收盤價（主圖 K 線或最新即時/收盤報價）同步重算漲跌%、總勝率與均報
     let btUpdated = false;
     const isDailyLike = ['1D', '1W', '1M'].includes(res.timeframe || '1D');
@@ -3534,7 +3551,16 @@ function renderSmartScreenerList() {
       const avg = btSum.avgDirRetLatest;
       const wrCls = wr == null ? 'text-slate-300' : (wr >= 55 ? 'text-rose-300' : (wr >= 45 ? 'text-amber-300' : 'text-emerald-300'));
       const avgCls = avg == null ? 'text-slate-300' : (avg >= 0 ? 'text-rose-300' : 'text-emerald-300');
-      const refTxt = btSum.latestRefDate ? ` → 驗證至 ${btSum.latestRefDate}` : '（選定日無後續K棒可驗證）';
+      const refTxt = btSum.latestRefDate ? `${btSum.latestRefDate}` : '無後續K棒';
+      const curEndIso = String(sc.backtestEndDate || res.backtestEndDate || '').trim().replace(/\//g, '-');
+      const curStartIso = String(sc.backtestDate || res.backtestDate || '').trim().replace(/\//g, '-');
+      const endPickerHtml = `
+        <span class="inline-flex items-center gap-1">
+          <span class="text-violet-300">→ 驗證至</span>
+          <input type="date" value="${curEndIso}" min="${curStartIso}" onchange="setSmartScreenerBacktestEndDate(this.value)" title="自訂回測驗證截止日（空白＝預設最新開盤日）" class="bg-slate-900/90 border border-violet-400/55 rounded px-1 py-0 text-[10px] text-amber-200 font-mono cursor-pointer focus:outline-none focus:border-amber-400" style="color-scheme:dark;height:19px;" />
+          <span class="text-[10px] text-slate-300" title="實際驗證收盤交易日">(${refTxt}${curEndIso ? '' : '·最新'})</span>
+          ${curEndIso ? `<button type="button" onclick="setSmartScreenerBacktestEndDate('')" title="清除自訂截止日，恢復預設最新開盤日" class="px-1 py-0 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 text-[9.5px] cursor-pointer">最新</button>` : ''}
+        </span>`;
       const bestTxt = btSum.bestPick ? `最佳 ${btSum.bestPick.code}${btSum.bestPick.name} (${fmtPct(btSum.bestPick.dirRetPct)})` : '';
       const worstTxt = btSum.worstPick ? `最弱 ${btSum.worstPick.code}${btSum.worstPick.name} (${fmtPct(btSum.worstPick.dirRetPct)})` : '';
       const hasBm = btSum.benchmarkRetLatest != null;
@@ -3551,7 +3577,8 @@ function renderSmartScreenerList() {
       btBanner.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono tabular-nums">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-bold text-violet-200">回測 ${btSum.backtestDate}${refTxt}</span>
+            <span class="font-bold text-violet-200">回測 ${btSum.backtestDate}</span>
+            ${endPickerHtml}
             <span class="px-1.5 py-0.2 rounded bg-slate-900/90 border border-violet-400/40">總勝率 <b class="${wrCls}">${fmtWr(wr)}</b> <span class="text-[9.5px] text-slate-400">(${btSum.latestWinCount ?? 0}勝/${btSum.latestLossCount ?? 0}敗)</span></span>
             <span>均報 <b class="${avgCls}">${fmtPct(avg)}</b></span>
           </div>
