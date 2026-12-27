@@ -1405,9 +1405,106 @@ function syncScreenerControlsUI() {
   }
 }
 
+let _screenerCondDragInited = false;
+function _applyScreenerCondModalPos(dialogEl) {
+  if (!dialogEl) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem('screener_cond_modal_pos_v1') || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      const rect = dialogEl.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - Math.max(280, rect.width) - 8);
+      const maxY = Math.max(8, window.innerHeight - 64);
+      const nx = Math.max(8, Math.min(maxX, saved.x));
+      const ny = Math.max(8, Math.min(maxY, saved.y));
+      dialogEl.style.position = 'fixed';
+      dialogEl.style.left = `${nx}px`;
+      dialogEl.style.top = `${ny}px`;
+      dialogEl.style.margin = '0';
+      return;
+    }
+  } catch (_e) {}
+  dialogEl.style.position = '';
+  dialogEl.style.left = '';
+  dialogEl.style.top = '';
+  dialogEl.style.margin = '';
+}
+
+function initScreenerCondModalDrag() {
+  if (_screenerCondDragInited) return;
+  const dialog = document.getElementById('screenerCondModalDialog');
+  const header = document.getElementById('screenerCondModalHeader');
+  if (!dialog || !header) return;
+  _screenerCondDragInited = true;
+
+  let dragging = false;
+  let startX = 0, startY = 0, origL = 0, origT = 0;
+
+  const startDrag = (clientX, clientY) => {
+    const rect = dialog.getBoundingClientRect();
+    dragging = true;
+    startX = clientX;
+    startY = clientY;
+    origL = rect.left;
+    origT = rect.top;
+    dialog.style.position = 'fixed';
+    dialog.style.left = `${origL}px`;
+    dialog.style.top = `${origT}px`;
+    dialog.style.margin = '0';
+  };
+
+  const moveDrag = (clientX, clientY) => {
+    if (!dragging) return;
+    const rect = dialog.getBoundingClientRect();
+    const maxL = Math.max(8, window.innerWidth - Math.min(rect.width, window.innerWidth - 16) - 8);
+    const maxT = Math.max(8, window.innerHeight - 56);
+    const nl = Math.max(8, Math.min(maxL, origL + (clientX - startX)));
+    const nt = Math.max(8, Math.min(maxT, origT + (clientY - startY)));
+    dialog.style.left = `${nl}px`;
+    dialog.style.top = `${nt}px`;
+  };
+
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    const rect = dialog.getBoundingClientRect();
+    try {
+      localStorage.setItem('screener_cond_modal_pos_v1', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
+    } catch (_e) {}
+  };
+
+  header.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, input, select, a')) return;
+    e.preventDefault();
+    startDrag(e.clientX, e.clientY);
+  });
+  window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+  window.addEventListener('mouseup', endDrag);
+
+  header.addEventListener('touchstart', (e) => {
+    if (e.target.closest('button, input, select, a') || !e.touches?.length) return;
+    const t = e.touches[0];
+    startDrag(t.clientX, t.clientY);
+  }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (!dragging || !e.touches?.length) return;
+    const t = e.touches[0];
+    moveDrag(t.clientX, t.clientY);
+  }, { passive: true });
+  window.addEventListener('touchend', endDrag);
+
+  header.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button, input, select, a')) return;
+    try { localStorage.removeItem('screener_cond_modal_pos_v1'); } catch (_e2) {}
+    _applyScreenerCondModalPos(dialog);
+  });
+}
+
 function openScreenerCondModal() {
   renderScreenerCondModalGrid();
-  document.getElementById('screenerCondModal')?.classList.remove('hidden');
+  const modal = document.getElementById('screenerCondModal');
+  if (modal) modal.classList.remove('hidden');
+  initScreenerCondModalDrag();
+  requestAnimationFrame(() => _applyScreenerCondModalPos(document.getElementById('screenerCondModalDialog')));
 }
 
 function closeScreenerCondModal() {

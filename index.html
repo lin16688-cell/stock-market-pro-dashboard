@@ -1079,12 +1079,13 @@
   </div>
 
   <!-- 智慧選股條件設定視窗（同步主圖旗艦指標與均線/副圖參數） -->
-  <div id="screenerCondModal" class="hidden fixed inset-0 z-[105] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-    <div class="bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28]">
+  <div id="screenerCondModal" class="hidden fixed inset-0 z-[10060] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div id="screenerCondModalDialog" class="bg-[#0f131d] border border-amber-500/40 rounded-xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div id="screenerCondModalHeader" title="按住左鍵拖曳可自由移動視窗位置 · 雙擊還原置中" class="px-4 py-2.5 border-b border-terminal-border flex flex-wrap items-center justify-between gap-2 bg-[#161b28] cursor-move select-none">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
           <h3 class="font-bold text-sm text-white truncate">智慧選股條件設定（同步主圖「旗艦指標」與「均線/副圖」模組條件）</h3>
+          <span class="hidden sm:inline text-[10px] text-slate-400 font-normal shrink-0">⋮⋮ 拖曳移動</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
           <button type="button" onclick="applyScreenerPreset('bull')" class="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40">多頭精選</button>
@@ -1139,7 +1140,7 @@
   </div>
 
   <!-- 智慧選股歷史回測紀錄彈窗（預設保留 100 則，超過自動覆蓋最舊資料） -->
-  <div id="backtestHistoryModal" class="hidden fixed inset-0 z-[105] bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeBacktestHistoryModal()">
+  <div id="backtestHistoryModal" class="hidden fixed inset-0 z-[10060] bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeBacktestHistoryModal()">
     <div class="w-full max-w-4xl max-h-[88vh] bg-[#111520] border border-violet-500/45 rounded-xl shadow-2xl flex flex-col overflow-hidden">
       <div class="flex items-center justify-between px-4 py-2.5 border-b border-terminal-border bg-[#161b28]">
         <div class="flex items-center gap-2 min-w-0">
@@ -1161,7 +1162,7 @@
   </div>
 
   <!-- 智慧選股回測日期彈出式年月曆選擇視窗（免手動填寫） -->
-  <div id="backtestCalendarModal" class="hidden fixed inset-0 z-[108] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3" onclick="if(event.target===this) closeBacktestCalendarModal()">
+  <div id="backtestCalendarModal" class="hidden fixed inset-0 z-[10065] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3" onclick="if(event.target===this) closeBacktestCalendarModal()">
     <div class="w-full max-w-[360px] bg-[#111520] border border-violet-500/50 rounded-xl shadow-2xl overflow-hidden select-none">
       <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-terminal-border bg-[#161b28]">
         <div class="flex items-center gap-1.5">
@@ -1371,7 +1372,7 @@
   <script src="./assets/js/01-state.js?v=20261225a"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261227a"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261227a"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261227h"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261227i"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261226d"></script>
   <script src="./assets/js/06-indicators.js?v=20261225a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261227a"></script>
