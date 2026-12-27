@@ -2983,11 +2983,60 @@ function buildInvestReportPdfHtml(pdfData, investRes, cfg) {
 </html>`;
 }
 
+function _buildInvestReportPlainText(pdfData, investRes, cfg) {
+  const lines = [];
+  const dStr = investRes?.marketReport?.lastDate || pdfData?.baseDate || cfg.baseDate || '-';
+  lines.push(`【${cfg.reportTitle || '台股專業盤後投資分析報告'}】`);
+  lines.push(`設定基準日：${dStr} ｜ 報表時間：${pdfData?.generatedAt || new Date().toLocaleString('zh-TW')}`);
+  lines.push('');
+  const mr = investRes?.marketReport;
+  if (mr) {
+    const chg = Number(mr.change || 0);
+    const pct = Number(mr.changePct || 0);
+    lines.push(`■ 加權指數 TAIEX：${mr.price} (${chg >= 0 ? '+' : ''}${chg}, ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) 成交金額：${mr.amountBillion ? mr.amountBillion + '億' : '-'}`);
+    if (mr.summary) {
+      lines.push(`  綜合研判：${mr.summary.stanceLabel || ''}（AI ${mr.summary.aiScore > 0 ? '+' : ''}${mr.summary.aiScore}）`);
+    }
+    lines.push('');
+  }
+  const mv = pdfData?.marketMovers;
+  if (mv && mv.ok) {
+    if (mv.strongSectors?.length) {
+      lines.push('■ 強勢族群前 5 大：' + mv.strongSectors.map(s => `${s.sector}(${s.avgPct >= 0 ? '+' : ''}${s.avgPct}%)`).join('、'));
+    }
+    if (mv.weakSectors?.length) {
+      lines.push('■ 弱勢族群前 5 大：' + mv.weakSectors.map(s => `${s.sector}(${s.avgPct >= 0 ? '+' : ''}${s.avgPct}%)`).join('、'));
+    }
+    lines.push('');
+  }
+  const topN = Number(cfg.topN || 20);
+  const fmtList = (title, arr) => {
+    if (!arr || !arr.length) return;
+    lines.push(`■ ${title}（${arr.length} 檔）：`);
+    arr.slice(0, topN).forEach((r, i) => {
+      const p = r.changePct != null ? `${Number(r.changePct) >= 0 ? '+' : ''}${Number(r.changePct).toFixed(2)}%` : '';
+      const ai = r.aiScore != null ? ` AI:${r.aiScore > 0 ? '+' : ''}${r.aiScore}` : '';
+      lines.push(`  ${i + 1}. ${r.code} ${r.name}  ${r.price ?? r.close ?? '-'} (${p})${ai}`);
+    });
+    lines.push('');
+  };
+  fmtList('AI 多方精選', investRes?.bullTop30);
+  fmtList('AI 空方精選', investRes?.bearTop30);
+  fmtList('即時智慧選股 · 多方', investRes?.realtimeBullTop30);
+  fmtList('即時智慧選股 · 空方', investRes?.realtimeBearTop30);
+  if (investRes?.customConditions?.length) {
+    fmtList('條件勾選 · 多方', investRes?.customBullTop30);
+    fmtList('條件勾選 · 空方', investRes?.customBearTop30);
+  }
+  return lines.join('\n');
+}
+
 async function exportInvestReportPdf(format = 'pdf') {
   const cfg = getInvestReportPdfCfg();
   const statusEl = document.getElementById('investReportPdfStatusMsg');
   const pdfBtn = document.getElementById('exportInvestReportPdfBtn');
   const htmlBtn = document.getElementById('downloadInvestReportHtmlBtn');
+  const textBtn = document.getElementById('copyInvestReportTextBtn');
   const setStatus = (msg, isErr = false) => {
     if (!statusEl) return;
     statusEl.classList.remove('hidden');
@@ -2997,8 +3046,42 @@ async function exportInvestReportPdf(format = 'pdf') {
     statusEl.textContent = msg;
   };
 
+  // 自動端點備援重試：若舊 Tunnel 斷線或 Render 雲端休眠中，自動重新探測最新本機／通道／24H 雲端並重試
+  const postWithFailover = async (apiPath, bodyObj, timeoutMs = 95000) => {
+    const attempt = async (baseUrl) => {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const r = await fetch(`${baseUrl}${apiPath}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj),
+          signal: ctrl.signal,
+        });
+        clearTimeout(tid);
+        if (!r.ok && [502, 503, 504].includes(r.status)) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r;
+      } catch (e) {
+        clearTimeout(tid);
+        throw e;
+      }
+    };
+    try {
+      return await attempt(state.bridgeUrl);
+    } catch (_firstErr) {
+      setStatus('原連線暫無回應（可能通道已更換或雲端喚醒中），正在自動切換備援伺服器重試…');
+      if (typeof resolveSmartBridgeUrl === 'function') {
+        await resolveSmartBridgeUrl();
+      }
+      return await attempt(state.bridgeUrl);
+    }
+  };
+
   if (pdfBtn) pdfBtn.disabled = true;
   if (htmlBtn) htmlBtn.disabled = true;
+  if (textBtn) textBtn.disabled = true;
   try {
     // 基準日優先順序：PDF 視窗自訂基準日 > 智慧選股回測日期 > 空白（最新收盤日）
     const effectiveBaseDate = String(cfg.baseDate || state.smartScreener?.backtestDate || '').trim();
@@ -3033,10 +3116,8 @@ async function exportInvestReportPdf(format = 'pdf') {
         seenSym.add(s.code);
         return true;
       });
-      const invResp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      try {
+        const invResp = await postWithFailover('/api/smart_screener', {
           mode: 'invest_report',
           mainTimeframe: state.klineTimeframe || '1D',
           scanLimit: wantScanLimit,
@@ -3052,15 +3133,17 @@ async function exportInvestReportPdf(format = 'pdf') {
           subSlots: state.subSlots,
           symbols: repSymbols,
           force: true,
-        }),
-      });
-      const invJson = await invResp.json();
-      if (invResp.ok && invJson && invJson.ok) {
-        investResForPdf = invJson;
-        if (!effectiveBaseDate || effectiveBaseDate === (sc.backtestDate || '')) {
-          state.investReportLastResult = invJson;
-          if (sc.mode === 'invest_report') renderInvestReportUI();
+        });
+        const invJson = await invResp.json();
+        if (invResp.ok && invJson && invJson.ok) {
+          investResForPdf = invJson;
+          if (!effectiveBaseDate || effectiveBaseDate === (sc.backtestDate || '')) {
+            state.investReportLastResult = invJson;
+            if (sc.mode === 'invest_report') renderInvestReportUI();
+          }
         }
+      } catch (_invErr) {
+        if (!investResForPdf) throw _invErr;
       }
     }
 
@@ -3068,10 +3151,10 @@ async function exportInvestReportPdf(format = 'pdf') {
     if (chipWin >= 30) {
       setStatus(`正在抓取${normDateSlash ? `基準日 ${normDateSlash}` : '最新收盤日'}資料與近 ${chipWin} 交易日法人／主力入榜統計（首次下載歷史籌碼約需 20～50 秒，之後自動快取加速）…`);
     }
-    const resp = await fetch(`${state.bridgeUrl}/api/invest_report_pdf_data`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    let pdfData = null;
+    let usedOfflineFallback = false;
+    try {
+      const resp = await postWithFailover('/api/invest_report_pdf_data', {
         baseDate: effectiveBaseDate,
         excludeEtf: Boolean(state.smartScreener?.excludeEtf),
         excludeWarrants: cfg.excludeWarrants !== false,
@@ -3079,58 +3162,85 @@ async function exportInvestReportPdf(format = 'pdf') {
         chipTopN: Math.max(10, Math.min(100, Number(cfg.chipTopN) || 20)),
         sectorTopK: [3, 5, 10].includes(Number(cfg.sectorTopK)) ? Number(cfg.sectorTopK) : 5,
         chipWindowDays: [10, 20, 30, 60, 100].includes(chipWin) ? chipWin : 10,
-      }),
-    });
-    const pdfData = await resp.json();
-    if (!resp.ok || !pdfData || !pdfData.ok) {
-      throw new Error(pdfData?.error || `HTTP ${resp.status}`);
+      });
+      pdfData = await resp.json();
+      if (!resp.ok || !pdfData || !pdfData.ok) {
+        throw new Error(pdfData?.error || `HTTP ${resp.status}`);
+      }
+    } catch (pdfErr) {
+      if (investResForPdf && investResForPdf.marketReport) {
+        usedOfflineFallback = true;
+        pdfData = {
+          ok: true,
+          baseDate: investResForPdf.marketReport.lastDate || normDateSlash || '',
+          generatedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+          globalStocks: [],
+          commodities: [],
+          riskAssets: [],
+          fxRates: [],
+          institutional: { spot: {}, futures: {} },
+          marketMovers: { ok: false, totalScanned: 0, strongSectors: [], weakSectors: [], topGainers20: [], topLosers20: [] },
+          chipRankings: { ok: false, instBuy: [], instSell: [], mainBuy: [], mainSell: [] },
+        };
+      } else {
+        throw pdfErr;
+      }
+    }
+
+    if (format === 'text') {
+      const plainTxt = _buildInvestReportPlainText(pdfData, investResForPdf, cfg);
+      try {
+        await navigator.clipboard.writeText(plainTxt);
+        setStatus(`已複製純文字投資報告摘要${usedOfflineFallback ? '（離線精簡模式）' : ''}，可直接貼到 LINE、備忘錄或群組！`);
+      } catch (_clipErr) {
+        const ta = document.createElement('textarea');
+        ta.value = plainTxt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        setStatus(`已複製純文字投資報告摘要${usedOfflineFallback ? '（離線精簡模式）' : ''}！`);
+      }
+      return;
     }
 
     const htmlDoc = buildInvestReportPdfHtml(pdfData, investResForPdf, cfg);
     const fnameDate = String(investResForPdf?.marketReport?.lastDate || pdfData.baseDate || cfg.baseDate || 'latest').replace(/\//g, '-');
     const fname = `台股投資分析報告_${fnameDate}.html`;
+    const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
 
-    if (format === 'html') {
-      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+    const triggerDownload = () => {
       const a = document.createElement('a');
-      a.href = url;
+      a.href = blobUrl;
       a.download = fname;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 3000);
-      setStatus(`已下載離線 A4 報告檔：${fname}（用瀏覽器開啟按 Ctrl+P 即可存為 A4 PDF）`);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+    };
+
+    if (format === 'html') {
+      triggerDownload();
+      setStatus(`已下載離線 A4 報告檔：${fname}${usedOfflineFallback ? '（後端暫時離線，已改以畫面資料產出第 7 項精簡版）' : '（手機／平板直接開啟即可閱讀或列印存 PDF）'}`);
       return;
     }
 
-    const win = window.open('', '_blank', 'width=960,height=1024,scrollbars=yes,resizable=yes');
+    // 改用 Blob URL 開啟新分頁，徹底避免手機／平板 Chrome 出現 about:blank 空白分頁
+    const win = window.open(blobUrl, '_blank');
     if (win) {
-      win.document.open();
-      win.document.write(htmlDoc);
-      win.document.close();
-      setStatus('已開啟 A4 PDF 列印預覽視窗！請在列印對話框選擇「另存為 PDF」、紙張「A4」。');
-      setTimeout(() => {
-        try { win.focus(); win.print(); } catch (_e) {}
-      }, 450);
+      setStatus(`已開啟 A4 報告預覽分頁${usedOfflineFallback ? '（後端暫時離線，已產出第 7 項精簡版）' : ''}！請點頁面上方「列印 / 另存 A4 PDF」按鈕。`);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
     } else {
-      // 若內嵌視窗（如 XQ 瀏覽器）攔截彈窗，自動改下載 HTML 報告檔
-      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fname;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 3000);
-      setStatus(`瀏覽器封鎖了彈出視窗，已自動下載 ${fname}，開啟後按 Ctrl+P 即可存成 A4 PDF。`);
+      triggerDownload();
+      setStatus(`瀏覽器封鎖彈出視窗，已自動改為下載離線檔 ${fname}，開啟後即可閱讀或存成 A4 PDF。`);
     }
   } catch (err) {
-    setStatus(`輸出失敗：${err?.message || err}（請確認本機 Bridge 已啟動）`, true);
+    setStatus(`輸出失敗：${err?.message || err}（建議改點「⬇ 下載 HTML」或重新整理網頁重連雲端）`, true);
   } finally {
     if (pdfBtn) pdfBtn.disabled = false;
     if (htmlBtn) htmlBtn.disabled = false;
+    if (textBtn) textBtn.disabled = false;
   }
 }
 

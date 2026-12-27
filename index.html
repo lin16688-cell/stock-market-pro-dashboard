@@ -1358,7 +1358,8 @@
       <div id="investReportPdfModalBody" class="p-3.5 space-y-3 max-h-[76vh] overflow-y-auto text-[11px]"></div>
       <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <button type="button" onclick="resetInvestReportPdfCfg()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 cursor-pointer">↺ 恢復預設樣式</button>
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="copyInvestReportTextBtn" onclick="exportInvestReportPdf('text')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/50 font-semibold cursor-pointer">📋 複製文字</button>
           <button type="button" id="downloadInvestReportHtmlBtn" onclick="exportInvestReportPdf('html')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/50 font-semibold cursor-pointer">⬇ 下載 HTML</button>
           <button type="button" id="exportInvestReportPdfBtn" onclick="exportInvestReportPdf('pdf')" class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer">🖨 輸出 A4 PDF</button>
         </div>
@@ -1370,7 +1371,7 @@
   <script src="./assets/js/01-state.js?v=20261225a"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261225c"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261226a"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261227a"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261227b"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261226d"></script>
   <script src="./assets/js/06-indicators.js?v=20261225a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261226a"></script>
