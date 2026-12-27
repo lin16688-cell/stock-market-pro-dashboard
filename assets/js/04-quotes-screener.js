@@ -1443,6 +1443,49 @@ function toggleScreenerCond(condKey, checked) {
   if (cntEl) cntEl.textContent = `已勾選 ${state.smartScreener.conditions.length} 項條件`;
 }
 
+const SCREENER_HORIZON_PRESETS = {
+  winrate: [
+    { id: 'wr_intraday', horizon: '當沖(T+1)', wr: '68.0%', ret: '+0.21%', n: 25, conds: ['kdj_above_target', 'step_up2', 'vol_shrink'], desc: '突破對標壓力線(=買) + 漲幅達步進上階 + 成交量萎縮(<0.7x VMA)' },
+    { id: 'wr_d3', horizon: '3日短線', wr: '74.5%', ret: '+2.64%', n: 51, conds: ['vol_expand', 'rsi_oversold'], desc: '成交量放量(>1.3x VMA) + RSI超賣(<30)' },
+    { id: 'wr_d5', horizon: '5日短波', wr: '72.5%', ret: '+4.48%', n: 51, conds: ['vol_expand', 'rsi_oversold'], desc: '成交量放量(>1.3x VMA) + RSI超賣(<30)' },
+    { id: 'wr_d10', horizon: '10日波段', wr: '76.0%', ret: '+12.71%', n: 25, conds: ['st_flip_buy', 'macd_golden', 'kdst_state_buy'], desc: 'ST近2日翻多 + MACD黃金交叉 + KD超趨·狀態1買進' },
+    { id: 'wr_d20', horizon: '20日月線', wr: '76.0%', ret: '+30.02%', n: 25, conds: ['st_flip_buy', 'macd_golden', 'kdst_state_buy'], desc: 'ST近2日翻多 + MACD黃金交叉 + KD超趨·狀態1買進' },
+    { id: 'wr_d60', horizon: '60日季線', wr: '71.1%', ret: '+38.65%', n: 38, conds: ['macd_golden', 'kdst_state_buy'], desc: 'MACD黃金交叉 + KD超趨·狀態1買進' },
+    { id: 'wr_d120', horizon: '120日長波', wr: '96.2%', ret: '+72.77%', n: 26, conds: ['step_up2', 'trend_7_entangle', 'kdst_state_rebound'], desc: '漲幅達步進上階 + 趨勢區塊7.糾結整理 + KD超趨·狀態3反彈' },
+  ],
+  return: [
+    { id: 'ret_intraday', horizon: '當沖(T+1)', wr: '62.5%', ret: '+2.93%', n: 96, conds: ['vol_shrink', 'rsi_oversold'], desc: '成交量萎縮(<0.7x VMA) + RSI超賣(<30)' },
+    { id: 'ret_d3', horizon: '3日短線', wr: '61.1%', ret: '+5.89%', n: 36, conds: ['step_up2', 'bestma_cross_up', 'vol_shrink'], desc: '漲幅達步進上階 + 近2K上穿最佳均線 + 成交量萎縮(<0.7x VMA)' },
+    { id: 'ret_d5', horizon: '5日短波', wr: '68.0%', ret: '+7.53%', n: 25, conds: ['bestma_cross_up', 'vol_shrink', 'tower_flip_red'], desc: '近2K上穿最佳均線 + 成交量萎縮(<0.7x VMA) + 寶塔線近2日翻紅' },
+    { id: 'ret_d10', horizon: '10日波段', wr: '72.0%', ret: '+14.30%', n: 25, conds: ['vol_expand', 'macd_golden', 'kdst_state_buy'], desc: '成交量放量(>1.3x VMA) + MACD黃金交叉 + KD超趨·狀態1買進' },
+    { id: 'ret_d20', horizon: '20日月線', wr: '73.3%', ret: '+33.57%', n: 30, conds: ['st_flip_buy', 'vol_expand', 'kdst_state_buy'], desc: 'ST近2日翻多 + 成交量放量(>1.3x VMA) + KD超趨·狀態1買進' },
+    { id: 'ret_d60', horizon: '60日季線', wr: '68.0%', ret: '+42.20%', n: 25, conds: ['trend_1_strong_bull', 'macd_golden', 'kdst_state_buy'], desc: '趨勢區塊1.強多 + MACD黃金交叉 + KD超趨·狀態1買進' },
+    { id: 'ret_d120', horizon: '120日長波', wr: '70.0%', ret: '+132.13%', n: 20, conds: ['ma_golden_cross', 'rsmacd_rebound', 'kdst_state_rebound'], desc: '均線黃金交叉 + RS-MACD反彈(▲白) + KD超趨·狀態3反彈' },
+  ],
+};
+
+let _screenerHorizonPresetTab = 'winrate';
+
+function setScreenerHorizonPresetTab(tab) {
+  _screenerHorizonPresetTab = tab === 'return' ? 'return' : 'winrate';
+  renderScreenerCondModalGrid();
+}
+
+function applyScreenerHorizonPreset(presetId) {
+  const all = [...SCREENER_HORIZON_PRESETS.winrate, ...SCREENER_HORIZON_PRESETS.return];
+  const hit = all.find(p => p.id === presetId);
+  if (!hit) return;
+  state.smartScreener.conditions = [...hit.conds];
+  state.smartScreener.matchLogic = 'AND';
+  state.smartScreener.mode = 'custom';
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  renderScreenerCondModalGrid();
+  if (typeof showActionToast === 'function') {
+    showActionToast(`已套用【${hit.horizon}】1年期實證最佳條件（勝率 ${hit.wr} · 均報 ${hit.ret}）`);
+  }
+}
+
 function applyScreenerPreset(kind) {
   if (kind === 'bull') {
     state.smartScreener.conditions = ['st_bull', 'river_bull', 'tower_red', 'bbp_sync_bull'];
@@ -1527,8 +1570,39 @@ function renderScreenerCondModalGrid() {
 
   const flagshipHtml = SCREENER_CONDITION_GROUPS.filter(g => g.category === 'flagship').map(renderCard).join('');
   const subHtml = SCREENER_CONDITION_GROUPS.filter(g => g.category === 'sub').map(renderCard).join('');
+  const curSig = [...(sc.conditions || [])].sort().join(',');
+  const activeTab = _screenerHorizonPresetTab === 'return' ? 'return' : 'winrate';
+  const presetList = SCREENER_HORIZON_PRESETS[activeTab] || SCREENER_HORIZON_PRESETS.winrate;
+  const horizonCardsHtml = presetList.map(p => {
+    const isMatched = curSig === [...p.conds].sort().join(',') && (sc.matchLogic !== 'OR');
+    return `
+      <button type="button" onclick="applyScreenerHorizonPreset('${p.id}')" title="${p.desc}（1年實測 N=${p.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isMatched ? 'bg-amber-500/20 border-amber-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-amber-400/60 text-slate-200'}">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-bold text-[11px] ${isMatched ? 'text-amber-200' : 'text-white'}">${p.horizon}</span>
+          <span class="font-mono text-[10px] ${activeTab === 'winrate' ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}">${activeTab === 'winrate' ? `勝 ${p.wr}` : `報 ${p.ret}`}</span>
+        </div>
+        <div class="font-mono text-[9.5px] text-slate-400 mt-0.5">${activeTab === 'winrate' ? `均報 ${p.ret}` : `勝率 ${p.wr}`} · N=${p.n}</div>
+        <div class="text-[9.5px] text-sky-300/90 truncate mt-0.5">${p.desc}</div>
+      </button>`;
+  }).join('');
+  const horizonPresetBoxHtml = `
+    <div class="lg:col-span-2 bg-gradient-to-br from-slate-900/90 via-[#121826] to-slate-900/90 border border-amber-500/40 rounded-lg p-2.5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          <span>🏆 1年期實證回測 · 各週期最佳條件一鍵套用</span>
+          <span class="text-[10px] font-normal text-slate-400">(點選即自動勾選 AND 條件)</span>
+        </div>
+        <div class="inline-flex rounded-md border border-slate-700 overflow-hidden text-[10.5px]">
+          <button type="button" onclick="setScreenerHorizonPresetTab('winrate')" class="px-2 py-0.5 cursor-pointer font-semibold ${activeTab === 'winrate' ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-800/80 text-slate-400 hover:text-white'}">🎯 最高勝率</button>
+          <button type="button" onclick="setScreenerHorizonPresetTab('return')" class="px-2 py-0.5 cursor-pointer font-semibold border-l border-slate-700 ${activeTab === 'return' ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800/80 text-slate-400 hover:text-white'}">🚀 最高報酬</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">${horizonCardsHtml}</div>
+    </div>`;
+
   grid.innerHTML = `
-    <div class="lg:col-span-2 text-xs font-bold text-amber-300 flex items-center gap-1.5 pt-0.5">
+    ${horizonPresetBoxHtml}
+    <div class="lg:col-span-2 text-xs font-bold text-amber-300 flex items-center gap-1.5 pt-1">
       <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
       <span>主圖「旗艦指標」模組條件（同步目前參數）</span>
     </div>
