@@ -208,17 +208,26 @@ function renderAuthUserHeaderBadge() {
       </div>
     </div>
   `;
+  if (typeof applyHeaderFreeCoords === 'function') {
+    requestAnimationFrame(() => applyHeaderFreeCoords());
+  }
 }
 
 function toggleAuthUserMenu(e) {
   if (e) e.stopPropagation();
   const dd = document.getElementById('authUserDropdown');
-  if (dd) dd.classList.toggle('hidden');
+  const host = document.getElementById('authUserBadgeHome');
+  if (dd) {
+    dd.classList.toggle('hidden');
+    if (host) host.classList.toggle('header-item-elevated', !dd.classList.contains('hidden'));
+  }
 }
 
 function closeAuthUserMenu() {
   const dd = document.getElementById('authUserDropdown');
+  const host = document.getElementById('authUserBadgeHome');
   if (dd) dd.classList.add('hidden');
+  if (host) host.classList.remove('header-item-elevated');
 }
 
 document.addEventListener('click', (e) => {
@@ -226,6 +235,7 @@ document.addEventListener('click', (e) => {
   const host = document.getElementById('authUserBadgeHome');
   if (dd && !dd.classList.contains('hidden') && host && !host.contains(e.target)) {
     dd.classList.add('hidden');
+    host.classList.remove('header-item-elevated');
   }
 });
 

@@ -1326,6 +1326,9 @@ function applyHeaderFreeCoords() {
           ? Math.max(0, Math.round(Number(legacyBm.hdrBaseY)))
           : (stockPos ? Math.max(0, Math.round((Number(stockPos.y) || 0) + 52)) : 52);
         pos = { x: initX, y: initY, z: nextZ++ };
+      } else if (id === 'hdr-auth-user') {
+        const initW = el.offsetWidth || 235;
+        pos = { x: Math.max(0, Math.round(layoutW - initW - 12)), y: 2, z: nextZ++ };
       } else {
         pos = { x: 0, y: Math.round(maxBottom), z: nextZ++ };
       }

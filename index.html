@@ -264,11 +264,13 @@
 
           <!-- 自動最佳勝率／報酬均線卡片（比照其他頂部卡片統一納入 headerMain 自由定位與鎖定管理） -->
           <div id="bestMaBadgeHome" data-layout-item="hdr-best-ma" class="inline-flex items-center shrink-0"></div>
+
+          <!-- 登入帳號與權限管理卡片（統一納入 headerMain，版面解鎖後可自由拖曳移動位置） -->
+          <div id="authUserBadgeHome" data-layout-item="hdr-auth-user" class="hidden inline-flex items-center shrink-0"></div>
         </div>
 
-        <!-- 固定右側：登入權限徽章 + 版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
-        <div id="layoutLockBtnHome" data-layout-exempt="true" class="flex items-center gap-1.5 shrink-0 ml-auto self-start mt-0.5">
-          <div id="authUserBadgeHome" data-layout-exempt="true" class="hidden inline-flex items-center shrink-0"></div>
+        <!-- 固定右側：版面位置鎖定開關 (維持固定寬度以確保切換零位移) -->
+        <div id="layoutLockBtnHome" data-layout-exempt="true" class="flex items-center shrink-0 ml-auto self-start mt-0.5">
           <button id="layoutEditToggleBtn" type="button" onclick="toggleLayoutEditMode()" title="位置預設鎖定（鎖定狀態下仍可隨時拖曳各卡片四邊角與報價欄右緣調整大小、用 ＋／－ 調整字體）；點擊解鎖則可自由移動卡片與選單位置" class="min-w-[84px] justify-center inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-terminal-bg/90 hover:border-slate-500 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap select-none">
             <svg id="layoutLockIcon" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             <span id="layoutLockLabel">版面鎖定</span>
@@ -1456,9 +1458,9 @@
   <script src="./assets/js/06-indicators.js?v=20261225a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261227c"></script>
   <script src="./assets/js/08-chart-events.js?v=20261227g"></script>
-  <script src="./assets/js/09-layout-style.js?v=20261224l"></script>
+  <script src="./assets/js/09-layout-style.js?v=20261228a"></script>
   <script src="./assets/js/11-split-panes.js?v=20261223i"></script>
-  <script src="./assets/js/12-auth-rbac.js?v=20261228a"></script>
+  <script src="./assets/js/12-auth-rbac.js?v=20261228b"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261228a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
