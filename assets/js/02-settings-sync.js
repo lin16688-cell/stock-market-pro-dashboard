@@ -15,6 +15,7 @@ const PERSISTED_SETTING_KEYS = new Set([
   'flagship_main_cfg_v1',
   'main_chart_vis_cfg_v1',
   'crosshair_style_cfg_v1',
+  'backtest_end_line_cfg_v1',
   'chart_tag_style_cfg_v1',
   'chart_trade_lamp_cfg_v1',
   'limit_lamp_cfg_v1',

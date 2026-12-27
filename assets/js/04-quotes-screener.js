@@ -1410,6 +1410,70 @@ function closeScreenerCondModal() {
   document.getElementById('screenerCondModal')?.classList.add('hidden');
 }
 
+const BACKTEST_END_LINE_CFG_KEY = 'backtest_end_line_cfg_v1';
+let _btEndLineStyleOpen = false;
+
+function getDefaultBacktestEndLineCfg() {
+  return {
+    enabled: true,
+    color: '#f59e0b',
+    lineStyle: 'dashed', // 'solid' | 'dashed' | 'dotted'
+    lineWidth: 1.5,      // 1 ~ 5
+  };
+}
+
+function getBacktestEndLineCfg() {
+  const def = getDefaultBacktestEndLineCfg();
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(BACKTEST_END_LINE_CFG_KEY) || 'null');
+  } catch (_e) {}
+  const s = (saved && typeof saved === 'object') ? saved : {};
+  const lw = parseFloat(s.lineWidth);
+  return {
+    enabled: s.enabled !== false,
+    color: /^#[0-9a-f]{6}$/i.test(String(s.color || '').trim()) ? String(s.color).trim() : def.color,
+    lineStyle: ['solid', 'dashed', 'dotted'].includes(s.lineStyle) ? s.lineStyle : def.lineStyle,
+    lineWidth: Number.isFinite(lw) ? Math.max(1, Math.min(5, lw)) : def.lineWidth,
+  };
+}
+
+function saveBacktestEndLineCfg(nextCfg) {
+  try {
+    localStorage.setItem(BACKTEST_END_LINE_CFG_KEY, JSON.stringify(nextCfg));
+  } catch (_e) {}
+  if (typeof renderChart === 'function') renderChart();
+  else if (typeof renderAllCharts === 'function') renderAllCharts();
+  renderSmartScreenerList();
+}
+
+function updateBacktestEndLineField(field, val) {
+  const cur = getBacktestEndLineCfg();
+  if (field === 'enabled') cur.enabled = Boolean(val);
+  else if (field === 'color') cur.color = String(val || '#f59e0b');
+  else if (field === 'lineStyle') cur.lineStyle = ['solid', 'dashed', 'dotted'].includes(val) ? val : 'dashed';
+  else if (field === 'lineWidth') {
+    const n = parseFloat(val);
+    if (Number.isFinite(n)) cur.lineWidth = Math.max(1, Math.min(5, n));
+  }
+  saveBacktestEndLineCfg(cur);
+}
+
+function toggleBacktestEndLineEnabled() {
+  const cur = getBacktestEndLineCfg();
+  cur.enabled = !cur.enabled;
+  saveBacktestEndLineCfg(cur);
+}
+
+function toggleBacktestEndLineStylePanel() {
+  _btEndLineStyleOpen = !_btEndLineStyleOpen;
+  renderSmartScreenerList();
+}
+
+function resetBacktestEndLineCfg() {
+  saveBacktestEndLineCfg(getDefaultBacktestEndLineCfg());
+}
+
 function setSmartScreenerBacktestEndDate(dateVal) {
   const clean = String(dateVal || '').trim().replace(/\//g, '-');
   const start = String(state.smartScreener?.backtestDate || '').trim().replace(/\//g, '-');
@@ -3554,13 +3618,42 @@ function renderSmartScreenerList() {
       const refTxt = btSum.latestRefDate ? `${btSum.latestRefDate}` : '無後續K棒';
       const curEndIso = String(sc.backtestEndDate || res.backtestEndDate || '').trim().replace(/\//g, '-');
       const curStartIso = String(sc.backtestDate || res.backtestDate || '').trim().replace(/\//g, '-');
+      const endLineCfg = getBacktestEndLineCfg();
       const endPickerHtml = `
-        <span class="inline-flex items-center gap-1">
+        <span class="inline-flex flex-wrap items-center gap-1">
           <span class="text-violet-300">→ 驗證至</span>
           <input type="date" value="${curEndIso}" min="${curStartIso}" onchange="setSmartScreenerBacktestEndDate(this.value)" title="自訂回測驗證截止日（空白＝預設最新開盤日）" class="bg-slate-900/90 border border-violet-400/55 rounded px-1 py-0 text-[10px] text-amber-200 font-mono cursor-pointer focus:outline-none focus:border-amber-400" style="color-scheme:dark;height:19px;" />
           <span class="text-[10px] text-slate-300" title="實際驗證收盤交易日">(${refTxt}${curEndIso ? '' : '·最新'})</span>
           ${curEndIso ? `<button type="button" onclick="setSmartScreenerBacktestEndDate('')" title="清除自訂截止日，恢復預設最新開盤日" class="px-1 py-0 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 text-[9.5px] cursor-pointer">最新</button>` : ''}
+          <button type="button" onclick="toggleBacktestEndLineEnabled()" title="開啟／關閉主圖「驗證至」垂直軸線" class="px-1.5 py-0 rounded border text-[9.5px] font-semibold cursor-pointer ${endLineCfg.enabled ? 'bg-amber-500/20 border-amber-400/70 text-amber-200' : 'bg-slate-900/80 border-slate-600 text-slate-400'}">│軸線:${endLineCfg.enabled ? '開' : '關'}</button>
+          <button type="button" onclick="toggleBacktestEndLineStylePanel()" title="設定「驗證至」垂直軸線顏色／樣式／粗細" class="px-1 py-0 rounded border text-[9.5px] cursor-pointer ${_btEndLineStyleOpen ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-slate-900/80 border-slate-600/80 text-slate-300 hover:text-white'}">⚙</button>
         </span>`;
+      const endLinePanelHtml = _btEndLineStyleOpen
+        ? `<div class="mt-1 px-2 py-1.5 rounded bg-slate-950/90 border border-amber-500/40 flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-200">
+            <label class="inline-flex items-center gap-1 cursor-pointer">
+              <input type="checkbox" ${endLineCfg.enabled ? 'checked' : ''} onchange="updateBacktestEndLineField('enabled', this.checked)" class="accent-amber-400 cursor-pointer" />
+              <span class="text-amber-200 font-semibold">顯示驗證至軸線</span>
+            </label>
+            <label class="inline-flex items-center gap-1">
+              <span class="text-slate-400">顏色</span>
+              <input type="color" value="${endLineCfg.color}" oninput="updateBacktestEndLineField('color', this.value)" class="w-5 h-4 p-0 border-0 bg-transparent cursor-pointer" />
+            </label>
+            <label class="inline-flex items-center gap-1">
+              <span class="text-slate-400">樣式</span>
+              <select onchange="updateBacktestEndLineField('lineStyle', this.value)" class="bg-slate-900 border border-slate-600 rounded px-1 py-0.5 text-[10px] text-white cursor-pointer">
+                <option value="solid" ${endLineCfg.lineStyle === 'solid' ? 'selected' : ''}>實線</option>
+                <option value="dashed" ${endLineCfg.lineStyle === 'dashed' ? 'selected' : ''}>虛線</option>
+                <option value="dotted" ${endLineCfg.lineStyle === 'dotted' ? 'selected' : ''}>點線</option>
+              </select>
+            </label>
+            <label class="inline-flex items-center gap-1">
+              <span class="text-slate-400">粗細</span>
+              <input type="range" min="1" max="5" step="0.5" value="${endLineCfg.lineWidth}" oninput="updateBacktestEndLineField('lineWidth', this.value)" class="w-16 accent-amber-400 cursor-pointer" />
+              <span class="text-amber-200 w-6">${Number(endLineCfg.lineWidth).toFixed(1)}</span>
+            </label>
+            <button type="button" onclick="resetBacktestEndLineCfg()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[9.5px] cursor-pointer">↺ 預設</button>
+          </div>`
+        : '';
       const bestTxt = btSum.bestPick ? `最佳 ${btSum.bestPick.code}${btSum.bestPick.name} (${fmtPct(btSum.bestPick.dirRetPct)})` : '';
       const worstTxt = btSum.worstPick ? `最弱 ${btSum.worstPick.code}${btSum.worstPick.name} (${fmtPct(btSum.worstPick.dirRetPct)})` : '';
       const hasBm = btSum.benchmarkRetLatest != null;
@@ -3590,6 +3683,7 @@ function renderSmartScreenerList() {
             ${btSum.shortEvalCount ? `<span class="text-emerald-300">空${btSum.shortEvalCount}檔:${fmtWr(btSum.shortWinRate)}</span>` : ''}
           </div>
         </div>
+        ${endLinePanelHtml}
         ${bmRowHtml}
         ${(bestTxt || worstTxt) ? `<div class="mt-0.5 flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono text-slate-400"><span class="text-rose-300/90">${bestTxt}</span><span class="text-emerald-300/90">${worstTxt}</span></div>` : ''}
       `;

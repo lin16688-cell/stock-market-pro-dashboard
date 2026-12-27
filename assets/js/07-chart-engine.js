@@ -3758,6 +3758,82 @@ function renderMainFinancialChart() {
     }
   }
 
+  // -------------------- 區塊 4.8: 回測「驗證至」垂直軸線（貫穿主圖與所有副圖，可自訂開關/樣式/粗細/顏色） --------------------
+  if (state.chartMode === 'kline' && data && data.length) {
+    const btLineCfg = typeof getBacktestEndLineCfg === 'function'
+      ? getBacktestEndLineCfg()
+      : { enabled: true, color: '#f59e0b', lineStyle: 'dashed', lineWidth: 1.5 };
+    const btRes = state.screenerLastResult;
+    const btStartDay = String(btRes?.backtestDate || state.smartScreener?.backtestDate || '').trim().replace(/-/g, '/').slice(0, 10);
+    if (btLineCfg.enabled && btStartDay && state.smartScreener?.mode !== 'invest_report') {
+      const curRow = Array.isArray(btRes?.items) ? btRes.items.find(x => x.code === state.currentStockId) : null;
+      const rawEndDay = String(
+        curRow?.backtest?.latestDate ||
+        state.smartScreener?.backtestEndDate ||
+        btRes?.backtestEndDate ||
+        btRes?.backtestSummary?.latestRefDate ||
+        ''
+      ).trim().replace(/-/g, '/').slice(0, 10);
+      if (rawEndDay && rawEndDay >= btStartDay) {
+        let endVisIdx = -1;
+        for (let i = data.length - 1; i >= 0; i--) {
+          const dStr = String(data[i]?.date || '').replace(/-/g, '/').slice(0, 10);
+          if (dStr === rawEndDay) { endVisIdx = i; break; }
+          if (dStr < rawEndDay) {
+            if (dStr >= btStartDay) endVisIdx = i;
+            break;
+          }
+        }
+        if (endVisIdx >= 0 && data[endVisIdx]) {
+          const ex = getX(endVisIdx);
+          const eLw = Math.max(1, Math.min(5, Number(btLineCfg.lineWidth) || 1.5));
+          const eDash = typeof getDrawingDashPattern === 'function'
+            ? getDrawingDashPattern(btLineCfg.lineStyle || 'dashed', eLw)
+            : (btLineCfg.lineStyle === 'solid' ? [] : (btLineCfg.lineStyle === 'dotted' ? [2, 3] : [6, 4]));
+          const eCol = btLineCfg.color || '#f59e0b';
+          ctx.save();
+          ctx.setLineDash(eDash);
+          ctx.strokeStyle = eCol;
+          ctx.lineWidth = eLw;
+          ctx.beginPath();
+          ctx.moveTo(ex, mainTop);
+          ctx.lineTo(ex, usableH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 頂部標籤：驗證至 MM/DD (收盤價)
+          const endBar = data[endVisIdx];
+          const endDec = typeof getPriceDecimals === 'function' ? getPriceDecimals(state.currentStockId, endBar.close) : 2;
+          const topTag = `驗證至 ${String(endBar.date || rawEndDay).slice(5, 10)} (${fmtNum(endBar.close, endDec)})`;
+          ctx.font = 'bold 10px "JetBrains Mono", monospace';
+          const tagW = Math.ceil(ctx.measureText(topTag).width + 10);
+          const tagH = 16;
+          const tagX = Math.max(padLeft + 2, Math.min(padLeft + plotW - tagW - 2, ex - tagW / 2));
+          const tagY = mainTop + 4;
+          ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
+          ctx.fillRect(tagX, tagY, tagW, tagH);
+          ctx.strokeStyle = eCol;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tagX + 0.5, tagY + 0.5, tagW - 1, tagH - 1);
+          ctx.fillStyle = eCol;
+          ctx.textAlign = 'center';
+          ctx.fillText(topTag, tagX + tagW / 2, tagY + 11.5);
+
+          // 底部時間軸標籤
+          const botLbl = String(endBar.date || rawEndDay).slice(0, 10);
+          ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+          const botW = Math.max(66, Math.ceil(ctx.measureText(botLbl).width + 10));
+          const botX = Math.max(padLeft, Math.min(padLeft + plotW - botW, ex - botW / 2));
+          ctx.fillStyle = eCol;
+          ctx.fillRect(botX, usableH + 2, botW, 17);
+          ctx.fillStyle = '#0b0e14';
+          ctx.fillText(botLbl, botX + botW / 2, usableH + 14);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
   // -------------------- 區塊 5: 十字準線與圖例更新 --------------------
   updateMainLegend(activeItem);
 
