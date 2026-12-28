@@ -1637,38 +1637,192 @@ function toggleScreenerCond(condKey, checked) {
   if (cntEl) cntEl.textContent = `已勾選 ${state.smartScreener.conditions.length} 項條件`;
 }
 
-const SCREENER_HORIZON_PRESETS = {
-  winrate: [
-    { id: 'wr_intraday', horizon: '當沖(T+1)', wr: '68.0%', ret: '+0.21%', n: 25, conds: ['kdj_above_target', 'step_up2', 'vol_shrink'], desc: '突破對標壓力線(=買) + 漲幅達步進上階 + 成交量萎縮(<0.7x VMA)' },
-    { id: 'wr_d3', horizon: '3日短線', wr: '74.5%', ret: '+2.64%', n: 51, conds: ['vol_expand', 'rsi_oversold'], desc: '成交量放量(>1.3x VMA) + RSI超賣(<30)' },
-    { id: 'wr_d5', horizon: '5日短波', wr: '72.5%', ret: '+4.48%', n: 51, conds: ['vol_expand', 'rsi_oversold'], desc: '成交量放量(>1.3x VMA) + RSI超賣(<30)' },
-    { id: 'wr_d10', horizon: '10日波段', wr: '76.0%', ret: '+12.71%', n: 25, conds: ['st_flip_buy', 'macd_golden', 'kdst_state_buy'], desc: 'ST近2日翻多 + MACD黃金交叉 + KD超趨·狀態1買進' },
-    { id: 'wr_d20', horizon: '20日月線', wr: '76.0%', ret: '+30.02%', n: 25, conds: ['st_flip_buy', 'macd_golden', 'kdst_state_buy'], desc: 'ST近2日翻多 + MACD黃金交叉 + KD超趨·狀態1買進' },
-    { id: 'wr_d60', horizon: '60日季線', wr: '71.1%', ret: '+38.65%', n: 38, conds: ['macd_golden', 'kdst_state_buy'], desc: 'MACD黃金交叉 + KD超趨·狀態1買進' },
-    { id: 'wr_d120', horizon: '120日長波', wr: '96.2%', ret: '+72.77%', n: 26, conds: ['step_up2', 'trend_7_entangle', 'kdst_state_rebound'], desc: '漲幅達步進上階 + 趨勢區塊7.糾結整理 + KD超趨·狀態3反彈' },
-  ],
-  return: [
-    { id: 'ret_intraday', horizon: '當沖(T+1)', wr: '62.5%', ret: '+2.93%', n: 96, conds: ['vol_shrink', 'rsi_oversold'], desc: '成交量萎縮(<0.7x VMA) + RSI超賣(<30)' },
-    { id: 'ret_d3', horizon: '3日短線', wr: '61.1%', ret: '+5.89%', n: 36, conds: ['step_up2', 'bestma_cross_up', 'vol_shrink'], desc: '漲幅達步進上階 + 近2K上穿最佳均線 + 成交量萎縮(<0.7x VMA)' },
-    { id: 'ret_d5', horizon: '5日短波', wr: '68.0%', ret: '+7.53%', n: 25, conds: ['bestma_cross_up', 'vol_shrink', 'tower_flip_red'], desc: '近2K上穿最佳均線 + 成交量萎縮(<0.7x VMA) + 寶塔線近2日翻紅' },
-    { id: 'ret_d10', horizon: '10日波段', wr: '72.0%', ret: '+14.30%', n: 25, conds: ['vol_expand', 'macd_golden', 'kdst_state_buy'], desc: '成交量放量(>1.3x VMA) + MACD黃金交叉 + KD超趨·狀態1買進' },
-    { id: 'ret_d20', horizon: '20日月線', wr: '73.3%', ret: '+33.57%', n: 30, conds: ['st_flip_buy', 'vol_expand', 'kdst_state_buy'], desc: 'ST近2日翻多 + 成交量放量(>1.3x VMA) + KD超趨·狀態1買進' },
-    { id: 'ret_d60', horizon: '60日季線', wr: '68.0%', ret: '+42.20%', n: 25, conds: ['trend_1_strong_bull', 'macd_golden', 'kdst_state_buy'], desc: '趨勢區塊1.強多 + MACD黃金交叉 + KD超趨·狀態1買進' },
-    { id: 'ret_d120', horizon: '120日長波', wr: '70.0%', ret: '+132.13%', n: 20, conds: ['ma_golden_cross', 'rsmacd_rebound', 'kdst_state_rebound'], desc: '均線黃金交叉 + RS-MACD反彈(▲白) + KD超趨·狀態3反彈' },
-  ],
+const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
+  '1y': {
+    period: '1y', periodLabel: '1年期', startDate: '2025/12/28', endDate: '2026/12/28',
+    stockCount: 30, sampleCount: 600, conditionCount: 63, comboCount: 14824, computedAt: '2026/12/29 00:20',
+    winrate: [
+      { id: 'wr_intraday', horizon: '當沖(T+1)', wr: '100.0%', ret: '+4.87%', n: 13, conds: ['st_flip_buy', 'macd_golden', 'rsmacd_super_buy'], desc: 'ST近2日翻多 + MACD黃金交叉 + RS-MACD強力突破' },
+      { id: 'wr_d3', horizon: '3日短線', wr: '100.0%', ret: '+8.75%', n: 12, conds: ['st_flip_buy', 'ma_golden_cross', 'rsmacd_super_buy'], desc: 'ST近2日翻多 + 均線黃金交叉 + RS-MACD強力突破' },
+      { id: 'wr_d5', horizon: '5日短波', wr: '86.7%', ret: '+4.67%', n: 15, conds: ['st_flip_buy', 'macd_bull', 'kdst_state_rebound'], desc: 'ST近2日翻多 + MACD多方(DIF>DEA,OSC>0) + KD超趨·狀態3反彈' },
+      { id: 'wr_d10', horizon: '10日波段', wr: '92.3%', ret: '+14.51%', n: 13, conds: ['river_dwm_reso', 'tower_flip_red', 'kdst_k_gt_d'], desc: '河流日週月大共振 + 寶塔線近2日翻紅 + KD超趨·K>D' },
+      { id: 'wr_d20', horizon: '20日月線', wr: '93.3%', ret: '+32.87%', n: 15, conds: ['vol_shrink', 'tower_best_buy', 'ec_mom_ma_up'], desc: '成交量萎縮(<0.7x VMA) + 寶塔線★最佳買點 + 充能爆發·動能均大於前一值' },
+      { id: 'wr_d60', horizon: '60日季線', wr: '100.0%', ret: '+87.15%', n: 14, conds: ['river_buy_sig', 'trend_2_pullback', 'ec_mom_gt0'], desc: '雙河流買訊 + 趨勢區塊2.多回檔 + 充能爆發·動能>0' },
+      { id: 'wr_d120', horizon: '120日長波', wr: '100.0%', ret: '+165.74%', n: 9, conds: ['step_up2', 'trend_7_entangle', 'ec_mom_up'], desc: '漲幅達步進上階 + 趨勢區塊7.糾結整理 + 充能爆發·動能大於前一值' },
+    ],
+    return: [
+      { id: 'ret_intraday', horizon: '當沖(T+1)', wr: '86.7%', ret: '+5.60%', n: 15, conds: ['vol_expand', 'rsi_overbought', 'bbp_entry_buy'], desc: '成交量放量(>1.3x VMA) + RSI超買(>75) + BBP多頭進場' },
+      { id: 'ret_d3', horizon: '3日短線', wr: '83.3%', ret: '+11.00%', n: 12, conds: ['vol_shrink', 'bbp_sync_bull', 'ec_sqz_any'], desc: '成交量萎縮(<0.7x VMA) + BBP多頭共振 + 充能爆發·擠壓蓄勢中' },
+      { id: 'ret_d5', horizon: '5日短波', wr: '83.3%', ret: '+13.32%', n: 12, conds: ['vol_shrink', 'bbp_sync_bull', 'ec_sqz_any'], desc: '成交量萎縮(<0.7x VMA) + BBP多頭共振 + 充能爆發·擠壓蓄勢中' },
+      { id: 'ret_d10', horizon: '10日波段', wr: '92.3%', ret: '+14.51%', n: 13, conds: ['river_dwm_reso', 'tower_flip_red', 'kdst_k_gt_d'], desc: '河流日週月大共振 + 寶塔線近2日翻紅 + KD超趨·K>D' },
+      { id: 'ret_d20', horizon: '20日月線', wr: '87.5%', ret: '+33.91%', n: 16, conds: ['ma_golden_cross', 'tower_best_buy', 'ec_mom_ma_gt0'], desc: '均線黃金交叉 + 寶塔線★最佳買點 + 充能爆發·動能均>0' },
+      { id: 'ret_d60', horizon: '60日季線', wr: '100.0%', ret: '+87.15%', n: 14, conds: ['river_buy_sig', 'trend_2_pullback', 'ec_mom_gt0'], desc: '雙河流買訊 + 趨勢區塊2.多回檔 + 充能爆發·動能>0' },
+      { id: 'ret_d120', horizon: '120日長波', wr: '100.0%', ret: '+165.74%', n: 9, conds: ['step_up2', 'trend_7_entangle', 'ec_mom_up'], desc: '漲幅達步進上階 + 趨勢區塊7.糾結整理 + 充能爆發·動能大於前一值' },
+    ],
+  },
+  '2y': {
+    period: '2y', periodLabel: '2年期', startDate: '2024/12/28', endDate: '2026/12/28',
+    stockCount: 30, sampleCount: 599, conditionCount: 63, comboCount: 14437, computedAt: '2026/12/29 00:20',
+    winrate: [
+      { id: 'wr_intraday', horizon: '當沖(T+1)', wr: '91.7%', ret: '+2.24%', n: 12, conds: ['vol_shrink', 'bbp_bull_trend', 'ec_sqz_any'], desc: '成交量萎縮(<0.7x VMA) + BBP多方趨勢 + 充能爆發·擠壓蓄勢中' },
+      { id: 'wr_d3', horizon: '3日短線', wr: '92.3%', ret: '+2.92%', n: 13, conds: ['vol_shrink', 'tower_red', 'kdst_state_pullback_bull'], desc: '成交量萎縮(<0.7x VMA) + 寶塔線多頭紅磚 + KD超趨·狀態2多回檔' },
+      { id: 'wr_d5', horizon: '5日短波', wr: '92.3%', ret: '+8.55%', n: 13, conds: ['trend_6_bear_to_bull', 'ec_mom_ma_up'], desc: '趨勢區塊6.空轉多 + 充能爆發·動能均大於前一值' },
+      { id: 'wr_d10', horizon: '10日波段', wr: '88.2%', ret: '+12.13%', n: 17, conds: ['vol_shrink', 'bbp_bull_trend', 'kdst_state_buy'], desc: '成交量萎縮(<0.7x VMA) + BBP多方趨勢 + KD超趨·狀態1買進' },
+      { id: 'wr_d20', horizon: '20日月線', wr: '100.0%', ret: '+21.61%', n: 13, conds: ['macd_golden', 'ec_strong_bull_mom'], desc: 'MACD黃金交叉 + 充能爆發·強多動能' },
+      { id: 'wr_d60', horizon: '60日季線', wr: '95.0%', ret: '+43.48%', n: 20, conds: ['vol_shrink', 'rsmacd_bull', 'ec_mom_ma_gt0'], desc: '成交量萎縮(<0.7x VMA) + RS-MACD多頭動能 + 充能爆發·動能均>0' },
+      { id: 'wr_d120', horizon: '120日長波', wr: '100.0%', ret: '+139.46%', n: 12, conds: ['rsmacd_rebound', 'ec_sqz_any', 'kdst_trend_bull'], desc: 'RS-MACD反彈(▲白) + 充能爆發·擠壓蓄勢中 + KD超趨·趨勢=多' },
+    ],
+    return: [
+      { id: 'ret_intraday', horizon: '當沖(T+1)', wr: '76.9%', ret: '+4.48%', n: 13, conds: ['kdj_double_break', 'river_dwm_reso', 'bbp_entry_buy'], desc: 'KDJ雙重突破(對標+波段高) + 河流日週月大共振 + BBP多頭進場' },
+      { id: 'ret_d3', horizon: '3日短線', wr: '83.3%', ret: '+8.08%', n: 12, conds: ['macd_golden', 'ec_mom_gt0', 'kdst_state_buy'], desc: 'MACD黃金交叉 + 充能爆發·動能>0 + KD超趨·狀態1買進' },
+      { id: 'ret_d5', horizon: '5日短波', wr: '91.7%', ret: '+8.61%', n: 12, conds: ['trend_6_bear_to_bull', 'tower_best_buy', 'ec_strong_bull_mom'], desc: '趨勢區塊6.空轉多 + 寶塔線★最佳買點 + 充能爆發·強多動能' },
+      { id: 'ret_d10', horizon: '10日波段', wr: '87.5%', ret: '+12.84%', n: 16, conds: ['vol_shrink', 'bbp_bull_trend_strong', 'kdst_state_buy'], desc: '成交量萎縮(<0.7x VMA) + BBP多頭趨勢 + KD超趨·狀態1買進' },
+      { id: 'ret_d20', horizon: '20日月線', wr: '85.7%', ret: '+21.69%', n: 14, conds: ['vol_shrink', 'bbp_cond1_bull', 'ec_strong_bull_mom'], desc: '成交量萎縮(<0.7x VMA) + BBP多(轉強) + 充能爆發·強多動能' },
+      { id: 'ret_d60', horizon: '60日季線', wr: '75.0%', ret: '+66.95%', n: 12, conds: ['kdj_double_break', 'wma_cond_bull', 'ma_bull_align'], desc: 'KDJ雙重突破(對標+波段高) + WMA/EMA多方共振 + 均線多排且站上短均' },
+      { id: 'ret_d120', horizon: '120日長波', wr: '100.0%', ret: '+139.46%', n: 12, conds: ['rsmacd_rebound', 'ec_sqz_any', 'kdst_trend_bull'], desc: 'RS-MACD反彈(▲白) + 充能爆發·擠壓蓄勢中 + KD超趨·趨勢=多' },
+    ],
+  },
+  '3y': {
+    period: '3y', periodLabel: '3年期', startDate: '2023/12/29', endDate: '2026/12/28',
+    stockCount: 30, sampleCount: 590, conditionCount: 63, comboCount: 14850, computedAt: '2026/12/29 00:21',
+    winrate: [
+      { id: 'wr_intraday', horizon: '當沖(T+1)', wr: '89.5%', ret: '+3.41%', n: 19, conds: ['macd_golden', 'rsmacd_rebound', 'kdst_state_buy_or_rebound'], desc: 'MACD黃金交叉 + RS-MACD反彈(▲白) + KD超趨·狀態4買進(多買進/盤反彈)' },
+      { id: 'wr_d3', horizon: '3日短線', wr: '84.6%', ret: '+4.33%', n: 13, conds: ['step_up2', 'rsmacd_rebound', 'rsmacd_super_buy'], desc: '漲幅達步進上階 + RS-MACD反彈(▲白) + RS-MACD強力突破' },
+      { id: 'wr_d5', horizon: '5日短波', wr: '92.9%', ret: '+4.58%', n: 14, conds: ['atr_bull', 'rsmacd_rally', 'rsmacd_super_buy'], desc: 'ATR動態軌道偏多 + RS-MACD起漲(■黃) + RS-MACD強力突破' },
+      { id: 'wr_d10', horizon: '10日波段', wr: '92.3%', ret: '+6.86%', n: 13, conds: ['trend_7_entangle', 'ec_mom_gt0', 'ec_mom_ma_gt0'], desc: '趨勢區塊7.糾結整理 + 充能爆發·動能>0 + 充能爆發·動能均>0' },
+      { id: 'wr_d20', horizon: '20日月線', wr: '100.0%', ret: '+19.48%', n: 12, conds: ['atr_bull', 'rsmacd_rebound', 'rsmacd_super_buy'], desc: 'ATR動態軌道偏多 + RS-MACD反彈(▲白) + RS-MACD強力突破' },
+      { id: 'wr_d60', horizon: '60日季線', wr: '100.0%', ret: '+40.63%', n: 12, conds: ['atr_bull', 'rsmacd_rebound', 'rsmacd_super_buy'], desc: 'ATR動態軌道偏多 + RS-MACD反彈(▲白) + RS-MACD強力突破' },
+      { id: 'wr_d120', horizon: '120日長波', wr: '100.0%', ret: '+65.66%', n: 11, conds: ['vol_shrink', 'bbp_entry_buy'], desc: '成交量萎縮(<0.7x VMA) + BBP多頭進場' },
+    ],
+    return: [
+      { id: 'ret_intraday', horizon: '當沖(T+1)', wr: '83.3%', ret: '+4.08%', n: 18, conds: ['st_bull', 'macd_golden', 'rsmacd_rebound'], desc: 'ST多頭軌道 + MACD黃金交叉 + RS-MACD反彈(▲白)' },
+      { id: 'ret_d3', horizon: '3日短線', wr: '69.6%', ret: '+5.66%', n: 23, conds: ['river_dwm_reso', 'bbp_common_buy', 'ec_strong_bull_mom'], desc: '河流日週月大共振 + BBP共同買點 + 充能爆發·強多動能' },
+      { id: 'ret_d5', horizon: '5日短波', wr: '83.3%', ret: '+7.74%', n: 12, conds: ['kdj_above_target', 'rsmacd_strong_bull', 'kdst_state_rebound'], desc: '突破對標壓力線(=買) + RS-MACD強多頭(■紅) + KD超趨·狀態3反彈' },
+      { id: 'ret_d10', horizon: '10日波段', wr: '75.0%', ret: '+11.14%', n: 12, conds: ['river_buy_sig', 'trend_2_pullback', 'macd_bull'], desc: '雙河流買訊 + 趨勢區塊2.多回檔 + MACD多方(DIF>DEA,OSC>0)' },
+      { id: 'ret_d20', horizon: '20日月線', wr: '78.6%', ret: '+20.39%', n: 14, conds: ['kdj_above_target', 'vol_shrink', 'kdst_trend_bull'], desc: '突破對標壓力線(=買) + 成交量萎縮(<0.7x VMA) + KD超趨·趨勢=多' },
+      { id: 'ret_d60', horizon: '60日季線', wr: '92.3%', ret: '+49.88%', n: 13, conds: ['ma_golden_cross', 'ec_sqz_any', 'kdst_trend_bull'], desc: '均線黃金交叉 + 充能爆發·擠壓蓄勢中 + KD超趨·趨勢=多' },
+      { id: 'ret_d120', horizon: '120日長波', wr: '88.2%', ret: '+121.97%', n: 17, conds: ['trend_2_pullback', 'atr_bull', 'vol_shrink'], desc: '趨勢區塊2.多回檔 + ATR動態軌道偏多 + 成交量萎縮(<0.7x VMA)' },
+    ],
+  },
 };
 
 let _screenerHorizonPresetTab = 'winrate';
+let _screenerHorizonState = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('screener_horizon_period_v1') || 'null');
+    if (saved && typeof saved === 'object') {
+      return {
+        period: ['1y', '2y', '3y', 'custom'].includes(saved.period) ? saved.period : '1y',
+        startDate: String(saved.startDate || ''),
+        endDate: String(saved.endDate || ''),
+      };
+    }
+  } catch (_e) {}
+  return { period: '1y', startDate: '', endDate: '' };
+})();
+let _screenerHorizonLoading = false;
+let _screenerHorizonError = '';
+let _screenerHorizonCustomData = null;
+
+function _saveScreenerHorizonState() {
+  try {
+    localStorage.setItem('screener_horizon_period_v1', JSON.stringify(_screenerHorizonState));
+  } catch (_e) {}
+}
+
+function getActiveHorizonPresetBundle() {
+  if (_screenerHorizonState.period === 'custom' && _screenerHorizonCustomData?.ok) {
+    return _screenerHorizonCustomData;
+  }
+  return SCREENER_HORIZON_PRESETS_BY_PERIOD[_screenerHorizonState.period] || SCREENER_HORIZON_PRESETS_BY_PERIOD['1y'];
+}
 
 function setScreenerHorizonPresetTab(tab) {
   _screenerHorizonPresetTab = tab === 'return' ? 'return' : 'winrate';
   renderScreenerCondModalGrid();
 }
 
+function setScreenerHorizonPeriod(periodKey) {
+  const p = ['1y', '2y', '3y', 'custom'].includes(periodKey) ? periodKey : '1y';
+  _screenerHorizonState.period = p;
+  _screenerHorizonError = '';
+  if (p !== 'custom') {
+    const b = SCREENER_HORIZON_PRESETS_BY_PERIOD[p];
+    if (b) {
+      _screenerHorizonState.startDate = String(b.startDate || '').replace(/\//g, '-');
+      _screenerHorizonState.endDate = String(b.endDate || '').replace(/\//g, '-');
+    }
+  }
+  _saveScreenerHorizonState();
+  renderScreenerCondModalGrid();
+}
+
+function setScreenerHorizonDate(which, val) {
+  const iso = String(val || '').trim().slice(0, 10);
+  if (which === 'start') _screenerHorizonState.startDate = iso;
+  else _screenerHorizonState.endDate = iso;
+  _screenerHorizonState.period = 'custom';
+  _screenerHorizonError = '';
+  _saveScreenerHorizonState();
+  renderScreenerCondModalGrid();
+}
+
+async function runScreenerHorizonBacktest(force = true) {
+  if (_screenerHorizonLoading) return;
+  const p = _screenerHorizonState.period || '1y';
+  const sIso = String(_screenerHorizonState.startDate || '').trim();
+  const eIso = String(_screenerHorizonState.endDate || '').trim();
+  if (p === 'custom' && (!sIso || !eIso)) {
+    _screenerHorizonError = '請先選擇自訂起日與訖日';
+    renderScreenerCondModalGrid();
+    return;
+  }
+  _screenerHorizonLoading = true;
+  _screenerHorizonError = '';
+  renderScreenerCondModalGrid();
+  try {
+    const resp = await fetch(`${state.bridgeUrl}/api/screener_horizon_presets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        period: p,
+        startDate: sIso,
+        endDate: eIso,
+        force: Boolean(force),
+        flagshipCfg: state.flagshipCfg,
+        maConfigs: state.maConfigs,
+        subSlots: state.subSlots,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data || !data.ok) {
+      _screenerHorizonError = data?.error || `回測失敗 (HTTP ${resp.status})`;
+    } else {
+      if (p === 'custom') {
+        _screenerHorizonCustomData = data;
+      } else {
+        SCREENER_HORIZON_PRESETS_BY_PERIOD[p] = data;
+      }
+      if (data.startDate) _screenerHorizonState.startDate = String(data.startDate).replace(/\//g, '-');
+      if (data.endDate) _screenerHorizonState.endDate = String(data.endDate).replace(/\//g, '-');
+      _saveScreenerHorizonState();
+      if (typeof showActionToast === 'function') {
+        showActionToast(`已完成【${data.periodLabel}】全多方條件回測（${data.conditionCount || 63}項條件 · ${data.sampleCount || 0}樣本 · ${(Number(data.elapsedMs || 0) / 1000).toFixed(1)}s）`);
+      }
+    }
+  } catch (err) {
+    _screenerHorizonError = `無法連線至後端回測引擎（${err?.message || '離線'}），已顯示內建實證預設`;
+  } finally {
+    _screenerHorizonLoading = false;
+    renderScreenerCondModalGrid();
+  }
+}
+
 function applyScreenerHorizonPreset(presetId) {
-  const all = [...SCREENER_HORIZON_PRESETS.winrate, ...SCREENER_HORIZON_PRESETS.return];
+  const bundle = getActiveHorizonPresetBundle();
+  const all = [...(bundle.winrate || []), ...(bundle.return || [])];
   const hit = all.find(p => p.id === presetId);
-  if (!hit) return;
+  if (!hit || !Array.isArray(hit.conds) || !hit.conds.length) return;
   state.smartScreener.conditions = [...hit.conds];
   state.smartScreener.matchLogic = 'AND';
   state.smartScreener.mode = 'custom';
@@ -1676,7 +1830,7 @@ function applyScreenerHorizonPreset(presetId) {
   syncScreenerControlsUI();
   renderScreenerCondModalGrid();
   if (typeof showActionToast === 'function') {
-    showActionToast(`已套用【${hit.horizon}】1年期實證最佳條件（勝率 ${hit.wr} · 均報 ${hit.ret}）`);
+    showActionToast(`已套用【${bundle.periodLabel || '1年期'} · ${hit.horizon}】實證最佳條件（勝率 ${hit.wr} · 均報 ${hit.ret}）`);
   }
 }
 
@@ -1766,11 +1920,16 @@ function renderScreenerCondModalGrid() {
   const subHtml = SCREENER_CONDITION_GROUPS.filter(g => g.category === 'sub').map(renderCard).join('');
   const curSig = [...(sc.conditions || [])].sort().join(',');
   const activeTab = _screenerHorizonPresetTab === 'return' ? 'return' : 'winrate';
-  const presetList = SCREENER_HORIZON_PRESETS[activeTab] || SCREENER_HORIZON_PRESETS.winrate;
+  const hBundle = getActiveHorizonPresetBundle();
+  const hPeriod = _screenerHorizonState.period || '1y';
+  const startIso = _screenerHorizonState.startDate || String(hBundle.startDate || '').replace(/\//g, '-');
+  const endIso = _screenerHorizonState.endDate || String(hBundle.endDate || '').replace(/\//g, '-');
+  const presetList = hBundle[activeTab] || hBundle.winrate || [];
   const horizonCardsHtml = presetList.map(p => {
-    const isMatched = curSig === [...p.conds].sort().join(',') && (sc.matchLogic !== 'OR');
+    const hasConds = Array.isArray(p.conds) && p.conds.length > 0;
+    const isMatched = hasConds && curSig === [...p.conds].sort().join(',') && (sc.matchLogic !== 'OR');
     return `
-      <button type="button" onclick="applyScreenerHorizonPreset('${p.id}')" title="${p.desc}（1年實測 N=${p.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isMatched ? 'bg-amber-500/20 border-amber-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-amber-400/60 text-slate-200'}">
+      <button type="button" ${hasConds ? `onclick="applyScreenerHorizonPreset('${p.id}')"` : 'disabled'} title="${p.desc}（${hBundle.periodLabel || ''}實測 N=${p.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors ${hasConds ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'} ${isMatched ? 'bg-amber-500/20 border-amber-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-amber-400/60 text-slate-200'}">
         <div class="flex items-center justify-between gap-1">
           <span class="font-bold text-[11px] ${isMatched ? 'text-amber-200' : 'text-white'}">${p.horizon}</span>
           <span class="font-mono text-[10px] ${activeTab === 'winrate' ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}">${activeTab === 'winrate' ? `勝 ${p.wr}` : `報 ${p.ret}`}</span>
@@ -1779,19 +1938,40 @@ function renderScreenerCondModalGrid() {
         <div class="text-[9.5px] text-sky-300/90 truncate mt-0.5">${p.desc}</div>
       </button>`;
   }).join('');
+  const pBtnCls = (pk) => hPeriod === pk
+    ? 'px-2 py-0.5 cursor-pointer font-bold bg-amber-500/30 text-amber-200 border-amber-400'
+    : 'px-2 py-0.5 cursor-pointer font-semibold bg-slate-800/80 text-slate-300 hover:text-white';
   const horizonPresetBoxHtml = `
     <div class="lg:col-span-2 bg-gradient-to-br from-slate-900/90 via-[#121826] to-slate-900/90 border border-amber-500/40 rounded-lg p-2.5 space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-          <span>🏆 1年期實證回測 · 各週期最佳條件一鍵套用</span>
-          <span class="text-[10px] font-normal text-slate-400">(點選即自動勾選 AND 條件)</span>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold text-amber-300">
+          <span>🏆 ${hBundle.periodLabel || '1年期'}實證回測 · 各週期最佳條件一鍵套用</span>
+          <span class="text-[10px] font-normal text-slate-400">(${hBundle.startDate || '-'}～${hBundle.endDate || '-'} · ${hBundle.conditionCount || 63}項多方條件 · 樣本 ${hBundle.sampleCount || 0})</span>
         </div>
         <div class="inline-flex rounded-md border border-slate-700 overflow-hidden text-[10.5px]">
           <button type="button" onclick="setScreenerHorizonPresetTab('winrate')" class="px-2 py-0.5 cursor-pointer font-semibold ${activeTab === 'winrate' ? 'bg-emerald-500/25 text-emerald-200' : 'bg-slate-800/80 text-slate-400 hover:text-white'}">🎯 最高勝率</button>
           <button type="button" onclick="setScreenerHorizonPresetTab('return')" class="px-2 py-0.5 cursor-pointer font-semibold border-l border-slate-700 ${activeTab === 'return' ? 'bg-rose-500/25 text-rose-200' : 'bg-slate-800/80 text-slate-400 hover:text-white'}">🚀 最高報酬</button>
         </div>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">${horizonCardsHtml}</div>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] bg-slate-950/60 border border-slate-700/70 rounded-md px-2 py-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-slate-400 font-semibold">回測期：</span>
+          <div class="inline-flex rounded border border-slate-600 overflow-hidden">
+            <button type="button" onclick="setScreenerHorizonPeriod('1y')" class="${pBtnCls('1y')}">1年</button>
+            <button type="button" onclick="setScreenerHorizonPeriod('2y')" class="${pBtnCls('2y')} border-l border-slate-600">2年</button>
+            <button type="button" onclick="setScreenerHorizonPeriod('3y')" class="${pBtnCls('3y')} border-l border-slate-600">3年</button>
+          </div>
+          <span class="text-slate-500 ml-1">自訂起訖：</span>
+          <input type="date" value="${startIso}" onchange="setScreenerHorizonDate('start', this.value)" class="bg-terminal-panel border border-slate-600 rounded px-1.5 py-0.5 text-[10.5px] font-mono text-white cursor-pointer" style="color-scheme:dark;">
+          <span class="text-slate-400">～</span>
+          <input type="date" value="${endIso}" onchange="setScreenerHorizonDate('end', this.value)" class="bg-terminal-panel border border-slate-600 rounded px-1.5 py-0.5 text-[10.5px] font-mono text-white cursor-pointer" style="color-scheme:dark;">
+        </div>
+        <button type="button" onclick="runScreenerHorizonBacktest(true)" ${_screenerHorizonLoading ? 'disabled' : ''} class="px-2.5 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 disabled:opacity-50 border border-amber-400/70 text-amber-200 font-bold cursor-pointer whitespace-nowrap">
+          ${_screenerHorizonLoading ? '⏳ 實證回測計算中…' : '▶ 重新回測'}
+        </button>
+      </div>
+      ${_screenerHorizonError ? `<div class="text-[10.5px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded px-2 py-1">${_screenerHorizonError}</div>` : ''}
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 ${_screenerHorizonLoading ? 'opacity-60 pointer-events-none' : ''}">${horizonCardsHtml}</div>
     </div>`;
 
   grid.innerHTML = `

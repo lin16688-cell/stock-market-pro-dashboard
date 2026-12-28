@@ -2382,6 +2382,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except Exception as err:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(err), "items": []}, status=500)
             return
+        if parsed.path == "/api/screener_horizon_presets":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(min(max(0, length), 256 * 1024)).decode("utf-8", "replace")
+                req_body = json.loads(raw) if raw.strip() else {}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from horizon_optimizer import get_or_compute_horizon_presets
+
+                res = get_or_compute_horizon_presets(
+                    period=str(req_body.get("period") or "1y"),
+                    start_date=str(req_body.get("startDate") or ""),
+                    end_date=str(req_body.get("endDate") or ""),
+                    force=bool(req_body.get("force")),
+                    flagship_cfg=req_body.get("flagshipCfg"),
+                    ma_configs=req_body.get("maConfigs"),
+                    sub_slots=req_body.get("subSlots"),
+                )
+                self._send_json(res)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err)}, status=500)
+            return
         if parsed.path == "/api/invest_report_pdf_data":
             try:
                 length = int(self.headers.get("Content-Length") or "0")
