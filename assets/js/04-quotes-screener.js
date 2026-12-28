@@ -4137,22 +4137,103 @@ function renderGlobalQuoteList() {
 }
 
 let _xqGroupRefreshTimer = null;
+let _xqGroupFastQuoteTimer = null;
+let _xqGroupFastQuoteInFlight = false;
 let _xqGroupFetchInFlight = false;
+
+async function fastRefreshActiveXqGroupQuotes() {
+  if (_xqGroupFastQuoteInFlight || state.instCardMode !== 'xq_groups' || document.visibilityState !== 'visible') return;
+  const grp = state.xqGroups?.[state.selectedXqGroupIdx];
+  if (!grp || !Array.isArray(grp.items) || !grp.items.length) return;
+  const itemRows = grp.items.filter(r => r && r.kind === 'item' && r.code);
+  if (!itemRows.length) return;
+  _xqGroupFastQuoteInFlight = true;
+  try {
+    const preferDirect = ['cnyes_direct', 'finmind'].includes(state.preferredDataSource) || state.bridgeReachable === false;
+    if (preferDirect) {
+      if (typeof pollDirectCnyesQuoteFallback === 'function') {
+        await pollDirectCnyesQuoteFallback(state.currentStockId);
+      }
+      return;
+    }
+    const tokens = itemRows.slice(0, 300).map(r => `${r.code}:${r.market || ''}`);
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const resp = await fetch(
+        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}`,
+        { cache: 'no-store', signal: ctrl.signal }
+      );
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.ok || !data.quotes) return;
+      const changedCodes = new Set();
+      for (const [code, q] of Object.entries(data.quotes)) {
+        if (!q || q.price == null) continue;
+        const prevQ = state.liveQuotesMap[code];
+        // 若已有即時 XQ DDE 資料且新回傳非 DDE，避免被較慢來源覆蓋
+        if (prevQ && prevQ.source === 'xq_dde' && q.source !== 'xq_dde' && state.bridgeStatus?.ddeConnected) {
+          continue;
+        }
+        if (
+          !prevQ ||
+          prevQ.price !== q.price ||
+          prevQ.volume !== q.volume ||
+          prevQ.prevClose !== q.prevClose ||
+          prevQ.date !== q.date
+        ) {
+          changedCodes.add(code);
+        }
+        state.liveQuotesMap[code] = q;
+      }
+      if (changedCodes.size) {
+        patchXqGroupListQuotes(changedCodes);
+        if (changedCodes.has(state.currentStockId) && typeof applyLiveQuote === 'function' && !state.isLoadingStock) {
+          applyLiveQuote(state.liveQuotesMap[state.currentStockId]);
+        }
+      }
+    } finally {
+      clearTimeout(tid);
+    }
+  } catch (_e) {
+    if (typeof pollDirectCnyesQuoteFallback === 'function') {
+      pollDirectCnyesQuoteFallback(state.currentStockId);
+    }
+  } finally {
+    _xqGroupFastQuoteInFlight = false;
+  }
+}
+
+function scheduleXqGroupFastQuotePoll() {
+  clearTimeout(_xqGroupFastQuoteTimer);
+  const intervalMs = state.bridgeStatus?.marketOpen ? 2500 : 6000;
+  _xqGroupFastQuoteTimer = setTimeout(async () => {
+    if (state.instCardMode === 'xq_groups' && document.visibilityState === 'visible') {
+      await fastRefreshActiveXqGroupQuotes();
+    }
+    scheduleXqGroupFastQuotePoll();
+  }, intervalMs);
+}
 
 async function loadXqGroups(forceRefresh = false, silent = false) {
   const listEl = document.getElementById('xqGroupList');
   const selEl = document.getElementById('xqGroupSelect');
   const refreshBtn = document.getElementById('xqGroupRefreshBtn');
   if (!listEl || !selEl) return;
+  if (!_xqGroupFastQuoteTimer) {
+    scheduleXqGroupFastQuotePoll();
+  }
   if (!_xqGroupRefreshTimer) {
+    // 僅每 5 分鐘重讀一次完整 XQ 報價組合結構 (XML)；日常盤中報價由 2.5 秒超輕量 /api/xq_group_quotes 即時更新
     _xqGroupRefreshTimer = setInterval(() => {
       if (state.instCardMode === 'xq_groups' && document.visibilityState === 'visible') {
-        loadXqGroups(true, true);
+        loadXqGroups(false, true);
       }
-    }, 15000);
+    }, 300000);
   }
   if (state.xqGroups.length && !forceRefresh) {
     renderXqGroupList();
+    fastRefreshActiveXqGroupQuotes();
     return;
   }
   if (_xqGroupFetchInFlight) return;
@@ -4263,9 +4344,7 @@ function selectXqGroup(idxStr) {
   state.selectedXqGroupIdx = Math.max(0, parseInt(idxStr, 10) || 0);
   localStorage.setItem('last_xq_group_idx_v1', String(state.selectedXqGroupIdx));
   renderXqGroupList();
-  if ((['cnyes_direct', 'finmind'].includes(state.preferredDataSource) || state.bridgeReachable === false) && typeof pollDirectCnyesQuoteFallback === 'function') {
-    pollDirectCnyesQuoteFallback(state.currentStockId);
-  }
+  fastRefreshActiveXqGroupQuotes();
 }
 
 function resetCurrentXqGroupOrder() {

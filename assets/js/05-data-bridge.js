@@ -639,7 +639,8 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   }
 
   const cacheEntry = state.stockPayloadCache[stockId] || null;
-  const cacheTtlMs = state.bridgeStatus?.marketOpen ? 60000 : 300000;
+  // 盤中由 syncDailyBarWithLiveQuote 即時更新當日 K 棒，歷史快取可安全保留 5 分鐘避免切換個股重抓 1MB 歷史檔
+  const cacheTtlMs = 300000;
   let payload = (cacheEntry && cacheEntry.payload && (Date.now() - cacheEntry.ts) < cacheTtlMs)
     ? cacheEntry.payload
     : null;
@@ -708,11 +709,21 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
       }
     }
 
-    // 自動偵測日K遺漏（尾部過期或中段斷層，如 12/08~12/17）並立即以鉅亨直連／FinMind 補齊
+    // 自動偵測日K遺漏（尾部過期或中段斷層）：
+    // 若已有近期歷史 K 線（盤中當日尚未收盤或距今 ≤ 7 天），改於背景非同步補齊，絕不卡住切股速度！
     const dailyGap = detectDailyKlineGaps(payload?.klineData, expectedLatestDaily);
     const curLastDate = payload?.klineData?.length ? String(payload.klineData[payload.klineData.length - 1].date || '') : '';
+    const lastDateAgeDays = (() => {
+      if (!curLastDate) return 999;
+      const t0 = Date.parse(curLastDate.replace(/\//g, '-') + 'T00:00:00Z');
+      return Number.isFinite(t0) ? Math.floor((Date.now() - t0) / 86400000) : 999;
+    })();
     const needDirectPatch = forceCnyesDirect || forceFinMind || !payload || !payload.klineData || dailyGap.hasGap;
-    if (needDirectPatch && (reqSeq === state.loadSeq)) {
+    const canDeferPatchToBg = Boolean(
+      !forceCnyesDirect && !forceFinMind && payload && Array.isArray(payload.klineData) && payload.klineData.length >= 20 &&
+      !dailyGap.internalGapDays && lastDateAgeDays <= 7
+    );
+    const runDirectPatch = async (isBg) => {
       const gapDays = (() => {
         if (!curLastDate) return 420;
         const t0 = Date.parse(curLastDate.replace(/\//g, '-') + 'T00:00:00Z');
@@ -734,31 +745,58 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
         directBars = await fetchFinMindDailyKlineDirect(stockId, gapDays, loadAbort.signal);
         if (directBars.length) directSourceLabel = 'FinMind / TWSE 公開真實日線';
       }
-      if (directBars.length) {
-        if (payload && Array.isArray(payload.klineData) && payload.klineData.length) {
-          payload = {
-            ...payload,
-            meta: {
-              ...(payload.meta || {}),
-              dataSource: `${payload.meta?.source || payload.meta?.dataSource || '靜態歷史'} + ${directSourceLabel}補齊`,
-            },
-            klineData: mergeDailyKlineBars(payload.klineData, directBars),
-          };
-        } else {
-          payload = {
-            meta: {
-              code: stockId, name, sector: sectorText,
-              enName: `${stockId} · ${name} (${directSourceLabel})`,
-              dataSource: `${directSourceLabel} (XQ主機離線/直連模式)`,
-              pe: '-', yieldRate: '-',
-              marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0,
-              quarters: [], grossMargin: [], opMargin: [], netMargin: [],
-            },
-            klineData: directBars,
-            inst40Data: [],
-            margin20Data: [],
-          };
+      if (!directBars.length) return;
+      if (isBg) {
+        if (reqSeq !== state.loadSeq || stockId !== state.currentStockId) return;
+        const prevLen = state.rawDailyKlineData.length;
+        const prevLast = prevLen ? state.rawDailyKlineData[prevLen - 1]?.date : '';
+        const merged = mergeDailyKlineBars(state.rawDailyKlineData, directBars);
+        if (merged.length !== prevLen || (merged[merged.length - 1]?.date || '') !== prevLast) {
+          state.rawDailyKlineData = merged;
+          if (state.liveQuote) syncDailyBarWithLiveQuote(state.liveQuote, isGlobal, isFut);
+          if (state.stockPayloadCache[stockId]?.payload) {
+            state.stockPayloadCache[stockId].payload = {
+              ...state.stockPayloadCache[stockId].payload,
+              klineData: merged,
+            };
+          }
+          if (!state.klineTimeframe.endsWith('m')) {
+            await applyKlineTimeframe();
+            renderMainFinancialChart();
+          }
         }
+        return;
+      }
+      if (payload && Array.isArray(payload.klineData) && payload.klineData.length) {
+        payload = {
+          ...payload,
+          meta: {
+            ...(payload.meta || {}),
+            dataSource: `${payload.meta?.source || payload.meta?.dataSource || '靜態歷史'} + ${directSourceLabel}補齊`,
+          },
+          klineData: mergeDailyKlineBars(payload.klineData, directBars),
+        };
+      } else {
+        payload = {
+          meta: {
+            code: stockId, name, sector: sectorText,
+            enName: `${stockId} · ${name} (${directSourceLabel})`,
+            dataSource: `${directSourceLabel} (XQ主機離線/直連模式)`,
+            pe: '-', yieldRate: '-',
+            marginLimit: 0, marginBalance: 0, marginChange: 0, shortBalance: 0, shortChange: 0,
+            quarters: [], grossMargin: [], opMargin: [], netMargin: [],
+          },
+          klineData: directBars,
+          inst40Data: [],
+          margin20Data: [],
+        };
+      }
+    };
+    if (needDirectPatch && (reqSeq === state.loadSeq)) {
+      if (canDeferPatchToBg) {
+        setTimeout(() => { runDirectPatch(true).catch(() => {}); }, 60);
+      } else {
+        await runDirectPatch(false);
       }
     }
 
@@ -2018,10 +2056,10 @@ async function pollBridgeQuotesOnce(timeoutMs = 3500, ensureLive = false) {
 function scheduleRemoteBridgePoll() {
   clearTimeout(_bridgePollTimer);
   if (!isRemoteBridgeUrl(state.bridgeUrl)) return;
-  const intervalMs = state.bridgeStatus?.marketOpen ? 2000 : 6000;
+  const intervalMs = state.bridgeStatus?.marketOpen ? 1500 : 5000;
   _bridgePollTimer = setTimeout(async () => {
     if (!document.hidden) {
-      const ok = await pollBridgeQuotesOnce(4000, _remotePollFailCount > 0);
+      const ok = await pollBridgeQuotesOnce(3500, _remotePollFailCount > 0);
       if (!ok) {
         _remotePollFailCount++;
         await pollDirectCnyesQuoteFallback(state.currentStockId);
@@ -2038,12 +2076,13 @@ function scheduleDirectCnyesPoll() {
   clearTimeout(_bridgePollTimer);
   const pref = state.preferredDataSource || 'auto';
   if (pref !== 'cnyes_direct' && pref !== 'finmind') return;
+  const intervalMs = state.bridgeStatus?.marketOpen ? 2500 : 5000;
   _bridgePollTimer = setTimeout(async () => {
     if (!document.hidden) {
       await pollDirectCnyesQuoteFallback(state.currentStockId);
     }
     scheduleDirectCnyesPoll();
-  }, 4000);
+  }, intervalMs);
 }
 
 function connectLiveBridge() {

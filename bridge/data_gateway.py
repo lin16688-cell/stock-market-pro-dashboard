@@ -664,76 +664,83 @@ def fetch_cnyes_live_batch(
     headers = {**HTTP_HEADERS, "Accept": "application/json", "Referer": "https://www.cnyes.com/"}
     csyms = list(sym_to_req.keys())
     fetched: dict[str, dict[str, Any] | None] = {c: None for (c, _m) in sym_to_req.values()}
-    chunk_size = 40
-    for start in range(0, len(csyms), chunk_size):
-        chunk = csyms[start:start + chunk_size]
+    chunk_size = 45
+    chunks = [csyms[start:start + chunk_size] for start in range(0, len(csyms), chunk_size)]
+
+    def _fetch_one_chunk(chunk: list[str]) -> list[dict[str, Any]]:
         url = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/" + urllib.parse.quote(",".join(chunk), safe=":,")
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, context=SSL_CTX, timeout=6) as resp:
+            with urllib.request.urlopen(req, context=SSL_CTX, timeout=4.5) as resp:
                 payload = json.loads(resp.read().decode("utf-8", errors="replace"))
             items = payload.get("data") if isinstance(payload, dict) else None
-            if not isinstance(items, list):
-                continue
-            for it in items:
-                if not isinstance(it, dict):
-                    continue
-                csym = str(it.get("0") or "").strip()
-                mapped = sym_to_req.get(csym)
-                if not mapped:
-                    continue
-                code, mkt = mapped
-                price = _to_finite_float(it.get("6"))
-                if price is None or price <= 0:
-                    continue
-                prev_c = _to_finite_float(it.get("21")) or price
-                op = _to_finite_float(it.get("19")) or price
-                hi = _to_finite_float(it.get("12")) or max(op, price)
-                lo = _to_finite_float(it.get("13")) or min(op, price)
-                vol_raw = _to_finite_float(it.get("200013")) or _to_finite_float(it.get("800001")) or 0.0
-                ts_raw = _to_finite_float(it.get("200007"))
-                now_tw = _now_tw()
-                if ts_raw and ts_raw > 1_000_000_000:
-                    dt_tw = dt.datetime.fromtimestamp(int(ts_raw), TZ_TW)
-                    t_str = dt_tw.strftime("%H:%M:%S")
-                    if mkt == "fut":
-                        d_str = _fut_trading_date_tw(include_night=True)
-                    else:
-                        d_str = dt_tw.strftime("%Y/%m/%d")
-                else:
-                    t_str = now_tw.strftime("%H:%M:%S")
-                    d_str = _fut_trading_date_tw(include_night=True) if mkt == "fut" else now_tw.strftime("%Y/%m/%d")
-                # 台股現貨／指數在 09:00 開盤前不可誤標為今日日期，避免比 P1 XQ 日期超前 1 天而卡住 P1 接管
-                if mkt in {"tse", "otc", "idx"}:
-                    d_cash = now_tw.date()
-                    if d_cash.weekday() == 5:
-                        d_cash -= dt.timedelta(days=1)
-                    elif d_cash.weekday() == 6:
-                        d_cash -= dt.timedelta(days=2)
-                    elif (now_tw.hour * 100 + now_tw.minute) < 900:
-                        d_cash -= dt.timedelta(days=1)
-                        while d_cash.weekday() >= 5:
-                            d_cash -= dt.timedelta(days=1)
-                    max_cash_d = d_cash.strftime("%Y/%m/%d")
-                    if d_str > max_cash_d:
-                        d_str = max_cash_d
-                src_name = "cnyes_global" if mkt == "global" else "cnyes_live"
-                fetched[code] = {
-                    "code": code,
-                    "name": str(it.get("200009") or code),
-                    "market": mkt,
-                    "price": price,
-                    "open": op,
-                    "high": max(hi, op, price),
-                    "low": min(lo, op, price),
-                    "prevClose": prev_c,
-                    "volume": int(round(vol_raw)),
-                    "time": t_str,
-                    "date": d_str,
-                    "source": src_name,
-                }
+            return items if isinstance(items, list) else []
         except Exception:  # noqa: BLE001
+            return []
+
+    all_items: list[dict[str, Any]] = []
+    if len(chunks) == 1:
+        all_items = _fetch_one_chunk(chunks[0])
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
+            for chunk_items in pool.map(_fetch_one_chunk, chunks):
+                if chunk_items:
+                    all_items.extend(chunk_items)
+
+    now_tw = _now_tw()
+    d_cash = now_tw.date()
+    if d_cash.weekday() == 5:
+        d_cash -= dt.timedelta(days=1)
+    elif d_cash.weekday() == 6:
+        d_cash -= dt.timedelta(days=2)
+    elif (now_tw.hour * 100 + now_tw.minute) < 900:
+        d_cash -= dt.timedelta(days=1)
+        while d_cash.weekday() >= 5:
+            d_cash -= dt.timedelta(days=1)
+    max_cash_d = d_cash.strftime("%Y/%m/%d")
+    fut_d_str = _fut_trading_date_tw(include_night=True)
+
+    for it in all_items:
+        if not isinstance(it, dict):
             continue
+        csym = str(it.get("0") or "").strip()
+        mapped = sym_to_req.get(csym)
+        if not mapped:
+            continue
+        code, mkt = mapped
+        price = _to_finite_float(it.get("6"))
+        if price is None or price <= 0:
+            continue
+        prev_c = _to_finite_float(it.get("21")) or price
+        op = _to_finite_float(it.get("19")) or price
+        hi = _to_finite_float(it.get("12")) or max(op, price)
+        lo = _to_finite_float(it.get("13")) or min(op, price)
+        vol_raw = _to_finite_float(it.get("200013")) or _to_finite_float(it.get("800001")) or 0.0
+        ts_raw = _to_finite_float(it.get("200007"))
+        if ts_raw and ts_raw > 1_000_000_000:
+            dt_tw = dt.datetime.fromtimestamp(int(ts_raw), TZ_TW)
+            t_str = dt_tw.strftime("%H:%M:%S")
+            d_str = fut_d_str if mkt == "fut" else dt_tw.strftime("%Y/%m/%d")
+        else:
+            t_str = now_tw.strftime("%H:%M:%S")
+            d_str = fut_d_str if mkt == "fut" else now_tw.strftime("%Y/%m/%d")
+        if mkt in {"tse", "otc", "idx"} and d_str > max_cash_d:
+            d_str = max_cash_d
+        src_name = "cnyes_global" if mkt == "global" else "cnyes_live"
+        fetched[code] = {
+            "code": code,
+            "name": str(it.get("200009") or code),
+            "market": mkt,
+            "price": price,
+            "open": op,
+            "high": max(hi, op, price),
+            "low": min(lo, op, price),
+            "prevClose": prev_c,
+            "volume": int(round(vol_raw)),
+            "time": t_str,
+            "date": d_str,
+            "source": src_name,
+        }
 
     ts = time.monotonic()
     with _CNYES_LIVE_LOCK:

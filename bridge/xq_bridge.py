@@ -3010,6 +3010,83 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(err), "groups": []})
             return
 
+        if parsed.path == "/api/xq_group_quotes":
+            # 超輕量即時報價端點：僅針對目前檢視的單一報價組合標的（免重讀 XML、免回傳全 47 組 2MB 資料）
+            # 優先使用記憶體內 XQ DDE，其餘以並行鉅亨網即時批次 (ttl=2s) + TAIFEX 期貨即時補齊
+            try:
+                qs_q = urllib.parse.parse_qs(parsed.query)
+                codes_raw = qs_q.get("codes", [""])[0].strip()
+                pairs: list[tuple[str, str]] = []
+                seen_c: set[str] = set()
+                for tok in codes_raw.split(","):
+                    tok = tok.strip()
+                    if not tok:
+                        continue
+                    if ":" in tok:
+                        c, m = tok.split(":", 1)
+                    else:
+                        c, m = tok, ""
+                    c = c.strip()
+                    if not c or c in seen_c:
+                        continue
+                    seen_c.add(c)
+                    pairs.append((c, m.strip() or resolve_symbol_market(c, "")))
+                    if len(pairs) >= 320:
+                        break
+
+                live_snap = self.store.snapshot().get("quotes", {})
+                out_quotes: dict[str, dict[str, Any]] = {}
+                need_fut: list[str] = []
+                need_cnyes: list[tuple[str, str]] = []
+                for c, m in pairs:
+                    lq = live_snap.get(c)
+                    if lq and lq.get("source") == "xq_dde" and lq.get("price") is not None:
+                        out_quotes[c] = lq
+                    elif m == "fut":
+                        need_fut.append(c)
+                    else:
+                        need_cnyes.append((c, m))
+
+                if need_fut:
+                    try:
+                        from data_gateway import fetch_taifex_live_futures
+                        tf_map = fetch_taifex_live_futures(need_fut, ttl_sec=2.0)
+                        for c in need_fut:
+                            if c in tf_map:
+                                out_quotes[c] = tf_map[c]
+                            else:
+                                need_cnyes.append((c, "fut"))
+                    except Exception:
+                        for c in need_fut:
+                            need_cnyes.append((c, "fut"))
+
+                if need_cnyes:
+                    try:
+                        from data_gateway import fetch_cnyes_live_batch
+                        c_map = fetch_cnyes_live_batch(need_cnyes, ttl_sec=2.0)
+                        out_quotes.update(c_map)
+                    except Exception:
+                        pass
+
+                # 僅針對仍缺值的少數標的回退 MIS（避免全量撞限流）
+                still_missing = [(c, m) for c, m in need_cnyes if c not in out_quotes and m != "fut"][:40]
+                if still_missing:
+                    try:
+                        m_map = fetch_mis_batch_quotes(still_missing, chunk_size=20, max_workers=2)
+                        out_quotes.update(m_map)
+                    except Exception:
+                        pass
+
+                self._send_json({
+                    "ok": True,
+                    "count": len(out_quotes),
+                    "marketOpen": is_market_open_tw(),
+                    "quotes": out_quotes,
+                })
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "quotes": {}})
+            return
+
         if parsed.path == "/api/global_quotes":
             qs = urllib.parse.parse_qs(parsed.query)
             cat = qs.get("cat", [""])[0].strip() or None
