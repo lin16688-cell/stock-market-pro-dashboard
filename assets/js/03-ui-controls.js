@@ -1988,6 +1988,10 @@ function renderMainVisDrawerUI() {
           <input type="checkbox" ${lc.intradayBuyBlinkEnabled !== false ? 'checked' : ''} onchange="updateChartTradeLampField('intradayBuyBlinkEnabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
           <span>分K閃爍</span>
         </label>
+        <label class="inline-flex items-center gap-1 cursor-pointer text-rose-200" title="在「智慧選股」清單中，符合最佳買點亮燈條件的個股於股號前方顯示發光小圓點">
+          <input type="checkbox" ${lc.showScreenerDot !== false ? 'checked' : ''} onchange="updateChartTradeLampField('showScreenerDot', this.checked)" class="accent-rose-400 rounded cursor-pointer">
+          <span>選股買點圓點</span>
+        </label>
         <label class="inline-flex items-center gap-1 text-slate-300 font-mono" title="設定一閃一滅頻率（次/秒，0.3 ~ 5.0）">
           <span>頻率</span>
           <input type="number" min="0.3" max="5" step="0.1" value="${Number(lc.intradayBuyBlinkFreq ?? 1.2).toFixed(1)}" onchange="updateChartTradeLampField('intradayBuyBlinkFreq', this.value)" class="w-12 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-amber-200">

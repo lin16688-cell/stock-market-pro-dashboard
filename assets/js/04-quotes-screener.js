@@ -2100,6 +2100,7 @@ function renderInvestReportUI() {
       const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
       const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
       const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+      const buyLampDot = buildScreenerBestBuyDotHtml(r);
       const aiCls = r.aiScore > 0
         ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-200 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/35')
         : (r.aiScore < 0
@@ -2125,7 +2126,7 @@ function renderInvestReportUI() {
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[9px] w-4 text-right shrink-0 ${isBullSide ? 'text-rose-400/90' : 'text-emerald-400/90'}">${idx + 1}.</span>
               <span data-report-cur-arrow class="font-mono text-[10px] text-amber-300 font-bold ${isCurrent ? '' : 'hidden'}">&gt;</span>
-              ${limDot}
+              ${limDot}${buyLampDot}
               <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
               <span class="text-slate-200 truncate">${r.name}</span>
               <span class="px-1 py-0 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${sStr}</span>
@@ -3557,6 +3558,36 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
   } catch (_e) {}
 }
 
+function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
+  const cfg = lcOverride || (typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg);
+  if (!cfg || cfg.enabled === false || cfg.showScreenerDot === false || cfg.showBuy === false) return '';
+  const key = String(r?.tradeAdviceKey || r?.tradeAdvice?.key || '');
+  const score = Number(r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
+  const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
+  const allowWatchBuy = cfg.includeWatchInBuy !== false;
+  const isWatchBuy = allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
+  const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
+  const isBestBuy = (key === 'buy' && (!Number.isFinite(score) || score >= minBuySc)) || isReboundBuy || isWatchBuy;
+  if (!isBestBuy) return '';
+
+  const dotSize = Math.max(5, Math.min(14, Number(cfg.screenerDotSize) || 8));
+  const dotCol = cfg.screenerDotColor || cfg.buyBgColor || '#dc2626';
+  const borderCol = cfg.buyBorderColor || '#ffffff';
+  const glowPct = Math.max(0, Math.min(100, Number(cfg.glowIntensity ?? 95))) / 100;
+  const shadow = glowPct > 0.01
+    ? `0 0 ${Math.round(4 + 6 * glowPct)}px ${dotCol}, 0 0 ${Math.round(2 + 4 * glowPct)}px ${borderCol}`
+    : 'none';
+  const advLbl = r?.tradeAdviceLabel || r?.tradeAdvice?.label || { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || '';
+  const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／門檻`;
+  return `<span class="screener-buy-lamp-dot shrink-0" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};"></span>`;
+}
+
+function toggleScreenerBestBuyDot() {
+  if (typeof getChartTradeLampCfg !== 'function' || typeof updateChartTradeLampField !== 'function') return;
+  const cur = getChartTradeLampCfg();
+  updateChartTradeLampField('showScreenerDot', cur.showScreenerDot === false);
+}
+
 function renderSmartScreenerList() {
   const listEl = document.getElementById('smartScreenerList');
   const statusEl = document.getElementById('screenerStatusBar');
@@ -3886,6 +3917,9 @@ function renderSmartScreenerList() {
   const codeArrow = sortMode === 'code_asc' ? '↑' : (sortMode === 'code_desc' ? '↓' : '');
   const pctArrow = sortMode === 'pct_desc' ? '↓' : (sortMode === 'pct_asc' ? '↑' : '');
   const pxArrow = sortMode === 'price_desc' ? '↓' : (sortMode === 'price_asc' ? '↑' : '');
+  const lampCfgSc = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || {});
+  const scDotOn = lampCfgSc.enabled !== false && lampCfgSc.showScreenerDot !== false && lampCfgSc.showBuy !== false;
+  const scDotCol = lampCfgSc.screenerDotColor || lampCfgSc.buyBgColor || '#dc2626';
   const headerBarHtml = `
     <div class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
       <div class="flex flex-wrap items-center gap-1">
@@ -3894,6 +3928,13 @@ function renderSmartScreenerList() {
         <button type="button" onclick="toggleSmartScreenerQuickSort('code')" title="依股號 小→大 / 大→小 切換" class="${sortPillCls(sortMode === 'code_asc' || sortMode === 'code_desc')}">股號${codeArrow}</button>
         <button type="button" onclick="toggleSmartScreenerQuickSort('pct')" title="依${isBt ? '區間獲利%' : '當日漲幅%'}正負大小 高→低 / 低→高 切換" class="${sortPillCls(sortMode === 'pct_desc' || sortMode === 'pct_asc')}">${isBt ? '獲利%' : '漲幅%'}${pctArrow}</button>
         <button type="button" onclick="toggleSmartScreenerQuickSort('price')" title="依股價 高→低 / 低→高 切換" class="${sortPillCls(sortMode === 'price_desc' || sortMode === 'price_asc')}">股價${pxArrow}</button>
+        <span class="inline-flex items-center rounded border overflow-hidden ml-0.5 ${scDotOn ? 'border-rose-400/60 bg-rose-500/15 text-rose-200' : 'border-slate-700 bg-slate-900/80 text-slate-400'}">
+          <button type="button" onclick="toggleScreenerBestBuyDot()" title="切換股號前方「最佳買點亮燈」小圓點顯示開／關" class="inline-flex items-center gap-1 px-1.5 py-0 cursor-pointer hover:text-white">
+            <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:${scDotOn ? scDotCol : '#64748b'};${scDotOn ? `box-shadow:0 0 5px ${scDotCol};` : ''}"></span>
+            <span>買燈:${scDotOn ? '開' : '關'}</span>
+          </button>
+          <button type="button" onclick="openChartTradeLampSettings()" title="調整最佳買點亮燈條件、門檻與小圓點顏色／大小" class="px-1 py-0 border-l border-current/25 hover:bg-slate-700/70 cursor-pointer">⚙</button>
+        </span>
       </div>
       ${(showTradeAdviceCol && !isBt) ? '<span class="text-cyan-300/90 text-[9px]">雙擊看觸發紀錄</span>' : `<span class="text-slate-500 text-[9px]">共 ${items.length} 檔</span>`}
     </div>`;
@@ -3941,6 +3982,7 @@ function renderSmartScreenerList() {
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
               ${dirBadge}
+              ${buildScreenerBestBuyDotHtml(r, lampCfgSc)}
               <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
               <span class="text-slate-200 truncate">${r.name}</span>
               <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
@@ -3985,7 +4027,7 @@ function renderSmartScreenerList() {
         <div class="flex items-center justify-between gap-1.5 tabular-nums">
           <div class="flex items-center gap-1.5 truncate min-w-0">
             <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
-            ${limDot}
+            ${limDot}${buildScreenerBestBuyDotHtml(r, lampCfgSc)}
             <span data-style-group="sc-code" data-style-label="智慧選股 · 股票代號" class="font-mono font-bold text-white shrink-0">${r.code}</span>
             <span data-style-group="sc-name" data-style-label="智慧選股 · 股票名稱" class="text-slate-200 truncate">${r.name}</span>
             <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>

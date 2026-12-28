@@ -1518,15 +1518,19 @@ function saveChartTradeLampCfg(nextCfg) {
     : nextCfg;
   try { localStorage.setItem('chart_trade_lamp_cfg_v1', JSON.stringify(state.chartTradeLampCfg)); } catch (_e) {}
   if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
+  if (state.instCardMode === 'screener') {
+    if (state.smartScreener?.mode === 'invest_report' && typeof renderInvestReportUI === 'function') renderInvestReportUI();
+    else if (typeof renderSmartScreenerList === 'function') renderSmartScreenerList();
+  }
 }
 
 function updateChartTradeLampField(field, val) {
   const cur = getChartTradeLampCfg();
-  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled'].includes(field)) {
+  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'showScreenerDot'].includes(field)) {
     cur[field] = Boolean(val);
   } else if (field === 'fontFamily') {
     cur.fontFamily = ['sans', 'mono', 'serif'].includes(val) ? val : 'sans';
-  } else if (['buyText', 'sellText', 'idleText', 'buyTextColor', 'buyBgColor', 'buyBorderColor', 'sellTextColor', 'sellBgColor', 'sellBorderColor'].includes(field)) {
+  } else if (['buyText', 'sellText', 'idleText', 'buyTextColor', 'buyBgColor', 'buyBorderColor', 'sellTextColor', 'sellBgColor', 'sellBorderColor', 'screenerDotColor'].includes(field)) {
     cur[field] = String(val);
   } else if (field === 'borderWidth') {
     const f = parseFloat(val);
@@ -1557,7 +1561,7 @@ function updateChartTradeLampField(field, val) {
     renderMainVisDrawerUI();
   }
   const lampModal = document.getElementById('chartTradeLampModal');
-  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'showScreenerDot', 'screenerDotSize', 'screenerDotColor', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
     renderChartTradeLampModalBody();
   }
 }
@@ -1648,6 +1652,26 @@ function renderChartTradeLampModalBody() {
             <span class="shrink-0">閃/滅頻率</span>
             <input type="range" min="0.3" max="5" step="0.1" value="${lc.intradayBuyBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('intradayBuyBlinkFreq', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
             <span class="shrink-0 text-amber-300">${Number(lc.intradayBuyBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.intradayBuyBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
+          </div>
+        </div>
+        <div class="pt-2 mt-1 border-t border-rose-500/25 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-rose-200" title="智慧選股（含條件勾選／AI選股／回測）清單中，凡符合最佳買點亮燈「買」條件之個股，於股號前方比照漲停燈顯示發光小圓點">
+              <input type="checkbox" ${lc.showScreenerDot !== false ? 'checked' : ''} onchange="updateChartTradeLampField('showScreenerDot', this.checked)" class="accent-rose-400 rounded cursor-pointer">
+              <span>● 智慧選股 · 股號前最佳買點小圓點</span>
+            </label>
+            <div class="flex items-center gap-2 text-[10.5px] text-slate-300">
+              <label class="inline-flex items-center gap-1 cursor-pointer">
+                <input type="color" value="${lc.screenerDotColor || lc.buyBgColor || '#dc2626'}" oninput="updateChartTradeLampField('screenerDotColor', this.value)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+                <span>圓點色</span>
+              </label>
+              ${lc.screenerDotColor ? `<button type="button" onclick="updateChartTradeLampField('screenerDotColor', '')" class="px-1.5 py-0.2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[9.5px] cursor-pointer">同圓燈色</button>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[10.5px] ${lc.showScreenerDot !== false ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
+            <span class="shrink-0">圓點大小</span>
+            <input type="range" min="5" max="14" step="1" value="${lc.screenerDotSize ?? 8}" oninput="updateChartTradeLampField('screenerDotSize', this.value)" class="flex-1 accent-rose-400 cursor-pointer">
+            <span class="shrink-0 text-rose-300">${Number(lc.screenerDotSize ?? 8)} px</span>
           </div>
         </div>
       </div>
