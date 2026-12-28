@@ -1526,7 +1526,7 @@ function saveChartTradeLampCfg(nextCfg) {
 
 function updateChartTradeLampField(field, val) {
   const cur = getChartTradeLampCfg();
-  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'showScreenerDot'].includes(field)) {
+  if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'showScreenerDot', 'screenerDotBlinkEnabled'].includes(field)) {
     cur[field] = Boolean(val);
   } else if (field === 'fontFamily') {
     cur.fontFamily = ['sans', 'mono', 'serif'].includes(val) ? val : 'sans';
@@ -1540,10 +1540,10 @@ function updateChartTradeLampField(field, val) {
     const f = parseFloat(val);
     if (!Number.isFinite(f)) return;
     cur.bgOpacity = Math.max(0.2, Math.min(1, Number(f.toFixed(2))));
-  } else if (field === 'intradayBuyBlinkFreq') {
+  } else if (field === 'intradayBuyBlinkFreq' || field === 'screenerDotBlinkFreq') {
     const f = parseFloat(val);
     if (!Number.isFinite(f)) return;
-    cur.intradayBuyBlinkFreq = Math.max(0.3, Math.min(5.0, Number(f.toFixed(1))));
+    cur[field] = Math.max(0.3, Math.min(5.0, Number(f.toFixed(1))));
   } else {
     const n = parseInt(val, 10);
     if (!Number.isFinite(n)) return;
@@ -1561,7 +1561,7 @@ function updateChartTradeLampField(field, val) {
     renderMainVisDrawerUI();
   }
   const lampModal = document.getElementById('chartTradeLampModal');
-  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'showScreenerDot', 'screenerDotSize', 'screenerDotColor', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'showScreenerDot', 'screenerDotSize', 'screenerDotColor', 'screenerDotBlinkEnabled', 'screenerDotBlinkFreq', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
     renderChartTradeLampModalBody();
   }
 }
@@ -1672,6 +1672,22 @@ function renderChartTradeLampModalBody() {
             <span class="shrink-0">圓點大小</span>
             <input type="range" min="5" max="14" step="1" value="${lc.screenerDotSize ?? 8}" oninput="updateChartTradeLampField('screenerDotSize', this.value)" class="flex-1 accent-rose-400 cursor-pointer">
             <span class="shrink-0 text-rose-300">${Number(lc.screenerDotSize ?? 8)} px</span>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 ${lc.showScreenerDot !== false ? '' : 'opacity-50'}">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300" title="智慧選股股號前方符合最佳買點亮燈之小圓點，以一閃一滅方式提醒">
+              <input type="checkbox" ${lc.screenerDotBlinkEnabled !== false ? 'checked' : ''} onchange="updateChartTradeLampField('screenerDotBlinkEnabled', this.checked)" class="accent-amber-400 rounded cursor-pointer">
+              <span>⚡ 買點小圓點一閃一滅提醒</span>
+            </label>
+            <div class="flex items-center gap-1 text-[10px]">
+              <button type="button" onclick="updateChartTradeLampField('screenerDotBlinkFreq', 0.6)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.screenerDotBlinkFreq ?? 1.2) - 0.6) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">慢</button>
+              <button type="button" onclick="updateChartTradeLampField('screenerDotBlinkFreq', 1.2)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.screenerDotBlinkFreq ?? 1.2) - 1.2) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">中</button>
+              <button type="button" onclick="updateChartTradeLampField('screenerDotBlinkFreq', 2.5)" class="px-1.5 py-0.5 rounded border cursor-pointer ${Math.abs((lc.screenerDotBlinkFreq ?? 1.2) - 2.5) < 0.05 ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}">快</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 font-mono text-[10.5px] ${(lc.showScreenerDot !== false && lc.screenerDotBlinkEnabled !== false) ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
+            <span class="shrink-0">閃/滅頻率</span>
+            <input type="range" min="0.3" max="5" step="0.1" value="${lc.screenerDotBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('screenerDotBlinkFreq', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
+            <span class="shrink-0 text-amber-300">${Number(lc.screenerDotBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.screenerDotBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
           </div>
         </div>
       </div>
