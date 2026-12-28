@@ -2100,7 +2100,7 @@ function renderInvestReportUI() {
       const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
       const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
       const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
-      const buyLampDot = buildScreenerBestBuyDotHtml(r);
+      const buyLampDot = `<span data-screener-dot-slot="${r.code}" class="contents">${buildScreenerBestBuyDotHtml(r)}</span>`;
       const aiCls = r.aiScore > 0
         ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-200 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/35')
         : (r.aiScore < 0
@@ -3561,13 +3561,27 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
 function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const cfg = lcOverride || (typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg);
   if (!cfg || cfg.enabled === false || cfg.showScreenerDot === false || cfg.showBuy === false) return '';
-  const key = String(r?.tradeAdviceKey || r?.tradeAdvice?.key || '');
-  const score = Number(r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
+  const code = String(r?.code || '');
+  const resTf = state.screenerLastResult?.timeframe || state.klineTimeframe || '1D';
+  const isBt = Boolean(state.screenerLastResult?.backtestDate);
+  const liveDec = (!isBt && code && state._liveTradeDecisionByCode)
+    ? state._liveTradeDecisionByCode[`${code}|${resTf}`]
+    : null;
+
+  const key = String(liveDec?.key ?? r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '');
+  const score = Number(liveDec?.score ?? r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
+  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? r?.tradeAdviceScoreGrade ?? '');
+  const stratTag = String(liveDec?.strategyTag ?? r?.tradeAdviceStrategyTag ?? '');
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
+  const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
+  const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
+  if (isReduceBlocked || isStrategyBlocked) return '';
+
   const allowWatchBuy = cfg.includeWatchInBuy !== false;
   const isWatchBuy = allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
   const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
-  const isBestBuy = (key === 'buy' && (!Number.isFinite(score) || score >= minBuySc)) || isReboundBuy || isWatchBuy;
+  const isDirectBuy = key === 'buy' && (Number.isFinite(score) ? score >= minBuySc : true);
+  const isBestBuy = isDirectBuy || isReboundBuy || isWatchBuy;
   if (!isBestBuy) return '';
 
   const dotSize = Math.max(5, Math.min(14, Number(cfg.screenerDotSize) || 8));
@@ -3577,15 +3591,29 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const shadow = glowPct > 0.01
     ? `0 0 ${Math.round(4 + 6 * glowPct)}px ${dotCol}, 0 0 ${Math.round(2 + 4 * glowPct)}px ${borderCol}`
     : 'none';
-  const advLbl = r?.tradeAdviceLabel || r?.tradeAdvice?.label || { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || '';
-  const dotBlinkOn = cfg.screenerDotBlinkEnabled !== false;
+  const advLbl = { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || r?.tradeAdviceLabel || r?.tradeAdvice?.label || '';
+  // 僅當上方「投資建議」真正觸發「買進／反彈」條件時才啟用閃滅；「觀望」狀態不閃爍
+  const isAdviceBuyOrRebound = (key === 'buy' || key === 'rebound');
+  const dotBlinkOn = cfg.screenerDotBlinkEnabled !== false && isAdviceBuyOrRebound;
   const dotBlinkFreq = Math.max(0.3, Math.min(5.0, Number(cfg.screenerDotBlinkFreq) || 1.2));
   const dotBlinkDur = (1 / dotBlinkFreq).toFixed(3);
   const dotBlinkStyle = dotBlinkOn
     ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
     : 'animation:none;';
-  const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ''}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
+  const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
   return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
+}
+
+function syncScreenerDotForStock(code) {
+  if (!code || state.instCardMode !== 'screener') return;
+  const slots = document.querySelectorAll(`[data-screener-dot-slot="${CSS.escape(String(code))}"]`);
+  if (!slots.length) return;
+  const items = state.screenerLastResult?.items || [];
+  const row = items.find(x => String(x?.code || '') === String(code)) || { code };
+  const nextHtml = buildScreenerBestBuyDotHtml(row);
+  slots.forEach(sl => {
+    if (sl.innerHTML !== nextHtml) sl.innerHTML = nextHtml;
+  });
 }
 
 function toggleScreenerBestBuyDot() {
@@ -3988,7 +4016,7 @@ function renderSmartScreenerList() {
             <div class="flex items-center gap-1 truncate min-w-0">
               <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
               ${dirBadge}
-              ${buildScreenerBestBuyDotHtml(r, lampCfgSc)}
+              <span data-screener-dot-slot="${r.code}" class="contents">${buildScreenerBestBuyDotHtml(r, lampCfgSc)}</span>
               <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
               <span class="text-slate-200 truncate">${r.name}</span>
               <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
@@ -4033,7 +4061,7 @@ function renderSmartScreenerList() {
         <div class="flex items-center justify-between gap-1.5 tabular-nums">
           <div class="flex items-center gap-1.5 truncate min-w-0">
             <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
-            ${limDot}${buildScreenerBestBuyDotHtml(r, lampCfgSc)}
+            ${limDot}<span data-screener-dot-slot="${r.code}" class="contents">${buildScreenerBestBuyDotHtml(r, lampCfgSc)}</span>
             <span data-style-group="sc-code" data-style-label="智慧選股 · 股票代號" class="font-mono font-bold text-white shrink-0">${r.code}</span>
             <span data-style-group="sc-name" data-style-label="智慧選股 · 股票名稱" class="text-slate-200 truncate">${r.name}</span>
             <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
