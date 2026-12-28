@@ -1524,7 +1524,7 @@ function saveChartTradeLampCfg(nextCfg) {
   }
 }
 
-function updateChartTradeLampField(field, val) {
+function updateChartTradeLampField(field, val, isLiveRange = false) {
   const cur = getChartTradeLampCfg();
   if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'showScreenerDot', 'screenerDotBlinkEnabled'].includes(field)) {
     cur[field] = Boolean(val);
@@ -1561,8 +1561,21 @@ function updateChartTradeLampField(field, val) {
     renderMainVisDrawerUI();
   }
   const lampModal = document.getElementById('chartTradeLampModal');
-  if (lampModal && !lampModal.classList.contains('hidden') && ['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'showScreenerDot', 'screenerDotSize', 'screenerDotColor', 'screenerDotBlinkEnabled', 'screenerDotBlinkFreq', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
-    renderChartTradeLampModalBody();
+  if (lampModal && !lampModal.classList.contains('hidden')) {
+    if (isLiveRange) {
+      if (field === 'intradayBuyBlinkFreq') {
+        const el = document.getElementById('intradayBlinkFreqLabel');
+        if (el) el.textContent = `${cur.intradayBuyBlinkFreq.toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, cur.intradayBuyBlinkFreq)).toFixed(2)} 秒)`;
+      } else if (field === 'screenerDotSize') {
+        const el = document.getElementById('screenerDotSizeLabel');
+        if (el) el.textContent = `${cur.screenerDotSize} px`;
+      } else if (field === 'screenerDotBlinkFreq') {
+        const el = document.getElementById('screenerDotBlinkFreqLabel');
+        if (el) el.textContent = `${cur.screenerDotBlinkFreq.toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, cur.screenerDotBlinkFreq)).toFixed(2)} 秒)`;
+      }
+    } else if (['enabled', 'showBuy', 'includeWatchInBuy', 'showSell', 'showScore', 'hideWhenIdle', 'showBarMarkers', 'intradayBuyBlinkEnabled', 'intradayBuyBlinkFreq', 'showScreenerDot', 'screenerDotSize', 'screenerDotColor', 'screenerDotBlinkEnabled', 'screenerDotBlinkFreq', 'fontFamily', 'glowIntensity', 'borderWidth', 'bgOpacity', 'size', 'fontSize', 'radius', 'minBuyScore', 'maxSellScore'].includes(field)) {
+      renderChartTradeLampModalBody();
+    }
   }
 }
 
@@ -1650,8 +1663,8 @@ function renderChartTradeLampModalBody() {
           </div>
           <div class="flex items-center gap-2 font-mono text-[10.5px] ${lc.intradayBuyBlinkEnabled !== false ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
             <span class="shrink-0">閃/滅頻率</span>
-            <input type="range" min="0.3" max="5" step="0.1" value="${lc.intradayBuyBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('intradayBuyBlinkFreq', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
-            <span class="shrink-0 text-amber-300">${Number(lc.intradayBuyBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.intradayBuyBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
+            <input type="range" min="0.3" max="5" step="0.1" value="${lc.intradayBuyBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('intradayBuyBlinkFreq', this.value, true)" onchange="updateChartTradeLampField('intradayBuyBlinkFreq', this.value, false)" class="flex-1 accent-amber-400 cursor-pointer">
+            <span id="intradayBlinkFreqLabel" class="shrink-0 text-amber-300">${Number(lc.intradayBuyBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.intradayBuyBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
           </div>
         </div>
         <div class="pt-2 mt-1 border-t border-rose-500/25 space-y-1.5">
@@ -1670,8 +1683,8 @@ function renderChartTradeLampModalBody() {
           </div>
           <div class="flex items-center gap-2 font-mono text-[10.5px] ${lc.showScreenerDot !== false ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
             <span class="shrink-0">圓點大小</span>
-            <input type="range" min="5" max="14" step="1" value="${lc.screenerDotSize ?? 8}" oninput="updateChartTradeLampField('screenerDotSize', this.value)" class="flex-1 accent-rose-400 cursor-pointer">
-            <span class="shrink-0 text-rose-300">${Number(lc.screenerDotSize ?? 8)} px</span>
+            <input type="range" min="5" max="14" step="1" value="${lc.screenerDotSize ?? 8}" oninput="updateChartTradeLampField('screenerDotSize', this.value, true)" onchange="updateChartTradeLampField('screenerDotSize', this.value, false)" class="flex-1 accent-rose-400 cursor-pointer">
+            <span id="screenerDotSizeLabel" class="shrink-0 text-rose-300">${Number(lc.screenerDotSize ?? 8)} px</span>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 ${lc.showScreenerDot !== false ? '' : 'opacity-50'}">
             <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300" title="智慧選股股號前方符合最佳買點亮燈之小圓點，以一閃一滅方式提醒">
@@ -1686,8 +1699,8 @@ function renderChartTradeLampModalBody() {
           </div>
           <div class="flex items-center gap-2 font-mono text-[10.5px] ${(lc.showScreenerDot !== false && lc.screenerDotBlinkEnabled !== false) ? 'text-slate-200' : 'text-slate-500 opacity-60'}">
             <span class="shrink-0">閃/滅頻率</span>
-            <input type="range" min="0.3" max="5" step="0.1" value="${lc.screenerDotBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('screenerDotBlinkFreq', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
-            <span class="shrink-0 text-amber-300">${Number(lc.screenerDotBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.screenerDotBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
+            <input type="range" min="0.3" max="5" step="0.1" value="${lc.screenerDotBlinkFreq ?? 1.2}" oninput="updateChartTradeLampField('screenerDotBlinkFreq', this.value, true)" onchange="updateChartTradeLampField('screenerDotBlinkFreq', this.value, false)" class="flex-1 accent-amber-400 cursor-pointer">
+            <span id="screenerDotBlinkFreqLabel" class="shrink-0 text-amber-300">${Number(lc.screenerDotBlinkFreq ?? 1.2).toFixed(1)} 次/秒 (每 ${(1 / Math.max(0.3, Number(lc.screenerDotBlinkFreq ?? 1.2))).toFixed(2)} 秒)</span>
           </div>
         </div>
       </div>

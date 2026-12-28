@@ -3580,7 +3580,10 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const advLbl = r?.tradeAdviceLabel || r?.tradeAdvice?.label || { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || '';
   const dotBlinkOn = cfg.screenerDotBlinkEnabled !== false;
   const dotBlinkFreq = Math.max(0.3, Math.min(5.0, Number(cfg.screenerDotBlinkFreq) || 1.2));
-  const dotBlinkStyle = dotBlinkOn ? `--dot-blink-duration:${(1 / dotBlinkFreq).toFixed(3)}s;` : '';
+  const dotBlinkDur = (1 / dotBlinkFreq).toFixed(3);
+  const dotBlinkStyle = dotBlinkOn
+    ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
+    : 'animation:none;';
   const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ''}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
   return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
 }
