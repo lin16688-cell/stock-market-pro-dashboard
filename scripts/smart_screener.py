@@ -210,6 +210,10 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "ec_sqz_high": "充能爆發·極壓蓄勢",
     "ec_sqz_any": "充能爆發·擠壓蓄勢中",
     "ec_strong_bull_mom": "充能爆發·強多動能",
+    "ec_mom_up": "充能爆發·動能大於前一值",
+    "ec_mom_gt0": "充能爆發·動能>0",
+    "ec_mom_ma_up": "充能爆發·動能均大於前一值",
+    "ec_mom_ma_gt0": "充能爆發·動能均>0",
     "ec_high_win_sell": "充能爆發·高勝率賣點",
     "ec_high_ret_exit": "充能爆發·高報酬出場",
     # 副圖 KD/超級趨勢過濾
@@ -2385,6 +2389,8 @@ def _eval_single_sub_type(
 
         cur_mom = mom_arr[-1]
         prev_mom_last = mom_arr[-2] if n_b >= 2 else cur_mom
+        cur_mom_ma = mom_ma_arr[-1]
+        prev_mom_ma_last = mom_ma_arr[-2] if n_b >= 2 else cur_mom_ma
         cur_sqz_lv = sqz_lv_arr[-1]
         is_strong_bull_mom = (cur_mom >= 0) and (cur_mom >= prev_mom_last)
         if detail_out is not None:
@@ -2392,7 +2398,7 @@ def _eval_single_sub_type(
                 "params": f"期{length}/均{ma_len}",
                 "mom": round(cur_mom, 2),
                 "momDiff": round(cur_mom - prev_mom_last, 2),
-                "momMa": round(mom_ma_arr[-1], 2),
+                "momMa": round(cur_mom_ma, 2),
                 "sqzLevel": cur_sqz_lv,
                 "sqzRelease": last_sqz_rel,
                 "highWinBuy": last_hw_buy,
@@ -2407,6 +2413,10 @@ def _eval_single_sub_type(
             "ec_sqz_high": cur_sqz_lv == 3,
             "ec_sqz_any": cur_sqz_lv > 0,
             "ec_strong_bull_mom": is_strong_bull_mom,
+            "ec_mom_up": cur_mom > prev_mom_last,
+            "ec_mom_gt0": cur_mom > 0.0,
+            "ec_mom_ma_up": cur_mom_ma > prev_mom_ma_last,
+            "ec_mom_ma_gt0": cur_mom_ma > 0.0,
             "ec_high_win_sell": last_hw_sell,
             "ec_high_ret_exit": last_hr_exit,
         }
