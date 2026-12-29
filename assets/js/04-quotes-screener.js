@@ -1471,8 +1471,75 @@ function syncScreenerControlsUI() {
     const pShort = poolShortMap[sc.pool || 'all_tw'] || '全市場';
     const limShort = (sc.pool || 'all_tw') === 'all_tw' ? String([180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180) : '';
     const etfShort = sc.excludeEtf ? '·無ETF' : '';
-    fSum.textContent = `⚙ ${tfLblShort}·${pShort}${limShort}${etfShort}`;
+    const effBaseTf = (sc.timeframe || '1D') === 'follow' ? (state.klineTimeframe || '1D') : (sc.timeframe || '1D');
+    const resolvedMtfTf = resolveEffectiveMtfProtectTf(effBaseTf, sc.mtfProtectTf);
+    const mtfShort = (sc.mtfProtectEnabled && resolvedMtfTf) ? `·🛡${SCREENER_TF_LABELS[resolvedMtfTf] || resolvedMtfTf}` : '';
+    fSum.textContent = `⚙ ${tfLblShort}·${pShort}${limShort}${etfShort}${mtfShort}`;
   }
+  syncMtfProtectControlsUI();
+}
+
+const SCREENER_TF_ORDER = ['1m', '3m', '5m', '10m', '15m', '30m', '60m', '1D', '1W', '1M'];
+
+function getEligibleMtfProtectTfs(baseTf) {
+  const tf = String(baseTf || '1D');
+  const idx = SCREENER_TF_ORDER.indexOf(tf);
+  if (idx < 0) return [];
+  if (tf.endsWith('m')) {
+    const mins = SCREENER_TF_ORDER.filter((t, i) => t.endsWith('m') && i >= idx + 2);
+    return [...mins, '1D', '1W', '1M'];
+  }
+  if (tf === '1D') return ['1W', '1M'];
+  if (tf === '1W') return ['1M'];
+  return [];
+}
+
+function resolveEffectiveMtfProtectTf(baseTf, reqTf) {
+  const elig = getEligibleMtfProtectTfs(baseTf);
+  if (!elig.length) return '';
+  if (reqTf && reqTf !== 'auto' && elig.includes(reqTf)) return reqTf;
+  return elig[0];
+}
+
+function syncMtfProtectControlsUI() {
+  const sc = state.smartScreener || {};
+  const effBaseTf = (sc.timeframe || '1D') === 'follow' ? (state.klineTimeframe || '1D') : (sc.timeframe || '1D');
+  const elig = getEligibleMtfProtectTfs(effBaseTf);
+  const autoTarget = elig[0] || '';
+  const curSel = (sc.mtfProtectTf && elig.includes(sc.mtfProtectTf)) ? sc.mtfProtectTf : 'auto';
+  const enabled = Boolean(sc.mtfProtectEnabled) && elig.length > 0;
+  const optsHtml = elig.length
+    ? `<option value="auto" ${curSel === 'auto' ? 'selected' : ''}>自動(${SCREENER_TF_LABELS[autoTarget] || autoTarget})</option>` +
+      elig.map(t => `<option value="${t}" ${curSel === t ? 'selected' : ''}>${SCREENER_TF_LABELS[t] || t}</option>`).join('')
+    : '<option value="">月K無更高週期</option>';
+
+  [['screenerMtfProtectChk', 'screenerMtfProtectTfSelect'], ['scModalMtfProtectChk', 'scModalMtfProtectTfSelect']].forEach(([chkId, selId]) => {
+    const chk = document.getElementById(chkId);
+    const sel = document.getElementById(selId);
+    if (chk) {
+      chk.checked = enabled;
+      chk.disabled = elig.length === 0;
+    }
+    if (sel) {
+      sel.innerHTML = optsHtml;
+      sel.disabled = elig.length === 0 || !enabled;
+      sel.classList.toggle('opacity-50', sel.disabled);
+    }
+  });
+}
+
+function setSmartScreenerMtfProtectEnabled(checked, fromModal = false) {
+  state.smartScreener.mtfProtectEnabled = Boolean(checked);
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  if (!fromModal) runSmartScreener(true);
+}
+
+function setSmartScreenerMtfProtectTf(tfVal, fromModal = false) {
+  state.smartScreener.mtfProtectTf = String(tfVal || 'auto');
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  if (!fromModal && state.smartScreener.mtfProtectEnabled) runSmartScreener(true);
 }
 
 let _screenerCondDragInited = false;
@@ -1958,6 +2025,7 @@ function renderScreenerCondModalGrid() {
   if (applyChk) applyChk.checked = Boolean(sc.applyCustomWithAi);
   const sensSel = document.getElementById('scAiSensSelect');
   if (sensSel) sensSel.value = sc.aiSensitivity || 'normal';
+  syncMtfProtectControlsUI();
   const cntEl = document.getElementById('screenerModalCountText');
   if (cntEl) cntEl.textContent = `已勾選 ${(sc.conditions || []).length} 項條件`;
 
@@ -2162,6 +2230,8 @@ async function runSmartScreener(forceRun = true) {
       force: Boolean(forceRun),
       conditions: sc.conditions || [],
       matchLogic: sc.matchLogic || 'AND',
+      mtfProtectEnabled: Boolean(sc.mtfProtectEnabled),
+      mtfProtectTf: sc.mtfProtectTf || 'auto',
       aiOnlyActiveModules: sc.aiOnlyActiveModules !== false,
       applyCustomWithAi: Boolean(sc.applyCustomWithAi),
       aiSensitivity: sc.aiSensitivity || 'normal',
@@ -4024,6 +4094,9 @@ function renderSmartScreenerList() {
     const resTfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || sc.timeframe || '1D'] || '日K';
     const updTxt = res.updatedAt ? ` · ${res.updatedAt}` : '';
     const btBadge = isBt ? `<span class="px-1 py-0 rounded bg-violet-500/25 text-violet-200 border border-violet-400/50 font-mono font-semibold">回測:${res.backtestDate}</span>` : '';
+    const mtfBadge = (res.mtfProtectEnabled && res.mtfProtectTfLabel)
+      ? `<span class="px-1 py-0 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 font-mono font-semibold" title="長線保護短線已啟用：初篩 ${res.mtfBaseCount ?? res.matchedCount} 檔 → ${res.mtfProtectTfLabel} 同步達標 ${res.matchedCount} 檔">🛡${res.mtfProtectTfLabel}同步</span>`
+      : '';
     const condSummaryBtn = condList.length
       ? `<button type="button" onclick="toggleScreenerCondChipsExpand()" title="點擊展開／收合已套用的 ${condList.length} 項條件標籤" class="inline-flex items-center gap-1 px-1.5 py-0 rounded border font-medium cursor-pointer transition-colors ${_screenerCondChipsExpanded ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-sky-500/10 border-sky-500/35 text-sky-300 hover:border-sky-400'}">已套用 ${condList.length} 項條件 ${_screenerCondChipsExpanded ? '▴' : '▾'}</button>`
       : '';
@@ -4032,6 +4105,7 @@ function renderSmartScreenerList() {
       <div class="flex flex-wrap items-center justify-between gap-1 w-full" title="${metaTip.replace(/"/g, '&quot;')}">
         <div class="flex flex-wrap items-center gap-1.5 min-w-0">
           ${btBadge}
+          ${mtfBadge}
           <span class="text-slate-300 font-mono">符合 <b class="text-amber-300">${res.matchedCount}</b> / ${res.scannedCount} 檔<span class="text-slate-500">${updTxt}</span></span>
           <span class="text-slate-500 text-[9.5px]">${modeTxt}</span>
         </div>
@@ -4342,6 +4416,7 @@ function renderSmartScreenerList() {
             <span data-style-group="sc-code" data-style-label="智慧選股 · 股票代號" class="font-mono font-bold text-white shrink-0">${r.code}</span>
             <span data-style-group="sc-name" data-style-label="智慧選股 · 股票名稱" class="text-slate-200 truncate">${r.name}</span>
             <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${aiShortLbl} ${scoreStr}</span>
+            ${r.mtfProtect?.tfLabel ? `<span class="px-1 py-0 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 font-mono text-[8.5px] font-bold shrink-0" title="長線保護短線已通過：${r.mtfProtect.tfLabel} 同步達標（${r.mtfProtect.aiLabel || ''} ${r.mtfProtect.aiScore > 0 ? '+' : ''}${r.mtfProtect.aiScore ?? ''}）">🛡${r.mtfProtect.tfLabel}✓</span>` : ''}
             ${(!isFullRowTags && r.pat3kName) ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 text-[8.5px] font-semibold shrink-0">3K:${r.pat3kName}</span>` : ''}
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">

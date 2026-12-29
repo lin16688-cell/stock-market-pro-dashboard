@@ -1010,6 +1010,8 @@ const state = {
       backtestDate: '',
       conditions: [],
       matchLogic: 'AND',
+      mtfProtectEnabled: false,
+      mtfProtectTf: 'auto',
       aiOnlyActiveModules: true,
       applyCustomWithAi: false,
       aiSensitivity: 'normal',

@@ -36,6 +36,27 @@ _MIN_BARS_LOCK = threading.Lock()
 _MIN_BARS_MEM_CACHE: dict[tuple[str, str, int], tuple[float, list[dict[str, Any]]]] = {}
 _MIN_BARS_TTL_SEC = 60.0
 _SUPPORTED_TFS = {"1D", "1W", "1M", "60m", "30m", "15m", "10m", "5m", "3m", "1m"}
+_TF_ORDER = ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "1D", "1W", "1M"]
+
+
+def _eligible_mtf_protect_tfs(base_tf: str) -> list[str]:
+    """Return eligible higher timeframes for 長線保護短線 confirmation.
+    - Minute TF: minute TFs >= 2 levels higher + 1D / 1W / 1M
+    - 1D: 1W / 1M
+    - 1W: 1M
+    - 1M: []
+    """
+    if base_tf not in _TF_ORDER:
+        return []
+    idx = _TF_ORDER.index(base_tf)
+    if base_tf.endswith("m"):
+        mins = [t for i, t in enumerate(_TF_ORDER) if t.endswith("m") and i >= idx + 2]
+        return mins + ["1D", "1W", "1M"]
+    if base_tf == "1D":
+        return ["1W", "1M"]
+    if base_tf == "1W":
+        return ["1M"]
+    return []
 _TF_LABELS = {
     "1D": "日K",
     "1W": "週K",
@@ -4201,6 +4222,14 @@ def run_investment_report(
     effective_tf = main_tf if main_tf in _SUPPORTED_TFS else "1D"
     is_minute_tf = effective_tf.endswith("m")
     interval_min = int(effective_tf[:-1]) if is_minute_tf and effective_tf[:-1].isdigit() else 0
+
+    # 長線保護短線（多週期同步達標濾網）
+    req_mtf_enabled = bool(req_body.get("mtfProtectEnabled", False))
+    req_mtf_tf = str(req_body.get("mtfProtectTf") or "auto").strip()
+    eligible_htfs = _eligible_mtf_protect_tfs(effective_tf)
+    effective_mtf_tf = ""
+    if req_mtf_enabled and eligible_htfs:
+        effective_mtf_tf = req_mtf_tf if req_mtf_tf in eligible_htfs else eligible_htfs[0]
     force_run = bool(req_body.get("force", False))
 
     flagship_cfg = req_body.get("flagshipCfg") or DEFAULT_FLAGSHIP_CFG
@@ -4664,6 +4693,10 @@ def run_investment_report(
         "requestedTimeframe": "follow",
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+        "mtfProtectEnabled": bool(effective_mtf_tf),
+        "mtfProtectTf": effective_mtf_tf,
+        "mtfProtectTfLabel": _TF_LABELS.get(effective_mtf_tf, effective_mtf_tf) if effective_mtf_tf else "",
+        "mtfBaseCount": base_matched_count,
         "updatedAt": now_tw,
         "scannedCount": len(evaluated),
         "matchedCount": len(bull_top30) + len(bear_top30),
@@ -5038,6 +5071,14 @@ def run_smart_screener(
     is_minute_tf = effective_tf.endswith("m")
     interval_min = int(effective_tf[:-1]) if is_minute_tf and effective_tf[:-1].isdigit() else 0
 
+    # 長線保護短線（多週期同步達標濾網）
+    req_mtf_enabled = bool(req_body.get("mtfProtectEnabled", False))
+    req_mtf_tf = str(req_body.get("mtfProtectTf") or "auto").strip()
+    eligible_htfs = _eligible_mtf_protect_tfs(effective_tf)
+    effective_mtf_tf = ""
+    if req_mtf_enabled and eligible_htfs:
+        effective_mtf_tf = req_mtf_tf if req_mtf_tf in eligible_htfs else eligible_htfs[0]
+
     conditions = [str(c) for c in (req_body.get("conditions") or []) if c in SCREENER_CONDITION_LABELS]
     match_logic = "OR" if str(req_body.get("matchLogic") or "AND").upper() == "OR" else "AND"
     ai_only_active = bool(req_body.get("aiOnlyActiveModules", True))
@@ -5341,6 +5382,117 @@ def run_smart_screener(
             item_obj["backtest"] = bt_info
         matched_items.append(item_obj)
 
+    base_matched_count = len(matched_items)
+    if effective_mtf_tf and matched_items:
+        htf_is_min = effective_mtf_tf.endswith("m")
+        htf_min_step = int(effective_mtf_tf[:-1]) if htf_is_min and effective_mtf_tf[:-1].isdigit() else 0
+        htf_max_gap = 35 if effective_mtf_tf in ("1W", "1M") else 7
+
+        def _load_htf_one(item_ref: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+            c_h = item_ref["code"]
+            m_h = item_ref["market"]
+            lq_h = effective_quotes.get(c_h)
+            if htf_is_min:
+                ticks_h = intraday_ticks_getter(c_h) if callable(intraday_ticks_getter) else None
+                return c_h, load_symbol_minute_bars(
+                    c_h, m_h, htf_min_step, data_dir, lq_h, ticks_h, taifex_intraday_fetcher
+                )
+            daily_h = load_symbol_daily_bars(c_h, m_h, cache_dir, data_dir, lq_h)
+            if effective_mtf_tf == "1W":
+                return c_h, _aggregate_weekly(daily_h)
+            if effective_mtf_tf == "1M":
+                return c_h, _aggregate_monthly(daily_h)
+            return c_h, daily_h
+
+        htf_bars_by_code: dict[str, list[dict[str, Any]]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex_h:
+            for c_h, b_h in ex_h.map(_load_htf_one, matched_items):
+                if len(b_h) >= 3:
+                    htf_bars_by_code[c_h] = b_h
+
+        mtf_passed: list[dict[str, Any]] = []
+        for it_base in matched_items:
+            raw_hb = htf_bars_by_code.get(it_base["code"])
+            if not raw_hb:
+                continue
+            if backtest_date:
+                eval_hb = [b for b in raw_hb if str(b.get("date", ""))[:10] <= backtest_date]
+                if len(eval_hb) < 3 or _date_gap_days(str(eval_hb[-1].get("date", ""))[:10], backtest_date) > htf_max_gap:
+                    continue
+            else:
+                eval_hb = raw_hb
+
+            short_hb = eval_hb[-280:] if len(eval_hb) > 280 else eval_hb
+            h_flags: dict[str, bool] = {}
+            h_flags.update(compute_flagship_flags(short_hb, flagship_cfg))
+            if need_bestma:
+                hb_flags, _hb_meta = compute_best_auto_ma_flags(eval_hb[-750:] if len(eval_hb) > 750 else eval_hb, flagship_cfg)
+                h_flags.update(hb_flags)
+            h_flags.update(compute_ma_flags(short_hb, ma_configs))
+            h_flags.update(compute_subcharts_flags(short_hb, sub_slots))
+
+            h_cond_matched = [SCREENER_CONDITION_LABELS[c] for c in conditions if h_flags.get(c, False)]
+            if conditions:
+                h_cond_ok = (len(h_cond_matched) >= 1) if match_logic == "OR" else (len(h_cond_matched) == len(conditions))
+            else:
+                h_cond_ok = True
+
+            h_last = eval_hb[-1]
+            h_px = float(h_last["close"])
+            h_open = float(h_last["open"])
+            h_prev = float(h_last.get("prevClose") or (eval_hb[-2]["close"] if len(eval_hb) >= 2 else h_px))
+            h_pct = ((h_px - h_prev) / h_prev * 100.0) if h_prev > 0 else 0.0
+            h_prev3, h_ma20_b, h_ush = _calc_bar_momentum_context(short_hb)
+            h_vr20 = _calc_vol_ratio_20(short_hb)
+            h_ai = evaluate_ai_recommendation(
+                h_flags,
+                active_mods,
+                sensitivity=sensitivity,
+                change_pct=h_pct,
+                candle_bearish=(h_px < h_open),
+                candle_bullish=(h_px > h_open),
+                prev3_ret_pct=h_prev3,
+                ma20_bias_pct=h_ma20_b,
+                upper_shadow_ratio=h_ush,
+                vol_ratio_20=h_vr20,
+                taiex_above_ma20=None,
+                balanced_both=(mode == "realtime_ai" and realtime_dir == "both"),
+            )
+            h_advice = _evaluate_trade_advice_signal(short_hb, h_flags, active_mods, h_ai)
+
+            htf_ok = False
+            if mode == "custom":
+                htf_ok = h_cond_ok if conditions else True
+            elif mode == "ai_buy":
+                htf_ok = (h_ai["aiAction"] in ("strong_buy", "buy")) and (not (apply_custom_with_ai and conditions) or h_cond_ok)
+            elif mode == "ai_sell":
+                htf_ok = (h_ai["aiAction"] in ("strong_sell", "sell")) and (not (apply_custom_with_ai and conditions) or h_cond_ok)
+            elif mode == "realtime_ai":
+                if realtime_dir == "trade_advice":
+                    htf_ok = (h_advice["key"] in ("buy", "rebound")) or (h_ai["aiAction"] in ("strong_buy", "buy"))
+                elif realtime_dir == "sell":
+                    htf_ok = h_ai["aiAction"] in ("strong_sell", "sell")
+                elif realtime_dir == "both":
+                    htf_ok = (h_ai["aiAction"] in ("strong_buy", "buy")) if it_base["aiScore"] >= 0 else (h_ai["aiAction"] in ("strong_sell", "sell"))
+                else:
+                    htf_ok = h_ai["aiAction"] in ("strong_buy", "buy")
+                if htf_ok and apply_custom_with_ai and conditions:
+                    htf_ok = h_cond_ok
+            else:
+                htf_ok = h_cond_ok
+
+            if htf_ok:
+                it_base["mtfProtect"] = {
+                    "tf": effective_mtf_tf,
+                    "tfLabel": _TF_LABELS.get(effective_mtf_tf, effective_mtf_tf),
+                    "aiScore": h_ai["aiScore"],
+                    "aiLabel": h_ai["aiLabel"],
+                    "matchedCount": len(h_cond_matched),
+                    "matchedConditions": h_cond_matched,
+                }
+                mtf_passed.append(it_base)
+        matched_items = mtf_passed
+
     if mode == "ai_sell" or (mode == "realtime_ai" and realtime_dir == "sell"):
         matched_items.sort(key=lambda x: (x["aiScore"], -x["matchedCount"], -x["volume"]))
     elif mode == "realtime_ai" and realtime_dir == "trade_advice":
@@ -5377,6 +5529,10 @@ def run_smart_screener(
         "requestedTimeframe": req_tf,
         "timeframe": effective_tf,
         "timeframeLabel": _TF_LABELS.get(effective_tf, effective_tf),
+        "mtfProtectEnabled": bool(effective_mtf_tf),
+        "mtfProtectTf": effective_mtf_tf,
+        "mtfProtectTfLabel": _TF_LABELS.get(effective_mtf_tf, effective_mtf_tf) if effective_mtf_tf else "",
+        "mtfBaseCount": base_matched_count,
         "updatedAt": now_tw,
         "scannedCount": scanned_valid if backtest_date else len(bars_by_code),
         "matchedCount": len(matched_items),

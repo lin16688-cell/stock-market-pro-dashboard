@@ -956,6 +956,13 @@
                   <input type="checkbox" id="screenerExcludeEtfChk" onchange="setSmartScreenerExcludeEtf(this.checked)" class="accent-amber-400 rounded cursor-pointer">
                   <span>排除ETF</span>
                 </label>
+                <div id="screenerMtfProtectWrap" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-terminal-bg border border-emerald-500/45 text-[10px] text-emerald-200 whitespace-nowrap" title="長線保護短線：勾選後須同時在更高階週期（分K需大於2級分線或日/週/月K；日K需週/月K）同步達標才會入選">
+                  <label class="inline-flex items-center gap-1 cursor-pointer select-none">
+                    <input type="checkbox" id="screenerMtfProtectChk" onchange="setSmartScreenerMtfProtectEnabled(this.checked)" class="accent-emerald-400 rounded cursor-pointer">
+                    <span class="font-semibold">🛡長保短</span>
+                  </label>
+                  <select id="screenerMtfProtectTfSelect" onchange="setSmartScreenerMtfProtectTf(this.value)" class="bg-[#0d121c] border border-emerald-500/40 rounded px-1 py-0 text-[10px] font-mono text-emerald-300 focus:outline-none cursor-pointer"></select>
+                </div>
               </div>
             </div>
             <div id="investReportToolbar" class="hidden flex flex-wrap items-center gap-1 w-full min-w-0">
@@ -1212,6 +1219,14 @@
             <input type="radio" name="scMatchLogic" id="scLogicOr" value="OR" onchange="setScreenerModalOption('matchLogic', 'OR')" class="accent-sky-400">
             <span>符合任一 (OR)</span>
           </label>
+          <span class="text-slate-700 select-none">|</span>
+          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/40 text-emerald-200" title="長線保護短線：分K時可選大於2級分線或日/週/月K；日K時可選週/月K同步達標">
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none">
+              <input type="checkbox" id="scModalMtfProtectChk" onchange="setSmartScreenerMtfProtectEnabled(this.checked, true)" class="accent-emerald-400 rounded cursor-pointer">
+              <span class="font-semibold">🛡 長線保護短線</span>
+            </label>
+            <select id="scModalMtfProtectTfSelect" onchange="setSmartScreenerMtfProtectTf(this.value, true)" class="bg-terminal-bg border border-emerald-500/45 rounded px-1.5 py-0.5 text-[11px] font-mono text-emerald-300 cursor-pointer focus:outline-none"></select>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <label class="inline-flex items-center gap-1.5 cursor-pointer text-amber-300" title="AI 買賣評分只採用您在主圖與副圖目前開啟的指標模組與參數">
@@ -1550,10 +1565,10 @@
   </div>
 
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
-  <script src="./assets/js/01-state.js?v=20261229c"></script>
+  <script src="./assets/js/01-state.js?v=20261229d"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261227b"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261229c"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261229f"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261229g"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261228f"></script>
   <script src="./assets/js/06-indicators.js?v=20261229b"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261229c"></script>
