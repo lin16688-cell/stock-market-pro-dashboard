@@ -5,14 +5,14 @@
     "market": "tse",
     "sector": "上市 · 其他電子",
     "enName": "HON HAI · 鴻海精密工業",
-    "pe": "13.5x",
-    "yieldRate": "3.22%",
-    "pb": "1.59x",
+    "pe": "13.8x",
+    "yieldRate": "3.13%",
+    "pb": "1.63x",
     "marginLimit": 3518936,
-    "marginBalance": 42099,
-    "marginChange": -3,
-    "shortBalance": 598,
-    "shortChange": -6,
+    "marginBalance": 41372,
+    "marginChange": -727,
+    "shortBalance": 617,
+    "shortChange": 19,
     "quarters": [
       "24Q4",
       "25Q1",
@@ -54,7 +54,7 @@
       3.01
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-29T06:50:54+08:00"
+    "updatedAt": "2026-12-30T00:42:02+08:00"
   },
   "klineData": [
     {
@@ -4291,17 +4291,20 @@
       "volume": 12610,
       "amount": 2812006807,
       "prevClose": 225.0
+    },
+    {
+      "date": "2026/12/29",
+      "shortDate": "12/29",
+      "open": 226.0,
+      "high": 229.0,
+      "low": 223.0,
+      "close": 229.0,
+      "volume": 28058,
+      "amount": 6376592141,
+      "prevClose": 223.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "11/02",
-      "fullDate": "2026/11/02",
-      "foreign": 24201,
-      "trust": 946,
-      "dealer": 1859,
-      "total": 27006
-    },
     {
       "date": "11/03",
       "fullDate": "2026/11/03",
@@ -4613,18 +4616,17 @@
       "trust": -1898,
       "dealer": 254,
       "total": 674
+    },
+    {
+      "date": "12/29",
+      "fullDate": "2026/12/29",
+      "foreign": 11737,
+      "trust": 1190,
+      "dealer": 1110,
+      "total": 14037
     }
   ],
   "margin20Data": [
-    {
-      "date": "11/30",
-      "fullDate": "2026/11/30",
-      "marginBal": 46969,
-      "marginChange": -523,
-      "marginLimit": 3518936,
-      "shortBal": 635,
-      "shortChange": 52
-    },
     {
       "date": "12/01",
       "fullDate": "2026/12/01",
@@ -4795,6 +4797,15 @@
       "marginLimit": 3518936,
       "shortBal": 598,
       "shortChange": -6
+    },
+    {
+      "date": "12/29",
+      "fullDate": "2026/12/29",
+      "marginBal": 41372,
+      "marginChange": -727,
+      "marginLimit": 3518936,
+      "shortBal": 617,
+      "shortChange": 19
     }
   ]
 }
