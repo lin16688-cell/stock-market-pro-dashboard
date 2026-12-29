@@ -1975,6 +1975,83 @@ function applyScreenerHorizonPreset(presetId) {
   }
 }
 
+const SCREENER_RALLY_PATTERN_PRESETS = [
+  {
+    id: 'rally_grand_slam',
+    name: '全滿貫領頭羊',
+    logic: 'AND',
+    tag: 'AND · 11項全共振',
+    tagCls: 'text-rose-300',
+    conds: [
+      'bestma_above', 'st_bull', 'atr_bull', 'river_bull', 'ma_bull_align',
+      'tower_red', 'bbp_bull_trend', 'ec_mom_gt0', 'ec_mom_up', 'kdst_k_gt_d', 'kdst_state_buy_or_rebound',
+    ],
+    desc: '主圖(最佳MA↑+ST/ATR/雙河多+均線多排) + 副圖(寶塔紅+BBP多趨+充能>0▲+KD多/狀態4買)',
+  },
+  {
+    id: 'rally_standard_swing',
+    name: '標準起漲波段型',
+    logic: 'AND',
+    tag: 'AND · 8項核心',
+    tagCls: 'text-amber-300',
+    conds: [
+      'bestma_above', 'st_bull', 'atr_bull',
+      'tower_red', 'bbp_bull_trend', 'ec_mom_gt0', 'ec_mom_ma_up', 'kdst_k_gt_d',
+    ],
+    desc: '主圖(最佳MA↑+ST/ATR多) + 副圖(寶塔紅+BBP多趨+充能>0/動能均▲+KD:K>D)',
+  },
+  {
+    id: 'rally_bottom_turn',
+    name: '底部急拉轉折型',
+    logic: 'AND',
+    tag: 'AND · 5項先行',
+    tagCls: 'text-cyan-300',
+    conds: [
+      'kdj_above_target',
+      'ec_mom_ma_up', 'ec_mom_up', 'tower_red', 'kdst_k_gt_d',
+    ],
+    desc: '主圖(破對標壓力=買) + 副圖(充能動能▲/動能均▲+寶塔紅+KD:K>D，不限均線多排)',
+  },
+  {
+    id: 'rally_early_entry',
+    name: '提早卡位',
+    logic: 'AND',
+    tag: 'AND · 7項起漲',
+    tagCls: 'text-emerald-300',
+    conds: [
+      'st_bull', 'bestma_above', 'kdj_above_target',
+      'ec_mom_ma_up', 'tower_red', 'kdst_k_gt_d', 'bbp_bull_trend',
+    ],
+    desc: '主圖(ST多+最佳MA↑+破對標壓力) + 副圖(充能動能均▲+寶塔紅+KD:K>D+BBP多趨)',
+  },
+  {
+    id: 'rally_or_scoring',
+    name: '計分篩選法',
+    logic: 'OR',
+    tag: 'OR · 9項計分',
+    tagCls: 'text-violet-300',
+    conds: [
+      'st_bull', 'atr_bull', 'bestma_above', 'kdj_above_target',
+      'ec_mom_ma_up', 'ec_mom_gt0', 'tower_red', 'bbp_bull_trend', 'kdst_k_gt_d',
+    ],
+    desc: 'OR 累計計分（命中1項計1分、依分數高→低排序，兼顧全共振與底部剛轉強股）',
+  },
+];
+
+function applyScreenerRallyPreset(presetId) {
+  const hit = SCREENER_RALLY_PATTERN_PRESETS.find(p => p.id === presetId);
+  if (!hit) return;
+  state.smartScreener.conditions = [...hit.conds];
+  state.smartScreener.matchLogic = hit.logic === 'OR' ? 'OR' : 'AND';
+  state.smartScreener.mode = 'custom';
+  saveSmartScreenerConfig();
+  syncScreenerControlsUI();
+  renderScreenerCondModalGrid();
+  if (typeof showActionToast === 'function') {
+    showActionToast(`已套用【${hit.name}】（${hit.logic} · ${hit.conds.length} 項主/副圖共通條件）`);
+  }
+}
+
 function applyScreenerPreset(kind) {
   if (kind === 'bull') {
     state.smartScreener.conditions = ['st_bull', 'river_bull', 'tower_red', 'bbp_sync_bull'];
@@ -2114,6 +2191,27 @@ function renderScreenerCondModalGrid() {
       </div>
       ${_screenerHorizonError ? `<div class="text-[10.5px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded px-2 py-1">${_screenerHorizonError}</div>` : ''}
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 ${_screenerHorizonLoading ? 'opacity-60 pointer-events-none' : ''}">${horizonCardsHtml}</div>
+      <div class="pt-2 mt-1 border-t border-amber-500/25 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-rose-300">
+          <span>🔥 5日飆股實戰型態 · 主/副圖共通條件一鍵套用</span>
+          <span class="text-[9.5px] font-normal text-slate-400">點選即自動勾選主／副圖條件並切換 AND / OR 邏輯</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+          ${SCREENER_RALLY_PATTERN_PRESETS.map(rp => {
+            const rpSig = [...rp.conds].sort().join(',');
+            const curLogic = sc.matchLogic === 'OR' ? 'OR' : 'AND';
+            const isActiveRp = curSig === rpSig && curLogic === rp.logic;
+            return `
+              <button type="button" onclick="applyScreenerRallyPreset('${rp.id}')" title="${rp.desc}" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isActiveRp ? 'bg-rose-500/20 border-rose-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-rose-400/60 text-slate-200'}">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-bold text-[11px] ${isActiveRp ? 'text-rose-200' : 'text-white'} truncate">${rp.name}</span>
+                </div>
+                <div class="font-mono text-[9.5px] font-semibold ${rp.tagCls} mt-0.5">${rp.tag}</div>
+                <div class="text-[9.5px] text-sky-300/90 truncate mt-0.5">${rp.desc}</div>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
     </div>`;
 
   grid.innerHTML = `
