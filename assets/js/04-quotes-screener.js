@@ -1312,6 +1312,32 @@ function renderBacktestHistoryModal() {
   }).join('');
 }
 
+let _screenerFilterDrawerOpen = false;
+let _screenerCondChipsExpanded = false;
+let _screenerRowTagsMode = (() => {
+  try {
+    return localStorage.getItem('screener_row_tags_mode_v1') === 'full' ? 'full' : 'compact';
+  } catch (_e) {
+    return 'compact';
+  }
+})();
+
+function toggleScreenerFilterDrawer() {
+  _screenerFilterDrawerOpen = !_screenerFilterDrawerOpen;
+  syncScreenerControlsUI();
+}
+
+function toggleScreenerCondChipsExpand() {
+  _screenerCondChipsExpanded = !_screenerCondChipsExpanded;
+  renderSmartScreenerList();
+}
+
+function toggleScreenerRowTagsMode() {
+  _screenerRowTagsMode = _screenerRowTagsMode === 'full' ? 'compact' : 'full';
+  try { localStorage.setItem('screener_row_tags_mode_v1', _screenerRowTagsMode); } catch (_e) {}
+  renderSmartScreenerList();
+}
+
 function syncScreenerControlsUI() {
   const sc = state.smartScreener;
   const isReport = sc.mode === 'invest_report';
@@ -1421,6 +1447,25 @@ function syncScreenerControlsUI() {
     condBtn.className = cnt > 0
       ? 'px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 text-amber-300 font-semibold cursor-pointer'
       : 'px-1.5 py-0.5 rounded bg-terminal-bg border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold cursor-pointer';
+  }
+  const fDrawer = document.getElementById('screenerFilterDrawer');
+  const fBtn = document.getElementById('screenerFilterToggleBtn');
+  const fSum = document.getElementById('screenerFilterSummaryText');
+  const fArr = document.getElementById('screenerFilterArrow');
+  if (fDrawer) fDrawer.classList.toggle('hidden', !_screenerFilterDrawerOpen);
+  if (fArr) fArr.textContent = _screenerFilterDrawerOpen ? '▴' : '▾';
+  if (fBtn) {
+    fBtn.className = _screenerFilterDrawerOpen
+      ? 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400 text-[10px] font-mono text-amber-200 font-semibold cursor-pointer whitespace-nowrap'
+      : 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-terminal-bg border border-amber-500/40 hover:border-amber-400 text-[10px] font-mono text-amber-200 cursor-pointer whitespace-nowrap';
+  }
+  if (fSum) {
+    const tfLblShort = (sc.timeframe || '1D') === 'follow' ? `隨:${mainLbl}` : (SCREENER_TF_LABELS[sc.timeframe || '1D'] || sc.timeframe || '日K');
+    const poolShortMap = { all_tw: '全市場', xq_current: 'XQ組', hot_tw: '熱門60', cached_all: '快取', watchlist: '關注', global_all: '國際22' };
+    const pShort = poolShortMap[sc.pool || 'all_tw'] || '全市場';
+    const limShort = (sc.pool || 'all_tw') === 'all_tw' ? String([180, 300, 500].includes(Number(sc.scanLimit)) ? Number(sc.scanLimit) : 180) : '';
+    const etfShort = sc.excludeEtf ? '·無ETF' : '';
+    fSum.textContent = `⚙ ${tfLblShort}·${pShort}${limShort}${etfShort}`;
   }
 }
 
@@ -3943,40 +3988,41 @@ function renderSmartScreenerList() {
   }
   const btSum = res.backtestSummary || null;
 
-  const chips = (sc.conditions || []).map(k => `
+  const condList = sc.conditions || [];
+  const chips = condList.map(k => `
     <span class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
       <span>${SCREENER_COND_LABEL_MAP[k] || k}</span>
-      <button type="button" onclick="removeScreenerConditionChip('${k}')" class="hover:text-white ml-0.5">×</button>
+      <button type="button" onclick="removeScreenerConditionChip('${k}')" class="hover:text-white ml-0.5 cursor-pointer">×</button>
     </span>
   `).join('');
 
   if (statusEl) {
-    const modStr = (res.activeModulesSummary || []).slice(0, 5).join('·');
+    const modFull = (res.activeModulesSummary || []).join('、');
     const rtDirTxt = sc.realtimeDir === 'trade_advice'
-      ? '即時買入/賣出建議(買進·反彈)'
+      ? '即時建議'
       : (sc.realtimeDir === 'sell' ? '賣出' : (sc.realtimeDir === 'both' ? '多空' : '買進'));
     const modeTxt = sc.mode === 'ai_buy'
       ? 'AI買進'
       : (sc.mode === 'ai_sell'
         ? 'AI賣出'
-        : (sc.mode === 'realtime_ai' ? `⚡即時選股(${rtDirTxt})` : `${sc.matchLogic || 'AND'}條件`));
+        : (sc.mode === 'realtime_ai' ? `⚡即時(${rtDirTxt})` : `${sc.matchLogic || 'AND'}條件`));
     const resTfLbl = res.timeframeLabel || SCREENER_TF_LABELS[res.timeframe || sc.timeframe || '1D'] || '日K';
-    const tfBadgeTxt = (res.requestedTimeframe === 'follow' || sc.timeframe === 'follow') ? `跟隨:${resTfLbl}` : resTfLbl;
     const updTxt = res.updatedAt ? ` · ${res.updatedAt}` : '';
-    const univCnt = Number(res.universeCount || 0);
-    const isAllTw = (res.pool || sc.pool) === 'all_tw';
     const btBadge = isBt ? `<span class="px-1 py-0 rounded bg-violet-500/25 text-violet-200 border border-violet-400/50 font-mono font-semibold">回測:${res.backtestDate}</span>` : '';
-    const exBadge = res.excludeEtf ? '<span class="px-1 py-0 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold">排除ETF</span>' : '';
-    const scanTxt = (isAllTw && univCnt > res.scannedCount)
-      ? `全市場 <b class="text-white">${univCnt.toLocaleString()}</b>(深掃<b class="text-white">${res.scannedCount}</b>)`
-      : `掃描 <b class="text-white">${res.scannedCount}</b> 檔`;
+    const condSummaryBtn = condList.length
+      ? `<button type="button" onclick="toggleScreenerCondChipsExpand()" title="點擊展開／收合已套用的 ${condList.length} 項條件標籤" class="inline-flex items-center gap-1 px-1.5 py-0 rounded border font-medium cursor-pointer transition-colors ${_screenerCondChipsExpanded ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-sky-500/10 border-sky-500/35 text-sky-300 hover:border-sky-400'}">已套用 ${condList.length} 項條件 ${_screenerCondChipsExpanded ? '▴' : '▾'}</button>`
+      : '';
+    const metaTip = `週期: ${resTfLbl} | 耗時: ${res.elapsedMs}ms | 採計模組: ${modFull || '預設'}`;
     statusEl.innerHTML = `
-      ${btBadge}
-      <span class="px-1 py-0 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono font-semibold">${tfBadgeTxt}</span>
-      ${exBadge}
-      <span class="text-slate-300 font-mono">${scanTxt} · 符合 <b class="text-amber-300">${res.matchedCount}</b> 檔 (${res.elapsedMs}ms${updTxt})</span>
-      <span class="text-terminal-muted truncate max-w-[260px]" title="目前採計模組：${(res.activeModulesSummary || []).join('、')}">${modeTxt}${modStr ? ' · ' + modStr : ''}</span>
-      ${chips}
+      <div class="flex flex-wrap items-center justify-between gap-1 w-full" title="${metaTip.replace(/"/g, '&quot;')}">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+          ${btBadge}
+          <span class="text-slate-300 font-mono">符合 <b class="text-amber-300">${res.matchedCount}</b> / ${res.scannedCount} 檔<span class="text-slate-500">${updTxt}</span></span>
+          <span class="text-slate-500 text-[9.5px]">${modeTxt}</span>
+        </div>
+        ${condSummaryBtn}
+      </div>
+      ${(_screenerCondChipsExpanded && chips) ? `<div class="flex flex-wrap items-center gap-1 w-full pt-1 mt-0.5 border-t border-terminal-border/60">${chips}</div>` : ''}
     `;
   }
 
@@ -4153,8 +4199,9 @@ function renderSmartScreenerList() {
   const lampCfgSc = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || {});
   const scDotOn = lampCfgSc.enabled !== false && lampCfgSc.showScreenerDot !== false && lampCfgSc.showBuy !== false;
   const scDotCol = lampCfgSc.screenerDotColor || lampCfgSc.buyBgColor || '#dc2626';
+  const isFullRowTags = _screenerRowTagsMode === 'full';
   const headerBarHtml = `
-    <div class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-1 px-1.5 py-1 text-[9.5px] font-mono text-slate-400 bg-[#0d111a]/95 border-b border-terminal-border/80">
+    <div class="sticky top-0 z-10 -mx-1.5 flex flex-wrap items-center justify-between gap-1 px-2 py-1 text-[9.5px] font-mono text-slate-400 bg-[#0e131e] border-b border-terminal-border/90">
       <div class="flex flex-wrap items-center gap-1">
         <span class="text-slate-500">排序:</span>
         <button type="button" onclick="setSmartScreenerSortBy('default')" class="${sortPillCls(sortMode === 'default')}">預設</button>
@@ -4168,21 +4215,25 @@ function renderSmartScreenerList() {
           </button>
           <button type="button" onclick="openChartTradeLampSettings()" title="調整最佳買點亮燈條件、門檻與小圓點顏色／大小" class="px-1 py-0 border-l border-current/25 hover:bg-slate-700/70 cursor-pointer">⚙</button>
         </span>
+        <button type="button" onclick="toggleScreenerRowTagsMode()" title="切換個股列條件標籤：簡（只顯示3K型態、單屏可看更多檔）／全（展開全部條件膠囊）" class="px-1.5 py-0 rounded border cursor-pointer ${isFullRowTags ? 'bg-sky-500/20 border-sky-400/60 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-white'}">標籤:${isFullRowTags ? '全' : '簡'}</button>
       </div>
-      ${(showTradeAdviceCol && !isBt) ? '<span class="text-cyan-300/90 text-[9px]">雙擊看觸發紀錄</span>' : `<span class="text-slate-500 text-[9px]">共 ${items.length} 檔</span>`}
+      ${(showTradeAdviceCol && !isBt) ? '<span class="text-cyan-300/85 text-[9px]">雙擊看紀錄</span>' : `<span class="text-slate-500 text-[9px]">共 ${items.length} 檔</span>`}
     </div>`;
   listEl.innerHTML = headerBarHtml + items.map(r => {
     const isCurrent = state.currentStockId === r.code;
     const safeName = (r.name || r.code).replace(/'/g, "\\'");
     const isGlobal = r.market === 'global';
     const aiCls = r.aiScore > 0
-      ? (r.aiAction === 'strong_buy' ? 'bg-red-500/25 text-red-300 border-red-500/50' : 'bg-red-500/15 text-red-300 border-red-500/30')
+      ? (r.aiAction === 'strong_buy' ? 'bg-rose-500/12 text-rose-300 border-rose-500/40' : 'bg-rose-500/8 text-rose-300/90 border-rose-500/25')
       : (r.aiScore < 0
-        ? (r.aiAction === 'strong_sell' ? 'bg-emerald-500/25 text-emerald-300 border-emerald-500/50' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
-        : 'bg-slate-800 text-slate-300 border-slate-700');
+        ? (r.aiAction === 'strong_sell' ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/40' : 'bg-emerald-500/8 text-emerald-300/90 border-emerald-500/25')
+        : 'bg-slate-800/80 text-slate-400 border-slate-700');
+    const aiShortLbl = r.aiAction === 'strong_buy' ? '強買' : (r.aiAction === 'buy' ? '買進' : (r.aiAction === 'strong_sell' ? '強賣' : (r.aiAction === 'sell' ? '賣出' : (r.aiLabel || '觀望'))));
     const scoreStr = r.aiScore > 0 ? `+${r.aiScore}` : `${r.aiScore}`;
     const tagList = (r.matchedConditions && r.matchedConditions.length ? r.matchedConditions : (r.aiScore >= 0 ? r.bullTags : r.bearTags) || []).slice(0, 4);
-    const tagsHtml = tagList.map(t => `<span data-style-group="sc-cond-tag" data-style-label="智慧選股 · 條件標籤" class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[96px]">${t}</span>`).join('');
+    const tagsHtml = isFullRowTags
+      ? tagList.map(t => `<span data-style-group="sc-cond-tag" data-style-label="智慧選股 · 條件標籤" class="px-1 py-0 rounded bg-slate-800/90 text-slate-300 text-[9px] truncate max-w-[96px]">${t}</span>`).join('')
+      : '';
 
     if (isBt && r.backtest) {
       const bt = r.backtest;
@@ -4255,23 +4306,25 @@ function renderSmartScreenerList() {
     const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
     const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
     const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const rowTipExtra = tagList.length ? `｜命中: ${tagList.join('、')}` : '';
     return `
-      <div data-style-group="sc-row" data-style-label="智慧選股 · 個股列框" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" ondblclick="event.stopPropagation(); openTradeAdviceHistoryModal('${r.code}', '${r.market || 'tse'}', '${safeName}');" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${r.aiSummary || ''} (資料日: ${r.lastDate || '-'} · 雙擊開啟觸發紀錄視窗)" class="py-1.5 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+      <div data-style-group="sc-row" data-style-label="智慧選股 · 個股列框" onclick="onQuoteRowSelect('${r.code}', '${r.market || 'tse'}', '${safeName}', ${isGlobal})" ondblclick="event.stopPropagation(); openTradeAdviceHistoryModal('${r.code}', '${r.market || 'tse'}', '${safeName}');" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" title="${(r.aiSummary || '').replace(/"/g, '&quot;')}${rowTipExtra.replace(/"/g, '&quot;')} (資料日: ${r.lastDate || '-'} · 雙擊開啟觸發紀錄視窗)" class="py-1 px-1.5 rounded cursor-pointer transition-colors ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
         <div class="flex items-center justify-between gap-1.5 tabular-nums">
           <div class="flex items-center gap-1.5 truncate min-w-0">
             <span class="font-mono text-[10px] ${isCurrent ? 'text-amber-300 font-bold' : 'hidden'}">&gt;&gt;</span>
             ${limDot}<span data-screener-dot-slot="${r.code}" class="contents">${buildScreenerBestBuyDotHtml(r, lampCfgSc)}</span>
             <span data-style-group="sc-code" data-style-label="智慧選股 · 股票代號" class="font-mono font-bold text-white shrink-0">${r.code}</span>
             <span data-style-group="sc-name" data-style-label="智慧選股 · 股票名稱" class="text-slate-200 truncate">${r.name}</span>
-            <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
+            <span data-style-group="sc-ai-badge" data-style-label="智慧選股 · AI評分徽章" class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${aiShortLbl} ${scoreStr}</span>
+            ${(!isFullRowTags && r.pat3kName) ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 text-[8.5px] font-semibold shrink-0">3K:${r.pat3kName}</span>` : ''}
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
             ${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}
-            <span data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.5rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
-            <span data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.5rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+            <span data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.4rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
+            <span data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.4rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
           </div>
         </div>
-        ${(tagsHtml || r.pat3kName) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
+        ${(isFullRowTags && (tagsHtml || r.pat3kName)) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;

@@ -5488,17 +5488,27 @@ function renderRightIntradayChart() {
     ctx.fill();
   }
 
-  // 最高 / 最低箭頭標註 (紅最高 / 青藍最低)
-  ctx.font = `bold ${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
-  const hx = getX(hiIdx), hy = Math.max(padT + 9, getY(hiVal) - 2);
-  ctx.fillStyle = '#ef4444';
-  ctx.textAlign = hx > padL + plotW * 0.55 ? 'right' : 'left';
-  ctx.fillText(`${fmtNum(hiVal, hiVal >= 1000 ? 2 : 2)}→`, hx, hy);
+  // 最高 / 最低箭頭標註 (紅最高 / 青藍最低，避開左軸刻度並加淡底墊防重疊)
+  const drawExtremeLabel = (txt, rawX, rawY, col, alignRight) => {
+    ctx.font = `bold ${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+    const tw = ctx.measureText(txt).width;
+    const minX = padL + 6;
+    const maxX = padL + plotW - 4;
+    let drawX = Math.max(minX, Math.min(maxX, rawX));
+    if (!alignRight && drawX + tw > maxX) drawX = Math.max(minX, maxX - tw);
+    if (alignRight && drawX - tw < minX) drawX = Math.min(maxX, minX + tw);
+    const boxX = alignRight ? (drawX - tw - 2) : (drawX - 2);
+    ctx.fillStyle = 'rgba(9, 13, 20, 0.78)';
+    ctx.fillRect(boxX, rawY - 8.5, tw + 4, 11);
+    ctx.fillStyle = col;
+    ctx.textAlign = alignRight ? 'right' : 'left';
+    ctx.fillText(txt, drawX, rawY);
+  };
+  const hx = getX(hiIdx), hy = Math.max(padT + 10, getY(hiVal) - 2);
+  drawExtremeLabel(`${fmtNum(hiVal, 2)}→`, hx + 4, hy, '#ef4444', hx > padL + plotW * 0.55);
 
   const lx = getX(loIdx), ly = Math.min(padT + priceH - 2, getY(loVal) + 9);
-  ctx.fillStyle = '#38bdf8';
-  ctx.textAlign = lx > padL + plotW * 0.65 ? 'right' : 'left';
-  ctx.fillText(`←${fmtNum(loVal, loVal >= 1000 ? 2 : 2)}`, lx, ly);
+  drawExtremeLabel(`←${fmtNum(loVal, 2)}`, lx + 4, ly, '#38bdf8', lx > padL + plotW * 0.65);
 
   // 中區：分時量柱 (亮紫紅色) + 左軸量刻度
   const bw = Math.max(1.2, Math.min(3.5, plotW / 270 * 1.4));

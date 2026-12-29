@@ -58,6 +58,29 @@ body {
 [data-fs-card] .layout-card-grip-bar,
 [data-fs-card] .layout-card-grip-bar * { font-size: 11px !important; line-height: 1.1 !important; }
 
+/* 右側三張卡片的字體縮放鈕 (- 110% +) 預設收合，滑鼠移至標題列或解鎖版面時平滑顯示，避免擠壓標題與換行 */
+#rightCard0 .card-fs-ctrl,
+#rightCard1 .card-fs-ctrl,
+#rightCard2 .card-fs-ctrl {
+  opacity: 0;
+  max-width: 0;
+  margin-left: 0 !important;
+  border-width: 0 !important;
+  pointer-events: none;
+  transition: opacity 140ms ease, max-width 160ms ease;
+}
+#rightCard0:hover .card-fs-ctrl,
+#rightCard1:hover .card-fs-ctrl,
+#rightCard2:hover .card-fs-ctrl,
+body.layout-edit-mode #rightCard0 .card-fs-ctrl,
+body.layout-edit-mode #rightCard1 .card-fs-ctrl,
+body.layout-edit-mode #rightCard2 .card-fs-ctrl {
+  opacity: 1;
+  max-width: 110px;
+  border-width: 1px !important;
+  pointer-events: auto;
+}
+
 /* ==================== 版面元件自由拖曳與鎖定編輯模式 (Zero-Shift 浮動層) ==================== */
 .layout-card-grip,
 .layout-card-grip-bar {
