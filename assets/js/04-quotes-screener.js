@@ -4504,7 +4504,7 @@ function renderSmartScreenerList() {
               <span class="text-slate-400">${fmtNum(bt.entryPrice, dec)}→</span>
               <span class="text-white font-semibold">${fmtNum(bt.latestPrice, dec)}</span>
               ${diffTxt ? `<span class="${diffCls} min-w-[2.9rem] text-right" title="驗證區間價差（驗證至收盤 − 回測日收盤）">${diffTxt}</span>` : ''}
-              <span class="${dRetCls} font-bold min-w-[3.4rem] text-right" title="驗證區間報酬%（${bt.asOfDate} → ${bt.latestDate}）">${dRet == null ? '-' : `${dRet >= 0 ? '+' : ''}${dRet.toFixed(2)}%`}</span>
+              <span class="${dRetCls} font-bold min-w-[4.1rem] text-right" title="${isLong ? '做多方向報酬%' : '放空方向報酬%（股價下跌即為放空獲利）'}（${bt.asOfDate} → ${bt.latestDate}）">${dRet == null ? '-' : `${isLong ? '多' : '空'}${dRet >= 0 ? '+' : ''}${dRet.toFixed(2)}%`}</span>
               ${winBadge}
             </div>
           </div>
