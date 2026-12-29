@@ -297,7 +297,12 @@ def build_sector_money_flow(
             if float(lq.get("volume") or 0) <= 0:
                 continue
             base = dict(effective_quotes.get(c) or {})
+            prev_name = base.get("name")
             base.update(lq)
+            if prev_name and "\ufffd" not in str(prev_name):
+                base["name"] = prev_name
+            elif "\ufffd" in str(base.get("name") or ""):
+                base["name"] = names_map.get(c) or c
             if not base.get("market"):
                 base["market"] = market_map.get(c, "tse")
             effective_quotes[c] = base
@@ -310,7 +315,12 @@ def build_sector_money_flow(
                 if snap_main_date and lq_date and lq_date < snap_main_date:
                     continue
                 base = dict(effective_quotes.get(c) or {})
+                prev_name = base.get("name")
                 base.update(lq)
+                if prev_name and "\ufffd" not in str(prev_name):
+                    base["name"] = prev_name
+                elif "\ufffd" in str(base.get("name") or ""):
+                    base["name"] = names_map.get(c) or c
                 effective_quotes[c] = base
 
     buckets: dict[str, dict[str, Any]] = {}
@@ -395,9 +405,13 @@ def build_sector_money_flow(
             bk["flatAmt"] += amt_ntd
             bk["flatCount"] += 1
 
+        raw_nm = str(names_map.get(code) or q.get("name") or code).strip()
+        if "\ufffd" in raw_nm or not raw_nm:
+            q_nm = str(q.get("name") or "").strip()
+            raw_nm = q_nm if (q_nm and "\ufffd" not in q_nm) else code
         bk["stocks"].append({
             "code": code,
-            "name": str(q.get("name") or names_map.get(code) or code).strip(),
+            "name": raw_nm,
             "market": q_mkt,
             "price": round(price, 2),
             "change": round(chg, 2),
