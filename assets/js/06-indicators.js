@@ -624,6 +624,7 @@ function computeBestAutoMAFlow(arr, cfg) {
 
   let winStart = -1;
   let winEnd = -1;
+  const isLiveUnfinishedBar = Boolean(state.bridgeStatus?.marketOpen) && m >= 3;
   if (condStatMode === -1) {
     for (let b = 0; b < m; b++) {
       const dInt = datesInt[b];
@@ -632,11 +633,16 @@ function computeBestAutoMAFlow(arr, cfg) {
         winEnd = b;
       }
     }
+    if (isLiveUnfinishedBar && winEnd === m - 1 && winEnd - 1 > winStart) {
+      winEnd = m - 2;
+    }
     if (winStart < 1) winStart = 1;
   } else {
-    winEnd = m - 1;
-    winStart = Math.max(1, m - condStatMode);
+    // 盤中進行中的最後一根未收盤 K 棒不參與「最佳 MA 週期」評選，避免單一 Tick 跳動造成週期反覆切換
+    winEnd = isLiveUnfinishedBar ? (m - 2) : (m - 1);
+    winStart = Math.max(1, winEnd + 1 - condStatMode);
   }
+  const signalEnd = (condStatMode === -1 && !isLiveUnfinishedBar) ? winEnd : (m - 1);
 
   if (winStart < 1 || winEnd <= winStart) {
     state.bestAutoMAAnalysis = null;
@@ -894,7 +900,7 @@ function computeBestAutoMAFlow(arr, cfg) {
       crossUp = (cPrev <= maPrev) && (cNow > maNow);
       crossDn = (cPrev >= maPrev) && (cNow < maNow);
 
-      if (b >= winStart && b <= winEnd) {
+      if (b >= winStart && b <= signalEnd) {
         if (condTradeMode === 1) {
           if (chartPos === 0 && crossUp) { chartPos = 1; longInSig = true; }
           else if (chartPos === 1 && crossDn) { chartPos = 0; longOutSig = true; }
