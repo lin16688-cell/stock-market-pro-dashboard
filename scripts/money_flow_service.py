@@ -3,33 +3,49 @@
 
 Computes per-industry money flow (in 100M NTD / 億元), weighted change%, market turnover
 share%, advancing/declining counts, and top constituent stocks strictly from official
-TWSE/TPEx industry classifications and real market quotes (XQ DDE live + TWSE/TPEx full
-market snapshot). Zero mock data is ever generated.
+TWSE/TPEx industry classifications and real market quotes:
+  - Intraday / before official close tables update: Live Cnyes full-market batch quotes
+    (~1,900 TWSE+TPEx stocks in ~1.5s) overlaid with live XQ DDE quotes.
+  - After official TWSE/TPEx close tables publish for today: Official TWSE STOCK_DAY_ALL
+    (exact TradeValue) + TPEx tpex_mainboard_quotes (exact TransactionAmount).
+Zero mock data is ever generated.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import json
 import re
+import ssl
 import threading
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 from invest_report_pdf_data import _is_etf_code, _load_tw_industry_map
 
 TZ_TW = dt.timezone(dt.timedelta(hours=8))
+SSL_CTX = ssl._create_unverified_context()
+HTTP_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+}
 
 _FLOW_LOCK = threading.Lock()
 _FLOW_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+_CNYES_ALL_LOCK = threading.Lock()
+_CNYES_ALL_CACHE: tuple[float, dict[str, dict[str, Any]]] | None = None
 
 
 def _is_regular_stock_code(code: str) -> bool:
     c = str(code or "").strip()
     if not c or _is_etf_code(c):
         return False
-    # Exclude 6-digit warrants (03xxxx~08xxxx) and ETNs (02xxxx)
     if c.startswith("02") and len(c) >= 6:
         return False
     if len(c) >= 6 and c[0] == "0" and c[1] in "345678":
@@ -37,12 +53,120 @@ def _is_regular_stock_code(code: str) -> bool:
     return bool(re.fullmatch(r"[1-9]\d{3}[A-Z]?", c))
 
 
+def _load_market_map(data_dir: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    fp = data_dir / "market_directory.json"
+    if fp.exists():
+        try:
+            raw = json.loads(fp.read_text(encoding="utf-8"))
+            for it in (raw.get("stocks") or []):
+                c = str(it.get("code") or "").strip()
+                m = str(it.get("market") or "tse").strip().lower()
+                if c and m in {"tse", "otc"}:
+                    out[c] = m
+        except Exception:
+            pass
+    return out
+
+
+def fetch_cnyes_full_market_live(
+    codes: list[str],
+    market_map: dict[str, str],
+    names_map: dict[str, str],
+    ttl_sec: float = 10.0,
+    force: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Fetch live intraday quotes for all regular TWSE+TPEx stocks from Cnyes in parallel (~1.5s)."""
+    global _CNYES_ALL_CACHE
+    now_mono = time.monotonic()
+    if not force:
+        with _CNYES_ALL_LOCK:
+            if _CNYES_ALL_CACHE and (now_mono - _CNYES_ALL_CACHE[0]) < ttl_sec:
+                return _CNYES_ALL_CACHE[1]
+
+    chunks = [codes[i : i + 100] for i in range(0, len(codes), 100)]
+
+    def _fetch_chunk(ch: list[str]) -> list[dict[str, Any]]:
+        syms = ",".join(f"TWS:{c}:STOCK" for c in ch)
+        url = f"https://ws.api.cnyes.com/ws/api/v1/quote/quotes/{syms}"
+        try:
+            req = urllib.request.Request(url, headers=HTTP_HEADERS)
+            with urllib.request.urlopen(req, context=SSL_CTX, timeout=6.0) as resp:
+                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return obj.get("data") or []
+        except Exception:
+            return []
+
+    out: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        for rows in pool.map(_fetch_chunk, chunks):
+            for it in rows:
+                if not isinstance(it, dict):
+                    continue
+                raw_sym = str(it.get("0") or "")
+                parts = raw_sym.split(":")
+                if len(parts) < 2:
+                    continue
+                code = parts[1].strip()
+                px = it.get("6")
+                if px is None:
+                    continue
+                try:
+                    price = float(px)
+                except (TypeError, ValueError):
+                    continue
+                if price <= 0:
+                    continue
+                prev_c = float(it.get("21") or price)
+                chg = float(it["11"]) if it.get("11") is not None else (price - prev_c)
+                chg_pct = float(it["56"]) if it.get("56") is not None else ((chg / prev_c * 100.0) if prev_c > 0 else 0.0)
+                vol_lots = float(it.get("200013") or 0.0)
+                ts_val = int(it.get("200007") or 0)
+                if ts_val > 1_000_000_000:
+                    d_dt = dt.datetime.fromtimestamp(ts_val, TZ_TW)
+                    d_str = d_dt.strftime("%Y/%m/%d")
+                    t_str = d_dt.strftime("%H:%M:%S")
+                else:
+                    d_dt = dt.datetime.now(TZ_TW)
+                    d_str = d_dt.strftime("%Y/%m/%d")
+                    t_str = d_dt.strftime("%H:%M:%S")
+                out[code] = {
+                    "code": code,
+                    "name": str(it.get("200009") or names_map.get(code) or code).strip(),
+                    "market": market_map.get(code, "tse"),
+                    "price": round(price, 2),
+                    "prevClose": round(prev_c, 2),
+                    "change": round(chg, 2),
+                    "changePct": round(chg_pct, 2),
+                    "volume": int(round(vol_lots)),
+                    "amount": round(price * vol_lots * 1000.0, 2),
+                    "date": d_str,
+                    "time": t_str,
+                    "source": "cnyes_live",
+                }
+
+    if out:
+        with _CNYES_ALL_LOCK:
+            _CNYES_ALL_CACHE = (now_mono, out)
+        return out
+    with _CNYES_ALL_LOCK:
+        return _CNYES_ALL_CACHE[1] if _CNYES_ALL_CACHE else {}
+
+
+def _is_tw_cash_live_window() -> bool:
+    """True on weekdays between 09:00 and 14:35 TW time (before TWSE/TPEx official close tables settle)."""
+    now = dt.datetime.now(TZ_TW)
+    if now.weekday() >= 5:
+        return False
+    hhmm = now.hour * 100 + now.minute
+    return 900 <= hhmm <= 1435
+
+
 def _load_prev_sector_totals(
     cache_dir: Path,
     market: str,
     cur_trade_date: str,
 ) -> tuple[str, dict[str, float]]:
-    """Load previous trading day's sector total turnover (億元) if available locally."""
     hist_path = cache_dir / "sector_flow_history.json"
     if not hist_path.exists():
         return "", {}
@@ -88,7 +212,6 @@ def _save_sector_totals_snapshot(
         if not isinstance(by_mkt, dict):
             by_mkt = {}
         by_mkt[trade_date] = {k: round(float(v), 2) for k, v in totals_by_sector.items()}
-        # Keep latest 10 trading dates per market
         keys_sorted = sorted(by_mkt.keys())
         if len(keys_sorted) > 10:
             for old_k in keys_sorted[:-10]:
@@ -100,7 +223,8 @@ def _save_sector_totals_snapshot(
 
 
 def build_sector_money_flow(
-    merged_quotes: dict[str, dict[str, Any]],
+    snap_quotes: dict[str, dict[str, Any]],
+    dde_quotes: dict[str, dict[str, Any]],
     data_dir: Path,
     cache_dir: Path,
     market: str = "all",
@@ -108,7 +232,8 @@ def build_sector_money_flow(
     force: bool = False,
 ) -> dict[str, Any]:
     mkt_key = market if market in {"all", "tse", "otc"} else "all"
-    ttl = 15.0 if is_market_open else 90.0
+    in_live_window = _is_tw_cash_live_window()
+    ttl = 8.0 if in_live_window else 60.0
     now_mono = time.monotonic()
 
     if not force:
@@ -125,22 +250,84 @@ def build_sector_money_flow(
             "sectors": [],
         }
 
-    # Aggregate real turnover & price performance per official TWSE/TPEx industry
+    market_map = _load_market_map(data_dir)
+    regular_codes = [c for c in sectors_map.keys() if _is_regular_stock_code(c)]
+
+    # Determine snapshot date from official close tables
+    snap_dates: dict[str, int] = {}
+    for c, q in (snap_quotes or {}).items():
+        if isinstance(q, dict) and q.get("date"):
+            d0 = str(q["date"])[:10]
+            snap_dates[d0] = snap_dates.get(d0, 0) + 1
+    snap_main_date = max(snap_dates.items(), key=lambda kv: kv[1])[0] if snap_dates else ""
+    today_tw = dt.datetime.now(TZ_TW).strftime("%Y/%m/%d")
+
+    # Fetch live Cnyes full-market quotes whenever we are in live cash window OR snapshot lags behind today
+    need_cnyes_live = in_live_window or (dt.datetime.now(TZ_TW).weekday() < 5 and snap_main_date < today_tw)
+    cnyes_live_map: dict[str, dict[str, Any]] = {}
+    if need_cnyes_live:
+        cnyes_live_map = fetch_cnyes_full_market_live(
+            codes=regular_codes,
+            market_map=market_map,
+            names_map=names_map,
+            ttl_sec=8.0 if in_live_window else 45.0,
+            force=force,
+        )
+
+    cnyes_dates: dict[str, int] = {}
+    for q in cnyes_live_map.values():
+        d0 = str(q.get("date") or "")[:10]
+        if d0:
+            cnyes_dates[d0] = cnyes_dates.get(d0, 0) + 1
+    cnyes_main_date = max(cnyes_dates.items(), key=lambda kv: kv[1])[0] if cnyes_dates else ""
+
+    # Use live Cnyes as primary when it has today's live session (or newer date than close snapshot)
+    use_live_primary = bool(cnyes_live_map) and (in_live_window or (cnyes_main_date and cnyes_main_date > snap_main_date))
+
+    effective_quotes: dict[str, dict[str, Any]] = {}
+    if use_live_primary:
+        effective_quotes.update(cnyes_live_map)
+        # Overlay XQ DDE live quotes if XQ DDE is on the same or newer trading date
+        for c, lq in (dde_quotes or {}).items():
+            if not isinstance(lq, dict) or float(lq.get("price") or 0) <= 0:
+                continue
+            lq_date = str(lq.get("date") or "")[:10]
+            if cnyes_main_date and lq_date and lq_date < cnyes_main_date:
+                continue
+            if float(lq.get("volume") or 0) <= 0:
+                continue
+            base = dict(effective_quotes.get(c) or {})
+            base.update(lq)
+            if not base.get("market"):
+                base["market"] = market_map.get(c, "tse")
+            effective_quotes[c] = base
+    else:
+        if snap_quotes:
+            effective_quotes.update(snap_quotes)
+        for c, lq in (dde_quotes or {}).items():
+            if isinstance(lq, dict) and float(lq.get("price") or 0) > 0 and float(lq.get("volume") or 0) > 0:
+                lq_date = str(lq.get("date") or "")[:10]
+                if snap_main_date and lq_date and lq_date < snap_main_date:
+                    continue
+                base = dict(effective_quotes.get(c) or {})
+                base.update(lq)
+                effective_quotes[c] = base
+
     buckets: dict[str, dict[str, Any]] = {}
     trade_date_counts: dict[str, int] = {}
     total_market_amt = 0.0
     total_up_amt = 0.0
     total_down_amt = 0.0
     total_stocks = 0
-    live_override_cnt = 0
+    live_cnt = 0
 
-    for code, q in (merged_quotes or {}).items():
+    for code, q in effective_quotes.items():
         if not isinstance(q, dict) or not _is_regular_stock_code(code):
             continue
         sec_name = sectors_map.get(code)
         if not sec_name:
             continue
-        q_mkt = str(q.get("market") or "tse").strip().lower()
+        q_mkt = str(q.get("market") or market_map.get(code, "tse")).strip().lower()
         if q_mkt not in {"tse", "otc"}:
             continue
         if mkt_key != "all" and q_mkt != mkt_key:
@@ -169,7 +356,7 @@ def build_sector_money_flow(
         if d_str:
             trade_date_counts[d_str] = trade_date_counts.get(d_str, 0) + 1
         if str(q.get("source") or "") in {"xq_dde", "twse_mis", "cnyes_live"}:
-            live_override_cnt += 1
+            live_cnt += 1
 
         bk = buckets.get(sec_name)
         if bk is None:
@@ -220,7 +407,7 @@ def build_sector_money_flow(
             "_amt": amt_ntd,
         })
 
-    trade_date = max(trade_date_counts.items(), key=lambda kv: kv[1])[0] if trade_date_counts else dt.datetime.now(TZ_TW).strftime("%Y/%m/%d")
+    trade_date = max(trade_date_counts.items(), key=lambda kv: kv[1])[0] if trade_date_counts else today_tw
     prev_date, prev_totals = _load_prev_sector_totals(cache_dir, mkt_key, trade_date)
     has_prev_delta = bool(prev_totals)
 
@@ -263,12 +450,19 @@ def build_sector_money_flow(
         })
 
     sectors_out.sort(key=lambda x: (-x["netFlowB"], -x["totalAmtB"]))
-    _save_sector_totals_snapshot(cache_dir, mkt_key, trade_date, cur_totals_b)
+    if not use_live_primary:
+        _save_sector_totals_snapshot(cache_dir, mkt_key, trade_date, cur_totals_b)
 
     now_tw = dt.datetime.now(TZ_TW).strftime("%H:%M:%S")
-    src_lbl = "TWSE/TPEx 官方全市場行情" + (f"＋即時報價({live_override_cnt})" if live_override_cnt > 0 else "")
+    is_live_now = bool(use_live_primary and (in_live_window or is_market_open))
+    src_lbl = (
+        f"盤中即時 · 全市場 {live_cnt} 檔"
+        if is_live_now
+        else ("當日最新即時彙整" if use_live_primary else "TWSE/TPEx 官方收盤彙整")
+    )
     payload = {
         "ok": True,
+        "isLive": is_live_now,
         "market": mkt_key,
         "tradeDate": trade_date,
         "prevTradeDate": prev_date,

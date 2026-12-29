@@ -2595,18 +2595,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from money_flow_service import build_sector_money_flow
 
                 live_snap = self.store.snapshot().get("quotes", {})
-                snap_map, _snap_stats = fetch_full_market_snapshot(force=force_param)
-                merged_quotes: dict[str, dict[str, Any]] = {}
-                if snap_map:
-                    merged_quotes.update(snap_map)
-                if live_snap:
-                    for c, lq in live_snap.items():
-                        if isinstance(lq, dict) and float(lq.get("price") or 0) > 0:
-                            base = dict(merged_quotes.get(c) or {})
-                            base.update(lq)
-                            merged_quotes[c] = base
+                snap_map, _snap_stats = fetch_full_market_snapshot(force=False)
                 res = build_sector_money_flow(
-                    merged_quotes=merged_quotes,
+                    snap_quotes=snap_map or {},
+                    dde_quotes=live_snap or {},
                     data_dir=ROOT_DIR / "data",
                     cache_dir=ON_DEMAND_CACHE_DIR,
                     market=market_param,

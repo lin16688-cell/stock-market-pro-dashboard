@@ -552,15 +552,17 @@ async function loadSectorMoneyFlow(forceRefresh = false) {
 
   if (!_mfState.refreshTimer) {
     _mfState.refreshTimer = setInterval(() => {
+      const curData = _mfState.dataByMarket[_mfState.market];
+      const shouldPoll = Boolean(state.bridgeStatus?.marketOpen || curData?.isLive);
       if (
         document.visibilityState === 'visible' &&
         state.instCardMode === 'money_flow' &&
-        state.bridgeStatus?.marketOpen &&
+        shouldPoll &&
         !_mfState.loading
       ) {
         loadSectorMoneyFlow(false);
       }
-    }, 30000);
+    }, 10000);
   }
 }
 
@@ -568,7 +570,10 @@ function _renderMoneyFlowHeaderAndViews(data) {
   const metaEl = document.getElementById('mfMetaText');
   if (metaEl && data) {
     const netCls = data.totalNetFlowB >= 0 ? 'text-rose-300' : 'text-emerald-300';
-    metaEl.innerHTML = `${data.tradeDate || ''} · 總額 <b class="text-slate-200">${Number(data.totalMarketAmtB || 0).toFixed(0)}億</b> · 淨流 <b class="${netCls}">${_fmtFlowB(data.totalNetFlowB)}</b>`;
+    const liveBadge = data.isLive
+      ? `<span class="inline-flex items-center gap-1 px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>即時 ${data.updatedAt || ''}</span>`
+      : `<span class="text-slate-400">${data.tradeDate || ''}</span>`;
+    metaEl.innerHTML = `${liveBadge} · 總額 <b class="text-slate-200">${Number(data.totalMarketAmtB || 0).toFixed(0)}億</b> · 淨流 <b class="${netCls}">${_fmtFlowB(data.totalNetFlowB)}</b>`;
   }
   renderMoneyFlowDetailBar();
   requestAnimationFrame(() => renderMoneyFlowCanvas());
