@@ -2586,6 +2586,38 @@ class BridgeHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if parsed.path == "/api/sector_money_flow":
+            try:
+                qs = urllib.parse.parse_qs(parsed.query)
+                market_param = str((qs.get("market") or ["all"])[0]).strip().lower()
+                force_param = str((qs.get("force") or ["0"])[0]).strip().lower() in {"1", "true", "yes"}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from money_flow_service import build_sector_money_flow
+
+                live_snap = self.store.snapshot().get("quotes", {})
+                snap_map, _snap_stats = fetch_full_market_snapshot(force=force_param)
+                merged_quotes: dict[str, dict[str, Any]] = {}
+                if snap_map:
+                    merged_quotes.update(snap_map)
+                if live_snap:
+                    for c, lq in live_snap.items():
+                        if isinstance(lq, dict) and float(lq.get("price") or 0) > 0:
+                            base = dict(merged_quotes.get(c) or {})
+                            base.update(lq)
+                            merged_quotes[c] = base
+                res = build_sector_money_flow(
+                    merged_quotes=merged_quotes,
+                    data_dir=ROOT_DIR / "data",
+                    cache_dir=ON_DEMAND_CACHE_DIR,
+                    market=market_param,
+                    is_market_open=is_market_open_tw(),
+                    force=force_param,
+                )
+                self._send_json(res, status=200 if res.get("ok") else 500)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "sectors": []}, status=500)
+            return
+
         if parsed.path == "/api/auth/status":
             tok = self._extract_auth_token(parsed.query)
             caller, err_msg = self.auth.verify_token(tok, force_remote=False) if tok else (None, "")

@@ -203,6 +203,7 @@ def _fetch_twse_day_all() -> dict[str, dict[str, Any]]:
         lo = parse_float(r.get("LowestPrice")) or cp
         vol_s = parse_float(r.get("TradeVolume")) or 0.0
         vol_lots = int(round(vol_s / 1000.0))
+        amt_ntd = parse_float(r.get("TradeValue")) or (cp * vol_s)
         out[c] = {
             "code": c,
             "name": str(r.get("Name", c)).strip() or c,
@@ -215,6 +216,7 @@ def _fetch_twse_day_all() -> dict[str, dict[str, Any]]:
             "change": round(chg, 2),
             "changePct": round((chg / prev_c * 100.0), 2) if prev_c > 0 else 0.0,
             "volume": vol_lots,
+            "amount": round(amt_ntd, 2),
             "date": trade_date,
             "source": "twse_day_all",
         }
@@ -238,6 +240,7 @@ def _fetch_tpex_day_all() -> dict[str, dict[str, Any]]:
         lo = parse_float(r.get("Low")) or cp
         vol_s = parse_float(r.get("TradingShares")) or 0.0
         vol_lots = int(round(vol_s / 1000.0))
+        amt_ntd = parse_float(r.get("TransactionAmount")) or (cp * vol_s)
         out[c] = {
             "code": c,
             "name": str(r.get("CompanyName", c)).strip() or c,
@@ -250,6 +253,7 @@ def _fetch_tpex_day_all() -> dict[str, dict[str, Any]]:
             "change": round(chg, 2),
             "changePct": round((chg / prev_c * 100.0), 2) if prev_c > 0 else 0.0,
             "volume": vol_lots,
+            "amount": round(amt_ntd, 2),
             "date": trade_date,
             "source": "tpex_quotes",
         }

@@ -639,6 +639,7 @@
                   <option value="watchlist">我的關注</option>
                   <option value="global" hidden>國際行情</option>
                   <option value="screener" hidden>智慧選股</option>
+                  <option value="money_flow" hidden>資金流向</option>
                 </select>
               </div>
               <div data-layout-item="rc0-global" class="inline-flex items-center">
@@ -656,6 +657,10 @@
               <button id="smartScreenerBtn" data-layout-item="rc0-screener" type="button" onclick="openSmartScreenerMode()" title="依主圖旗艦指標、均線與副圖條件篩選並由 AI 判斷買進/賣出" class="inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-amber-400/70 hover:text-amber-300 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]">
                 <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
                 <span>智慧選股</span>
+              </button>
+              <button id="moneyFlowBtn" data-layout-item="rc0-moneyflow" type="button" onclick="openMoneyFlowMode()" title="台股產業資金流向（支援長條圖／熱力圖／泡泡圖切換與點擊產業檢視成分股）" class="inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-rose-400/70 hover:text-rose-300 rounded px-1.5 py-0.5 font-bold text-xs text-rose-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]">
+                <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                <span>資金流向</span>
               </button>
             </div>
           </div>
@@ -799,6 +804,61 @@
             </div>
           </div>
           <div id="globalQuoteList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/40 bg-terminal-bg/70 border border-t-0 border-terminal-border rounded-b-lg px-1.5 py-1 text-xs"></div>
+        </div>
+
+        <!-- 模式 G：台股產業資金流向（長條圖 / 熱力圖 / 泡泡圖） -->
+        <div id="moneyFlowBody" class="hidden flex-1 min-h-0 flex flex-col gap-1">
+          <!-- 控制列：圖表模式切換 + 市場篩選 + 顯示範圍 + 重整 -->
+          <div class="flex flex-wrap items-center justify-between gap-1 shrink-0 text-[10px]">
+            <div class="inline-flex items-center rounded border border-terminal-border bg-terminal-bg overflow-hidden shrink-0">
+              <button type="button" id="mfViewBarBtn" onclick="setMoneyFlowView('bar')" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap bg-rose-500/25 text-rose-200">長條圖</button>
+              <button type="button" id="mfViewHeatmapBtn" onclick="setMoneyFlowView('heatmap')" class="px-1.5 py-0.5 font-semibold border-x border-terminal-border transition-colors cursor-pointer whitespace-nowrap text-slate-400 hover:text-white">熱力圖</button>
+              <button type="button" id="mfViewBubbleBtn" onclick="setMoneyFlowView('bubble')" class="px-1.5 py-0.5 font-semibold transition-colors cursor-pointer whitespace-nowrap text-slate-400 hover:text-white">泡泡圖</button>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <select id="mfMarketSelect" onchange="setMoneyFlowMarket(this.value)" title="篩選上市／上櫃或全市場產業資金流" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] font-medium text-sky-300 focus:outline-none focus:border-sky-400 cursor-pointer">
+                <option value="all">全市場</option>
+                <option value="tse">上市</option>
+                <option value="otc">上櫃</option>
+              </select>
+              <select id="mfScopeSelect" onchange="setMoneyFlowScope(this.value)" title="長條圖顯示前後5大或全部產業" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-[10px] font-medium text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer">
+                <option value="top10">前後5大</option>
+                <option value="all">全部產業</option>
+              </select>
+              <button type="button" id="mfRefreshBtn" onclick="loadSectorMoneyFlow(true)" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 cursor-pointer">重整</button>
+            </div>
+          </div>
+
+          <!-- 標題與 7 階漲跌% 圖例列（比照產業資金流樣式） -->
+          <div class="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-t-lg bg-[#0d121c] border border-b-0 border-terminal-border border-t-2 border-t-rose-500/80 shrink-0 text-[10px]">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-bold text-amber-300 whitespace-nowrap">產業資金流</span>
+              <span id="mfMetaText" class="text-slate-400 font-mono truncate">載入中...</span>
+            </div>
+            <div class="flex items-center gap-0.5 shrink-0 font-mono text-[9px] select-none" title="產業成交金額加權漲跌幅(%)對應顏色">
+              <span class="text-slate-400 mr-0.5">漲跌%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#15803d] text-white font-bold">-3%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#22c55e] text-slate-950 font-bold">-2%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#4ade80] text-slate-950 font-bold">-1%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#64748b] text-white font-bold">0%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#f87171] text-slate-950 font-bold">1%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#ef4444] text-white font-bold">2%</span>
+              <span class="px-1 py-0.2 rounded-xs bg-[#dc2626] text-white font-bold">3%</span>
+            </div>
+          </div>
+
+          <!-- 主視覺畫布（長條圖 / 熱力圖 / 泡泡圖） -->
+          <div id="moneyFlowStage" class="relative flex-1 min-h-[150px] w-full bg-[#0b0f17] border border-terminal-border rounded-b-lg overflow-hidden select-none">
+            <canvas id="moneyFlowCanvas" class="block w-full h-full cursor-pointer"></canvas>
+            <div id="moneyFlowEmptyMsg" class="hidden absolute inset-0 flex items-center justify-center text-[11px] text-slate-400 px-3 text-center"></div>
+            <div id="moneyFlowTooltip" class="hidden pointer-events-none absolute z-30 bg-[#0b101b]/95 border border-slate-600/90 rounded-lg px-2.5 py-1.5 text-[10.5px] font-mono shadow-2xl min-w-[165px] max-w-[235px]"></div>
+          </div>
+
+          <!-- 點擊產業後展開的領頭成分股明細列（點擊個股直接換股） -->
+          <div id="moneyFlowDetailBar" class="hidden shrink-0 max-h-[120px] flex flex-col bg-[#0e1420] border border-rose-500/40 rounded-lg overflow-hidden">
+            <div id="moneyFlowDetailHeader" class="flex items-center justify-between gap-1.5 px-2 py-1 bg-[#141b29] border-b border-terminal-border/70 text-[10px] shrink-0"></div>
+            <div id="moneyFlowDetailStocks" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/35 px-1.5 py-0.5 text-[10.5px] font-mono"></div>
+          </div>
         </div>
 
         <!-- 模式 F：智慧選股（旗艦指標 + 均線/副圖條件 + AI 買賣研判 + 多週期即時智慧選股 + 投資報告） -->
@@ -1466,14 +1526,15 @@
   <script src="./assets/js/01-state.js?v=20261228b"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261227b"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261228a"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261229b"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261229c"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261228f"></script>
   <script src="./assets/js/06-indicators.js?v=20261225a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261228d"></script>
   <script src="./assets/js/08-chart-events.js?v=20261229a"></script>
   <script src="./assets/js/09-layout-style.js?v=20261228a"></script>
   <script src="./assets/js/11-split-panes.js?v=20261223i"></script>
-  <script src="./assets/js/12-auth-rbac.js?v=20261228b"></script>
+  <script src="./assets/js/12-auth-rbac.js?v=20261229a"></script>
+  <script src="./assets/js/13-money-flow.js?v=20261229a"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261228a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">

@@ -189,10 +189,12 @@ async function switchInstCardMode(mode) {
   const xqBody = document.getElementById('xqGroupsBody');
   const gBody = document.getElementById('globalQuotesBody');
   const scBody = document.getElementById('smartScreenerBody');
+  const mfBody = document.getElementById('moneyFlowBody');
   const badge = document.getElementById('instCumTotalBadge');
   const modeSel = document.getElementById('instCardModeSelect');
   const gSel = document.getElementById('globalMarketSelect');
   const scBtn = document.getElementById('smartScreenerBtn');
+  const mfBtn = document.getElementById('moneyFlowBtn');
 
   instBody.classList.toggle('hidden', mode !== 'institutional');
   sqBody.classList.toggle('hidden', mode !== 'special');
@@ -200,6 +202,7 @@ async function switchInstCardMode(mode) {
   if (xqBody) xqBody.classList.toggle('hidden', mode !== 'xq_groups');
   if (gBody) gBody.classList.toggle('hidden', mode !== 'global');
   if (scBody) scBody.classList.toggle('hidden', mode !== 'screener');
+  if (mfBody) mfBody.classList.toggle('hidden', mode !== 'money_flow');
   if (modeSel && modeSel.value !== mode) modeSel.value = mode;
   if (gSel) {
     if (mode === 'global') {
@@ -214,6 +217,11 @@ async function switchInstCardMode(mode) {
     scBtn.className = mode === 'screener'
       ? 'inline-flex items-center gap-1 bg-amber-500/20 border border-amber-400 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]'
       : 'inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-amber-400/70 hover:text-amber-300 rounded px-1.5 py-0.5 font-bold text-xs text-amber-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]';
+  }
+  if (mfBtn) {
+    mfBtn.className = mode === 'money_flow'
+      ? 'inline-flex items-center gap-1 bg-rose-500/25 border border-rose-400 rounded px-1.5 py-0.5 font-bold text-xs text-rose-200 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]'
+      : 'inline-flex items-center gap-1 bg-terminal-bg border border-terminal-border hover:border-rose-400/70 hover:text-rose-300 rounded px-1.5 py-0.5 font-bold text-xs text-rose-300/90 transition-colors cursor-pointer shrink-0 whitespace-nowrap active:scale-[0.97]';
   }
 
   const showLivePanels = mode !== 'institutional';
@@ -245,6 +253,11 @@ async function switchInstCardMode(mode) {
     } else if (mode === 'global') {
       badge.classList.add('hidden');
       await loadGlobalQuotes(state.globalQuoteCategory);
+    } else if (mode === 'money_flow') {
+      badge.classList.add('hidden');
+      if (typeof loadSectorMoneyFlow === 'function') {
+        await loadSectorMoneyFlow(false);
+      }
     } else if (mode === 'screener') {
       badge.classList.add('hidden');
       syncScreenerControlsUI();

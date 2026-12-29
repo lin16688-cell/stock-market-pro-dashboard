@@ -292,11 +292,13 @@ function applyRbacPermissionsUI() {
   const wlWrap = document.getElementById('watchlistCardWrap');
   const instSel = document.getElementById('instCardModeSelect');
   const globalSel = document.getElementById('globalMarketSelect');
+  const mfBtn = document.getElementById('moneyFlowBtn');
   if (rc1) rc1.classList.toggle('rbac-hidden', isStdPlus);
   if (rc2) rc2.classList.toggle('rbac-hidden', isStdPlus);
   if (wlWrap) wlWrap.classList.toggle('rbac-hidden', isStdPlus);
   if (instSel) instSel.classList.toggle('rbac-hidden', isStdPlus);
   if (globalSel) globalSel.classList.toggle('rbac-hidden', isStdPlus);
+  if (mfBtn) mfBtn.classList.toggle('rbac-hidden', isStdPlus);
 
   // 在一般高級模式下，右側卡片標題顯示精簡標題
   let stdTitle = document.getElementById('rbacStdScreenerTitle');
