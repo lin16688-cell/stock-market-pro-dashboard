@@ -1572,13 +1572,22 @@ function initScreenerCondModalDrag() {
 function openScreenerCondModal() {
   renderScreenerCondModalGrid();
   const modal = document.getElementById('screenerCondModal');
-  if (modal) modal.classList.remove('hidden');
-  initScreenerCondModalDrag();
-  requestAnimationFrame(() => _applyScreenerCondModalPos(document.getElementById('screenerCondModalDialog')));
+  const dialog = document.getElementById('screenerCondModalDialog');
+  document.body.classList.add('screener-modal-open');
+  if (modal) {
+    if (dialog) dialog.style.visibility = 'hidden';
+    modal.classList.remove('hidden');
+    initScreenerCondModalDrag();
+    _applyScreenerCondModalPos(dialog);
+    if (dialog) dialog.style.visibility = '';
+  } else {
+    initScreenerCondModalDrag();
+  }
 }
 
 function closeScreenerCondModal() {
   document.getElementById('screenerCondModal')?.classList.add('hidden');
+  document.body.classList.remove('screener-modal-open');
 }
 
 const BACKTEST_END_LINE_CFG_KEY = 'backtest_end_line_cfg_v1';
