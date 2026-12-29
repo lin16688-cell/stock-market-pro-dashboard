@@ -8,9 +8,9 @@
     "stockCount": 30,
     "sampleCount": 601,
     "conditionCount": 64,
-    "comboCount": 16801,
-    "elapsedMs": 17557.1,
-    "computedAt": "2026/12/29 23:54",
+    "comboCount": 16810,
+    "elapsedMs": 17868.5,
+    "computedAt": "2026/12/30 00:21",
     "winrate": [
       {
         "id": "wr_intraday",
@@ -223,6 +223,197 @@
         "ret": "+1.78%",
         "n": 523
       }
+    },
+    "rallyStatsByHorizon": {
+      "1": {
+        "rally_grand_slam": {
+          "wr": "64.1%",
+          "ret": "+1.96%",
+          "n": 39
+        },
+        "rally_standard_swing": {
+          "wr": "57.1%",
+          "ret": "+1.45%",
+          "n": 84
+        },
+        "rally_bottom_turn": {
+          "wr": "60.2%",
+          "ret": "+1.65%",
+          "n": 88
+        },
+        "rally_early_entry": {
+          "wr": "56.6%",
+          "ret": "+1.48%",
+          "n": 76
+        },
+        "rally_or_scoring": {
+          "wr": "49.5%",
+          "ret": "+0.64%",
+          "n": 550
+        }
+      },
+      "3": {
+        "rally_grand_slam": {
+          "wr": "64.1%",
+          "ret": "+3.52%",
+          "n": 39
+        },
+        "rally_standard_swing": {
+          "wr": "54.8%",
+          "ret": "+1.82%",
+          "n": 84
+        },
+        "rally_bottom_turn": {
+          "wr": "58.0%",
+          "ret": "+2.13%",
+          "n": 88
+        },
+        "rally_early_entry": {
+          "wr": "53.9%",
+          "ret": "+1.66%",
+          "n": 76
+        },
+        "rally_or_scoring": {
+          "wr": "55.4%",
+          "ret": "+1.78%",
+          "n": 525
+        }
+      },
+      "5": {
+        "rally_grand_slam": {
+          "wr": "76.9%",
+          "ret": "+7.30%",
+          "n": 39
+        },
+        "rally_standard_swing": {
+          "wr": "66.7%",
+          "ret": "+5.08%",
+          "n": 84
+        },
+        "rally_bottom_turn": {
+          "wr": "63.6%",
+          "ret": "+3.99%",
+          "n": 88
+        },
+        "rally_early_entry": {
+          "wr": "61.8%",
+          "ret": "+4.42%",
+          "n": 76
+        },
+        "rally_or_scoring": {
+          "wr": "51.8%",
+          "ret": "+1.78%",
+          "n": 523
+        }
+      },
+      "10": {
+        "rally_grand_slam": {
+          "wr": "57.9%",
+          "ret": "+8.03%",
+          "n": 38
+        },
+        "rally_standard_swing": {
+          "wr": "65.8%",
+          "ret": "+8.41%",
+          "n": 79
+        },
+        "rally_bottom_turn": {
+          "wr": "59.8%",
+          "ret": "+6.98%",
+          "n": 82
+        },
+        "rally_early_entry": {
+          "wr": "64.3%",
+          "ret": "+8.67%",
+          "n": 70
+        },
+        "rally_or_scoring": {
+          "wr": "56.5%",
+          "ret": "+3.11%",
+          "n": 497
+        }
+      },
+      "20": {
+        "rally_grand_slam": {
+          "wr": "63.2%",
+          "ret": "+19.09%",
+          "n": 38
+        },
+        "rally_standard_swing": {
+          "wr": "71.8%",
+          "ret": "+20.57%",
+          "n": 78
+        },
+        "rally_bottom_turn": {
+          "wr": "67.9%",
+          "ret": "+18.16%",
+          "n": 81
+        },
+        "rally_early_entry": {
+          "wr": "68.1%",
+          "ret": "+20.82%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "59.3%",
+          "ret": "+7.97%",
+          "n": 486
+        }
+      },
+      "60": {
+        "rally_grand_slam": {
+          "wr": "80.0%",
+          "ret": "+33.85%",
+          "n": 30
+        },
+        "rally_standard_swing": {
+          "wr": "75.0%",
+          "ret": "+29.64%",
+          "n": 72
+        },
+        "rally_bottom_turn": {
+          "wr": "67.6%",
+          "ret": "+24.63%",
+          "n": 68
+        },
+        "rally_early_entry": {
+          "wr": "74.2%",
+          "ret": "+30.59%",
+          "n": 62
+        },
+        "rally_or_scoring": {
+          "wr": "65.4%",
+          "ret": "+28.94%",
+          "n": 381
+        }
+      },
+      "120": {
+        "rally_grand_slam": {
+          "wr": "96.7%",
+          "ret": "+81.00%",
+          "n": 30
+        },
+        "rally_standard_swing": {
+          "wr": "92.1%",
+          "ret": "+80.27%",
+          "n": 63
+        },
+        "rally_bottom_turn": {
+          "wr": "88.9%",
+          "ret": "+74.18%",
+          "n": 54
+        },
+        "rally_early_entry": {
+          "wr": "90.6%",
+          "ret": "+79.17%",
+          "n": 53
+        },
+        "rally_or_scoring": {
+          "wr": "77.2%",
+          "ret": "+59.15%",
+          "n": 276
+        }
+      }
     }
   },
   "2y": {
@@ -234,9 +425,9 @@
     "stockCount": 30,
     "sampleCount": 598,
     "conditionCount": 64,
-    "comboCount": 16082,
-    "elapsedMs": 17344.7,
-    "computedAt": "2026/12/29 23:54",
+    "comboCount": 16100,
+    "elapsedMs": 17223.2,
+    "computedAt": "2026/12/30 00:22",
     "winrate": [
       {
         "id": "wr_intraday",
@@ -448,6 +639,197 @@
         "ret": "+0.75%",
         "n": 526
       }
+    },
+    "rallyStatsByHorizon": {
+      "1": {
+        "rally_grand_slam": {
+          "wr": "55.4%",
+          "ret": "+0.95%",
+          "n": 65
+        },
+        "rally_standard_swing": {
+          "wr": "51.2%",
+          "ret": "+0.50%",
+          "n": 86
+        },
+        "rally_bottom_turn": {
+          "wr": "57.0%",
+          "ret": "+0.80%",
+          "n": 79
+        },
+        "rally_early_entry": {
+          "wr": "52.8%",
+          "ret": "+0.57%",
+          "n": 72
+        },
+        "rally_or_scoring": {
+          "wr": "51.7%",
+          "ret": "+0.69%",
+          "n": 551
+        }
+      },
+      "3": {
+        "rally_grand_slam": {
+          "wr": "53.8%",
+          "ret": "+2.36%",
+          "n": 65
+        },
+        "rally_standard_swing": {
+          "wr": "52.3%",
+          "ret": "+1.30%",
+          "n": 86
+        },
+        "rally_bottom_turn": {
+          "wr": "59.5%",
+          "ret": "+2.34%",
+          "n": 79
+        },
+        "rally_early_entry": {
+          "wr": "55.6%",
+          "ret": "+1.80%",
+          "n": 72
+        },
+        "rally_or_scoring": {
+          "wr": "51.8%",
+          "ret": "+0.93%",
+          "n": 527
+        }
+      },
+      "5": {
+        "rally_grand_slam": {
+          "wr": "53.8%",
+          "ret": "+1.86%",
+          "n": 65
+        },
+        "rally_standard_swing": {
+          "wr": "59.3%",
+          "ret": "+1.91%",
+          "n": 86
+        },
+        "rally_bottom_turn": {
+          "wr": "64.6%",
+          "ret": "+2.84%",
+          "n": 79
+        },
+        "rally_early_entry": {
+          "wr": "59.7%",
+          "ret": "+2.21%",
+          "n": 72
+        },
+        "rally_or_scoring": {
+          "wr": "51.0%",
+          "ret": "+0.75%",
+          "n": 526
+        }
+      },
+      "10": {
+        "rally_grand_slam": {
+          "wr": "60.0%",
+          "ret": "+3.75%",
+          "n": 65
+        },
+        "rally_standard_swing": {
+          "wr": "59.3%",
+          "ret": "+4.27%",
+          "n": 86
+        },
+        "rally_bottom_turn": {
+          "wr": "60.8%",
+          "ret": "+4.71%",
+          "n": 79
+        },
+        "rally_early_entry": {
+          "wr": "61.1%",
+          "ret": "+4.99%",
+          "n": 72
+        },
+        "rally_or_scoring": {
+          "wr": "50.9%",
+          "ret": "+1.80%",
+          "n": 525
+        }
+      },
+      "20": {
+        "rally_grand_slam": {
+          "wr": "72.3%",
+          "ret": "+9.93%",
+          "n": 65
+        },
+        "rally_standard_swing": {
+          "wr": "72.1%",
+          "ret": "+9.48%",
+          "n": 86
+        },
+        "rally_bottom_turn": {
+          "wr": "73.4%",
+          "ret": "+10.00%",
+          "n": 79
+        },
+        "rally_early_entry": {
+          "wr": "75.0%",
+          "ret": "+10.64%",
+          "n": 72
+        },
+        "rally_or_scoring": {
+          "wr": "58.8%",
+          "ret": "+6.66%",
+          "n": 500
+        }
+      },
+      "60": {
+        "rally_grand_slam": {
+          "wr": "71.4%",
+          "ret": "+29.84%",
+          "n": 63
+        },
+        "rally_standard_swing": {
+          "wr": "68.2%",
+          "ret": "+20.70%",
+          "n": 85
+        },
+        "rally_bottom_turn": {
+          "wr": "68.8%",
+          "ret": "+21.87%",
+          "n": 77
+        },
+        "rally_early_entry": {
+          "wr": "69.0%",
+          "ret": "+22.40%",
+          "n": 71
+        },
+        "rally_or_scoring": {
+          "wr": "66.3%",
+          "ret": "+22.43%",
+          "n": 475
+        }
+      },
+      "120": {
+        "rally_grand_slam": {
+          "wr": "69.5%",
+          "ret": "+46.17%",
+          "n": 59
+        },
+        "rally_standard_swing": {
+          "wr": "78.3%",
+          "ret": "+62.65%",
+          "n": 69
+        },
+        "rally_bottom_turn": {
+          "wr": "76.2%",
+          "ret": "+55.18%",
+          "n": 63
+        },
+        "rally_early_entry": {
+          "wr": "79.3%",
+          "ret": "+60.32%",
+          "n": 58
+        },
+        "rally_or_scoring": {
+          "wr": "77.9%",
+          "ret": "+67.16%",
+          "n": 390
+        }
+      }
     }
   },
   "3y": {
@@ -459,9 +841,9 @@
     "stockCount": 30,
     "sampleCount": 590,
     "conditionCount": 64,
-    "comboCount": 16323,
-    "elapsedMs": 17379.5,
-    "computedAt": "2026/12/29 23:54",
+    "comboCount": 16350,
+    "elapsedMs": 17043.8,
+    "computedAt": "2026/12/30 00:22",
     "winrate": [
       {
         "id": "wr_intraday",
@@ -671,6 +1053,197 @@
         "wr": "47.9%",
         "ret": "-0.07%",
         "n": 503
+      }
+    },
+    "rallyStatsByHorizon": {
+      "1": {
+        "rally_grand_slam": {
+          "wr": "46.5%",
+          "ret": "+0.57%",
+          "n": 43
+        },
+        "rally_standard_swing": {
+          "wr": "45.6%",
+          "ret": "+0.50%",
+          "n": 90
+        },
+        "rally_bottom_turn": {
+          "wr": "50.0%",
+          "ret": "+1.20%",
+          "n": 62
+        },
+        "rally_early_entry": {
+          "wr": "49.3%",
+          "ret": "+0.98%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "41.6%",
+          "ret": "-0.02%",
+          "n": 534
+        }
+      },
+      "3": {
+        "rally_grand_slam": {
+          "wr": "48.8%",
+          "ret": "+0.31%",
+          "n": 43
+        },
+        "rally_standard_swing": {
+          "wr": "53.3%",
+          "ret": "+0.17%",
+          "n": 90
+        },
+        "rally_bottom_turn": {
+          "wr": "61.3%",
+          "ret": "+1.69%",
+          "n": 62
+        },
+        "rally_early_entry": {
+          "wr": "58.0%",
+          "ret": "+0.75%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "43.7%",
+          "ret": "-0.61%",
+          "n": 503
+        }
+      },
+      "5": {
+        "rally_grand_slam": {
+          "wr": "53.5%",
+          "ret": "+2.11%",
+          "n": 43
+        },
+        "rally_standard_swing": {
+          "wr": "55.6%",
+          "ret": "+1.80%",
+          "n": 90
+        },
+        "rally_bottom_turn": {
+          "wr": "58.1%",
+          "ret": "+3.27%",
+          "n": 62
+        },
+        "rally_early_entry": {
+          "wr": "58.0%",
+          "ret": "+2.30%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "47.9%",
+          "ret": "-0.07%",
+          "n": 503
+        }
+      },
+      "10": {
+        "rally_grand_slam": {
+          "wr": "53.5%",
+          "ret": "+4.82%",
+          "n": 43
+        },
+        "rally_standard_swing": {
+          "wr": "51.1%",
+          "ret": "+2.73%",
+          "n": 90
+        },
+        "rally_bottom_turn": {
+          "wr": "59.7%",
+          "ret": "+4.36%",
+          "n": 62
+        },
+        "rally_early_entry": {
+          "wr": "52.2%",
+          "ret": "+2.76%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "48.7%",
+          "ret": "+1.54%",
+          "n": 501
+        }
+      },
+      "20": {
+        "rally_grand_slam": {
+          "wr": "58.1%",
+          "ret": "+6.01%",
+          "n": 43
+        },
+        "rally_standard_swing": {
+          "wr": "56.2%",
+          "ret": "+7.29%",
+          "n": 89
+        },
+        "rally_bottom_turn": {
+          "wr": "56.5%",
+          "ret": "+6.85%",
+          "n": 62
+        },
+        "rally_early_entry": {
+          "wr": "55.1%",
+          "ret": "+5.90%",
+          "n": 69
+        },
+        "rally_or_scoring": {
+          "wr": "49.6%",
+          "ret": "+2.63%",
+          "n": 494
+        }
+      },
+      "60": {
+        "rally_grand_slam": {
+          "wr": "71.4%",
+          "ret": "+25.64%",
+          "n": 42
+        },
+        "rally_standard_swing": {
+          "wr": "59.1%",
+          "ret": "+17.24%",
+          "n": 88
+        },
+        "rally_bottom_turn": {
+          "wr": "65.6%",
+          "ret": "+21.11%",
+          "n": 61
+        },
+        "rally_early_entry": {
+          "wr": "60.3%",
+          "ret": "+16.65%",
+          "n": 68
+        },
+        "rally_or_scoring": {
+          "wr": "58.8%",
+          "ret": "+15.96%",
+          "n": 464
+        }
+      },
+      "120": {
+        "rally_grand_slam": {
+          "wr": "80.5%",
+          "ret": "+49.38%",
+          "n": 41
+        },
+        "rally_standard_swing": {
+          "wr": "76.1%",
+          "ret": "+54.52%",
+          "n": 71
+        },
+        "rally_bottom_turn": {
+          "wr": "80.0%",
+          "ret": "+49.81%",
+          "n": 55
+        },
+        "rally_early_entry": {
+          "wr": "80.4%",
+          "ret": "+52.62%",
+          "n": 56
+        },
+        "rally_or_scoring": {
+          "wr": "65.4%",
+          "ret": "+43.41%",
+          "n": 428
+        }
       }
     }
   }

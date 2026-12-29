@@ -428,16 +428,13 @@ def compute_horizon_presets(
         winrate_presets.append(_fmt_card("wr", best_wr_rec))
         return_presets.append(_fmt_card("ret", best_ret_rec))
 
-    # 計算 5 組「5日飆股實戰型態」在同回測區間的 5日實證勝率 / 均報 / 樣本數
+    # 計算 5 組「飆股實戰型態」在同回測區間的各週期 (1/3/5/10/20/60/120日) 實證勝率 / 均報 / 樣本數
     cond_idx_map = {k: i for i, k in enumerate(cond_list)}
-    vm5 = valid_masks.get(5, 0)
-    wm5 = win_masks.get(5, 0)
-    rets5 = horizon_rets.get(5, [])
-    rally_stats: dict[str, dict[str, Any]] = {}
+    rp_masks: dict[str, int] = {}
     for rp in RALLY_PATTERN_DEFS:
         c_idxs = [cond_idx_map[k] for k in rp["conds"] if k in cond_idx_map]
         if not c_idxs:
-            rally_stats[rp["id"]] = {"wr": "-", "ret": "-", "n": 0}
+            rp_masks[rp["id"]] = 0
             continue
         if rp["logic"] == "OR":
             m_rp = 0
@@ -447,18 +444,30 @@ def compute_horizon_presets(
             m_rp = cond_masks[c_idxs[0]]
             for ci in c_idxs[1:]:
                 m_rp &= cond_masks[ci]
-        eff_rp = m_rp & vm5
-        n_rp = eff_rp.bit_count()
-        if n_rp > 0:
-            wr_rp = ((eff_rp & wm5).bit_count() / n_rp) * 100.0
-            ret_rp = _mean_ret_for_mask(eff_rp, rets5)
-            rally_stats[rp["id"]] = {
-                "wr": f"{wr_rp:.1f}%",
-                "ret": f"{'+' if ret_rp >= 0 else ''}{ret_rp:.2f}%",
-                "n": int(n_rp),
-            }
-        else:
-            rally_stats[rp["id"]] = {"wr": "-", "ret": "-", "n": 0}
+        rp_masks[rp["id"]] = m_rp
+
+    rally_stats_by_h: dict[str, dict[str, dict[str, Any]]] = {}
+    for (_hid, _hlbl, h_days) in HORIZONS:
+        vm_h = valid_masks.get(h_days, 0)
+        wm_h = win_masks.get(h_days, 0)
+        rets_h = horizon_rets.get(h_days, [])
+        h_map: dict[str, dict[str, Any]] = {}
+        for rp in RALLY_PATTERN_DEFS:
+            eff_rp = rp_masks.get(rp["id"], 0) & vm_h
+            n_rp = eff_rp.bit_count()
+            if n_rp > 0:
+                wr_rp = ((eff_rp & wm_h).bit_count() / n_rp) * 100.0
+                ret_rp = _mean_ret_for_mask(eff_rp, rets_h)
+                h_map[rp["id"]] = {
+                    "wr": f"{wr_rp:.1f}%",
+                    "ret": f"{'+' if ret_rp >= 0 else ''}{ret_rp:.2f}%",
+                    "n": int(n_rp),
+                }
+            else:
+                h_map[rp["id"]] = {"wr": "-", "ret": "-", "n": 0}
+        rally_stats_by_h[str(h_days)] = h_map
+
+    rally_stats = rally_stats_by_h.get("5", {})
 
     period_labels = {"1y": "1年期", "2y": "2年期", "3y": "3年期", "custom": f"{s_norm}～{e_norm}"}
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -477,6 +486,7 @@ def compute_horizon_presets(
         "winrate": winrate_presets,
         "return": return_presets,
         "rallyStats": rally_stats,
+        "rallyStatsByHorizon": rally_stats_by_h,
     }
 
 

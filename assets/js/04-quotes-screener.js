@@ -1807,6 +1807,15 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       rally_early_entry: { wr: '61.8%', ret: '+4.42%', n: 76 },
       rally_or_scoring: { wr: '51.8%', ret: '+1.78%', n: 523 },
     },
+    rallyStatsByHorizon: {
+      '1':   { rally_grand_slam: { wr: '64.1%', ret: '+1.96%', n: 39 }, rally_standard_swing: { wr: '57.1%', ret: '+1.45%', n: 84 }, rally_bottom_turn: { wr: '60.2%', ret: '+1.65%', n: 88 }, rally_early_entry: { wr: '56.6%', ret: '+1.48%', n: 76 }, rally_or_scoring: { wr: '49.5%', ret: '+0.64%', n: 550 } },
+      '3':   { rally_grand_slam: { wr: '64.1%', ret: '+3.52%', n: 39 }, rally_standard_swing: { wr: '54.8%', ret: '+1.82%', n: 84 }, rally_bottom_turn: { wr: '58.0%', ret: '+2.13%', n: 88 }, rally_early_entry: { wr: '53.9%', ret: '+1.66%', n: 76 }, rally_or_scoring: { wr: '55.4%', ret: '+1.78%', n: 525 } },
+      '5':   { rally_grand_slam: { wr: '76.9%', ret: '+7.30%', n: 39 }, rally_standard_swing: { wr: '66.7%', ret: '+5.08%', n: 84 }, rally_bottom_turn: { wr: '63.6%', ret: '+3.99%', n: 88 }, rally_early_entry: { wr: '61.8%', ret: '+4.42%', n: 76 }, rally_or_scoring: { wr: '51.8%', ret: '+1.78%', n: 523 } },
+      '10':  { rally_grand_slam: { wr: '57.9%', ret: '+8.03%', n: 38 }, rally_standard_swing: { wr: '65.8%', ret: '+8.41%', n: 79 }, rally_bottom_turn: { wr: '59.8%', ret: '+6.98%', n: 82 }, rally_early_entry: { wr: '64.3%', ret: '+8.67%', n: 70 }, rally_or_scoring: { wr: '56.5%', ret: '+3.11%', n: 497 } },
+      '20':  { rally_grand_slam: { wr: '63.2%', ret: '+19.09%', n: 38 }, rally_standard_swing: { wr: '71.8%', ret: '+20.57%', n: 78 }, rally_bottom_turn: { wr: '67.9%', ret: '+18.16%', n: 81 }, rally_early_entry: { wr: '68.1%', ret: '+20.82%', n: 69 }, rally_or_scoring: { wr: '59.3%', ret: '+7.97%', n: 486 } },
+      '60':  { rally_grand_slam: { wr: '80.0%', ret: '+33.85%', n: 30 }, rally_standard_swing: { wr: '75.0%', ret: '+29.64%', n: 72 }, rally_bottom_turn: { wr: '67.6%', ret: '+24.63%', n: 68 }, rally_early_entry: { wr: '74.2%', ret: '+30.59%', n: 62 }, rally_or_scoring: { wr: '65.4%', ret: '+28.94%', n: 381 } },
+      '120': { rally_grand_slam: { wr: '96.7%', ret: '+81.00%', n: 30 }, rally_standard_swing: { wr: '92.1%', ret: '+80.27%', n: 63 }, rally_bottom_turn: { wr: '88.9%', ret: '+74.18%', n: 54 }, rally_early_entry: { wr: '90.6%', ret: '+79.17%', n: 53 }, rally_or_scoring: { wr: '77.2%', ret: '+59.15%', n: 276 } },
+    },
   },
   '2y': {
     period: '2y', periodLabel: '2年期', startDate: '2024/12/28', endDate: '2026/12/28',
@@ -1836,6 +1845,15 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       rally_early_entry: { wr: '59.7%', ret: '+2.21%', n: 72 },
       rally_or_scoring: { wr: '51.0%', ret: '+0.75%', n: 526 },
     },
+    rallyStatsByHorizon: {
+      '1':   { rally_grand_slam: { wr: '55.4%', ret: '+0.95%', n: 65 }, rally_standard_swing: { wr: '51.2%', ret: '+0.50%', n: 86 }, rally_bottom_turn: { wr: '57.0%', ret: '+0.80%', n: 79 }, rally_early_entry: { wr: '52.8%', ret: '+0.57%', n: 72 }, rally_or_scoring: { wr: '51.7%', ret: '+0.69%', n: 551 } },
+      '3':   { rally_grand_slam: { wr: '53.8%', ret: '+2.36%', n: 65 }, rally_standard_swing: { wr: '52.3%', ret: '+1.30%', n: 86 }, rally_bottom_turn: { wr: '59.5%', ret: '+2.34%', n: 79 }, rally_early_entry: { wr: '55.6%', ret: '+1.80%', n: 72 }, rally_or_scoring: { wr: '51.8%', ret: '+0.93%', n: 527 } },
+      '5':   { rally_grand_slam: { wr: '53.8%', ret: '+1.86%', n: 65 }, rally_standard_swing: { wr: '59.3%', ret: '+1.91%', n: 86 }, rally_bottom_turn: { wr: '64.6%', ret: '+2.84%', n: 79 }, rally_early_entry: { wr: '59.7%', ret: '+2.21%', n: 72 }, rally_or_scoring: { wr: '51.0%', ret: '+0.75%', n: 526 } },
+      '10':  { rally_grand_slam: { wr: '60.0%', ret: '+3.75%', n: 65 }, rally_standard_swing: { wr: '59.3%', ret: '+4.27%', n: 86 }, rally_bottom_turn: { wr: '60.8%', ret: '+4.71%', n: 79 }, rally_early_entry: { wr: '61.1%', ret: '+4.99%', n: 72 }, rally_or_scoring: { wr: '50.9%', ret: '+1.80%', n: 525 } },
+      '20':  { rally_grand_slam: { wr: '72.3%', ret: '+9.93%', n: 65 }, rally_standard_swing: { wr: '72.1%', ret: '+9.48%', n: 86 }, rally_bottom_turn: { wr: '73.4%', ret: '+10.00%', n: 79 }, rally_early_entry: { wr: '75.0%', ret: '+10.64%', n: 72 }, rally_or_scoring: { wr: '58.8%', ret: '+6.66%', n: 500 } },
+      '60':  { rally_grand_slam: { wr: '71.4%', ret: '+29.84%', n: 63 }, rally_standard_swing: { wr: '68.2%', ret: '+20.70%', n: 85 }, rally_bottom_turn: { wr: '68.8%', ret: '+21.87%', n: 77 }, rally_early_entry: { wr: '69.0%', ret: '+22.40%', n: 71 }, rally_or_scoring: { wr: '66.3%', ret: '+22.43%', n: 475 } },
+      '120': { rally_grand_slam: { wr: '69.5%', ret: '+46.17%', n: 59 }, rally_standard_swing: { wr: '78.3%', ret: '+62.65%', n: 69 }, rally_bottom_turn: { wr: '76.2%', ret: '+55.18%', n: 63 }, rally_early_entry: { wr: '79.3%', ret: '+60.32%', n: 58 }, rally_or_scoring: { wr: '77.9%', ret: '+67.16%', n: 390 } },
+    },
   },
   '3y': {
     period: '3y', periodLabel: '3年期', startDate: '2023/12/29', endDate: '2026/12/28',
@@ -1864,6 +1882,15 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       rally_bottom_turn: { wr: '58.1%', ret: '+3.27%', n: 62 },
       rally_early_entry: { wr: '58.0%', ret: '+2.30%', n: 69 },
       rally_or_scoring: { wr: '47.9%', ret: '-0.07%', n: 503 },
+    },
+    rallyStatsByHorizon: {
+      '1':   { rally_grand_slam: { wr: '46.5%', ret: '+0.57%', n: 43 }, rally_standard_swing: { wr: '45.6%', ret: '+0.50%', n: 90 }, rally_bottom_turn: { wr: '50.0%', ret: '+1.20%', n: 62 }, rally_early_entry: { wr: '49.3%', ret: '+0.98%', n: 69 }, rally_or_scoring: { wr: '41.6%', ret: '-0.02%', n: 534 } },
+      '3':   { rally_grand_slam: { wr: '48.8%', ret: '+0.31%', n: 43 }, rally_standard_swing: { wr: '53.3%', ret: '+0.17%', n: 90 }, rally_bottom_turn: { wr: '61.3%', ret: '+1.69%', n: 62 }, rally_early_entry: { wr: '58.0%', ret: '+0.75%', n: 69 }, rally_or_scoring: { wr: '43.7%', ret: '-0.61%', n: 503 } },
+      '5':   { rally_grand_slam: { wr: '53.5%', ret: '+2.11%', n: 43 }, rally_standard_swing: { wr: '55.6%', ret: '+1.80%', n: 90 }, rally_bottom_turn: { wr: '58.1%', ret: '+3.27%', n: 62 }, rally_early_entry: { wr: '58.0%', ret: '+2.30%', n: 69 }, rally_or_scoring: { wr: '47.9%', ret: '-0.07%', n: 503 } },
+      '10':  { rally_grand_slam: { wr: '53.5%', ret: '+4.82%', n: 43 }, rally_standard_swing: { wr: '51.1%', ret: '+2.73%', n: 90 }, rally_bottom_turn: { wr: '59.7%', ret: '+4.36%', n: 62 }, rally_early_entry: { wr: '52.2%', ret: '+2.76%', n: 69 }, rally_or_scoring: { wr: '48.7%', ret: '+1.54%', n: 501 } },
+      '20':  { rally_grand_slam: { wr: '58.1%', ret: '+6.01%', n: 43 }, rally_standard_swing: { wr: '56.2%', ret: '+7.29%', n: 89 }, rally_bottom_turn: { wr: '56.5%', ret: '+6.85%', n: 62 }, rally_early_entry: { wr: '55.1%', ret: '+5.90%', n: 69 }, rally_or_scoring: { wr: '49.6%', ret: '+2.63%', n: 494 } },
+      '60':  { rally_grand_slam: { wr: '71.4%', ret: '+25.64%', n: 42 }, rally_standard_swing: { wr: '59.1%', ret: '+17.24%', n: 88 }, rally_bottom_turn: { wr: '65.6%', ret: '+21.11%', n: 61 }, rally_early_entry: { wr: '60.3%', ret: '+16.65%', n: 68 }, rally_or_scoring: { wr: '58.8%', ret: '+15.96%', n: 464 } },
+      '120': { rally_grand_slam: { wr: '80.5%', ret: '+49.38%', n: 41 }, rally_standard_swing: { wr: '76.1%', ret: '+54.52%', n: 71 }, rally_bottom_turn: { wr: '80.0%', ret: '+49.81%', n: 55 }, rally_early_entry: { wr: '80.4%', ret: '+52.62%', n: 56 }, rally_or_scoring: { wr: '65.4%', ret: '+43.41%', n: 428 } },
     },
   },
 };
@@ -2059,6 +2086,30 @@ const SCREENER_RALLY_PATTERN_PRESETS = [
   },
 ];
 
+let _screenerRallyHorizonDays = (() => {
+  const saved = String(localStorage.getItem('screener_rally_horizon_days_v1') || '5');
+  return ['1', '3', '5', '10', '20', '60', '120'].includes(saved) ? saved : '5';
+})();
+
+const SCREENER_RALLY_HORIZON_LABELS = {
+  '1': '當沖(1日)', '3': '3日', '5': '5日', '10': '10日', '20': '20日', '60': '60日', '120': '120日',
+};
+
+function setScreenerRallyHorizonDays(daysVal) {
+  const d = String(daysVal || '5');
+  _screenerRallyHorizonDays = ['1', '3', '5', '10', '20', '60', '120'].includes(d) ? d : '5';
+  try { localStorage.setItem('screener_rally_horizon_days_v1', _screenerRallyHorizonDays); } catch (_e) {}
+  renderScreenerCondModalGrid();
+}
+
+function getRallyPresetStat(bundle, presetId) {
+  const dKey = _screenerRallyHorizonDays || '5';
+  const byH = bundle?.rallyStatsByHorizon?.[dKey];
+  if (byH && byH[presetId]) return byH[presetId];
+  if (dKey === '5' && bundle?.rallyStats?.[presetId]) return bundle.rallyStats[presetId];
+  return { wr: '-', ret: '-', n: 0 };
+}
+
 function applyScreenerRallyPreset(presetId) {
   const hit = SCREENER_RALLY_PATTERN_PRESETS.find(p => p.id === presetId);
   if (!hit) return;
@@ -2070,8 +2121,9 @@ function applyScreenerRallyPreset(presetId) {
   renderScreenerCondModalGrid();
   if (typeof showActionToast === 'function') {
     const bundle = getActiveHorizonPresetBundle();
-    const st = bundle?.rallyStats?.[hit.id];
-    const stTxt = st && st.n > 0 ? `（5日勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）` : '';
+    const st = getRallyPresetStat(bundle, hit.id);
+    const hLbl = SCREENER_RALLY_HORIZON_LABELS[_screenerRallyHorizonDays] || `${_screenerRallyHorizonDays}日`;
+    const stTxt = st && st.n > 0 ? `（${hLbl}勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）` : '';
     showActionToast(`已套用【${hit.name}】（${hit.logic} · ${hit.conds.length} 項主/副圖共通條件）${stTxt}`);
   }
 }
@@ -2217,18 +2269,25 @@ function renderScreenerCondModalGrid() {
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 ${_screenerHorizonLoading ? 'opacity-60 pointer-events-none' : ''}">${horizonCardsHtml}</div>
       <div class="pt-2 mt-1 border-t border-amber-500/25 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-rose-300">
-          <span>🔥 5日飆股實戰型態 · 主/副圖共通條件一鍵套用</span>
-          <span class="text-[9.5px] font-normal text-slate-400">依上方「${hBundle.periodLabel || '1年期'}」實證計算 5 日勝率／均報（切換回測期或重新回測同步更新）</span>
+          <div class="inline-flex items-center gap-1.5 flex-wrap">
+            <span>🔥</span>
+            <select onchange="setScreenerRallyHorizonDays(this.value)" title="選擇飆股實戰型態的持有驗證天數（即時切換勝率與均報）" class="bg-slate-900 border border-rose-400/60 rounded px-1.5 py-0.5 text-[11px] font-mono font-bold text-amber-200 cursor-pointer focus:outline-none focus:border-amber-400">
+              ${['1', '3', '5', '10', '20', '60', '120'].map(d => `<option value="${d}" ${_screenerRallyHorizonDays === d ? 'selected' : ''}>${SCREENER_RALLY_HORIZON_LABELS[d]}</option>`).join('')}
+            </select>
+            <span>飆股實戰型態 · 主/副圖共通條件一鍵套用</span>
+          </div>
+          <span class="text-[9.5px] font-normal text-slate-400">依「${hBundle.periodLabel || '1年期'}」實證計算 ${SCREENER_RALLY_HORIZON_LABELS[_screenerRallyHorizonDays] || '5日'} 勝率／均報</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 ${_screenerHorizonLoading ? 'opacity-60 pointer-events-none' : ''}">
           ${SCREENER_RALLY_PATTERN_PRESETS.map(rp => {
             const rpSig = [...rp.conds].sort().join(',');
             const curLogic = sc.matchLogic === 'OR' ? 'OR' : 'AND';
             const isActiveRp = curSig === rpSig && curLogic === rp.logic;
-            const st = hBundle?.rallyStats?.[rp.id] || { wr: '-', ret: '-', n: 0 };
+            const st = getRallyPresetStat(hBundle, rp.id);
+            const hLbl = SCREENER_RALLY_HORIZON_LABELS[_screenerRallyHorizonDays] || '5日';
             const retNeg = String(st.ret || '').startsWith('-');
             return `
-              <button type="button" onclick="applyScreenerRallyPreset('${rp.id}')" title="${rp.desc}（${hBundle.periodLabel || ''} 5日實測 勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isActiveRp ? 'bg-rose-500/20 border-rose-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-rose-400/60 text-slate-200'}">
+              <button type="button" onclick="applyScreenerRallyPreset('${rp.id}')" title="${rp.desc}（${hBundle.periodLabel || ''} ${hLbl}實測 勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isActiveRp ? 'bg-rose-500/20 border-rose-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-rose-400/60 text-slate-200'}">
                 <div class="flex items-center justify-between gap-1">
                   <span class="font-bold text-[11px] ${isActiveRp ? 'text-rose-200' : 'text-white'} truncate">${rp.name}</span>
                   <span class="font-mono text-[10px] ${activeTab === 'winrate' ? 'text-emerald-300 font-bold' : (retNeg ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold')} shrink-0">${activeTab === 'winrate' ? `勝 ${st.wr}` : `報 ${st.ret}`}</span>
