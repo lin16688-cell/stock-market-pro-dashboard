@@ -35,6 +35,54 @@ HORIZONS: list[tuple[str, str, int]] = [
     ("d120", "120日長波", 120),
 ]
 
+RALLY_PATTERN_DEFS: list[dict[str, Any]] = [
+    {
+        "id": "rally_grand_slam",
+        "name": "全滿貫領頭羊",
+        "logic": "AND",
+        "conds": [
+            "bestma_above", "st_bull", "atr_bull", "river_bull", "ma_bull_align",
+            "tower_red", "bbp_bull_trend", "ec_mom_gt0", "ec_mom_up", "kdst_k_gt_d", "kdst_state_buy_or_rebound",
+        ],
+    },
+    {
+        "id": "rally_standard_swing",
+        "name": "標準起漲波段型",
+        "logic": "AND",
+        "conds": [
+            "bestma_above", "st_bull", "atr_bull",
+            "tower_red", "bbp_bull_trend", "ec_mom_gt0", "ec_mom_ma_up", "kdst_k_gt_d",
+        ],
+    },
+    {
+        "id": "rally_bottom_turn",
+        "name": "底部急拉轉折型",
+        "logic": "AND",
+        "conds": [
+            "kdj_above_target",
+            "ec_mom_ma_up", "ec_mom_up", "tower_red", "kdst_k_gt_d",
+        ],
+    },
+    {
+        "id": "rally_early_entry",
+        "name": "提早卡位",
+        "logic": "AND",
+        "conds": [
+            "st_bull", "bestma_above", "kdj_above_target",
+            "ec_mom_ma_up", "tower_red", "kdst_k_gt_d", "bbp_bull_trend",
+        ],
+    },
+    {
+        "id": "rally_or_scoring",
+        "name": "計分篩選法",
+        "logic": "OR",
+        "conds": [
+            "st_bull", "atr_bull", "bestma_above", "kdj_above_target",
+            "ec_mom_ma_up", "ec_mom_gt0", "tower_red", "bbp_bull_trend", "kdst_k_gt_d",
+        ],
+    },
+]
+
 # 所有多方條件 + 可搭配多方進場的中性濾網（排除空方條件）
 CANDIDATE_CONDITIONS: list[str] = [
     k for k in ss.SCREENER_CONDITION_LABELS.keys()
@@ -206,6 +254,8 @@ def compute_horizon_presets(
             flags: dict[str, bool] = {}
             try:
                 flags.update(ss.compute_flagship_flags(sub_bars, f_cfg))
+                bma_f, _ = ss.compute_best_auto_ma_flags(sub_bars, f_cfg)
+                flags.update(bma_f)
                 flags.update(ss.compute_ma_flags(sub_bars, ma_cfg))
                 flags.update(ss.compute_subcharts_flags(sub_bars, merged_subs))
             except Exception:
@@ -378,6 +428,38 @@ def compute_horizon_presets(
         winrate_presets.append(_fmt_card("wr", best_wr_rec))
         return_presets.append(_fmt_card("ret", best_ret_rec))
 
+    # 計算 5 組「5日飆股實戰型態」在同回測區間的 5日實證勝率 / 均報 / 樣本數
+    cond_idx_map = {k: i for i, k in enumerate(cond_list)}
+    vm5 = valid_masks.get(5, 0)
+    wm5 = win_masks.get(5, 0)
+    rets5 = horizon_rets.get(5, [])
+    rally_stats: dict[str, dict[str, Any]] = {}
+    for rp in RALLY_PATTERN_DEFS:
+        c_idxs = [cond_idx_map[k] for k in rp["conds"] if k in cond_idx_map]
+        if not c_idxs:
+            rally_stats[rp["id"]] = {"wr": "-", "ret": "-", "n": 0}
+            continue
+        if rp["logic"] == "OR":
+            m_rp = 0
+            for ci in c_idxs:
+                m_rp |= cond_masks[ci]
+        else:
+            m_rp = cond_masks[c_idxs[0]]
+            for ci in c_idxs[1:]:
+                m_rp &= cond_masks[ci]
+        eff_rp = m_rp & vm5
+        n_rp = eff_rp.bit_count()
+        if n_rp > 0:
+            wr_rp = ((eff_rp & wm5).bit_count() / n_rp) * 100.0
+            ret_rp = _mean_ret_for_mask(eff_rp, rets5)
+            rally_stats[rp["id"]] = {
+                "wr": f"{wr_rp:.1f}%",
+                "ret": f"{'+' if ret_rp >= 0 else ''}{ret_rp:.2f}%",
+                "n": int(n_rp),
+            }
+        else:
+            rally_stats[rp["id"]] = {"wr": "-", "ret": "-", "n": 0}
+
     period_labels = {"1y": "1年期", "2y": "2年期", "3y": "3年期", "custom": f"{s_norm}～{e_norm}"}
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return {
@@ -394,6 +476,7 @@ def compute_horizon_presets(
         "computedAt": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d %H:%M"),
         "winrate": winrate_presets,
         "return": return_presets,
+        "rallyStats": rally_stats,
     }
 
 

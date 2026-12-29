@@ -1800,6 +1800,13 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       { id: 'ret_d60', horizon: '60日季線', wr: '100.0%', ret: '+87.15%', n: 14, conds: ['river_buy_sig', 'trend_2_pullback', 'ec_mom_gt0'], desc: '雙河流買訊 + 趨勢區塊2.多回檔 + 充能爆發·動能>0' },
       { id: 'ret_d120', horizon: '120日長波', wr: '100.0%', ret: '+165.74%', n: 9, conds: ['step_up2', 'trend_7_entangle', 'ec_mom_up'], desc: '漲幅達步進上階 + 趨勢區塊7.糾結整理 + 充能爆發·動能大於前一值' },
     ],
+    rallyStats: {
+      rally_grand_slam: { wr: '76.9%', ret: '+7.30%', n: 39 },
+      rally_standard_swing: { wr: '66.7%', ret: '+5.08%', n: 84 },
+      rally_bottom_turn: { wr: '63.6%', ret: '+3.99%', n: 88 },
+      rally_early_entry: { wr: '61.8%', ret: '+4.42%', n: 76 },
+      rally_or_scoring: { wr: '51.8%', ret: '+1.78%', n: 523 },
+    },
   },
   '2y': {
     period: '2y', periodLabel: '2年期', startDate: '2024/12/28', endDate: '2026/12/28',
@@ -1822,6 +1829,13 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       { id: 'ret_d60', horizon: '60日季線', wr: '75.0%', ret: '+66.95%', n: 12, conds: ['kdj_double_break', 'wma_cond_bull', 'ma_bull_align'], desc: 'KDJ雙重突破(對標+波段高) + WMA/EMA多方共振 + 均線多排且站上短均' },
       { id: 'ret_d120', horizon: '120日長波', wr: '100.0%', ret: '+139.46%', n: 12, conds: ['rsmacd_rebound', 'ec_sqz_any', 'kdst_trend_bull'], desc: 'RS-MACD反彈(▲白) + 充能爆發·擠壓蓄勢中 + KD超趨·趨勢=多' },
     ],
+    rallyStats: {
+      rally_grand_slam: { wr: '53.8%', ret: '+1.86%', n: 65 },
+      rally_standard_swing: { wr: '59.3%', ret: '+1.91%', n: 86 },
+      rally_bottom_turn: { wr: '64.6%', ret: '+2.84%', n: 79 },
+      rally_early_entry: { wr: '59.7%', ret: '+2.21%', n: 72 },
+      rally_or_scoring: { wr: '51.0%', ret: '+0.75%', n: 526 },
+    },
   },
   '3y': {
     period: '3y', periodLabel: '3年期', startDate: '2023/12/29', endDate: '2026/12/28',
@@ -1844,6 +1858,13 @@ const SCREENER_HORIZON_PRESETS_BY_PERIOD = {
       { id: 'ret_d60', horizon: '60日季線', wr: '92.3%', ret: '+49.88%', n: 13, conds: ['ma_golden_cross', 'ec_sqz_any', 'kdst_trend_bull'], desc: '均線黃金交叉 + 充能爆發·擠壓蓄勢中 + KD超趨·趨勢=多' },
       { id: 'ret_d120', horizon: '120日長波', wr: '88.2%', ret: '+121.97%', n: 17, conds: ['trend_2_pullback', 'atr_bull', 'vol_shrink'], desc: '趨勢區塊2.多回檔 + ATR動態軌道偏多 + 成交量萎縮(<0.7x VMA)' },
     ],
+    rallyStats: {
+      rally_grand_slam: { wr: '53.5%', ret: '+2.11%', n: 43 },
+      rally_standard_swing: { wr: '55.6%', ret: '+1.80%', n: 90 },
+      rally_bottom_turn: { wr: '58.1%', ret: '+3.27%', n: 62 },
+      rally_early_entry: { wr: '58.0%', ret: '+2.30%', n: 69 },
+      rally_or_scoring: { wr: '47.9%', ret: '-0.07%', n: 503 },
+    },
   },
 };
 
@@ -2048,7 +2069,10 @@ function applyScreenerRallyPreset(presetId) {
   syncScreenerControlsUI();
   renderScreenerCondModalGrid();
   if (typeof showActionToast === 'function') {
-    showActionToast(`已套用【${hit.name}】（${hit.logic} · ${hit.conds.length} 項主/副圖共通條件）`);
+    const bundle = getActiveHorizonPresetBundle();
+    const st = bundle?.rallyStats?.[hit.id];
+    const stTxt = st && st.n > 0 ? `（5日勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）` : '';
+    showActionToast(`已套用【${hit.name}】（${hit.logic} · ${hit.conds.length} 項主/副圖共通條件）${stTxt}`);
   }
 }
 
@@ -2194,19 +2218,26 @@ function renderScreenerCondModalGrid() {
       <div class="pt-2 mt-1 border-t border-amber-500/25 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-rose-300">
           <span>🔥 5日飆股實戰型態 · 主/副圖共通條件一鍵套用</span>
-          <span class="text-[9.5px] font-normal text-slate-400">點選即自動勾選主／副圖條件並切換 AND / OR 邏輯</span>
+          <span class="text-[9.5px] font-normal text-slate-400">依上方「${hBundle.periodLabel || '1年期'}」實證計算 5 日勝率／均報（切換回測期或重新回測同步更新）</span>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 ${_screenerHorizonLoading ? 'opacity-60 pointer-events-none' : ''}">
           ${SCREENER_RALLY_PATTERN_PRESETS.map(rp => {
             const rpSig = [...rp.conds].sort().join(',');
             const curLogic = sc.matchLogic === 'OR' ? 'OR' : 'AND';
             const isActiveRp = curSig === rpSig && curLogic === rp.logic;
+            const st = hBundle?.rallyStats?.[rp.id] || { wr: '-', ret: '-', n: 0 };
+            const retNeg = String(st.ret || '').startsWith('-');
             return `
-              <button type="button" onclick="applyScreenerRallyPreset('${rp.id}')" title="${rp.desc}" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isActiveRp ? 'bg-rose-500/20 border-rose-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-rose-400/60 text-slate-200'}">
+              <button type="button" onclick="applyScreenerRallyPreset('${rp.id}')" title="${rp.desc}（${hBundle.periodLabel || ''} 5日實測 勝率 ${st.wr} · 均報 ${st.ret} · N=${st.n}）" class="text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer ${isActiveRp ? 'bg-rose-500/20 border-rose-400 text-white shadow-sm' : 'bg-terminal-panel/85 border-slate-700/80 hover:border-rose-400/60 text-slate-200'}">
                 <div class="flex items-center justify-between gap-1">
                   <span class="font-bold text-[11px] ${isActiveRp ? 'text-rose-200' : 'text-white'} truncate">${rp.name}</span>
+                  <span class="font-mono text-[10px] ${activeTab === 'winrate' ? 'text-emerald-300 font-bold' : (retNeg ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold')} shrink-0">${activeTab === 'winrate' ? `勝 ${st.wr}` : `報 ${st.ret}`}</span>
                 </div>
-                <div class="font-mono text-[9.5px] font-semibold ${rp.tagCls} mt-0.5">${rp.tag}</div>
+                <div class="flex items-center justify-between gap-1 font-mono text-[9.5px] mt-0.5">
+                  <span class="${activeTab === 'winrate' ? (retNeg ? 'text-emerald-300/90' : 'text-rose-300/90') : 'text-emerald-300/90'}">${activeTab === 'winrate' ? `均報 ${st.ret}` : `勝率 ${st.wr}`}</span>
+                  <span class="text-slate-400">N=${st.n}</span>
+                </div>
+                <div class="font-mono text-[9px] font-semibold ${rp.tagCls} mt-0.5">${rp.tag}</div>
                 <div class="text-[9.5px] text-sky-300/90 truncate mt-0.5">${rp.desc}</div>
               </button>`;
           }).join('')}
