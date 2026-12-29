@@ -31,16 +31,24 @@ const DEFAULT_SUB_SLOT = () => ({
   enabled: true,
   type: 'vol',
   tfLevel: 'auto',
-  vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b',
-  vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8',
+  // 全副圖統一字形設定（字體／大小／顏色；subFontColor 留空代表自動跟隨各線色）
+  subFontFamily: 'mono',
+  subFontSize: 10,
+  subFontColor: '',
+  volUpColor: '#ef4444', volDownColor: '#10b981',
+  vma1Enabled: true, vma1Period: 5, vma1Color: '#f59e0b', vma1Width: 1.2, vma1Style: 'solid',
+  vma2Enabled: true, vma2Period: 10, vma2Color: '#38bdf8', vma2Width: 1.2, vma2Style: 'solid',
   macdFast: 12, macdSlow: 26, macdSignal: 9,
-  difColor: '#38bdf8', deaColor: '#f59e0b',
-  rsi1Enabled: true, rsi1Period: 6, rsi1Color: '#e879f9',
-  rsi2Enabled: true, rsi2Period: 12, rsi2Color: '#38bdf8',
+  macdPosColor: '#ef4444', macdNegColor: '#10b981',
+  difColor: '#38bdf8', difWidth: 1.3, difStyle: 'solid',
+  deaColor: '#f59e0b', deaWidth: 1.3, deaStyle: 'solid',
+  rsi1Enabled: true, rsi1Period: 6, rsi1Color: '#e879f9', rsi1Width: 1.3, rsi1Style: 'solid',
+  rsi2Enabled: true, rsi2Period: 12, rsi2Color: '#38bdf8', rsi2Width: 1.2, rsi2Style: 'solid',
+  rsiObosColor: '#64748b', rsiObosWidth: 1.0, rsiObosStyle: 'dashed',
   towerLen: 3,
   towerMode: 1,
-  towerShowMA: true, towerMALen: 5, towerMAColor: '#f59e0b',
-  towerShowTrendMA: true, towerTrendMALen: 20, towerTrendMAColor: '#e879f9',
+  towerShowMA: true, towerMALen: 5, towerMAColor: '#f59e0b', towerMAWidth: 1.2, towerMAStyle: 'solid',
+  towerShowTrendMA: true, towerTrendMALen: 20, towerTrendMAColor: '#e879f9', towerTrendMAWidth: 1.2, towerTrendMAStyle: 'solid',
   towerUpColor: '#ef4444', towerDownColor: '#10b981',
   towerShowSignal: true,
   towerShowPullback: true,
@@ -57,10 +65,10 @@ const DEFAULT_SUB_SLOT = () => ({
   bbpShowPower: true,
   bbpShowMarks: true,
   bbpShowRsi2: false,
-  bbpRsi1Color: '#facc15',
-  bbpAsRsiColor: '#22d3ee',
-  bbpMidColor: '#64748b',
-  bbpRsi2Color: '#f59e0b',
+  bbpRsi1Color: '#facc15', bbpRsi1Width: 1.5, bbpRsi1Style: 'solid',
+  bbpAsRsiColor: '#22d3ee', bbpAsRsiWidth: 1.5, bbpAsRsiStyle: 'dashed',
+  bbpMidColor: '#64748b', bbpMidWidth: 1.0, bbpMidStyle: 'solid',
+  bbpRsi2Color: '#f59e0b', bbpRsi2Width: 1.1, bbpRsi2Style: 'solid',
   bbpSyncColor: '#06b6d4',
   bbpCommonBuyColor: '#c026d3',
   bbpTrendColor: '#991b1b',
@@ -785,10 +793,10 @@ function migrateMinuteDefaultBarsOnce(tfCfgObj) {
 
 const DEFAULT_PARAMS = {
   maConfigs: [
-    { id: 'ma1', period: 5,  enabled: false, color: '#f59e0b' }, // 琥珀黃
-    { id: 'ma2', period: 10, enabled: false, color: '#38bdf8' }, // 天空藍
-    { id: 'ma3', period: 20, enabled: false, color: '#ec4899' }, // 桃紅
-    { id: 'ma4', period: 60, enabled: false, color: '#a855f7' }, // 紫羅蘭
+    { id: 'ma1', period: 5,  enabled: false, color: '#f59e0b', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 琥珀黃
+    { id: 'ma2', period: 10, enabled: false, color: '#38bdf8', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 天空藍
+    { id: 'ma3', period: 20, enabled: false, color: '#ec4899', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 桃紅
+    { id: 'ma4', period: 60, enabled: false, color: '#a855f7', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 紫羅蘭
   ],
   subSlots: [
     { ...DEFAULT_SUB_SLOT(), enabled: false, type: 'vol' },

@@ -173,56 +173,162 @@ function notifyIndicatorSettingsChanged(opts = {}) {
 
 function renderMAControlsUI() {
   const container = document.getElementById('maControlsContainer');
-  container.innerHTML = state.maConfigs.map((ma, idx) => `
-    <div class="flex items-center justify-between bg-terminal-bg border border-terminal-border rounded px-2 py-1 gap-1">
-      <div class="flex items-center gap-1.5 text-[11px] font-mono select-none">
-        <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
-        <input type="color" value="${ma.color}" oninput="updateMAConfig(${idx}, 'color', this.value, true)" onchange="updateMAConfig(${idx}, 'color', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" title="點擊修改均線顏色">
-        <span class="text-slate-300">MA</span>
+  container.innerHTML = state.maConfigs.map((ma, idx) => {
+    const lw = Number(ma.lineWidth ?? 1.4);
+    const ls = String(ma.lineStyle || 'solid');
+    const fs = Number(ma.fontSize ?? 11);
+    const fc = String(ma.fontColor || '');
+    const effFc = fc || ma.color;
+    return `
+    <div class="bg-terminal-bg border border-terminal-border rounded px-2 py-1.5 space-y-1 font-mono text-[10px]">
+      <div class="flex items-center justify-between gap-1 flex-wrap">
+        <div class="flex items-center gap-1 text-[11px] select-none">
+          <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
+          <input type="color" value="${ma.color}" oninput="updateMAConfig(${idx}, 'color', this.value, true)" onchange="updateMAConfig(${idx}, 'color', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" title="線條顏色">
+          <span class="text-slate-200 font-semibold">MA</span>
+          <input type="number" value="${ma.period}" min="1" max="240" title="均線期數" oninput="updateMAConfig(${idx}, 'period', this.value, true)" onchange="updateMAConfig(${idx}, 'period', this.value, false)" class="w-11 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-[11px] text-white focus:border-terminal-accent focus:outline-none">
+        </div>
+        <div class="flex items-center gap-1">
+          <input type="number" value="${lw}" min="0.5" max="5" step="0.5" title="線條粗細 (px)" oninput="updateMAConfig(${idx}, 'lineWidth', this.value, true)" onchange="updateMAConfig(${idx}, 'lineWidth', this.value, false)" class="w-9 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          <select title="線條樣式" onchange="updateMAConfig(${idx}, 'lineStyle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-[10px] text-slate-200 cursor-pointer">
+            <option value="solid" ${ls === 'solid' ? 'selected' : ''}>實線</option>
+            <option value="dashed" ${ls === 'dashed' ? 'selected' : ''}>虛線</option>
+            <option value="dotted" ${ls === 'dotted' ? 'selected' : ''}>點線</option>
+          </select>
+        </div>
       </div>
-      <input type="number" value="${ma.period}" min="1" max="240" oninput="updateMAConfig(${idx}, 'period', this.value, true)" onchange="updateMAConfig(${idx}, 'period', this.value, false)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center font-mono text-[11px] text-white focus:border-terminal-accent focus:outline-none">
-    </div>
-  `).join('');
+      <div class="flex items-center justify-between gap-1 text-slate-400 pt-0.5 border-t border-terminal-border/50">
+        <div class="flex items-center gap-1">
+          <span>字色</span>
+          <input type="color" value="${effFc}" title="圖例字體顏色（未設定時跟隨線色）" oninput="updateMAConfig(${idx}, 'fontColor', this.value, true)" onchange="updateMAConfig(${idx}, 'fontColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer">
+          ${fc ? `<button type="button" onclick="updateMAConfig(${idx}, 'fontColor', '', false)" class="px-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] text-slate-300 border border-slate-600 cursor-pointer" title="恢復跟隨線色">自動</button>` : '<span class="text-[9px] text-slate-500">隨線色</span>'}
+        </div>
+        <label class="flex items-center gap-1">
+          <span>字大</span>
+          <input type="number" value="${fs}" min="8" max="20" step="1" title="圖例字體大小 (px)" oninput="updateMAConfig(${idx}, 'fontSize', this.value, true)" onchange="updateMAConfig(${idx}, 'fontSize', this.value, false)" class="w-9 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        </label>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 function updateMAConfig(idx, field, val, isLiveInput = false) {
+  let needsRecalc = false;
   if (field === 'enabled') {
     state.maConfigs[idx].enabled = Boolean(val);
+    needsRecalc = true;
   } else if (field === 'period') {
     if (isLiveInput && String(val).trim() === '') return;
     const parsed = parseInt(val, 10);
     if (isLiveInput && (isNaN(parsed) || parsed < 1)) return;
     state.maConfigs[idx].period = Math.max(1, Math.min(240, isNaN(parsed) ? 1 : parsed));
+    needsRecalc = true;
   } else if (field === 'color') {
     state.maConfigs[idx].color = String(val);
     if (!isLiveInput) renderMAControlsUI();
+  } else if (field === 'lineWidth') {
+    if (isLiveInput && String(val).trim() === '') return;
+    const parsedW = parseFloat(val);
+    if (isLiveInput && (isNaN(parsedW) || parsedW < 0.5)) return;
+    state.maConfigs[idx].lineWidth = Math.max(0.5, Math.min(5, isNaN(parsedW) ? 1.4 : parsedW));
+  } else if (field === 'lineStyle') {
+    state.maConfigs[idx].lineStyle = ['solid', 'dashed', 'dotted'].includes(String(val)) ? String(val) : 'solid';
+  } else if (field === 'fontSize') {
+    if (isLiveInput && String(val).trim() === '') return;
+    const parsedFs = parseInt(val, 10);
+    if (isLiveInput && (isNaN(parsedFs) || parsedFs < 8)) return;
+    state.maConfigs[idx].fontSize = Math.max(8, Math.min(20, isNaN(parsedFs) ? 11 : parsedFs));
+  } else if (field === 'fontColor') {
+    state.maConfigs[idx].fontColor = String(val || '').trim();
+    if (!isLiveInput) renderMAControlsUI();
   }
   localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
-  notifyIndicatorSettingsChanged({ recalc: field !== 'color', skipScreener: isLiveInput });
+  notifyIndicatorSettingsChanged({ recalc: needsRecalc, skipScreener: isLiveInput || !needsRecalc });
 }
 
 function renderSubSlotsUI() {
   const container = document.getElementById('subSlotsContainer');
   const slotTitles = ['副圖一', '副圖二', '副圖三'];
+  const subLineCtrl = (idx, slot, label, colK, defCol, widK, defW, styK, defS) => {
+    const curW = Number(slot[widK] ?? defW);
+    const curS = String(slot[styK] || defS);
+    return `
+      <div class="flex items-center gap-1 bg-terminal-bg/70 border border-terminal-border/60 rounded px-1 py-0.5">
+        <input type="color" value="${slot[colK] || defCol}" title="${label}顏色" oninput="onSubSlotParamChange(${idx}, '${colK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${colK}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+        <span class="text-slate-300 shrink-0">${label}</span>
+        <input type="number" value="${curW}" min="0.5" max="5" step="0.5" title="${label}粗細" oninput="onSubSlotParamChange(${idx}, '${widK}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${widK}', this.value, false)" class="w-8 bg-terminal-panel border border-terminal-border rounded px-0.5 text-center text-white">
+        <select title="${label}線條樣式" onchange="onSubSlotParamChange(${idx}, '${styK}', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 text-[9.5px] text-slate-200 cursor-pointer">
+          <option value="solid" ${curS === 'solid' ? 'selected' : ''}>實</option>
+          <option value="dashed" ${curS === 'dashed' ? 'selected' : ''}>虛</option>
+          <option value="dotted" ${curS === 'dotted' ? 'selected' : ''}>點</option>
+        </select>
+      </div>`;
+  };
+  const subFontBar = (idx, slot) => {
+    const effFam = slot.type === 'kd_st_filter'
+      ? (['mono', 'sans', 'serif'].includes(slot.subFontFamily) ? slot.subFontFamily : (['mono', 'sans', 'serif'].includes(slot.kdStFontFamily) ? slot.kdStFontFamily : 'mono'))
+      : (['mono', 'sans', 'serif'].includes(slot.subFontFamily) ? slot.subFontFamily : 'mono');
+    const effFs = slot.type === 'exceed_charge'
+      ? Math.max(8, Math.min(18, Number(slot.subFontSize ?? slot.ecFontSize ?? 10)))
+      : (slot.type === 'kd_st_filter'
+        ? Math.max(8, Math.min(18, Number(slot.subFontSize ?? slot.kdStFontSize ?? 10)))
+        : Math.max(8, Math.min(18, Number(slot.subFontSize ?? 10))));
+    const rawFc = String(slot.subFontColor || '').trim();
+    const effFc = rawFc || '#a8b3c7';
+    return `
+      <div class="flex items-center gap-1.5 flex-wrap bg-terminal-bg/60 border border-terminal-border/60 rounded px-1.5 py-1 mb-1 font-mono text-[10px] text-slate-400">
+        <span class="text-sky-300 font-semibold">字形</span>
+        <select title="指標標題與數值字體" onchange="onSubSlotParamChange(${idx}, 'subFontFamily', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-white text-[10px] cursor-pointer">
+          <option value="mono" ${effFam === 'mono' ? 'selected' : ''}>等寬</option>
+          <option value="sans" ${effFam === 'sans' ? 'selected' : ''}>黑體</option>
+          <option value="serif" ${effFam === 'serif' ? 'selected' : ''}>明體</option>
+        </select>
+        <label class="flex items-center gap-0.5"><span>大小</span>
+          <input type="number" value="${effFs}" min="8" max="18" step="1" title="指標字體大小 (px)" oninput="onSubSlotParamChange(${idx}, 'subFontSize', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'subFontSize', this.value, false)" class="w-9 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white">
+        </label>
+        <label class="flex items-center gap-0.5 cursor-pointer" title="自訂標題與數值字體顏色（留空自動跟隨各線色）">
+          <span>字色</span>
+          <input type="color" value="${effFc}" oninput="onSubSlotParamChange(${idx}, 'subFontColor', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'subFontColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer">
+        </label>
+        ${rawFc ? `<button type="button" onclick="onSubSlotParamChange(${idx}, 'subFontColor', '', false)" class="px-1 py-0.2 rounded bg-slate-800 hover:bg-slate-700 text-[9px] text-slate-300 border border-slate-600 cursor-pointer" title="還原自動配色">自動</button>` : '<span class="text-[9px] text-slate-500">自動</span>'}
+      </div>`;
+  };
   container.innerHTML = state.subSlots.map((slot, idx) => {
     let paramsHtml = '';
     if (slot.type === 'vol') {
+      const vCol = (k, t, defCol) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
       paramsHtml = `
-        <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
-          <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.vma1Color}">
-            <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma1Color}">
-            <input type="color" value="${slot.vma1Color}" oninput="onSubSlotParamChange(${idx}, 'vma1Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma1Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA短線顏色">
-            <span>短</span>
-          </label>
-          <input type="number" value="${slot.vma1Period}" min="1" max="240" oninput="onSubSlotParamChange(${idx}, 'vma1Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma1Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-          <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.vma2Color}">
-            <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma2Color}">
-            <input type="color" value="${slot.vma2Color}" oninput="onSubSlotParamChange(${idx}, 'vma2Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma2Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA長線顏色">
-            <span>長</span>
-          </label>
-          <input type="number" value="${slot.vma2Period}" min="1" max="240" oninput="onSubSlotParamChange(${idx}, 'vma2Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma2Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 text-[11px] flex-wrap">
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.vma1Color}">
+              <input type="checkbox" ${slot.vma1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma1Color}">
+              <input type="color" value="${slot.vma1Color}" oninput="onSubSlotParamChange(${idx}, 'vma1Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma1Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA短線顏色">
+              <span>短</span>
+            </label>
+            <input type="number" value="${slot.vma1Period}" min="1" max="240" oninput="onSubSlotParamChange(${idx}, 'vma1Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma1Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.vma2Color}">
+              <input type="checkbox" ${slot.vma2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'vma2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.vma2Color}">
+              <input type="color" value="${slot.vma2Color}" oninput="onSubSlotParamChange(${idx}, 'vma2Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma2Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="VMA長線顏色">
+              <span>長</span>
+            </label>
+            <input type="number" value="${slot.vma2Period}" min="1" max="240" oninput="onSubSlotParamChange(${idx}, 'vma2Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'vma2Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線圖樣式（顏色／粗細／線型）自訂</summary>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap text-slate-300">
+                ${vCol('volUpColor', '紅量柱', '#ef4444')}
+                ${vCol('volDownColor', '綠量柱', '#10b981')}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${subLineCtrl(idx, slot, 'VMA短', 'vma1Color', '#f59e0b', 'vma1Width', 1.2, 'vma1Style', 'solid')}
+                ${subLineCtrl(idx, slot, 'VMA長', 'vma2Color', '#38bdf8', 'vma2Width', 1.2, 'vma2Style', 'solid')}
+              </div>
+            </div>
+          </details>
         </div>`;
     } else if (slot.type === 'macd') {
+      const mCol = (k, t, defCol) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
       paramsHtml = `
         <div class="space-y-1 font-mono text-[10px]">
           <div class="flex items-center gap-1 text-[11px]">
@@ -232,26 +338,45 @@ function renderSubSlotsUI() {
             <span class="text-terminal-muted">/</span>
             <input type="number" value="${slot.macdSignal}" min="2" max="60" title="訊號線 Signal DEA" oninput="onSubSlotParamChange(${idx}, 'macdSignal', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'macdSignal', this.value, false)" class="w-9 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-slate-200 focus:border-terminal-accent focus:outline-none">
           </div>
-          <div class="flex items-center gap-2 text-[10px]">
-            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.difColor}"><input type="color" value="${slot.difColor}" oninput="onSubSlotParamChange(${idx}, 'difColor', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'difColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DIF</span></label>
-            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.deaColor}"><input type="color" value="${slot.deaColor}" oninput="onSubSlotParamChange(${idx}, 'deaColor', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'deaColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer"><span>DEA</span></label>
-          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線圖樣式（顏色／粗細／線型）自訂</summary>
+            <div class="mt-1.5 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap text-slate-300">
+                ${mCol('macdPosColor', '正OSC柱', '#ef4444')}
+                ${mCol('macdNegColor', '負OSC柱', '#10b981')}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${subLineCtrl(idx, slot, 'DIF', 'difColor', '#38bdf8', 'difWidth', 1.3, 'difStyle', 'solid')}
+                ${subLineCtrl(idx, slot, 'DEA', 'deaColor', '#f59e0b', 'deaWidth', 1.3, 'deaStyle', 'solid')}
+              </div>
+            </div>
+          </details>
         </div>`;
     } else if (slot.type === 'rsi') {
       paramsHtml = `
-        <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
-          <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.rsi1Color}">
-            <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi1Color}">
-            <input type="color" value="${slot.rsi1Color}" oninput="onSubSlotParamChange(${idx}, 'rsi1Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi1Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI1顏色">
-            <span>R1</span>
-          </label>
-          <input type="number" value="${slot.rsi1Period}" min="2" max="100" oninput="onSubSlotParamChange(${idx}, 'rsi1Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi1Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-          <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.rsi2Color}">
-            <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi2Color}">
-            <input type="color" value="${slot.rsi2Color}" oninput="onSubSlotParamChange(${idx}, 'rsi2Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi2Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI2顏色">
-            <span>R2</span>
-          </label>
-          <input type="number" value="${slot.rsi2Period}" min="2" max="120" oninput="onSubSlotParamChange(${idx}, 'rsi2Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        <div class="space-y-1 font-mono text-[10px]">
+          <div class="flex items-center gap-1 text-[11px] flex-wrap">
+            <label class="flex items-center gap-0.5 cursor-pointer" style="color:${slot.rsi1Color}">
+              <input type="checkbox" ${slot.rsi1Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi1Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi1Color}">
+              <input type="color" value="${slot.rsi1Color}" oninput="onSubSlotParamChange(${idx}, 'rsi1Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi1Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI1顏色">
+              <span>R1</span>
+            </label>
+            <input type="number" value="${slot.rsi1Period}" min="2" max="100" oninput="onSubSlotParamChange(${idx}, 'rsi1Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi1Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+            <label class="flex items-center gap-0.5 cursor-pointer ml-0.5" style="color:${slot.rsi2Color}">
+              <input type="checkbox" ${slot.rsi2Enabled ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'rsi2Enabled', this.checked)" class="rounded cursor-pointer" style="accent-color:${slot.rsi2Color}">
+              <input type="color" value="${slot.rsi2Color}" oninput="onSubSlotParamChange(${idx}, 'rsi2Color', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi2Color', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer" title="RSI2顏色">
+              <span>R2</span>
+            </label>
+            <input type="number" value="${slot.rsi2Period}" min="2" max="120" oninput="onSubSlotParamChange(${idx}, 'rsi2Period', this.value, true)" onchange="onSubSlotParamChange(${idx}, 'rsi2Period', this.value, false)" class="w-10 bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+          </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線圖樣式（顏色／粗細／線型）自訂</summary>
+            <div class="mt-1.5 flex items-center gap-1 flex-wrap">
+              ${subLineCtrl(idx, slot, 'R1', 'rsi1Color', '#e879f9', 'rsi1Width', 1.3, 'rsi1Style', 'solid')}
+              ${subLineCtrl(idx, slot, 'R2', 'rsi2Color', '#38bdf8', 'rsi2Width', 1.2, 'rsi2Style', 'solid')}
+              ${subLineCtrl(idx, slot, '70/30線', 'rsiObosColor', '#64748b', 'rsiObosWidth', 1.0, 'rsiObosStyle', 'dashed')}
+            </div>
+          </details>
         </div>`;
     } else if (slot.type === 'bbp_rsi') {
       const cCol = (k, t) => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}"><input type="color" value="${slot[k]}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
@@ -270,10 +395,6 @@ function renderSubSlotsUI() {
             <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowPower ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowPower', this.checked)" class="accent-rose-400 rounded"><span>牛熊柱</span></label>
             <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowMarks', this.checked)" class="accent-amber-400 rounded"><span>訊號標註</span></label>
             <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.bbpShowRsi2 ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'bbpShowRsi2', this.checked)" class="accent-sky-400 rounded"><span>顯示R長</span></label>
-            ${cCol('bbpRsi1Color', 'R1')}
-            ${cCol('bbpAsRsiColor', 'BBP')}
-            ${cCol('bbpRsi2Color', 'R長')}
-            ${cCol('bbpMidColor', '中軸')}
             ${cCol('bbpSyncColor', '共振')}
             ${cCol('bbpCommonBuyColor', '共買')}
             ${cCol('bbpTrendColor', '多趨')}
@@ -288,6 +409,15 @@ function renderSubSlotsUI() {
             ${cCol('bbpCond1Color', '多')}
             ${cCol('bbpCond2Color', '空')}
           </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線圖樣式（顏色／粗細／線型）自訂</summary>
+            <div class="mt-1.5 flex items-center gap-1 flex-wrap">
+              ${subLineCtrl(idx, slot, 'R1', 'bbpRsi1Color', '#facc15', 'bbpRsi1Width', 1.5, 'bbpRsi1Style', 'solid')}
+              ${subLineCtrl(idx, slot, 'BBP', 'bbpAsRsiColor', '#22d3ee', 'bbpAsRsiWidth', 1.5, 'bbpAsRsiStyle', 'dashed')}
+              ${subLineCtrl(idx, slot, 'R長', 'bbpRsi2Color', '#f59e0b', 'bbpRsi2Width', 1.1, 'bbpRsi2Style', 'solid')}
+              ${subLineCtrl(idx, slot, '中軸', 'bbpMidColor', '#64748b', 'bbpMidWidth', 1.0, 'bbpMidStyle', 'solid')}
+            </div>
+          </details>
         </div>`;
     } else if (slot.type === 'rs_macd') {
       const rCol = (k, t, defCol = '#38bdf8') => `<label class="flex items-center gap-0.5 cursor-pointer" title="${t}顏色"><input type="color" value="${slot[k] || defCol}" oninput="onSubSlotParamChange(${idx}, '${k}', this.value, true)" onchange="onSubSlotParamChange(${idx}, '${k}', this.value)" class="w-3 h-3 p-0 border-0 bg-transparent cursor-pointer"><span>${t}</span></label>`;
@@ -435,7 +565,6 @@ function renderSubSlotsUI() {
             ${eNum('ecMinSqzBars', '壓K數', slot.ecMinSqzBars ?? 1, 1, 60, 1, 'w-8')}
             ${eNum('ecReleaseWindow', '確認K', slot.ecReleaseWindow ?? 8, 1, 60, 1, 'w-8')}
             ${eNum('ecHighWinExitBars', '連弱賣', slot.ecHighWinExitBars ?? 2, 1, 20, 1, 'w-8')}
-            ${eNum('ecFontSize', '字型', slot.ecFontSize ?? 10, 8, 18, 1, 'w-8')}
           </div>
           <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
             ${eChk('ecShowMom', '動能柱', 'accent-rose-400')}
@@ -539,14 +668,6 @@ function renderSubSlotsUI() {
             ${kChk('kdStShowTrendStrip', '趨勢條', 'accent-emerald-400')}
             ${kChk('kdStShowStateDots', '6狀態條', 'accent-amber-400')}
             ${kChk('kdStShowMainOverlay', '主圖疊加', 'accent-cyan-400')}
-            <label class="flex items-center gap-0.5 text-slate-400"><span>字型</span>
-              <select onchange="onSubSlotParamChange(${idx}, 'kdStFontFamily', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1 py-0.5 text-white text-[10px] cursor-pointer">
-                <option value="mono" ${curFam === 'mono' ? 'selected' : ''}>等寬</option>
-                <option value="sans" ${curFam === 'sans' ? 'selected' : ''}>黑體</option>
-                <option value="serif" ${curFam === 'serif' ? 'selected' : ''}>明體</option>
-              </select>
-            </label>
-            ${kNum('kdStFontSize', '字大', slot.kdStFontSize ?? 10, 8, 18, 1, 'w-8')}
           </div>
           <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
             <summary class="cursor-pointer text-[10px] text-amber-300 select-none">線條粗細/樣式/顏色、買賣標記 與 趨勢/6狀態色 自訂</summary>
@@ -610,6 +731,13 @@ function renderSubSlotsUI() {
             <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowOtherStates ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowOtherStates', this.checked)" class="accent-teal-400 rounded cursor-pointer"><span>狀態</span></label>
             <label class="flex items-center gap-0.5 cursor-pointer"><input type="checkbox" ${slot.towerShowBestMarks ? 'checked' : ''} onchange="onSubSlotParamChange(${idx}, 'towerShowBestMarks', this.checked)" class="accent-yellow-400 rounded cursor-pointer"><span>最佳</span></label>
           </div>
+          <details class="bg-terminal-bg/50 border border-terminal-border/70 rounded px-1.5 py-1">
+            <summary class="cursor-pointer text-[10px] text-sky-300 select-none">線圖樣式（顏色／粗細／線型）自訂</summary>
+            <div class="mt-1.5 flex items-center gap-1 flex-wrap">
+              ${subLineCtrl(idx, slot, '寶塔均', 'towerMAColor', '#f59e0b', 'towerMAWidth', 1.2, 'towerMAStyle', 'solid')}
+              ${subLineCtrl(idx, slot, '趨勢均', 'towerTrendMAColor', '#e879f9', 'towerTrendMAWidth', 1.2, 'towerTrendMAStyle', 'solid')}
+            </div>
+          </details>
         </div>`;
     }
     return `
@@ -638,6 +766,7 @@ function renderSubSlotsUI() {
           </select>
           </div>
         </div>
+        ${subFontBar(idx, slot)}
         ${paramsHtml}
       </div>`;
   }).join('');
@@ -665,9 +794,15 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
     needsRecalc = false;
   } else if (field === 'tfLevel') {
     slot[field] = String(val || 'auto');
-  } else if (field === 'kdStFontFamily') {
-    slot[field] = ['mono', 'sans', 'serif'].includes(String(val)) ? String(val) : 'mono';
+  } else if (field === 'kdStFontFamily' || field === 'subFontFamily') {
+    const fam = ['mono', 'sans', 'serif'].includes(String(val)) ? String(val) : 'mono';
+    slot.subFontFamily = fam;
+    slot.kdStFontFamily = fam;
     needsRecalc = false;
+  } else if (field === 'subFontColor') {
+    slot.subFontColor = String(val || '').trim();
+    needsRecalc = false;
+    if (!skipRebuild) renderSubSlotsUI();
   } else if (field.endsWith('Color')) {
     slot[field] = String(val);
     needsRecalc = false;
@@ -679,11 +814,14 @@ function onSubSlotParamChange(slotIdx, field, val, skipRebuild = false) {
     const allowedShapes = ['dot', 'circle', 'square', 'diamond', 'cross', 'triangle_up', 'triangle_dn', 'star'];
     slot[field] = allowedShapes.includes(String(val)) ? String(val) : 'dot';
     needsRecalc = false;
-  } else if (field === 'ecFontSize' || field === 'kdStFontSize') {
+  } else if (field === 'subFontSize' || field === 'ecFontSize' || field === 'kdStFontSize') {
     if (skipRebuild && String(val).trim() === '') return;
     const parsedFs = parseInt(val, 10);
     if (skipRebuild && (isNaN(parsedFs) || parsedFs < 8)) return;
-    slot[field] = Math.max(8, Math.min(18, isNaN(parsedFs) ? 10 : parsedFs));
+    const clampedFs = Math.max(8, Math.min(18, isNaN(parsedFs) ? 10 : parsedFs));
+    slot.subFontSize = clampedFs;
+    slot.ecFontSize = clampedFs;
+    slot.kdStFontSize = clampedFs;
     needsRecalc = false;
   } else if (field.startsWith('ecKcMult') || field === 'kdStAtrMult' || field === 'kdStBodyRatio' || field === 'kdStMaxDistATR') {
     if (skipRebuild && String(val).trim() === '') return;
