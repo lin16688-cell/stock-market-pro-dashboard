@@ -185,6 +185,7 @@ async function switchInstCardMode(mode) {
   localStorage.setItem('inst_card_mode_v1', mode);
   const instBody = document.getElementById('instModeBody');
   const sqBody = document.getElementById('specialQuoteBody');
+  const eqBody = document.getElementById('extraQuotesBody');
   const wlBody = document.getElementById('watchlistCardBody');
   const xqBody = document.getElementById('xqGroupsBody');
   const gBody = document.getElementById('globalQuotesBody');
@@ -195,9 +196,11 @@ async function switchInstCardMode(mode) {
   const gSel = document.getElementById('globalMarketSelect');
   const scBtn = document.getElementById('smartScreenerBtn');
   const mfBtn = document.getElementById('moneyFlowBtn');
+  const isExtraQuoteMode = ['chip_quotes', 'range_perf', 'valuation_quotes'].includes(mode);
 
   instBody.classList.toggle('hidden', mode !== 'institutional');
   sqBody.classList.toggle('hidden', mode !== 'special');
+  if (eqBody) eqBody.classList.toggle('hidden', !isExtraQuoteMode);
   wlBody.classList.toggle('hidden', mode !== 'watchlist');
   if (xqBody) xqBody.classList.toggle('hidden', mode !== 'xq_groups');
   if (gBody) gBody.classList.toggle('hidden', mode !== 'global');
@@ -247,6 +250,9 @@ async function switchInstCardMode(mode) {
     if (mode === 'special') {
       badge.classList.add('hidden');
       await loadSpecialQuotes();
+    } else if (isExtraQuoteMode) {
+      badge.classList.add('hidden');
+      await loadExtraQuotes(mode, false);
     } else if (mode === 'xq_groups') {
       badge.classList.add('hidden');
       await loadXqGroups();
@@ -4169,6 +4175,16 @@ function renderSmartScreenerList() {
   const prevScrollTop = listEl.scrollTop;
   const uUnit = btSum?.horizonUnit || '日';
   const showTradeAdviceCol = sc.mode === 'realtime_ai' || items.some(x => x.tradeAdviceKey);
+  const isCondPickOr = (sc.mode === 'custom') && String(res.matchLogic || sc.matchLogic || 'AND').toUpperCase() === 'OR';
+  const totalCondCnt = Number(res.selectedCount ?? (sc.conditions?.length || 0));
+  const renderOrHitBadge = (r) => {
+    if (!isCondPickOr || totalCondCnt <= 0) return '';
+    const hitCnt = Number.isFinite(Number(r.matchedCount))
+      ? Number(r.matchedCount)
+      : (Array.isArray(r.matchedConditions) ? r.matchedConditions.length : 0);
+    const tip = `OR條件勾選 ${totalCondCnt} 項 · 命中 ${hitCnt} 項 · 累計 ${hitCnt} 分（命中 1 項計 1 分）`;
+    return `<span data-style-group="sc-or-hit" data-style-label="智慧選股 · OR命中分數" title="${tip}" class="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-mono text-[9.5px] font-bold shrink-0 tabular-nums">命中${hitCnt}/${totalCondCnt}·${hitCnt}分</span>`;
+  };
   const renderTradeAdvicePill = (r) => {
     const k = String(r.tradeAdviceKey || '');
     if (!k) return '';
@@ -4270,6 +4286,7 @@ function renderSmartScreenerList() {
               <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
               <span class="text-slate-200 truncate">${r.name}</span>
               <span class="px-1 py-0.2 rounded border font-mono text-[9px] font-semibold shrink-0 ${aiCls}">${r.aiLabel} ${scoreStr}</span>
+              ${renderOrHitBadge(r)}
             </div>
             <div class="flex items-center gap-1 font-mono text-[10.5px] shrink-0">
               <span class="text-slate-400">${fmtNum(bt.entryPrice, dec)}→</span>
@@ -4320,6 +4337,7 @@ function renderSmartScreenerList() {
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
             ${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}
+            ${renderOrHitBadge(r)}
             <span data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.4rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
             <span data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.4rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
           </div>
@@ -4912,7 +4930,235 @@ function renderSpecialQuotesBody() {
 }
 
 // ============================================================================
-// 個股「即時買入/賣出建議」觸發紀錄管理與可自訂浮動視窗（雙擊個股開啟）
+// 擴充即時報價：1) 籌碼主力報價 2) 區間漲跌幅報價 3) 估值殖利率報價
+// ============================================================================
+const _extraQuoteState = {
+  chipSub: localStorage.getItem('extra_quote_chip_sub_v1') || 'foreign_buy',
+  chipPeriod: parseInt(localStorage.getItem('extra_quote_chip_period_v1') || '1', 10) || 1,
+  rangePeriod: parseInt(localStorage.getItem('extra_quote_range_period_v1') || '5', 10) || 5,
+  rangeSide: localStorage.getItem('extra_quote_range_side_v1') || 'gain',
+  valSub: localStorage.getItem('extra_quote_val_sub_v1') || 'yield_high',
+  cache: {},
+  inFlight: false,
+  timer: null,
+};
+
+function _extraQuoteParamsForMode(mode) {
+  if (mode === 'chip_quotes') {
+    return { kind: 'chip', sub: _extraQuoteState.chipSub, period: _extraQuoteState.chipPeriod, side: 'gain' };
+  }
+  if (mode === 'range_perf') {
+    return { kind: 'range', sub: '', period: _extraQuoteState.rangePeriod, side: _extraQuoteState.rangeSide };
+  }
+  return { kind: 'valuation', sub: _extraQuoteState.valSub, period: 5, side: 'gain' };
+}
+
+function renderExtraQuotesControlBar(mode) {
+  const bar = document.getElementById('extraQuotesControlBar');
+  if (!bar) return;
+  if (mode === 'chip_quotes') {
+    const sub = _extraQuoteState.chipSub;
+    const isMain = sub === 'main_buy' || sub === 'main_sell';
+    const per = _extraQuoteState.chipPeriod;
+    bar.innerHTML = `
+      <select onchange="setExtraQuoteParam('chipSub', this.value)" class="flex-1 min-w-0 bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-[11px] font-medium text-amber-300 focus:outline-none focus:border-terminal-accent cursor-pointer">
+        <optgroup label="外資 / 投信 / 自營 / 三大法人">
+          <option value="foreign_buy" ${sub === 'foreign_buy' ? 'selected' : ''}>外資買超排行</option>
+          <option value="foreign_sell" ${sub === 'foreign_sell' ? 'selected' : ''}>外資賣超排行</option>
+          <option value="trust_buy" ${sub === 'trust_buy' ? 'selected' : ''}>投信買超排行</option>
+          <option value="trust_sell" ${sub === 'trust_sell' ? 'selected' : ''}>投信賣超排行</option>
+          <option value="dealer_buy" ${sub === 'dealer_buy' ? 'selected' : ''}>自營商買超排行</option>
+          <option value="dealer_sell" ${sub === 'dealer_sell' ? 'selected' : ''}>自營商賣超排行</option>
+          <option value="inst_buy" ${sub === 'inst_buy' ? 'selected' : ''}>三大法人合計買超</option>
+          <option value="inst_sell" ${sub === 'inst_sell' ? 'selected' : ''}>三大法人合計賣超</option>
+        </optgroup>
+        <optgroup label="主力進出 (嘉實/XQ同源)">
+          <option value="main_buy" ${sub === 'main_buy' ? 'selected' : ''}>主力買超排行</option>
+          <option value="main_sell" ${sub === 'main_sell' ? 'selected' : ''}>主力賣超排行</option>
+        </optgroup>
+        <optgroup label="大戶籌碼與大額資金">
+          <option value="big_400" ${sub === 'big_400' ? 'selected' : ''}>大戶 · 400張以上持股比例</option>
+          <option value="big_1000" ${sub === 'big_1000' ? 'selected' : ''}>大戶 · 千張超大戶持股比例</option>
+          <option value="big_amt_buy" ${sub === 'big_amt_buy' ? 'selected' : ''}>大戶 · 法人大額買超金額(億)</option>
+          <option value="big_amt_sell" ${sub === 'big_amt_sell' ? 'selected' : ''}>大戶 · 法人大額賣超金額(億)</option>
+        </optgroup>
+      </select>
+      ${isMain ? `
+        <select onchange="setExtraQuoteParam('chipPeriod', this.value)" title="主力統計天數" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-1 text-[10.5px] text-sky-300 cursor-pointer">
+          <option value="1" ${per === 1 ? 'selected' : ''}>1日</option>
+          <option value="5" ${per === 5 ? 'selected' : ''}>5日</option>
+          <option value="10" ${per === 10 ? 'selected' : ''}>10日</option>
+        </select>` : ''}
+      <button type="button" onclick="loadExtraQuotes('chip_quotes', true)" class="px-2 py-1 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0 cursor-pointer">重整</button>
+    `;
+  } else if (mode === 'range_perf') {
+    const per = _extraQuoteState.rangePeriod;
+    const sd = _extraQuoteState.rangeSide;
+    const pBtn = (d, lbl) => `<button type="button" onclick="setExtraQuoteParam('rangePeriod', ${d})" class="px-1.5 py-0.5 rounded border text-[10.5px] cursor-pointer ${per === d ? 'bg-sky-500/25 border-sky-400 text-sky-200 font-bold' : 'bg-terminal-bg border-terminal-border text-slate-300 hover:text-white'}">${lbl}</button>`;
+    bar.innerHTML = `
+      <div class="flex items-center gap-1 flex-wrap">
+        ${pBtn(5, '5日')}
+        ${pBtn(10, '10日')}
+        ${pBtn(20, '20日')}
+        ${pBtn(60, '60日')}
+        <select onchange="setExtraQuoteParam('rangeSide', this.value)" class="bg-terminal-bg border border-terminal-border rounded px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${sd === 'gain' ? 'text-rose-300' : 'text-emerald-300'}">
+          <option value="gain" ${sd === 'gain' ? 'selected' : ''}>區間漲幅排行</option>
+          <option value="loss" ${sd === 'loss' ? 'selected' : ''}>區間跌幅排行</option>
+        </select>
+      </div>
+      <button type="button" onclick="loadExtraQuotes('range_perf', true)" class="px-2 py-0.5 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0 cursor-pointer">重整</button>
+    `;
+  } else {
+    const sub = _extraQuoteState.valSub;
+    bar.innerHTML = `
+      <select onchange="setExtraQuoteParam('valSub', this.value)" class="flex-1 min-w-0 bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-[11px] font-medium text-emerald-300 focus:outline-none focus:border-terminal-accent cursor-pointer">
+        <option value="yield_high" ${sub === 'yield_high' ? 'selected' : ''}>高殖利率排行 (Dividend Yield)</option>
+        <option value="pe_low" ${sub === 'pe_low' ? 'selected' : ''}>低本益比排行 (低 PE)</option>
+        <option value="pe_high" ${sub === 'pe_high' ? 'selected' : ''}>高本益比排行 (高 PE)</option>
+        <option value="pb_low" ${sub === 'pb_low' ? 'selected' : ''}>低股價淨值比排行 (低 PB)</option>
+        <option value="value_pick" ${sub === 'value_pick' ? 'selected' : ''}>高息低估精選 (殖利率≥4% 且 PE≤15)</option>
+      </select>
+      <button type="button" onclick="loadExtraQuotes('valuation_quotes', true)" class="px-2 py-1 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 shrink-0 cursor-pointer">重整</button>
+    `;
+  }
+}
+
+function setExtraQuoteParam(key, val) {
+  if (key === 'chipSub') {
+    _extraQuoteState.chipSub = String(val);
+    localStorage.setItem('extra_quote_chip_sub_v1', _extraQuoteState.chipSub);
+  } else if (key === 'chipPeriod') {
+    _extraQuoteState.chipPeriod = parseInt(val, 10) || 1;
+    localStorage.setItem('extra_quote_chip_period_v1', String(_extraQuoteState.chipPeriod));
+  } else if (key === 'rangePeriod') {
+    _extraQuoteState.rangePeriod = parseInt(val, 10) || 5;
+    localStorage.setItem('extra_quote_range_period_v1', String(_extraQuoteState.rangePeriod));
+  } else if (key === 'rangeSide') {
+    _extraQuoteState.rangeSide = String(val) === 'loss' ? 'loss' : 'gain';
+    localStorage.setItem('extra_quote_range_side_v1', _extraQuoteState.rangeSide);
+  } else if (key === 'valSub') {
+    _extraQuoteState.valSub = String(val);
+    localStorage.setItem('extra_quote_val_sub_v1', _extraQuoteState.valSub);
+  }
+  loadExtraQuotes(state.instCardMode, false);
+}
+
+async function loadExtraQuotes(mode, forceRefresh = false, silent = false) {
+  if (!['chip_quotes', 'range_perf', 'valuation_quotes'].includes(mode)) return;
+  renderExtraQuotesControlBar(mode);
+  const listEl = document.getElementById('extraQuotesList');
+  if (!listEl) return;
+
+  if (!_extraQuoteState.timer) {
+    _extraQuoteState.timer = setInterval(() => {
+      if (['chip_quotes', 'range_perf', 'valuation_quotes'].includes(state.instCardMode) && document.visibilityState === 'visible') {
+        loadExtraQuotes(state.instCardMode, false, true);
+      }
+    }, 15000);
+  }
+
+  const p = _extraQuoteParamsForMode(mode);
+  const cacheKey = `${p.kind}|${p.sub}|${p.period}|${p.side}`;
+  const cached = _extraQuoteState.cache[cacheKey];
+  if (cached && !forceRefresh && !silent) {
+    renderExtraQuotesBody(cached);
+    if (state.bridgeStatus?.marketOpen) {
+      loadExtraQuotes(mode, false, true);
+    }
+    return;
+  }
+  if (_extraQuoteState.inFlight) return;
+  _extraQuoteState.inFlight = true;
+  if (!silent && !cached) {
+    listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">載入台股即時報價資料中...</div>';
+  }
+  try {
+    const qs = new URLSearchParams({
+      kind: p.kind,
+      sub: p.sub,
+      period: String(p.period),
+      side: p.side,
+      limit: '30',
+      force: forceRefresh ? '1' : '0',
+    });
+    const resp = await fetch(`${state.bridgeUrl}/api/extra_quotes?${qs.toString()}`, { cache: 'no-store' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.ok) {
+        _extraQuoteState.cache[cacheKey] = data;
+        if (state.instCardMode === mode) {
+          renderExtraQuotesBody(data);
+        }
+        return;
+      }
+    }
+    if (!silent && !cached) {
+      listEl.innerHTML = '<div class="text-[11px] text-amber-300 py-6 text-center">目前無法取得即時報價，請確認本機橋接或雲端後端連線</div>';
+    }
+  } catch (_e) {
+    if (!silent && !cached) {
+      listEl.innerHTML = '<div class="text-[11px] text-amber-300 py-6 text-center">連線逾時，請稍後點擊「重整」再試</div>';
+    }
+  } finally {
+    _extraQuoteState.inFlight = false;
+  }
+}
+
+function renderExtraQuotesBody(data) {
+  const listEl = document.getElementById('extraQuotesList');
+  const srcEl = document.getElementById('extraQuotesSourceBar');
+  if (!listEl || !data) return;
+  if (srcEl) {
+    srcEl.textContent = data.source || '';
+    srcEl.className = data.isRealtime
+      ? 'text-[9.5px] font-mono text-emerald-300 mb-1 truncate shrink-0'
+      : 'text-[9.5px] font-mono text-terminal-muted mb-1 truncate shrink-0';
+  }
+  const rows = Array.isArray(data.items) ? data.items : [];
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="text-[11px] text-terminal-muted py-6 text-center">尚無符合此條件之即時報價資料</div>';
+    return;
+  }
+  const prevScrollTop = listEl.scrollTop;
+  listEl.innerHTML = rows.map(r => {
+    const liveQ = state.liveQuotesMap[r.code];
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const dispPrice = hasFreshLiveQ ? Number(liveQ.price) : (r.price != null ? Number(r.price) : null);
+    const prevC = (hasFreshLiveQ && liveQ.prevClose > 0)
+      ? Number(liveQ.prevClose)
+      : (r.prevClose > 0 ? Number(r.prevClose) : 0);
+    const dispChg = (prevC > 0 && dispPrice != null) ? (dispPrice - prevC) : Number(r.change || 0);
+    const dispPct = (prevC > 0 && dispPrice != null) ? ((dispChg / prevC) * 100) : Number(r.changePct || 0);
+    const isUp = dispChg >= 0;
+    const cls = isUp ? 'text-terminal-up' : 'text-terminal-down';
+    const limSt = getTwLimitState(dispPrice, prevC, r.code, r.market || 'tse');
+    const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : cls);
+    const limDot = limSt === 'up' ? '<span class="limit-lamp-dot-up" title="漲停"></span>' : (limSt === 'down' ? '<span class="limit-lamp-dot-down" title="跌停"></span>' : '');
+    const safeName = (r.name || r.code).replace(/'/g, "\\'");
+    const isCurrent = state.currentStockId === r.code;
+    const mVal = Number(r.metricVal || 0);
+    const metricCls = data.kind === 'range'
+      ? (mVal >= 0 ? 'text-rose-300 font-bold' : 'text-emerald-300 font-bold')
+      : (data.kind === 'chip' && (String(data.sub || '').endsWith('_sell'))
+        ? 'text-emerald-300 font-semibold'
+        : 'text-amber-300 font-semibold');
+    return `
+      <div onclick="selectMarketStock('${r.code}', '${r.market || 'tse'}', '${safeName}')" oncontextmenu="openStockContextMenu(event, '${r.code}', '${r.market || 'tse'}', '${safeName}');" class="flex items-center justify-between py-1.5 px-1 rounded cursor-pointer tabular-nums ${isCurrent ? 'bg-terminal-accent/25 border-l-2 border-terminal-accent' : 'hover:bg-slate-800/70'}">
+        <div class="flex items-center gap-1.5 truncate min-w-0">
+          ${limDot}
+          <span class="font-mono font-bold text-white shrink-0">${r.code}</span>
+          <span class="text-slate-300 truncate">${r.name}</span>
+          ${r.subMetric ? `<span class="text-[9.5px] font-mono text-slate-400 shrink-0">${r.subMetric}</span>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+          <span class="${metricCls}">${r.metricLabel || '-'}</span>
+          <span class="${pCls} font-semibold min-w-[3.3rem] text-right">${dispPrice != null ? fmtNum(dispPrice, 2) : '-'}</span>
+          <span class="${limSt ? pCls : cls} min-w-[3.3rem] text-right">${dispPct >= 0 ? '+' : ''}${dispPct.toFixed(2)}%</span>
+        </div>
+      </div>`;
+  }).join('');
+  listEl.scrollTop = prevScrollTop;
+}
 // ============================================================================
 const TRADE_ADVICE_LOG_STORAGE_KEY = 'screener_trade_advice_log_v1';
 const TRADE_ADVICE_MODAL_CFG_KEY = 'trade_advice_modal_cfg_v1';

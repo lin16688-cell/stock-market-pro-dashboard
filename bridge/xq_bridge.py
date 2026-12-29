@@ -2610,6 +2610,43 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(err), "sectors": []}, status=500)
             return
 
+        if parsed.path == "/api/extra_quotes":
+            try:
+                qs = urllib.parse.parse_qs(parsed.query)
+                kind_p = str((qs.get("kind") or ["chip"])[0]).strip().lower()
+                sub_p = str((qs.get("sub") or [""])[0]).strip().lower()
+                side_p = str((qs.get("side") or ["gain"])[0]).strip().lower()
+                try:
+                    period_p = int((qs.get("period") or ["5"])[0])
+                except (TypeError, ValueError):
+                    period_p = 5
+                try:
+                    limit_p = int((qs.get("limit") or ["30"])[0])
+                except (TypeError, ValueError):
+                    limit_p = 30
+                force_p = str((qs.get("force") or ["0"])[0]).strip().lower() in {"1", "true", "yes"}
+                sys.path.insert(0, str(ROOT_DIR / "scripts"))
+                from extra_quotes_service import build_extra_quotes
+
+                live_snap = self.store.snapshot().get("quotes", {})
+                snap_map, _snap_stats = fetch_full_market_snapshot(force=False)
+                res = build_extra_quotes(
+                    kind=kind_p,
+                    sub=sub_p,
+                    period=period_p,
+                    side=side_p,
+                    snap_quotes=snap_map or {},
+                    dde_quotes=live_snap or {},
+                    data_dir=ROOT_DIR / "data",
+                    cache_dir=ON_DEMAND_CACHE_DIR,
+                    force=force_p,
+                    limit=limit_p,
+                )
+                self._send_json(res, status=200 if res.get("ok") else 500)
+            except Exception as err:  # noqa: BLE001
+                self._send_json({"ok": False, "error": str(err), "items": []}, status=500)
+            return
+
         if parsed.path == "/api/auth/status":
             tok = self._extract_auth_token(parsed.query)
             caller, err_msg = self.auth.verify_token(tok, force_remote=False) if tok else (None, "")

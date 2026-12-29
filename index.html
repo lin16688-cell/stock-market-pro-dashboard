@@ -636,6 +636,9 @@
                   <option value="institutional">三大法人買賣超 (張)</option>
                   <option value="xq_groups">XQ 報價組合</option>
                   <option value="special">台股特別報價</option>
+                  <option value="chip_quotes">籌碼主力報價 (法人/主力/大戶)</option>
+                  <option value="range_perf">區間漲跌幅報價 (5/10/20/60日)</option>
+                  <option value="valuation_quotes">估值殖利率報價 (PE/殖利率/PB)</option>
                   <option value="watchlist">我的關注</option>
                   <option value="global" hidden>國際行情</option>
                   <option value="screener" hidden>智慧選股</option>
@@ -756,6 +759,13 @@
           </div>
           <div id="specialQuoteSourceBar" class="text-[9px] text-terminal-muted mb-1 truncate shrink-0"></div>
           <div id="specialQuoteList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/50 bg-terminal-bg/70 border border-terminal-border rounded-lg px-2 py-1 text-xs"></div>
+        </div>
+
+        <!-- 模式 B2：擴充即時報價（籌碼主力 / 區間漲跌幅 / 估值殖利率） -->
+        <div id="extraQuotesBody" class="hidden flex-1 min-h-0 flex flex-col">
+          <div id="extraQuotesControlBar" class="flex items-center justify-between gap-1.5 mb-1 shrink-0 text-[10px] flex-wrap"></div>
+          <div id="extraQuotesSourceBar" class="text-[9.5px] font-mono text-terminal-muted mb-1 truncate shrink-0"></div>
+          <div id="extraQuotesList" class="flex-1 min-h-0 overflow-y-auto divide-y divide-terminal-border/50 bg-terminal-bg/70 border border-terminal-border rounded-lg px-2 py-1 text-xs"></div>
         </div>
 
         <!-- 模式 C：我的關注 -->
@@ -1538,7 +1548,7 @@
   <script src="./assets/js/01-state.js?v=20261229b"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261227b"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261229b"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261229d"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261229e"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261228f"></script>
   <script src="./assets/js/06-indicators.js?v=20261229a"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261229b"></script>
