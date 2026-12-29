@@ -825,9 +825,13 @@
                 <option value="top10">前後5大</option>
                 <option value="all">全部產業</option>
               </select>
+              <button type="button" id="mfStyleBtn" onclick="toggleMoneyFlowStylePanel()" title="自訂資金流向的字體、大小與顏色" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-amber-300 hover:border-amber-400 cursor-pointer">⚙ 樣式</button>
               <button type="button" id="mfRefreshBtn" onclick="loadSectorMoneyFlow(true)" class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-sky-400 hover:border-sky-400 cursor-pointer">重整</button>
             </div>
           </div>
+
+          <!-- 可摺疊式「資金流向」字體 / 大小 / 顏色自訂面板 -->
+          <div id="moneyFlowStylePanel" class="hidden shrink-0 rounded-lg bg-[#0d1320] border border-amber-500/45 p-2 text-[10px] space-y-1.5"></div>
 
           <!-- 標題與 7 階漲跌% 圖例列（比照產業資金流樣式） -->
           <div class="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-t-lg bg-[#0d121c] border border-b-0 border-terminal-border border-t-2 border-t-rose-500/80 shrink-0 text-[10px]">
@@ -835,15 +839,15 @@
               <span class="font-bold text-amber-300 whitespace-nowrap">產業資金流</span>
               <span id="mfMetaText" class="text-slate-400 font-mono truncate">載入中...</span>
             </div>
-            <div class="flex items-center gap-0.5 shrink-0 font-mono text-[9px] select-none" title="產業成交金額加權漲跌幅(%)對應顏色">
+            <div id="mfLegendBar" class="flex items-center gap-0.5 shrink-0 font-mono text-[9px] select-none" title="產業成交金額加權漲跌幅(%)對應顏色">
               <span class="text-slate-400 mr-0.5">漲跌%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#15803d] text-white font-bold">-3%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#22c55e] text-slate-950 font-bold">-2%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#4ade80] text-slate-950 font-bold">-1%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#64748b] text-white font-bold">0%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#f87171] text-slate-950 font-bold">1%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#ef4444] text-white font-bold">2%</span>
-              <span class="px-1 py-0.2 rounded-xs bg-[#dc2626] text-white font-bold">3%</span>
+              <span data-mf-leg="cDn3" class="px-1 py-0.2 rounded-xs bg-[#15803d] text-white font-bold">-3%</span>
+              <span data-mf-leg="cDn2" class="px-1 py-0.2 rounded-xs bg-[#22c55e] text-slate-950 font-bold">-2%</span>
+              <span data-mf-leg="cDn1" class="px-1 py-0.2 rounded-xs bg-[#4ade80] text-slate-950 font-bold">-1%</span>
+              <span data-mf-leg="cFlat" class="px-1 py-0.2 rounded-xs bg-[#64748b] text-white font-bold">0%</span>
+              <span data-mf-leg="cUp1" class="px-1 py-0.2 rounded-xs bg-[#f87171] text-slate-950 font-bold">1%</span>
+              <span data-mf-leg="cUp2" class="px-1 py-0.2 rounded-xs bg-[#ef4444] text-white font-bold">2%</span>
+              <span data-mf-leg="cUp3" class="px-1 py-0.2 rounded-xs bg-[#dc2626] text-white font-bold">3%</span>
             </div>
           </div>
 
@@ -1534,7 +1538,7 @@
   <script src="./assets/js/09-layout-style.js?v=20261228a"></script>
   <script src="./assets/js/11-split-panes.js?v=20261223i"></script>
   <script src="./assets/js/12-auth-rbac.js?v=20261229a"></script>
-  <script src="./assets/js/13-money-flow.js?v=20261229a"></script>
+  <script src="./assets/js/13-money-flow.js?v=20261229b"></script>
   <script src="./assets/js/10-bootstrap.js?v=20261228a"></script>
   <div id="layoutEditBanner" data-layout-exempt="true" class="hidden fixed bottom-2.5 left-1/2 -translate-x-1/2 z-[9990] w-max max-w-[calc(100vw-24px)] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/95 backdrop-blur-md border border-amber-400/70 shadow-2xl text-[11px] text-amber-200">
     <div class="flex flex-wrap items-center gap-1.5">
