@@ -4638,7 +4638,8 @@ function updateMainLegend(item) {
         const v = item.maValues[idx];
         const maTextCol = String(cfg.fontColor || '').trim() || cfg.color;
         const maFontSz = Math.max(8, Math.min(20, Number(cfg.fontSize) || 11));
-        return `<span style="color:${maTextCol};font-size:${maFontSz}px">MA${cfg.period}:${v !== null ? fmtNum(v, dec) : '-'}</span>`;
+        const maLbl = String(cfg.maType || 'MA').toUpperCase() === 'EMA' ? 'EMA' : 'MA';
+        return `<span style="color:${maTextCol};font-size:${maFontSz}px">${maLbl}${cfg.period}:${v !== null ? fmtNum(v, dec) : '-'}</span>`;
       }).filter(Boolean);
       const fCfg = state.flagshipCfg;
       const showBestMaBadge = Boolean(

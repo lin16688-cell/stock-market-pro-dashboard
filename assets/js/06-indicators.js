@@ -106,13 +106,22 @@ function computeSeriesIndicators(arr, isMainSeries = (arr === state.klineData)) 
   const maCfgs = state.maConfigs;
   const maPeriods = maCfgs.map(c => Math.max(1, Number(c.period) || 1));
   const maEnabled = maCfgs.map(c => Boolean(c.enabled));
+  const maIsEma = maCfgs.map(c => String(c.maType || 'MA').toUpperCase() === 'EMA');
+  const emaK = maPeriods.map(p => 2 / (p + 1));
+  const emaState = maCfgs.map(() => null);
 
   for (let i = 0; i < nArr; i++) {
+    const closeI = Number(arr[i]?.close) || 0;
     const vals = [null, null, null, null];
     for (let m = 0; m < maCfgs.length; m++) {
       if (maEnabled[m]) {
         const p = maPeriods[m];
-        if (i >= p - 1) vals[m] = (closePref[i + 1] - closePref[i + 1 - p]) / p;
+        if (maIsEma[m]) {
+          emaState[m] = emaState[m] === null ? closeI : (closeI * emaK[m] + emaState[m] * (1 - emaK[m]));
+          if (i >= p - 1) vals[m] = emaState[m];
+        } else if (i >= p - 1) {
+          vals[m] = (closePref[i + 1] - closePref[i + 1 - p]) / p;
+        }
       }
     }
     arr[i].maValues = vals;

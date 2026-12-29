@@ -174,6 +174,7 @@ function notifyIndicatorSettingsChanged(opts = {}) {
 function renderMAControlsUI() {
   const container = document.getElementById('maControlsContainer');
   container.innerHTML = state.maConfigs.map((ma, idx) => {
+    const maType = ma.maType === 'EMA' ? 'EMA' : 'MA';
     const lw = Number(ma.lineWidth ?? 1.4);
     const ls = String(ma.lineStyle || 'solid');
     const fs = Number(ma.fontSize ?? 11);
@@ -181,31 +182,34 @@ function renderMAControlsUI() {
     const effFc = fc || ma.color;
     return `
     <div class="bg-terminal-bg border border-terminal-border rounded px-2 py-1.5 space-y-1 font-mono text-[10px]">
-      <div class="flex items-center justify-between gap-1 flex-wrap">
-        <div class="flex items-center gap-1 text-[11px] select-none">
-          <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer" style="accent-color: ${ma.color}">
-          <input type="color" value="${ma.color}" oninput="updateMAConfig(${idx}, 'color', this.value, true)" onchange="updateMAConfig(${idx}, 'color', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" title="線條顏色">
-          <span class="text-slate-200 font-semibold">MA</span>
-          <input type="number" value="${ma.period}" min="1" max="240" title="均線期數" oninput="updateMAConfig(${idx}, 'period', this.value, true)" onchange="updateMAConfig(${idx}, 'period', this.value, false)" class="w-11 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-[11px] text-white focus:border-terminal-accent focus:outline-none">
-        </div>
-        <div class="flex items-center gap-1">
-          <input type="number" value="${lw}" min="0.5" max="5" step="0.5" title="線條粗細 (px)" oninput="updateMAConfig(${idx}, 'lineWidth', this.value, true)" onchange="updateMAConfig(${idx}, 'lineWidth', this.value, false)" class="w-9 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
-          <select title="線條樣式" onchange="updateMAConfig(${idx}, 'lineStyle', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-[10px] text-slate-200 cursor-pointer">
-            <option value="solid" ${ls === 'solid' ? 'selected' : ''}>實線</option>
-            <option value="dashed" ${ls === 'dashed' ? 'selected' : ''}>虛線</option>
-            <option value="dotted" ${ls === 'dotted' ? 'selected' : ''}>點線</option>
+      <div class="flex items-center justify-between gap-1">
+        <div class="flex items-center gap-1 text-[11px] select-none min-w-0">
+          <input type="checkbox" ${ma.enabled ? 'checked' : ''} onchange="updateMAConfig(${idx}, 'enabled', this.checked)" class="rounded cursor-pointer shrink-0" style="accent-color: ${ma.color}">
+          <input type="color" value="${ma.color}" oninput="updateMAConfig(${idx}, 'color', this.value, true)" onchange="updateMAConfig(${idx}, 'color', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded shrink-0" title="線條顏色">
+          <select title="均線類型（MA 簡單移動平均 / EMA 指數移動平均）" onchange="updateMAConfig(${idx}, 'maType', this.value)" class="bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-[10px] font-semibold text-amber-200 cursor-pointer focus:border-terminal-accent focus:outline-none">
+            <option value="MA" ${maType === 'MA' ? 'selected' : ''}>MA</option>
+            <option value="EMA" ${maType === 'EMA' ? 'selected' : ''}>EMA</option>
           </select>
         </div>
+        <input type="number" value="${ma.period}" min="1" max="240" title="均線期數" oninput="updateMAConfig(${idx}, 'period', this.value, true)" onchange="updateMAConfig(${idx}, 'period', this.value, false)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-[11px] text-white focus:border-terminal-accent focus:outline-none">
       </div>
-      <div class="flex items-center justify-between gap-1 text-slate-400 pt-0.5 border-t border-terminal-border/50">
+      <div class="flex items-center justify-between gap-1">
+        <input type="number" value="${lw}" min="0.5" max="5" step="0.5" title="線條粗細 (px)" oninput="updateMAConfig(${idx}, 'lineWidth', this.value, true)" onchange="updateMAConfig(${idx}, 'lineWidth', this.value, false)" class="w-12 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        <select title="線條樣式" onchange="updateMAConfig(${idx}, 'lineStyle', this.value)" class="flex-1 min-w-0 bg-terminal-panel border border-terminal-border rounded px-1 py-0.5 text-[10px] text-slate-200 cursor-pointer">
+          <option value="solid" ${ls === 'solid' ? 'selected' : ''}>實線</option>
+          <option value="dashed" ${ls === 'dashed' ? 'selected' : ''}>虛線</option>
+          <option value="dotted" ${ls === 'dotted' ? 'selected' : ''}>點線</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-between gap-1 text-slate-400 pt-1 border-t border-terminal-border/50 whitespace-nowrap">
         <div class="flex items-center gap-1">
           <span>字色</span>
-          <input type="color" value="${effFc}" title="圖例字體顏色（未設定時跟隨線色）" oninput="updateMAConfig(${idx}, 'fontColor', this.value, true)" onchange="updateMAConfig(${idx}, 'fontColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer">
-          ${fc ? `<button type="button" onclick="updateMAConfig(${idx}, 'fontColor', '', false)" class="px-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] text-slate-300 border border-slate-600 cursor-pointer" title="恢復跟隨線色">自動</button>` : '<span class="text-[9px] text-slate-500">隨線色</span>'}
+          <input type="color" value="${effFc}" title="圖例字體顏色（未設定時跟隨線色）" oninput="updateMAConfig(${idx}, 'fontColor', this.value, true)" onchange="updateMAConfig(${idx}, 'fontColor', this.value, false)" class="w-3.5 h-3.5 p-0 border-0 bg-transparent cursor-pointer shrink-0">
+          ${fc ? `<button type="button" onclick="updateMAConfig(${idx}, 'fontColor', '', false)" class="px-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] text-slate-300 border border-slate-600 cursor-pointer" title="恢復跟隨線色">自動</button>` : ''}
         </div>
-        <label class="flex items-center gap-1">
-          <span>字大</span>
-          <input type="number" value="${fs}" min="8" max="20" step="1" title="圖例字體大小 (px)" oninput="updateMAConfig(${idx}, 'fontSize', this.value, true)" onchange="updateMAConfig(${idx}, 'fontSize', this.value, false)" class="w-9 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
+        <label class="flex items-center gap-0.5">
+          <span>字</span>
+          <input type="number" value="${fs}" min="8" max="20" step="1" title="圖例字體大小 (px)" oninput="updateMAConfig(${idx}, 'fontSize', this.value, true)" onchange="updateMAConfig(${idx}, 'fontSize', this.value, false)" class="w-10 bg-terminal-panel border border-terminal-border rounded px-0.5 py-0.5 text-center text-white focus:border-terminal-accent focus:outline-none">
         </label>
       </div>
     </div>`;
@@ -216,6 +220,9 @@ function updateMAConfig(idx, field, val, isLiveInput = false) {
   let needsRecalc = false;
   if (field === 'enabled') {
     state.maConfigs[idx].enabled = Boolean(val);
+    needsRecalc = true;
+  } else if (field === 'maType') {
+    state.maConfigs[idx].maType = String(val).toUpperCase() === 'EMA' ? 'EMA' : 'MA';
     needsRecalc = true;
   } else if (field === 'period') {
     if (isLiveInput && String(val).trim() === '') return;

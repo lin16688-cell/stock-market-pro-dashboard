@@ -793,10 +793,10 @@ function migrateMinuteDefaultBarsOnce(tfCfgObj) {
 
 const DEFAULT_PARAMS = {
   maConfigs: [
-    { id: 'ma1', period: 5,  enabled: false, color: '#f59e0b', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 琥珀黃
-    { id: 'ma2', period: 10, enabled: false, color: '#38bdf8', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 天空藍
-    { id: 'ma3', period: 20, enabled: false, color: '#ec4899', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 桃紅
-    { id: 'ma4', period: 60, enabled: false, color: '#a855f7', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 紫羅蘭
+    { id: 'ma1', maType: 'MA', period: 5,  enabled: false, color: '#f59e0b', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 琥珀黃
+    { id: 'ma2', maType: 'MA', period: 10, enabled: false, color: '#38bdf8', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 天空藍
+    { id: 'ma3', maType: 'MA', period: 20, enabled: false, color: '#ec4899', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 桃紅
+    { id: 'ma4', maType: 'MA', period: 60, enabled: false, color: '#a855f7', lineWidth: 1.4, lineStyle: 'solid', fontSize: 11, fontColor: '' }, // 紫羅蘭
   ],
   subSlots: [
     { ...DEFAULT_SUB_SLOT(), enabled: false, type: 'vol' },

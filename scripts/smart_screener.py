@@ -1796,12 +1796,28 @@ def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]
     closes = [b["close"] for b in bars]
     active = [m for m in (ma_configs or DEFAULT_MA_CONFIGS) if m.get("enabled")]
     calc_list = active if len(active) >= 2 else [m for m in DEFAULT_MA_CONFIGS[:3]]
-    periods = sorted({max(1, int(m.get("period") or 5)) for m in calc_list})
-    if len(periods) < 2:
-        periods = [5, 10, 20]
+    specs_map: dict[tuple[int, str], tuple[int, str]] = {}
+    for m in calc_list:
+        p = max(1, int(m.get("period") or 5))
+        t = "EMA" if str(m.get("maType") or "MA").upper() == "EMA" else "MA"
+        specs_map[(p, t)] = (p, t)
+    specs = sorted(specs_map.values(), key=lambda x: (x[0], x[1]))
+    if len(specs) < 2:
+        specs = [(5, "MA"), (10, "MA"), (20, "MA")]
 
-    cur_vals = [_calc_sma(closes, n - 1, p) for p in periods]
-    prev_vals = [_calc_sma(closes, n - 2, p) for p in periods]
+    def _ma_series_val(period: int, ma_type: str, idx: int) -> float | None:
+        if idx < period - 1:
+            return None
+        if ma_type == "EMA":
+            k = 2.0 / (period + 1.0)
+            ema = float(closes[0])
+            for j in range(1, idx + 1):
+                ema = float(closes[j]) * k + ema * (1.0 - k)
+            return ema
+        return _calc_sma(closes, idx, period)
+
+    cur_vals = [_ma_series_val(p, t, n - 1) for p, t in specs]
+    prev_vals = [_ma_series_val(p, t, n - 2) for p, t in specs]
     valid_cur = [v for v in cur_vals if v is not None]
     c_now = closes[-1]
 
@@ -1818,8 +1834,8 @@ def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]
         golden = prev_vals[0] <= prev_vals[1] and cur_vals[0] > cur_vals[1]
         death = prev_vals[0] >= prev_vals[1] and cur_vals[0] < cur_vals[1]
         if n >= 4:
-            p2_0 = _calc_sma(closes, n - 3, periods[0])
-            p2_1 = _calc_sma(closes, n - 3, periods[1])
+            p2_0 = _ma_series_val(specs[0][0], specs[0][1], n - 3)
+            p2_1 = _ma_series_val(specs[1][0], specs[1][1], n - 3)
             if None not in (p2_0, p2_1):
                 golden = golden or (p2_0 <= p2_1 and prev_vals[0] > prev_vals[1])
                 death = death or (p2_0 >= p2_1 and prev_vals[0] < prev_vals[1])
