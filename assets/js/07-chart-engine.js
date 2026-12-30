@@ -2027,13 +2027,14 @@ function renderMainFinancialChart() {
       }
 
       // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線
+      const szStartIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
       if (fCfg.szShowStrikeBox !== false && szAn?.latestSetup) {
         const st = szAn.latestSetup;
         const isLongSt = st.side === 'long';
         const sFullIdx = isLongSt ? st.b1Idx : st.s1Idx;
         const eFullIdx = st.endIdx >= 0 ? st.endIdx : (szAn.totalBars - 1);
-        const relStart = Math.max(0, sFullIdx - startIdxMain);
-        const relEnd = Math.min(data.length - 1, eFullIdx - startIdxMain);
+        const relStart = Math.max(0, sFullIdx - szStartIdx);
+        const relEnd = Math.min(data.length - 1, eFullIdx - szStartIdx);
         if (relEnd >= 0 && relStart <= data.length - 1 && relEnd >= relStart) {
           const zCol = isLongSt ? colLong : colShort;
           const x1 = getX(relStart);
