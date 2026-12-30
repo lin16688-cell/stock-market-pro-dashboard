@@ -4084,10 +4084,12 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const cfg = lcOverride || (typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg);
   if (!cfg || cfg.enabled === false || cfg.showScreenerDot === false || cfg.showBuy === false) return '';
   const code = String(r?.code || '');
-  const resTf = state.screenerLastResult?.timeframe || state.klineTimeframe || '1D';
+  const rawResTf = state.screenerLastResult?.timeframe || state.klineTimeframe || '1D';
+  const curMainTf = state.klineTimeframe || '1D';
+  const effResTf = rawResTf === 'follow' ? curMainTf : rawResTf;
   const isBt = Boolean(state.screenerLastResult?.backtestDate);
   const liveDec = (!isBt && code && state._liveTradeDecisionByCode)
-    ? state._liveTradeDecisionByCode[`${code}|${resTf}`]
+    ? (state._liveTradeDecisionByCode[`${code}|${effResTf}`] || state._liveTradeDecisionByCode[`${code}|${curMainTf}`])
     : null;
 
   const key = String(liveDec?.key ?? r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '');
@@ -4122,8 +4124,9 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const dotBlinkStyle = dotBlinkOn
     ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
     : 'animation:none;';
+  const dotSig = `${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
   const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
-  return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
+  return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" data-dot-sig="${dotSig}" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
 }
 
 function syncScreenerDotForStock(code) {
@@ -4133,8 +4136,20 @@ function syncScreenerDotForStock(code) {
   const items = state.screenerLastResult?.items || [];
   const row = items.find(x => String(x?.code || '') === String(code)) || { code };
   const nextHtml = buildScreenerBestBuyDotHtml(row);
+  const sigMatch = nextHtml.match(/data-dot-sig="([^"]*)"/);
+  const nextSig = sigMatch ? sigMatch[1] : '';
   slots.forEach(sl => {
-    if (sl.innerHTML !== nextHtml) sl.innerHTML = nextHtml;
+    const curDot = sl.firstElementChild;
+    const curSig = curDot ? (curDot.getAttribute('data-dot-sig') || '') : '';
+    if (curSig === nextSig) {
+      // 狀態與閃爍頻率未變時只更新 tooltip，不重建 DOM 避免閃爍動畫歸零卡頓
+      if (curDot && nextHtml) {
+        const tipM = nextHtml.match(/title="([^"]*)"/);
+        if (tipM) curDot.title = tipM[1].replace(/&quot;/g, '"');
+      }
+      return;
+    }
+    sl.innerHTML = nextHtml;
   });
 }
 
@@ -4613,16 +4628,126 @@ function renderSmartScreenerList() {
             ${(!isFullRowTags && r.pat3kName) ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 text-[8.5px] font-semibold shrink-0">3K:${r.pat3kName}</span>` : ''}
           </div>
           <div class="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
-            ${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}
+            <span data-screener-advice-slot="${r.code}" class="contents">${showTradeAdviceCol ? renderTradeAdvicePill(r) : ''}</span>
             ${renderOrHitBadge(r)}
-            <span data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.4rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
-            <span data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.4rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
+            <span data-sc-price-slot="${r.code}" data-style-group="sc-price" data-style-label="智慧選股 · 現價" class="${pCls} font-semibold min-w-[3.4rem] text-right">${dispPrice != null ? fmtNum(dispPrice, dec) : '-'}</span>
+            <span data-sc-pct-slot="${r.code}" data-style-group="sc-pct" data-style-label="智慧選股 · 漲跌幅%" class="${limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'))} min-w-[3.4rem] text-right">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>
           </div>
         </div>
         ${(isFullRowTags && (tagsHtml || r.pat3kName)) ? `<div class="mt-0.5 flex flex-wrap items-center gap-1">${r.pat3kName ? `<span data-style-group="sc-pat3k" data-style-label="智慧選股 · 3K型態標籤" class="px-1 py-0 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 text-[9px] font-semibold">3K:${r.pat3kName}</span>` : ''}${tagsHtml}</div>` : ''}
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+}
+
+function patchSmartScreenerRowPrices(codesSet = null) {
+  if (state.instCardMode !== 'screener') return false;
+  const res = state.screenerLastResult;
+  if (!res || res.backtestDate || !Array.isArray(res.items) || !res.items.length) return false;
+  let patchedAny = false;
+  for (const r of res.items) {
+    if (!r || !r.code) continue;
+    if (codesSet && !codesSet.has(r.code)) continue;
+    const isGlobal = r.market === 'global';
+    const liveQ = isGlobal ? state.globalQuotesMap[r.code] : state.liveQuotesMap[r.code];
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (isGlobal || liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis' || liveQ.source === 'cnyes_live'));
+    if (!hasFreshLiveQ) continue;
+    const dispPrice = liveQ.price;
+    const dispPrev = (liveQ.prevClose > 0) ? liveQ.prevClose : (r.prevClose > 0 ? r.prevClose : 0);
+    const dec = getPriceDecimals(r.code, dispPrice);
+    const pct = (dispPrice != null && dispPrev > 0) ? ((dispPrice - dispPrev) / dispPrev) * 100 : Number(r.changePct || 0);
+    const limSt = getTwLimitState(dispPrice, dispPrev, r.code, r.market || 'tse');
+    const pCls = limSt === 'up' ? 'limit-lamp-pill-up' : (limSt === 'down' ? 'limit-lamp-pill-down' : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300')));
+    const pctCls = limSt ? pCls : (pct > 0 ? 'text-terminal-up' : (pct < 0 ? 'text-terminal-down' : 'text-slate-300'));
+    const escCode = CSS.escape(String(r.code));
+    const pEl = document.querySelector(`[data-sc-price-slot="${escCode}"]`);
+    const pctEl = document.querySelector(`[data-sc-pct-slot="${escCode}"]`);
+    if (pEl) {
+      const nextPTxt = dispPrice != null ? fmtNum(dispPrice, dec) : '-';
+      if (pEl.textContent !== nextPTxt) pEl.textContent = nextPTxt;
+      pEl.className = `${pCls} font-semibold min-w-[3.4rem] text-right`;
+      patchedAny = true;
+    }
+    if (pctEl) {
+      const nextPctTxt = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+      if (pctEl.textContent !== nextPctTxt) pctEl.textContent = nextPctTxt;
+      pctEl.className = `${pctCls} min-w-[3.4rem] text-right`;
+      patchedAny = true;
+    }
+  }
+  return patchedAny;
+}
+
+let _screenerBuyDotRefreshTimer = null;
+let _screenerBuyDotRefreshInFlight = false;
+
+async function fastRefreshScreenerBuyDots() {
+  if (_screenerBuyDotRefreshInFlight || document.visibilityState !== 'visible') return;
+  if (state.instCardMode !== 'screener' || state.screenerScanning) return;
+  const sc = state.smartScreener;
+  if (!sc || sc.mode === 'invest_report') return;
+  const res = state.screenerLastResult;
+  if (!res || res.backtestDate || !Array.isArray(res.items) || !res.items.length) return;
+  const cfg = typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg;
+  if (cfg && (cfg.enabled === false || cfg.showScreenerDot === false)) return;
+
+  const targets = res.items
+    .filter(r => r && r.code && r.market !== 'global')
+    .slice(0, 30)
+    .map(r => ({ code: r.code, name: r.name || r.code, market: r.market || 'tse' }));
+  if (!targets.length) return;
+
+  _screenerBuyDotRefreshInFlight = true;
+  try {
+    const reqTf = sc.timeframe || '1D';
+    const effTf = reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf;
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const resp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          mode: 'custom',
+          pool: 'watchlist',
+          timeframe: effTf,
+          mainTimeframe: state.klineTimeframe || '1D',
+          conditions: [],
+          matchLogic: 'AND',
+          saveHistory: false,
+          force: false,
+          flagshipCfg: state.flagshipCfg,
+          maConfigs: state.maConfigs,
+          subSlots: state.subSlots,
+          symbols: targets,
+        }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.ok || !Array.isArray(data.items)) return;
+      const byCode = new Map(data.items.map(it => [String(it.code || ''), it]));
+      for (const r of res.items) {
+        const fresh = byCode.get(String(r.code || ''));
+        if (!fresh) continue;
+        r.tradeAdviceKey = fresh.tradeAdviceKey;
+        r.tradeAdviceLabel = fresh.tradeAdviceLabel;
+        r.tradeAdviceScore = fresh.tradeAdviceScore;
+        r.tradeAdviceScoreGrade = fresh.tradeAdviceScoreGrade;
+        r.tradeAdviceStrategyTag = fresh.tradeAdviceStrategyTag;
+        r.tradeAdviceTriggerTime = fresh.tradeAdviceTriggerTime;
+        r.tradeAdviceReason = fresh.tradeAdviceReason;
+        if (fresh.code !== state.currentStockId) {
+          syncScreenerDotForStock(r.code);
+        }
+      }
+    } finally {
+      clearTimeout(tid);
+    }
+  } catch (_e) {
+  } finally {
+    _screenerBuyDotRefreshInFlight = false;
+  }
 }
 
 let _rightPanelLiveQuoteTimer = null;
@@ -4649,6 +4774,13 @@ async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
       }
     }, 3500);
   }
+  if (!_screenerBuyDotRefreshTimer) {
+    _screenerBuyDotRefreshTimer = setInterval(() => {
+      if (state.instCardMode === 'screener' && state.bridgeStatus?.marketOpen && document.visibilityState === 'visible') {
+        fastRefreshScreenerBuyDots();
+      }
+    }, 8000);
+  }
 
   _rightPanelLiveQuoteInFlight = true;
   try {
@@ -4663,7 +4795,7 @@ async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
       if (!resp.ok) return;
       const data = await resp.json();
       if (!data || !data.ok || !data.quotes) return;
-      let changed = false;
+      const changedCodes = new Set();
       for (const [code, q] of Object.entries(data.quotes)) {
         if (!q || q.price == null) continue;
         const prevQ = state.liveQuotesMap[code];
@@ -4677,13 +4809,16 @@ async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
           prevQ.prevClose !== q.prevClose ||
           prevQ.volume !== q.volume
         ) {
-          changed = true;
+          changedCodes.add(code);
         }
         state.liveQuotesMap[code] = q;
       }
-      if (changed) {
-        if (state.instCardMode === 'screener') renderSmartScreenerList();
-        else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+      if (changedCodes.size) {
+        if (state.instCardMode === 'screener') {
+          if (!patchSmartScreenerRowPrices(changedCodes)) renderSmartScreenerList();
+        } else if (state.instCardMode === 'special') {
+          renderSpecialQuotesBody();
+        }
       }
     } finally {
       clearTimeout(tid);

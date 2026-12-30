@@ -1857,10 +1857,14 @@ function handleBridgeSnapshotPayload(payload) {
         if (typeof patchXqGroupListQuotes === 'function') patchXqGroupListQuotes(changedCodes);
         else renderXqGroupList();
       } else if (state.instCardMode === 'screener' && state.screenerLastResult) {
-        const nowSc = Date.now();
-        if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
-          state._lastScreenerLivePatchTs = nowSc;
-          renderSmartScreenerList();
+        if (typeof patchSmartScreenerRowPrices === 'function' && patchSmartScreenerRowPrices(changedCodes)) {
+          // 原地更新現價與漲跌幅，不重建 DOM 避免最佳買點小圓點閃爍動畫歸零卡頓
+        } else {
+          const nowSc = Date.now();
+          if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
+            state._lastScreenerLivePatchTs = nowSc;
+            renderSmartScreenerList();
+          }
         }
       }
     }
@@ -2016,10 +2020,14 @@ async function pollDirectCnyesQuoteFallback(stockId = state.currentStockId) {
       } else if (state.instCardMode === 'watchlist' && typeof renderInstCardWatchlist === 'function') {
         renderInstCardWatchlist();
       } else if (state.instCardMode === 'screener' && state.screenerLastResult && typeof renderSmartScreenerList === 'function') {
-        const nowSc = Date.now();
-        if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
-          state._lastScreenerLivePatchTs = nowSc;
-          renderSmartScreenerList();
+        if (typeof patchSmartScreenerRowPrices === 'function' && patchSmartScreenerRowPrices(changedCodes)) {
+          // 原地更新現價與漲跌幅，保留小圓點連續閃爍
+        } else {
+          const nowSc = Date.now();
+          if (!state._lastScreenerLivePatchTs || nowSc - state._lastScreenerLivePatchTs >= 1500) {
+            state._lastScreenerLivePatchTs = nowSc;
+            renderSmartScreenerList();
+          }
         }
       }
     }
