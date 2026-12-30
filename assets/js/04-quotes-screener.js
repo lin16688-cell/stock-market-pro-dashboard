@@ -298,6 +298,7 @@ async function switchInstCardMode(mode) {
     if (typeof applyFreeCardRects === 'function') applyFreeCardRects();
     if (typeof syncSmartScreenerRealtimeTimer === 'function') syncSmartScreenerRealtimeTimer();
   }
+  if (typeof renderMainFinancialChart === 'function') renderMainFinancialChart();
 }
 
 const GLOBAL_QUOTES_META = {

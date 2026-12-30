@@ -3830,8 +3830,8 @@ function renderMainFinancialChart() {
     }
   }
 
-  // -------------------- 區塊 4.8: 回測「驗證至」垂直軸線（貫穿主圖與所有副圖，可自訂開關/樣式/粗細/顏色） --------------------
-  if (state.chartMode === 'kline' && data && data.length) {
+  // -------------------- 區塊 4.8: 回測「驗證至」垂直軸線（僅於「智慧選股」執行時顯示，貫穿主圖與所有副圖，可自訂開關/樣式/粗細/顏色） --------------------
+  if (state.chartMode === 'kline' && state.instCardMode === 'screener' && data && data.length) {
     const btLineCfg = typeof getBacktestEndLineCfg === 'function'
       ? getBacktestEndLineCfg()
       : { enabled: true, color: '#f59e0b', lineStyle: 'dashed', lineWidth: 1.5 };
