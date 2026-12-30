@@ -5,14 +5,14 @@
     "market": "tse",
     "sector": "上市 · 半導體",
     "enName": "TSMC · 台灣積體電路製造",
-    "pe": "21.8x",
-    "yieldRate": "1.03%",
-    "pb": "7.93x",
+    "pe": "22.1x",
+    "yieldRate": "1.01%",
+    "pb": "8.06x",
     "marginLimit": 6483091,
-    "marginBalance": 27238,
-    "marginChange": 153,
-    "shortBalance": 16,
-    "shortChange": -12,
+    "marginBalance": 26844,
+    "marginChange": -394,
+    "shortBalance": 7,
+    "shortChange": -9,
     "quarters": [
       "24Q4",
       "25Q1",
@@ -54,7 +54,7 @@
       51.08
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-30T00:42:02+08:00"
+    "updatedAt": "2026-12-31T00:22:22+08:00"
   },
   "klineData": [
     {
@@ -4313,17 +4313,20 @@
       "volume": 18055,
       "amount": 38658130412,
       "prevClose": 2120.0
+    },
+    {
+      "date": "2026/12/30",
+      "shortDate": "12/30",
+      "open": 2135.0,
+      "high": 2180.0,
+      "low": 2130.0,
+      "close": 2175.0,
+      "volume": 17018,
+      "amount": 36676243106,
+      "prevClose": 2140.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "11/03",
-      "fullDate": "2026/11/03",
-      "foreign": -11703,
-      "trust": 2346,
-      "dealer": 2658,
-      "total": -6699
-    },
     {
       "date": "11/04",
       "fullDate": "2026/11/04",
@@ -4635,18 +4638,17 @@
       "trust": 690,
       "dealer": 953,
       "total": 988
+    },
+    {
+      "date": "12/30",
+      "fullDate": "2026/12/30",
+      "foreign": 127,
+      "trust": 276,
+      "dealer": 1219,
+      "total": 1622
     }
   ],
   "margin20Data": [
-    {
-      "date": "12/01",
-      "fullDate": "2026/12/01",
-      "marginBal": 27030,
-      "marginChange": -760,
-      "marginLimit": 6483092,
-      "shortBal": 35,
-      "shortChange": -8
-    },
     {
       "date": "12/02",
       "fullDate": "2026/12/02",
@@ -4817,6 +4819,15 @@
       "marginLimit": 6483091,
       "shortBal": 16,
       "shortChange": -12
+    },
+    {
+      "date": "12/30",
+      "fullDate": "2026/12/30",
+      "marginBal": 26844,
+      "marginChange": -394,
+      "marginLimit": 6483091,
+      "shortBal": 7,
+      "shortChange": -9
     }
   ]
 }

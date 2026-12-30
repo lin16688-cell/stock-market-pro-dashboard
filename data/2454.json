@@ -5,14 +5,14 @@
     "market": "tse",
     "sector": "上市 · 半導體",
     "enName": "MediaTek · 聯發科技",
-    "pe": "59.1x",
-    "yieldRate": "1.46%",
-    "pb": "12.61x",
+    "pe": "59.8x",
+    "yieldRate": "1.44%",
+    "pb": "12.77x",
     "marginLimit": 401230,
-    "marginBalance": 10463,
-    "marginChange": -90,
+    "marginBalance": 10507,
+    "marginChange": 44,
     "shortBalance": 0,
-    "shortChange": -18,
+    "shortChange": 0,
     "quarters": [
       "24Q4",
       "25Q1",
@@ -54,7 +54,7 @@
       16.78
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-30T00:42:02+08:00"
+    "updatedAt": "2026-12-31T00:22:22+08:00"
   },
   "klineData": [
     {
@@ -4313,17 +4313,20 @@
       "volume": 5609,
       "amount": 20382947660,
       "prevClose": 3475.0
+    },
+    {
+      "date": "2026/12/30",
+      "shortDate": "12/30",
+      "open": 3655.0,
+      "high": 3720.0,
+      "low": 3620.0,
+      "close": 3720.0,
+      "volume": 3383,
+      "amount": 12451313810,
+      "prevClose": 3675.0
     }
   ],
   "inst40Data": [
-    {
-      "date": "11/03",
-      "fullDate": "2026/11/03",
-      "foreign": -3827,
-      "trust": 473,
-      "dealer": 7,
-      "total": -3347
-    },
     {
       "date": "11/04",
       "fullDate": "2026/11/04",
@@ -4635,18 +4638,17 @@
       "trust": 218,
       "dealer": 410,
       "total": 1845
+    },
+    {
+      "date": "12/30",
+      "fullDate": "2026/12/30",
+      "foreign": 30,
+      "trust": 128,
+      "dealer": 98,
+      "total": 256
     }
   ],
   "margin20Data": [
-    {
-      "date": "12/01",
-      "fullDate": "2026/12/01",
-      "marginBal": 10547,
-      "marginChange": -75,
-      "marginLimit": 401230,
-      "shortBal": 45,
-      "shortChange": 3
-    },
     {
       "date": "12/02",
       "fullDate": "2026/12/02",
@@ -4817,6 +4819,15 @@
       "marginLimit": 401230,
       "shortBal": 0,
       "shortChange": -18
+    },
+    {
+      "date": "12/30",
+      "fullDate": "2026/12/30",
+      "marginBal": 10507,
+      "marginChange": 44,
+      "marginLimit": 401230,
+      "shortBal": 0,
+      "shortChange": 0
     }
   ]
 }
