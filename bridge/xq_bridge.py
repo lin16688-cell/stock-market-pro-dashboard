@@ -1608,19 +1608,19 @@ def _poll_dde_visible_batch(
         mkt = stock.get("market", "tse")
         if mkt == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
             prefix = "OTC.TW" if code.upper() == "TPEX" else "TSE.TW"
-            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         elif mkt == "fut" or "*" in code or code.upper().startswith("FITX"):
             prefix = f"{code}.TF"
-            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
             if p_val is None:
                 prefix = code
-                p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         else:
             prefix = f"{code}.TW"
-            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
             if p_val is None and mkt == "otc":
                 prefix = f"{code}.TWO"
-                p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last", "ID,Price", "成交"])
         if p_val is None or p_val <= 0:
             continue
         fetched_any = True
@@ -1636,10 +1636,10 @@ def _poll_dde_visible_batch(
         if prev_y > 0:
             y_val = prev_y
         else:
-            raw_y = request_first_float(dde_client, prefix, ["PreClose", "RefPrice"])
+            raw_y = request_first_float(dde_client, prefix, ["PreClose", "Yesterday", "RefPrice", "昨收"])
             y_val = raw_y if (raw_y is not None and raw_y > 0) else p_val
 
-        raw_v = request_first_float(dde_client, prefix, ["TotalVolume", "Volume"])
+        raw_v = request_first_float(dde_client, prefix, ["TotalVolume", "Volume", "總量"])
         prev_v = float(same_day_prev.get("volume") or 0) if same_day_prev else 0.0
         v_val = raw_v if (raw_v is not None and raw_v >= 0) else prev_v
 
