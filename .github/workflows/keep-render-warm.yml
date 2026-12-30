@@ -1,0 +1,30 @@
+name: Keep Render Cloud API Warm
+
+on:
+  schedule:
+    # 每 8 分鐘輕量喚醒一次（低於 Render 免費方案 15 分鐘閒置休眠門檻，且單一服務每月 <= 744h 仍在 750h 免費額度內）
+    - cron: '*/8 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keep-render-warm
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping Render /healthz
+        run: |
+          URL="https://stock-market-pro-api.onrender.com/healthz"
+          for i in 1 2; do
+            HTTP_CODE=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 55 "$URL" || echo "000")
+            echo "Attempt $i: HTTP $HTTP_CODE — $(cat /tmp/health.json 2>/dev/null || true)"
+            if [ "$HTTP_CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Warning: Render /healthz returned $HTTP_CODE"
+          exit 0

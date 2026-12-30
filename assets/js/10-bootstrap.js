@@ -58,11 +58,11 @@ async function resolveSmartBridgeUrl() {
     }
   } catch (_e) {}
 
-  const probeStatus = async (baseUrl, timeoutMs = 1500) => {
+  const probeStatus = async (baseUrl, timeoutMs = 1500, path = '/api/status') => {
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), timeoutMs);
-      const r = await fetch(`${baseUrl}/api/status`, { signal: ctrl.signal, cache: 'no-store' });
+      const r = await fetch(`${baseUrl}${path}`, { signal: ctrl.signal, cache: 'no-store' });
       clearTimeout(tid);
       return r.ok;
     } catch (_e) {
@@ -70,10 +70,24 @@ async function resolveSmartBridgeUrl() {
     }
   };
 
+  // 遠端開啟 github.io 時，立即於背景預先送出輕量 /healthz 喚醒封包並並行讀取最新端點，避免循序等待浪費數秒
+  const isGithubPages = window.location.hostname.endsWith('github.io');
+  const cachedCloudUrl = (() => {
+    try { return String(localStorage.getItem('cached_cloud_bridge_url_v1') || '').trim(); } catch (_e) { return ''; }
+  })();
+  let prewarmCloudPromise = null;
+  let endpointsPromise = null;
+  if (isGithubPages) {
+    endpointsPromise = fetchLatestRemoteEndpoints().catch(() => ({ tunnelUrl: '', cloudUrl: '' }));
+    if (cachedCloudUrl && cachedCloudUrl.startsWith('https://')) {
+      prewarmCloudPromise = probeStatus(cachedCloudUrl, 15000, '/healthz');
+    }
+  }
+
   // 2. 優先自動偵測本機 Bridge (127.0.0.1:8765)，即使先前存過舊 trycloudflare 網址也一律先測本機，避免本機看盤誤連過期通道
   const localUrl = 'http://127.0.0.1:8765';
-  const localTimeout = window.location.hostname.endsWith('github.io') ? 700 : 1500;
-  if (await probeStatus(localUrl, localTimeout)) {
+  const localTimeout = isGithubPages ? 600 : 1500;
+  if (await probeStatus(localUrl, localTimeout, '/healthz')) {
     state.bridgeUrl = localUrl;
     state.bridgeReachable = true;
     const inp = document.getElementById('bridgeUrlInput');
@@ -82,17 +96,27 @@ async function resolveSmartBridgeUrl() {
   }
 
   // 3. 若使用者自訂區域網路 Bridge，次優先探測
-  if (state.bridgeUrl && state.bridgeUrl !== localUrl && !state.bridgeUrl.includes('trycloudflare.com')) {
-    if (await probeStatus(state.bridgeUrl, 1500)) {
+  if (state.bridgeUrl && state.bridgeUrl !== localUrl && !state.bridgeUrl.includes('trycloudflare.com') && !state.bridgeUrl.includes('onrender.com')) {
+    if (await probeStatus(state.bridgeUrl, 1200, '/healthz')) {
       state.bridgeReachable = true;
       return;
     }
   }
 
-  // 4. 遠端／平板／手機端：先試本機 Cloudflare 通道（若家裡電腦有開機可享 XQ 即時），不通則自動無縫切換至 24H 雲端後端 (cloudUrl)
+  // 4. 遠端／平板／手機端：並行探測本機 Cloudflare 通道與 24H 雲端後端 (cloudUrl)，不再死等失效通道 3 秒後才喚醒雲端
   try {
-    const { tunnelUrl, cloudUrl } = await fetchLatestRemoteEndpoints();
-    if (tunnelUrl && await probeStatus(tunnelUrl, 3000)) {
+    const { tunnelUrl, cloudUrl } = await (endpointsPromise || fetchLatestRemoteEndpoints());
+    if (cloudUrl) {
+      try { localStorage.setItem('cached_cloud_bridge_url_v1', cloudUrl); } catch (_e) {}
+    }
+    const cloudProbePromise = cloudUrl
+      ? ((prewarmCloudPromise && cloudUrl === cachedCloudUrl) ? prewarmCloudPromise : probeStatus(cloudUrl, 15000, '/healthz'))
+      : Promise.resolve(false);
+    const tunnelProbePromise = tunnelUrl
+      ? probeStatus(tunnelUrl, 1800, '/healthz')
+      : Promise.resolve(false);
+
+    if (tunnelUrl && await tunnelProbePromise) {
       state.bridgeUrl = tunnelUrl;
       state.bridgeReachable = true;
       const inp = document.getElementById('bridgeUrlInput');
@@ -103,8 +127,7 @@ async function resolveSmartBridgeUrl() {
       state.bridgeUrl = cloudUrl;
       const inp = document.getElementById('bridgeUrlInput');
       if (inp) inp.value = cloudUrl;
-      // 免費雲端伺服器若剛從休眠喚醒，首次回應可能需數秒；先以 /healthz 溫和探測 12 秒
-      const cloudOk = await probeStatus(cloudUrl, 12000);
+      const cloudOk = await cloudProbePromise;
       state.bridgeReachable = cloudOk;
       return;
     }
