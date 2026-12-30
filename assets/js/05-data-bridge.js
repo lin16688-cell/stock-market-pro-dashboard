@@ -610,6 +610,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     time: cachedGQuote.time || '',
     date: cachedGQuote.date || '',
   } : null;
+  state.intradayData = [];
   state.tickTape = [];
   state.innerOuter = { inner: 0, outer: 0, lastVol: null, lastPrice: null };
   updateHeaderAndSidePanels();
@@ -839,7 +840,7 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   state.inst40Data = payload.inst40Data || [];
   state.margin20Data = payload.margin20Data || [];
   const latestGQuote = isGlobal ? state.globalQuotesMap[stockId] : state.liveQuotesMap[stockId];
-  state.intradayData = [];
+  // 注意：不可在此清空 state.intradayData！intradayPromise 在上方已與歷史 K 線並行啟動，若先返回會被誤清空，導致首按無分時線圖需按第二次才顯示
   state.liveQuote = (latestGQuote && latestGQuote.price != null) ? {
     code: stockId,
     price: latestGQuote.price,
@@ -851,11 +852,10 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     time: latestGQuote.time || '',
     date: latestGQuote.date || '',
   } : null;
-  state.tickTape = [];
-  state.innerOuter = { inner: 0, outer: 0, lastVol: null, lastPrice: null };
   state._wmResoCache = null;
   if (state.liveQuote) syncDailyBarWithLiveQuote(state.liveQuote, isGlobal, isFut);
 
+  const hadIntradayAtApply = state.intradayData.length > 0;
   await applyKlineTimeframe();
   updateDataSourceBadge();
   if (typeof DashboardCore !== 'undefined') {
@@ -865,15 +865,21 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     ensureMtf3KData(stockId, market, reqSeq);
   }
   intradayPromise.then(async () => {
-    if (reqSeq === state.loadSeq) {
-      if (state.klineTimeframe.endsWith('m') && !state.klineData.length && state.intradayData.length) {
+    if (reqSeq !== state.loadSeq || stockId !== state.currentStockId) return;
+    if (!hadIntradayAtApply && state.intradayData.length) {
+      if (state.klineTimeframe.endsWith('m')) {
         await applyKlineTimeframe();
+        updateHeaderAndSidePanels();
+        renderMainFinancialChart();
+      } else if (state.chartMode === 'intraday') {
+        recalculateIndicators();
+        updateHeaderAndSidePanels();
         renderMainFinancialChart();
       }
-      if (state.instCardMode !== 'institutional') {
-        renderRightIntradayChart();
-        renderRightTickTape();
-      }
+    }
+    if (state.instCardMode !== 'institutional') {
+      renderRightIntradayChart();
+      renderRightTickTape();
     }
   });
 }
@@ -1456,7 +1462,7 @@ async function refreshIntradayFromBridge(stockId, market = 'tse', signal = undef
       if (reqSeq !== null && reqSeq !== state.loadSeq) return;
       if (stockId !== state.currentStockId) return;
       state.intradayData = merged;
-      recalculateIndicators();
+      if (!state.isLoadingStock) recalculateIndicators();
     }
   } catch (_e) {
     // 本機 Bridge 未啟動時保持空陣列，不產生假分時資料

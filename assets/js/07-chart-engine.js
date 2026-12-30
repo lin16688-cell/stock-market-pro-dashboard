@@ -2477,18 +2477,37 @@ function renderMainFinancialChart() {
     }
 
   } else {
-    // 即時走勢圖模式
+    // 即時走勢圖模式（台股個股／ETF 預設顯示 ±10% 漲跌停完整區間，指數／期貨／國際維持自動縮放）
     const prevClose = data[0].prevClose;
+    const mCodeMain = String(state.currentStockId || '').toUpperCase();
+    const mSecMain = String(state.stockMeta?.sector || '');
+    const isIdxMain = ['TAIEX', 'TPEX', '^TWII'].includes(mCodeMain) || mSecMain.includes('指數');
+    const isGlobalMain = !isIdxMain && (Boolean(GLOBAL_QUOTES_META[state.currentStockId]) || mSecMain.includes('國際') || mCodeMain.startsWith('^') || mCodeMain.includes('=') || mCodeMain.includes('-USD'));
+    const isFutMain = !isIdxMain && !isGlobalMain && (mCodeMain.includes('*') || mCodeMain.startsWith('FITX') || mSecMain.includes('期貨'));
+    const useTw10PctMain = !isIdxMain && !isGlobalMain && !isFutMain && prevClose > 0;
     let maxDiff = 0;
     data.forEach(d => {
       maxDiff = Math.max(maxDiff, Math.abs(d.price - prevClose), Math.abs(d.avgPrice - prevClose));
     });
-    maxDiff = Math.max(maxDiff * 1.15, prevClose * 0.012);
+    if (useTw10PctMain) {
+      const isEtfMain = mCodeMain.startsWith('00');
+      const twTick = (p) => isEtfMain ? (p < 50 ? 0.01 : 0.05) : (p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5);
+      const rawUp = prevClose * 1.10;
+      const rawDn = prevClose * 0.90;
+      const upTick = twTick(rawUp);
+      const dnTick = twTick(rawDn);
+      const limUp = Math.floor(rawUp / upTick + 1e-9) * upTick;
+      const limDn = Math.ceil(rawDn / dnTick - 1e-9) * dnTick;
+      const limDiff = Math.max(Math.abs(limUp - prevClose), Math.abs(prevClose - limDn), prevClose * 0.099);
+      maxDiff = Math.max(limDiff, maxDiff * 1.02);
+    } else {
+      maxDiff = Math.max(maxDiff * 1.15, prevClose * 0.012);
+    }
     const minP = prevClose - maxDiff;
     const maxP = prevClose + maxDiff;
     getMainY = (val) => mainTop + mainH - ((val - minP) / (maxP - minP)) * mainH;
 
-    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, 4, (v) => fmtNum(v, 1));
+    drawHorizontalGrid(ctx, padLeft, plotW, mainTop, mainH, minP, maxP, useTw10PctMain ? 6 : 4, (v) => fmtNum(v, prevClose >= 1000 ? 0 : 2));
 
     // 昨收虛線
     const yRef = getMainY(prevClose);
@@ -5421,14 +5440,18 @@ function renderRightIntradayChart() {
   let maxIO = 1;
   ioSeries.forEach(pt => { maxIO = Math.max(maxIO, pt.outV, pt.inV); });
 
+  const isIdxChart = ['TAIEX', 'TPEX', '^TWII'].includes(mCodeU) || (meta.sector || '').includes('指數');
+  const isFutChart = !isGlobalChart && !isIdxChart && (String(meta.code || '').includes('*') || mCodeU.startsWith('FITX') || (meta.sector || '').includes('期貨'));
+  const useTw10PctLimit = !isGlobalChart && !isFutChart && !isIdxChart && prevClose > 0;
   const basePadL = (prevClose >= 10000 || gDec >= 3) ? 52 : 44;
-  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  const axisFontPx = cPx('rightCard1', 9);
+  ctx.font = `${axisFontPx}px "JetBrains Mono", monospace`;
   const maxAxisLabelW = Math.max(
     ctx.measureText(fmtNum(maxVol)).width,
     ctx.measureText(fmtNum(maxIO)).width,
     ctx.measureText(fmtNum(prevClose * 1.1, gDec)).width
   );
-  const padL = Math.min(Math.floor(W * 0.28), Math.max(basePadL, Math.ceil(maxAxisLabelW) + 8));
+  const padL = Math.min(Math.floor(W * 0.30), Math.max(basePadL, Math.ceil(maxAxisLabelW) + (useTw10PctLimit ? 12 : 8)));
   const padR = 10, padT = 8, padB = 16;
   const plotW = Math.max(30, W - padL - padR);
   const totalH = Math.max(60, H - padT - padB);
@@ -5439,7 +5462,6 @@ function renderRightIntradayChart() {
   const ioH = Math.max(18, totalH - priceH - volH - 4);
 
   // X 軸：台股現貨 (09:00-13:30) / 期貨日盤 (08:45-13:45) / 期貨夜盤 (15:00-05:00) / 國際商品等距鋪滿
-  const isFutChart = !isGlobalChart && (String(meta.code || '').includes('*') || mCodeU.startsWith('FITX') || (meta.sector || '').includes('期貨'));
   const isNightSession = !isGlobalChart && arr.some(d => {
     const hh = parseInt(String(d.time || '09').slice(0, 2), 10);
     return hh >= 15 || hh < 6;
@@ -5459,7 +5481,21 @@ function renderRightIntradayChart() {
   const getX = (i) => isGlobalChart
     ? (padL + ((arr.length > 1 ? i / (arr.length - 1) : 0.5) * plotW))
     : getXByTime(arr[i]?.time);
-  maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.012);
+  if (useTw10PctLimit) {
+    // 依台股升降單位計算實際漲停／跌停價，預設呈現完整 ±10% 區間（比照 XQ 即時走勢）
+    const isEtfCode = mCodeU.startsWith('00');
+    const twTick = (p) => isEtfCode ? (p < 50 ? 0.01 : 0.05) : (p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5);
+    const rawUp = prevClose * 1.10;
+    const rawDn = prevClose * 0.90;
+    const upTick = twTick(rawUp);
+    const dnTick = twTick(rawDn);
+    const limUp = Math.floor(rawUp / upTick + 1e-9) * upTick;
+    const limDn = Math.ceil(rawDn / dnTick - 1e-9) * dnTick;
+    const limDiff = Math.max(Math.abs(limUp - prevClose), Math.abs(prevClose - limDn), prevClose * 0.099);
+    maxDiff = Math.max(limDiff, maxDiff * 1.02);
+  } else {
+    maxDiff = Math.max(maxDiff * 1.12, prevClose * 0.012);
+  }
   const minP = prevClose - maxDiff, maxP = prevClose + maxDiff;
   const getY = (v) => padT + priceH - ((v - minP) / (maxP - minP)) * priceH;
 
@@ -5512,10 +5548,9 @@ function renderRightIntradayChart() {
     ctx.fillText(tm.label, tx, H - 3);
   });
 
-  // 上區：價格水平網格 + 左軸價位 (紅/白/綠)
-  ctx.font = `${cPx('rightCard1', 9)}px "JetBrains Mono", monospace`;
+  // 上區：價格水平網格 + 左軸價位 (台股 ±10% 7 刻度，頂部漲停紅底白字、底部跌停綠底白字)
   ctx.textAlign = 'right';
-  const pSteps = 4;
+  const pSteps = useTw10PctLimit ? 6 : 4;
   for (let s = 0; s <= pSteps; s++) {
     const ratio = s / pSteps;
     const y = padT + priceH - ratio * priceH;
@@ -5524,9 +5559,28 @@ function renderRightIntradayChart() {
       ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
     }
-    ctx.fillStyle = val > prevClose + 1e-6 ? '#ef4444' : (val < prevClose - 1e-6 ? '#22c55e' : '#cbd5e1');
-    const lblY = s === 0 ? (y - 2) : (s === pSteps ? (y + 8) : (y + 3));
-    ctx.fillText(fmtNum(val, gDec), padL - 4, lblY);
+    const labelStr = fmtNum(val, gDec);
+    if (useTw10PctLimit && (s === pSteps || s === 0)) {
+      ctx.font = `bold ${axisFontPx}px "JetBrains Mono", monospace`;
+      const tw = ctx.measureText(labelStr).width;
+      const boxW = Math.min(padL - 3, Math.ceil(tw) + 6);
+      const boxH = axisFontPx + 4;
+      const boxX = padL - 2 - boxW;
+      const boxY = s === pSteps ? padT : (padT + priceH - boxH);
+      ctx.fillStyle = s === pSteps ? '#ef4444' : '#16a34a';
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(labelStr, padL - 5, boxY + boxH - 3);
+    } else if (useTw10PctLimit && s === pSteps / 2) {
+      ctx.font = `bold ${axisFontPx}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(labelStr, padL - 4, y + 3);
+    } else {
+      ctx.font = `${axisFontPx}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = val > prevClose + 1e-6 ? '#ef4444' : (val < prevClose - 1e-6 ? '#22c55e' : '#cbd5e1');
+      const lblY = s === 0 ? (y - 2) : (s === pSteps ? (y + 8) : (y + 3));
+      ctx.fillText(labelStr, padL - 4, lblY);
+    }
   }
 
   // 昨收基準線 (白線)
