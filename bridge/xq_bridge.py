@@ -331,6 +331,34 @@ class LiveQuoteStore:
         }
         self.subscribers: set[threading.Condition] = set()
         self.focus_event: threading.Event = threading.Event()
+        self.visible_stocks: list[dict[str, str]] = []
+        self.visible_version: int = 0
+
+    def set_visible_stocks(self, items: list[dict[str, str]]) -> None:
+        cleaned: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for it in items:
+            code = str((it or {}).get("code") or "").strip()
+            if not code or code in seen:
+                continue
+            mkt = resolve_symbol_market(code, str((it or {}).get("market") or ""))
+            if mkt == "global":
+                continue
+            seen.add(code)
+            cleaned.append({"code": code, "market": mkt, "name": str((it or {}).get("name") or code)})
+            if len(cleaned) >= 36:
+                break
+        with self.lock:
+            prev_codes = [x["code"] for x in self.visible_stocks]
+            next_codes = [x["code"] for x in cleaned]
+            if prev_codes != next_codes:
+                self.visible_stocks = cleaned
+                self.visible_version += 1
+                self.focus_event.set()
+
+    def get_visible_stocks(self) -> tuple[int, list[dict[str, str]]]:
+        with self.lock:
+            return self.visible_version, list(self.visible_stocks)
 
     def _today_cache_path(self) -> Path:
         ON_DEMAND_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1548,6 +1576,110 @@ def _poll_dde_once(
     return False, False
 
 
+def _poll_dde_visible_batch(
+    dde_client: Win32DDEClient,
+    store: LiveQuoteStore,
+    now_iso: str,
+    batch_size: int = 12,
+) -> bool:
+    """Ultra-lightweight 2-3 field DDE poll for currently visible right-panel rows (~30ms per 12 stocks)."""
+    if not dde_client.hconv:
+        return False
+    _ver, vis_all = store.get_visible_stocks()
+    vis_list = [s for s in vis_all if s["code"] != store.focus_code and s.get("market") != "global"]
+    if not vis_list:
+        return False
+
+    if len(vis_list) <= batch_size:
+        batch = vis_list
+    else:
+        offset = int(getattr(store, "_dde_vis_offset", 0)) % len(vis_list)
+        batch = [vis_list[(offset + i) % len(vis_list)] for i in range(batch_size)]
+        setattr(store, "_dde_vis_offset", (offset + batch_size) % len(vis_list))
+
+    cash_trade_date = _last_trading_date_str(is_fut=False)
+    fut_full_trade_date = _last_trading_date_str(is_fut=True, include_night=True)
+    fut_day_trade_date = _last_trading_date_str(is_fut=True, include_night=False)
+    now_hhmmss = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S")
+    fetched_any = False
+
+    for stock in batch:
+        code = stock["code"]
+        mkt = stock.get("market", "tse")
+        if mkt == "idx" or code.upper() in {"TAIEX", "TPEX", "^TWII"}:
+            prefix = "OTC.TW" if code.upper() == "TPEX" else "TSE.TW"
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+        elif mkt == "fut" or "*" in code or code.upper().startswith("FITX"):
+            prefix = f"{code}.TF"
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+            if p_val is None:
+                prefix = code
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+        else:
+            prefix = f"{code}.TW"
+            p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+            if p_val is None and mkt == "otc":
+                prefix = f"{code}.TWO"
+                p_val = request_first_float(dde_client, prefix, ["Price", "Last"])
+        if p_val is None or p_val <= 0:
+            continue
+        fetched_any = True
+
+        with store.lock:
+            prev_q = store.quotes.get(code)
+        is_fut = mkt == "fut" or "*" in code or code.upper().startswith("FITX")
+        q_date = (fut_full_trade_date if _is_fut_full_session(code) else fut_day_trade_date) if is_fut else cash_trade_date
+        same_day_prev = prev_q if (prev_q and str(prev_q.get("date") or "") == q_date) else None
+
+        # PreClose 當日僅需抓取一次並快取，後續只讀 Price + TotalVolume（每檔 2 次 DDE ≈ 2~4ms）
+        prev_y = float(same_day_prev.get("prevClose") or 0) if same_day_prev else 0.0
+        if prev_y > 0:
+            y_val = prev_y
+        else:
+            raw_y = request_first_float(dde_client, prefix, ["PreClose", "RefPrice"])
+            y_val = raw_y if (raw_y is not None and raw_y > 0) else p_val
+
+        raw_v = request_first_float(dde_client, prefix, ["TotalVolume", "Volume"])
+        prev_v = float(same_day_prev.get("volume") or 0) if same_day_prev else 0.0
+        v_val = raw_v if (raw_v is not None and raw_v >= 0) else prev_v
+
+        o_val = float(same_day_prev.get("open") or p_val) if same_day_prev else p_val
+        h_val = max(float(same_day_prev.get("high") or p_val) if same_day_prev else p_val, o_val, p_val)
+        l_val = min(float(same_day_prev.get("low") or p_val) if same_day_prev else p_val, o_val, p_val)
+
+        q = {
+            "code": code,
+            "name": (prev_q.get("name") if prev_q else None) or stock.get("name") or code,
+            "price": p_val,
+            "open": o_val,
+            "high": h_val,
+            "low": l_val,
+            "prevClose": y_val,
+            "volume": int(round(v_val)),
+            "amount": same_day_prev.get("amount") if same_day_prev else None,
+            "bid": same_day_prev.get("bid") if same_day_prev else None,
+            "ask": same_day_prev.get("ask") if same_day_prev else None,
+            "time": now_hhmmss,
+            "date": q_date,
+            "source": "xq_dde",
+        }
+        ok_q, _reason_q, clean_q = ingest_live_quote(
+            code=code,
+            quote=q,
+            market=str(mkt or ""),
+            prev_valid=prev_q,
+        )
+        if ok_q and clean_q is not None:
+            with store.lock:
+                store.quotes[code] = clean_q
+
+    if fetched_any:
+        dde_client.pump_messages()
+        with store.lock:
+            store.status["updatedAt"] = now_iso
+    return fetched_any
+
+
 def _poll_mis_once(store: LiveQuoteStore, now_iso: str, only_missing_codes: set[str] | None = None) -> None:
     """Multi-tier automatic live fallback (P2 cnyes / TAIFEX / Official MIS -> P3 Yahoo v8).
 
@@ -1936,6 +2068,8 @@ def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None
                 cmd = json.loads(line)
                 if cmd.get("cmd") == "subscribe":
                     store.ensure_subscribed(cmd["code"], cmd.get("market", "tse"), cmd.get("name", ""))
+                elif cmd.get("cmd") == "set_visible":
+                    store.set_visible_stocks(cmd.get("items") or [])
         except Exception:
             pass
         finally:
@@ -1944,18 +2078,23 @@ def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None
     threading.Thread(target=_stdin_reader, daemon=True).start()
     dde_client = Win32DDEClient()
     last_full_ts = 0.0
+    last_vis_ts = 0.0
     was_connected = False
     try:
         while not stop_event.is_set():
             is_open = _is_market_open_tw()
+            now_mono = time.monotonic()
             now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
-            do_full = (time.monotonic() - last_full_ts) >= (1.5 if is_open else 6.0)
+            do_full = (now_mono - last_full_ts) >= (1.5 if is_open else 6.0)
             ok, was_connected = _poll_dde_once(
                 dde_client, store, now_iso, was_connected, focus_only=not do_full
             )
             if ok:
                 if do_full:
-                    last_full_ts = time.monotonic()
+                    last_full_ts = now_mono
+                if is_open and not do_full and (now_mono - last_vis_ts) >= 0.40:
+                    last_vis_ts = now_mono
+                    _poll_dde_visible_batch(dde_client, store, now_iso, batch_size=12)
                 snap = store.snapshot()
                 sys.stdout.write(json.dumps({"type": "dde_ok", "status": snap["status"], "quotes": snap["quotes"]}, ensure_ascii=False) + "\n")
                 sys.stdout.flush()
@@ -1974,6 +2113,7 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
         last_mis_ts = 0.0
         last_dde_ok_ts = 0.0
         last_focus = store.focus_code
+        last_vis_ver = -1
         known_codes = {s["code"] for s in store.get_stocks()}
         worker: subprocess.Popen[str] | None = None
         worker_lock = threading.Lock()
@@ -2107,7 +2247,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                 cur_stocks = list(store.stocks)
 
             new_items = [s for s in cur_stocks if s["code"] not in known_codes]
-            if cur_focus != last_focus or new_items:
+            cur_vis_ver, cur_vis_items = store.get_visible_stocks()
+            if cur_focus != last_focus or new_items or cur_vis_ver != last_vis_ver:
                 last_focus = cur_focus
                 for s in new_items:
                     known_codes.add(s["code"])
@@ -2129,6 +2270,11 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                     ensure_ascii=False,
                                 ) + "\n"
                             )
+                            if cur_vis_ver != last_vis_ver:
+                                last_vis_ver = cur_vis_ver
+                                worker.stdin.write(
+                                    json.dumps({"cmd": "set_visible", "items": cur_vis_items}, ensure_ascii=False) + "\n"
+                                )
                             worker.stdin.flush()
                         except Exception:
                             pass
@@ -3115,6 +3261,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try:
                 qs_q = urllib.parse.parse_qs(parsed.query)
                 codes_raw = qs_q.get("codes", [""])[0].strip()
+                vis_raw = qs_q.get("visible", [""])[0].strip()
                 pairs: list[tuple[str, str]] = []
                 seen_c: set[str] = set()
                 for tok in codes_raw.split(","):
@@ -3132,6 +3279,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     pairs.append((c, m.strip() or resolve_symbol_market(c, "")))
                     if len(pairs) >= 320:
                         break
+
+                if vis_raw:
+                    vis_items: list[dict[str, str]] = []
+                    for vtok in vis_raw.split(","):
+                        vtok = vtok.strip()
+                        if not vtok:
+                            continue
+                        vc, vm = vtok.split(":", 1) if ":" in vtok else (vtok, "")
+                        vc = vc.strip()
+                        if vc:
+                            vis_items.append({"code": vc, "market": vm.strip() or resolve_symbol_market(vc, "")})
+                    if vis_items:
+                        self.store.set_visible_stocks(vis_items)
 
                 live_snap = self.store.snapshot().get("quotes", {})
                 out_quotes: dict[str, dict[str, Any]] = {}

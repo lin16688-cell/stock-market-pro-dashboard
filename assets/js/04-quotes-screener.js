@@ -4750,6 +4750,30 @@ async function fastRefreshScreenerBuyDots() {
   }
 }
 
+function getVisibleRightPanelStockTokens(containerId, rowAttr, itemsByCode, maxCount = 30) {
+  const listEl = document.getElementById(containerId);
+  if (!listEl) return [];
+  const boxRect = listEl.getBoundingClientRect();
+  if (boxRect.height < 20) return [];
+  const topLim = boxRect.top - 90;
+  const botLim = boxRect.bottom + 90;
+  const rows = listEl.querySelectorAll(`[${rowAttr}]`);
+  const out = [];
+  const seen = new Set();
+  for (const row of rows) {
+    const rr = row.getBoundingClientRect();
+    if (rr.bottom < topLim) continue;
+    if (rr.top > botLim) break;
+    const code = String(row.getAttribute(rowAttr) || '').trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const meta = itemsByCode ? itemsByCode.get(code) : null;
+    out.push(`${code}:${meta?.market || ''}`);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
 let _rightPanelLiveQuoteTimer = null;
 let _rightPanelLiveQuoteInFlight = false;
 
@@ -4772,7 +4796,7 @@ async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
       if (['screener', 'special'].includes(state.instCardMode) && document.visibilityState === 'visible') {
         fastRefreshActiveRightPanelQuotes(false);
       }
-    }, 3500);
+    }, 2500);
   }
   if (!_screenerBuyDotRefreshTimer) {
     _screenerBuyDotRefreshTimer = setInterval(() => {
@@ -4785,11 +4809,12 @@ async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
   _rightPanelLiveQuoteInFlight = true;
   try {
     const tokens = items.slice(0, 120).map(r => `${r.code}:${r.market || 'tse'}`);
+    const visTokens = tokens.slice(0, 28);
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 4500);
     try {
       const resp = await fetch(
-        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}`,
+        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}&visible=${encodeURIComponent(visTokens.join(','))}`,
         { cache: 'no-store', signal: ctrl.signal }
       );
       if (!resp.ok) return;
@@ -4907,12 +4932,15 @@ async function fastRefreshActiveXqGroupQuotes() {
       }
       return;
     }
+    const itemsByCode = new Map(itemRows.map(r => [r.code, r]));
+    const visTokens = getVisibleRightPanelStockTokens('xqGroupList', 'data-xq-row', itemsByCode, 30);
     const tokens = itemRows.slice(0, 300).map(r => `${r.code}:${r.market || ''}`);
+    const visQs = visTokens.length ? `&visible=${encodeURIComponent(visTokens.join(','))}` : '';
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 4500);
     try {
       const resp = await fetch(
-        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}`,
+        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}${visQs}`,
         { cache: 'no-store', signal: ctrl.signal }
       );
       if (!resp.ok) return;
@@ -4957,7 +4985,7 @@ async function fastRefreshActiveXqGroupQuotes() {
 
 function scheduleXqGroupFastQuotePoll() {
   clearTimeout(_xqGroupFastQuoteTimer);
-  const intervalMs = state.bridgeStatus?.marketOpen ? 2500 : 6000;
+  const intervalMs = state.bridgeStatus?.marketOpen ? 1500 : 6000;
   _xqGroupFastQuoteTimer = setTimeout(async () => {
     if (state.instCardMode === 'xq_groups' && document.visibilityState === 'visible') {
       await fastRefreshActiveXqGroupQuotes();
@@ -5216,6 +5244,17 @@ function renderXqGroupList() {
     if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(false);
     renderXqGroupList();
   });
+
+  if (!listEl.dataset.visScrollBound) {
+    listEl.dataset.visScrollBound = '1';
+    let scrollTid = null;
+    listEl.addEventListener('scroll', () => {
+      clearTimeout(scrollTid);
+      scrollTid = setTimeout(() => {
+        if (state.instCardMode === 'xq_groups') fastRefreshActiveXqGroupQuotes();
+      }, 180);
+    }, { passive: true });
+  }
 }
 
 // 原地更新 XQ 報價組合中有變動的個股數值，不拆毀重建整份 197 列 DOM，徹底消除盤中與夜盤列表頻閃
