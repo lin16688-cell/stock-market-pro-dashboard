@@ -409,6 +409,7 @@ const DEFAULT_MAIN_CHART_VIS = () => ({
   visibleLow: true,   // 螢幕顯示區間最低價標示（可自由拖曳與開關）
   tradeLamp: true,    // 最佳買賣點亮燈提示（投資建議＋評分 買/賣圓形霓虹燈）
   kdStMain: true,     // KD/超級趨勢過濾 主圖疊加（EMA200／Supertrend／建議買賣標記）
+  strikeZone: true,   // 大刻度邊界×破底翻打擊區（買跌不下去／賣漲不上去）
 });
 
 function normalizeMainChartVis(raw) {
@@ -516,6 +517,26 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   colBestMaLongOut: '#f97316',
   colBestMaShortIn: '#10b981',
   colBestMaShortOut: '#38bdf8',
+  // 模組八：大刻度邊界 × 破底翻打擊區（買在跌不下去的地方／賣在漲不上去的地方，獨立開關不干擾現有指標）
+  enableStrikeZone: false,      // 預設關閉，開啟後於主圖獨立顯示
+  szLookback: 60,               // 大刻度邊界回看 K 棒數（20 ~ 500，可自訂）
+  szHtfMode: 'current',         // 'current' 本週期 | 'auto_htf' 自動跨大一級 | '1D' 強制日K | '1W' 強制週K | '1M' 強制月K
+  szDirection: 'both',          // 'both' 多空雙向 | 'long' 僅做多 | 'short' 僅做空
+  szWickRatio: 0.45,            // 尖腳影線佔振幅比例門檻 (0.20 ~ 0.80)
+  szReclaimBars: 3,             // 破底翻／假突破收回最大 K 棒數 (1 ~ 6)
+  szRequireVol: false,          // 是否強制放量確認
+  szVolMult: 1.2,               // 放量確認倍數（相對 VMA20）
+  szMinRR: 2.0,                 // 最小風險報酬比 R:R 門檻 (0.5 ~ 10.0)
+  szBandAtrMult: 0.35,          // 上下邊界帶寬（ATR 倍數）
+  szShowBands: true,            // 顯示大刻度上／下邊界帶與中軸線
+  szShowStrikeBox: true,        // 顯示打擊出手區方框、SL 停損線與 TP1/TP2 目標
+  szShowSignals: true,          // 顯示 B1/B2 與 S1/S2 標準出手點標記
+  szShowHud: true,              // 顯示大刻度邊界與打擊區摘要狀態卡
+  colSzUpper: '#ef4444',        // 上邊界壓力帶（漲不上去區）
+  colSzLower: '#14b8a6',        // 下邊界支撐帶（跌不下去區）
+  colSzMid: '#94a3b8',          // 大刻度中軸線
+  colSzLongZone: '#f59e0b',     // 多方打擊出手區與買點色
+  colSzShortZone: '#a855f7',    // 空方打擊出手區與賣點色
   // 價格標註框自訂拖曳位置 ({ resist, kHigh, kLow, mtfBuy, mtfT1, mtfT2 } -> { rx, ry })
   levelTagPos: {},
   // 「自動 最佳均線」浮動標籤全頁自訂位置 ({ rx, ry } 為視窗比例 0~1；null 表示停靠於圖例列預設位置)

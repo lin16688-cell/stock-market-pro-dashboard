@@ -578,6 +578,371 @@ function computeFlagshipIndicators(fullArr) {
   } else {
     state.bestAutoMAAnalysis = null;
   }
+
+  // 11. 模組八：大刻度邊界 × 破底翻打擊區（買在跌不下去／賣在漲不上去，完全獨立不干擾現有指標）
+  if (cfg.enableStrikeZone) {
+    computeStrikeZoneFlow(arr, cfg);
+  } else {
+    state.strikeZoneAnalysis = null;
+  }
+}
+
+function computeStrikeZoneFlow(arr, cfg) {
+  const n = arr ? arr.length : 0;
+  if (n < 10) {
+    state.strikeZoneAnalysis = null;
+    return;
+  }
+  const lookback = Math.max(10, Math.min(500, Math.round(Number(cfg.szLookback) || 60)));
+  const rawHtfMode = String(cfg.szHtfMode || 'current');
+  const dirMode = ['both', 'long', 'short'].includes(cfg.szDirection) ? cfg.szDirection : 'both';
+  const wickRatioMin = Math.max(0.15, Math.min(0.85, Number(cfg.szWickRatio) || 0.45));
+  const reclaimMax = Math.max(1, Math.min(8, Math.round(Number(cfg.szReclaimBars) || 3)));
+  const requireVol = Boolean(cfg.szRequireVol);
+  const volMult = Math.max(0.5, Math.min(5.0, Number(cfg.szVolMult) || 1.2));
+  const minRR = Math.max(0.5, Math.min(15.0, Number(cfg.szMinRR) || 2.0));
+  const bandAtrMult = Math.max(0.1, Math.min(2.0, Number(cfg.szBandAtrMult) || 0.35));
+
+  const curTf = state.klineTimeframe || '1D';
+  let targetHtf = rawHtfMode;
+  if (rawHtfMode === 'auto_htf') {
+    if (curTf.endsWith('m')) targetHtf = '1D';
+    else if (curTf === '1D') targetHtf = '1W';
+    else if (curTf === '1W') targetHtf = '1M';
+    else targetHtf = 'current';
+  }
+
+  let htfBars = null;
+  let htfLabel = curTf === '1D' ? '日K' : (curTf === '1W' ? '週K' : (curTf === '1M' ? '月K' : curTf));
+  if (targetHtf !== 'current' && Array.isArray(state.rawDailyKlineData) && state.rawDailyKlineData.length >= 10) {
+    const useAdj = state.priceAdjustMode === 'adj';
+    const baseDaily = state.rawDailyKlineData.map(b => ({
+      date: b.date,
+      open: useAdj && b.adjOpen !== undefined ? b.adjOpen : b.open,
+      high: useAdj && b.adjHigh !== undefined ? b.adjHigh : b.high,
+      low: useAdj && b.adjLow !== undefined ? b.adjLow : b.low,
+      close: useAdj && b.adjClose !== undefined ? b.adjClose : b.close,
+    }));
+    if (targetHtf === '1D') {
+      htfBars = baseDaily;
+      htfLabel = '跨日K';
+    } else if (targetHtf === '1W' && typeof aggregateDailyToWeekly === 'function') {
+      htfBars = aggregateDailyToWeekly(baseDaily);
+      htfLabel = '跨週K';
+    } else if (targetHtf === '1M' && typeof aggregateDailyToMonthly === 'function') {
+      htfBars = aggregateDailyToMonthly(baseDaily);
+      htfLabel = '跨月K';
+    }
+    if (!htfBars || htfBars.length < 6) {
+      htfBars = null;
+      htfLabel = curTf === '1D' ? '日K' : (curTf === '1W' ? '週K' : (curTf === '1M' ? '月K' : curTf));
+    }
+  }
+
+  // 計算當前週期 ATR(14) 與 VMA(20)
+  const atr = new Float64Array(n);
+  const vma = new Float64Array(n);
+  let trSum = 0;
+  let volSum = 0;
+  for (let i = 0; i < n; i++) {
+    const b = arr[i];
+    const h = Number(b.high ?? b.close ?? 0);
+    const l = Number(b.low ?? b.close ?? 0);
+    const pc = i > 0 ? Number(arr[i - 1].close ?? arr[i - 1].open ?? h) : Number(b.open ?? h);
+    const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    if (i < 14) {
+      trSum += tr;
+      atr[i] = trSum / (i + 1);
+    } else {
+      atr[i] = (atr[i - 1] * 13 + tr) / 14;
+    }
+    const v = Number(b.volume || 0);
+    volSum += v;
+    if (i >= 20) volSum -= Number(arr[i - 20].volume || 0);
+    vma[i] = volSum / Math.min(20, i + 1);
+  }
+
+  // 預先計算大刻度上／下邊界（嚴格不偷看未來：bar i 只參考 i 之前的 lookback 根）
+  const upperArr = new Float64Array(n);
+  const lowerArr = new Float64Array(n);
+  if (htfBars) {
+    const hn = htfBars.length;
+    const hDates = htfBars.map(x => String(x.date || '').slice(0, 10));
+    const hHi = new Float64Array(hn);
+    const hLo = new Float64Array(hn);
+    for (let j = 0; j < hn; j++) {
+      const startJ = Math.max(0, j - lookback + 1);
+      let mx = -Infinity, mn = Infinity;
+      for (let k = startJ; k <= j; k++) {
+        if (htfBars[k].high > mx) mx = htfBars[k].high;
+        if (htfBars[k].low < mn) mn = htfBars[k].low;
+      }
+      hHi[j] = mx;
+      hLo[j] = mn;
+    }
+    let hPtr = -1;
+    for (let i = 0; i < n; i++) {
+      const dDay = String(arr[i].date || '').slice(0, 10);
+      while (hPtr + 1 < hn && hDates[hPtr + 1] < dDay) hPtr++;
+      if (hPtr >= 0) {
+        upperArr[i] = hHi[hPtr];
+        lowerArr[i] = hLo[hPtr];
+      } else {
+        upperArr[i] = NaN;
+        lowerArr[i] = NaN;
+      }
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (i < 5) {
+        upperArr[i] = NaN;
+        lowerArr[i] = NaN;
+        continue;
+      }
+      const startI = Math.max(0, i - lookback);
+      let mx = -Infinity, mn = Infinity;
+      for (let k = startI; k < i; k++) {
+        const kh = Number(arr[k].high ?? arr[k].close);
+        const kl = Number(arr[k].low ?? arr[k].close);
+        if (kh > mx) mx = kh;
+        if (kl < mn) mn = kl;
+      }
+      upperArr[i] = mx;
+      lowerArr[i] = mn;
+    }
+  }
+
+  let recentLowBreak = null;
+  let recentHighBreak = null;
+  let activeLong = null;
+  let activeShort = null;
+  let latestLongSetup = null;
+  let latestShortSetup = null;
+  const setups = [];
+
+  for (let i = 0; i < n; i++) {
+    const b = arr[i];
+    if (!b.flagship) continue;
+    const up = upperArr[i];
+    const lo = lowerArr[i];
+    if (!Number.isFinite(up) || !Number.isFinite(lo) || up <= lo) {
+      b.flagship.strikeZone = null;
+      continue;
+    }
+    const mid = (up + lo) * 0.5;
+    const span = up - lo;
+    const curAtr = Math.max(atr[i], b.close * 0.002);
+    const bandW = Math.min(span * 0.18, curAtr * bandAtrMult);
+    const lowerZoneTop = lo + bandW;
+    const upperZoneBot = up - bandW;
+
+    const o = Number(b.open ?? b.close);
+    const h = Number(b.high ?? b.close);
+    const l = Number(b.low ?? b.close);
+    const c = Number(b.close);
+    const v = Number(b.volume || 0);
+    const rng = Math.max(1e-6, h - l);
+    const lowerWickRatio = (Math.min(o, c) - l) / rng;
+    const upperWickRatio = (h - Math.max(o, c)) / rng;
+    const volOk = !requireVol || !(vma[i] > 0) || (v >= vma[i] * volMult);
+
+    let sig = null; // 'B1' | 'B2' | 'S1' | 'S2'
+    let sigSetup = null;
+
+    // 1. 檢查既有活躍打擊區是否結案（止損／達標／逾時）
+    if (activeLong) {
+      if (c < activeLong.sl || h >= activeLong.tp2 || (i - activeLong.b1Idx) > 25) {
+        activeLong.endIdx = i;
+        activeLong.status = c < activeLong.sl ? 'stopped' : (h >= activeLong.tp2 ? 'hit_tp2' : 'expired');
+        activeLong = null;
+      } else if (!activeLong.b2Fired && i > activeLong.b1Idx && (i - activeLong.b1Idx) <= 8) {
+        if (l <= activeLong.zoneTop && l > activeLong.springLow && c > activeLong.zoneBot && c > o) {
+          activeLong.b2Fired = true;
+          activeLong.b2Idx = i;
+          sig = 'B2';
+          sigSetup = activeLong;
+        }
+      }
+    }
+    if (activeShort) {
+      if (c > activeShort.sl || l <= activeShort.tp2 || (i - activeShort.s1Idx) > 25) {
+        activeShort.endIdx = i;
+        activeShort.status = c > activeShort.sl ? 'stopped' : (l <= activeShort.tp2 ? 'hit_tp2' : 'expired');
+        activeShort = null;
+      } else if (!activeShort.s2Fired && i > activeShort.s1Idx && (i - activeShort.s1Idx) <= 8 && !sig) {
+        if (h >= activeShort.zoneBot && h < activeShort.upthrustHigh && c < activeShort.zoneTop && c < o) {
+          activeShort.s2Fired = true;
+          activeShort.s2Idx = i;
+          sig = 'S2';
+          sigSetup = activeShort;
+        }
+      }
+    }
+
+    // 2. 多方：下邊界「尖尖的破底翻（Spring）」偵測
+    if (dirMode !== 'short') {
+      const piercedLow = l < lo;
+      if (piercedLow) {
+        if (!recentLowBreak || (i - recentLowBreak.idx) > reclaimMax) {
+          recentLowBreak = { idx: i, low: l, high: h, refLower: lo, volOk };
+        } else {
+          if (l < recentLowBreak.low) recentLowBreak.low = l;
+          recentLowBreak.volOk = recentLowBreak.volOk || volOk;
+        }
+      }
+      const singleSharpSpring = piercedLow && c > lo && lowerWickRatio >= wickRatioMin && volOk;
+      const multiSharpSpring = Boolean(
+        recentLowBreak &&
+        i > recentLowBreak.idx &&
+        (i - recentLowBreak.idx) <= reclaimMax &&
+        c > recentLowBreak.refLower &&
+        c > o &&
+        c >= (recentLowBreak.low + (recentLowBreak.high - recentLowBreak.low) * 0.5) &&
+        (volOk || recentLowBreak.volOk)
+      );
+      if ((singleSharpSpring || multiSharpSpring) && (!activeLong || (i - activeLong.b1Idx) >= 4)) {
+        const springLow = singleSharpSpring ? l : Math.min(l, recentLowBreak.low);
+        const sl = springLow - curAtr * 0.2;
+        const zoneBot = lo;
+        const zoneTop = Math.min(mid, c + curAtr * 0.5);
+        const tp1 = mid;
+        const tp2 = upperZoneBot;
+        const risk = Math.max(1e-6, c - sl);
+        const reward = tp2 - c;
+        const rr = reward / risk;
+        if (rr >= minRR) {
+          const st = {
+            side: 'long',
+            b1Idx: i,
+            b1Date: b.date,
+            entryPrice: c,
+            springLow,
+            sl,
+            zoneBot,
+            zoneTop,
+            tp1,
+            tp2,
+            rr: Number(rr.toFixed(2)),
+            b2Fired: false,
+            b2Idx: -1,
+            endIdx: -1,
+            status: 'active',
+          };
+          if (activeLong) activeLong.endIdx = i;
+          activeLong = st;
+          latestLongSetup = st;
+          setups.push(st);
+          sig = 'B1';
+          sigSetup = st;
+          recentLowBreak = null;
+        }
+      }
+      if (recentLowBreak && (i - recentLowBreak.idx) > reclaimMax) recentLowBreak = null;
+    }
+
+    // 3. 空方：上邊界「尖頭假突破（Upthrust）」偵測
+    if (dirMode !== 'long') {
+      const piercedHigh = h > up;
+      if (piercedHigh) {
+        if (!recentHighBreak || (i - recentHighBreak.idx) > reclaimMax) {
+          recentHighBreak = { idx: i, high: h, low: l, refUpper: up, volOk };
+        } else {
+          if (h > recentHighBreak.high) recentHighBreak.high = h;
+          recentHighBreak.volOk = recentHighBreak.volOk || volOk;
+        }
+      }
+      const singleSharpUpthrust = piercedHigh && c < up && upperWickRatio >= wickRatioMin && volOk;
+      const multiSharpUpthrust = Boolean(
+        recentHighBreak &&
+        i > recentHighBreak.idx &&
+        (i - recentHighBreak.idx) <= reclaimMax &&
+        c < recentHighBreak.refUpper &&
+        c < o &&
+        c <= (recentHighBreak.high - (recentHighBreak.high - recentHighBreak.low) * 0.5) &&
+        (volOk || recentHighBreak.volOk)
+      );
+      if ((singleSharpUpthrust || multiSharpUpthrust) && (!activeShort || (i - activeShort.s1Idx) >= 4)) {
+        const upthrustHigh = singleSharpUpthrust ? h : Math.max(h, recentHighBreak.high);
+        const sl = upthrustHigh + curAtr * 0.2;
+        const zoneTop = up;
+        const zoneBot = Math.max(mid, c - curAtr * 0.5);
+        const tp1 = mid;
+        const tp2 = lowerZoneTop;
+        const risk = Math.max(1e-6, sl - c);
+        const reward = c - tp2;
+        const rr = reward / risk;
+        if (rr >= minRR) {
+          const st = {
+            side: 'short',
+            s1Idx: i,
+            s1Date: b.date,
+            entryPrice: c,
+            upthrustHigh,
+            sl,
+            zoneBot,
+            zoneTop,
+            tp1,
+            tp2,
+            rr: Number(rr.toFixed(2)),
+            s2Fired: false,
+            s2Idx: -1,
+            endIdx: -1,
+            status: 'active',
+          };
+          if (activeShort) activeShort.endIdx = i;
+          activeShort = st;
+          latestShortSetup = st;
+          setups.push(st);
+          if (!sig) {
+            sig = 'S1';
+            sigSetup = st;
+          }
+          recentHighBreak = null;
+        }
+      }
+      if (recentHighBreak && (i - recentHighBreak.idx) > reclaimMax) recentHighBreak = null;
+    }
+
+    b.flagship.strikeZone = {
+      upper: up,
+      lower: lo,
+      mid,
+      bandW,
+      lowerZoneTop,
+      upperZoneBot,
+      sig,
+      rr: sigSetup ? sigSetup.rr : null,
+      sl: sigSetup ? sigSetup.sl : null,
+      tp1: sigSetup ? sigSetup.tp1 : null,
+      tp2: sigSetup ? sigSetup.tp2 : null,
+    };
+  }
+
+  const lastBar = arr[n - 1];
+  const lastSz = lastBar?.flagship?.strikeZone || null;
+  const posPct = (lastSz && lastSz.upper > lastSz.lower)
+    ? Math.round(((Number(lastBar.close) - lastSz.lower) / (lastSz.upper - lastSz.lower)) * 100)
+    : null;
+  const latestActive = activeLong && activeShort
+    ? (activeLong.b1Idx >= activeShort.s1Idx ? activeLong : activeShort)
+    : (activeLong || activeShort || (setups.length ? setups[setups.length - 1] : null));
+
+  state.strikeZoneAnalysis = {
+    htfLabel,
+    lookback,
+    dirMode,
+    upper: lastSz?.upper ?? null,
+    lower: lastSz?.lower ?? null,
+    mid: lastSz?.mid ?? null,
+    posPct,
+    activeLong,
+    activeShort,
+    latestLong: latestLongSetup,
+    latestShort: latestShortSetup,
+    latestSetup: latestActive,
+    setups: setups.slice(-12),
+    totalBars: n,
+  };
 }
 
 function parseDateToYmdInt(dateStr) {

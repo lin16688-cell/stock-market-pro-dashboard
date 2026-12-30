@@ -1642,9 +1642,10 @@ function updateFlagshipCfg(key, val, isLiveInput = false) {
     'bestMaLineWidth', 'bestMaLineStyle', 'bestMaArrowSize', 'bestMaArrowWeight',
     'bestMaShowLine', 'bestMaShowUpArrow', 'bestMaShowLongIn', 'bestMaShowLongOut',
     'bestMaShowShortIn', 'bestMaShowShortOut', 'bestMaShowHud',
+    'szShowBands', 'szShowStrikeBox', 'szShowSignals', 'szShowHud',
   ].includes(key);
   notifyIndicatorSettingsChanged({ recalc: !isStyleOnlyKey, skipScreener: isLiveInput || isStyleOnlyKey });
-  if (!isLiveInput && state.flagshipDrawerOpen && String(key).startsWith('bestMa') && !isStyleOnlyKey) {
+  if (!isLiveInput && state.flagshipDrawerOpen && (String(key).startsWith('bestMa') || key === 'szRequireVol') && !isStyleOnlyKey) {
     renderFlagshipDrawerUI();
   }
 }
@@ -1861,6 +1862,35 @@ function renderFlagshipDrawerUI() {
           ${Number(c.bestMaStatMode) === -1 ? `${num('bestMaStartDate', '起日', 1, 'w-20')} ${num('bestMaEndDate', '迄日', 1, 'w-20')}` : ''}
         </div>
       </div>
+
+      <div class="xl:col-span-2 bg-slate-900/70 border border-teal-500/45 rounded p-2 space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5 font-semibold text-teal-300">
+          ${chk('enableStrikeZone', '模組八 大刻度邊界 × 破底翻打擊區 (買跌不下去／賣漲不上去)')}
+          ${chk('szShowBands', '上下邊界帶')}
+          ${chk('szShowStrikeBox', '打擊出手區/SL')}
+          ${chk('szShowSignals', 'B1/B2·S1/S2標記')}
+          ${chk('szShowHud', '邊界狀態卡')}
+          ${chk('szRequireVol', '強制放量確認')}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${num('szLookback', '大刻度K棒數', 5, 'w-14')}
+          ${strSel('szHtfMode', '邊界週期', [['current', '依目前週期'], ['auto_htf', '自動跨大一級'], ['1D', '強制跨日K'], ['1W', '強制跨週K'], ['1M', '強制跨月K']])}
+          ${strSel('szDirection', '交易方向', [['both', '多空雙向'], ['long', '僅做多(破底翻)'], ['short', '僅做空(假突破)']])}
+          ${num('szWickRatio', '尖腳影線比', 0.05, 'w-12')}
+          ${num('szReclaimBars', '收回K數', 1, 'w-11')}
+          ${num('szMinRR', '最小風報比', 0.5, 'w-12')}
+          ${num('szBandAtrMult', '邊界ATR倍', 0.05, 'w-12')}
+          ${c.szRequireVol ? num('szVolMult', '放量倍數', 0.1, 'w-12') : ''}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-teal-200/90 font-semibold">配色:</span>
+          ${col('colSzUpper', '上邊界(賣壓)')}
+          ${col('colSzLower', '下邊界(支撐)')}
+          ${col('colSzMid', '中軸線')}
+          ${col('colSzLongZone', '多方打擊區')}
+          ${col('colSzShortZone', '空方打擊區')}
+        </div>
+      </div>
     </div>
   `;
 }
@@ -1906,6 +1936,7 @@ const MAIN_CHART_VIS_GROUPS = [
       { key: 'visibleLow',  label: '區間最低價標示',          dot: '#10b981', isEnabled: () => true },
       { key: 'tradeLamp',   label: '最佳買賣點亮燈(買/賣圓燈)', dot: '#ff5252', isEnabled: () => state.chartTradeLampCfg?.enabled !== false },
       { key: 'kdStMain',    label: 'KD/超級趨勢過濾(主圖疊加)', dot: '#f59e0b', isEnabled: () => (state.subSlots || []).some(s => s && s.enabled !== false && s.type === 'kd_st_filter' && s.kdStShowMainOverlay !== false) },
+      { key: 'strikeZone',  label: '大刻度邊界×破底翻打擊區', dot: '#14b8a6', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone) },
     ],
   },
 ];

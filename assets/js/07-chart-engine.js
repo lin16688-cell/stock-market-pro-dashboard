@@ -1920,6 +1920,238 @@ function renderMainFinancialChart() {
       }
     }
 
+    // 模組八：大刻度邊界 × 破底翻打擊區（買跌不下去／賣漲不上去；獨立開關，完全不干擾現有指標）
+    if (fCfg?.enableSystem && fCfg?.enableStrikeZone && vis.strikeZone !== false && data.length) {
+      const szAn = state.strikeZoneAnalysis;
+      const hexA = (hex, a) => (typeof hexToRgbaSafe === 'function' ? hexToRgbaSafe(hex, a) : hex);
+      const colUp = fCfg.colSzUpper || '#ef4444';
+      const colLo = fCfg.colSzLower || '#14b8a6';
+      const colMid = fCfg.colSzMid || '#94a3b8';
+      const colLong = fCfg.colSzLongZone || '#f59e0b';
+      const colShort = fCfg.colSzShortZone || '#a855f7';
+      const szDec = typeof getPriceDecimals === 'function' ? getPriceDecimals(state.currentStockId, data[data.length - 1]?.close) : 2;
+
+      // 1. 大刻度上下邊界帶與中軸線
+      if (fCfg.szShowBands !== false) {
+        ctx.save();
+        // 上邊界壓力帶填充（漲不上去區）
+        ctx.beginPath();
+        let startedUp = false;
+        const upPts = [];
+        for (let i = 0; i < data.length; i++) {
+          const sz = data[i]?.flagship?.strikeZone;
+          if (!sz || !Number.isFinite(sz.upper) || !Number.isFinite(sz.upperZoneBot)) continue;
+          const x = getX(i);
+          upPts.push({ x, yTop: getMainY(sz.upper), yBot: getMainY(sz.upperZoneBot) });
+        }
+        if (upPts.length >= 2) {
+          ctx.moveTo(upPts[0].x, upPts[0].yTop);
+          for (let k = 1; k < upPts.length; k++) ctx.lineTo(upPts[k].x, upPts[k].yTop);
+          for (let k = upPts.length - 1; k >= 0; k--) ctx.lineTo(upPts[k].x, upPts[k].yBot);
+          ctx.closePath();
+          ctx.fillStyle = hexA(colUp, 0.12);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(upPts[0].x, upPts[0].yTop);
+          for (let k = 1; k < upPts.length; k++) ctx.lineTo(upPts[k].x, upPts[k].yTop);
+          ctx.strokeStyle = hexA(colUp, 0.82);
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([]);
+          ctx.stroke();
+          startedUp = true;
+        }
+        // 下邊界支撐帶填充（跌不下去區）
+        const loPts = [];
+        for (let i = 0; i < data.length; i++) {
+          const sz = data[i]?.flagship?.strikeZone;
+          if (!sz || !Number.isFinite(sz.lower) || !Number.isFinite(sz.lowerZoneTop)) continue;
+          const x = getX(i);
+          loPts.push({ x, yBot: getMainY(sz.lower), yTop: getMainY(sz.lowerZoneTop) });
+        }
+        if (loPts.length >= 2) {
+          ctx.beginPath();
+          ctx.moveTo(loPts[0].x, loPts[0].yTop);
+          for (let k = 1; k < loPts.length; k++) ctx.lineTo(loPts[k].x, loPts[k].yTop);
+          for (let k = loPts.length - 1; k >= 0; k--) ctx.lineTo(loPts[k].x, loPts[k].yBot);
+          ctx.closePath();
+          ctx.fillStyle = hexA(colLo, 0.13);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(loPts[0].x, loPts[0].yBot);
+          for (let k = 1; k < loPts.length; k++) ctx.lineTo(loPts[k].x, loPts[k].yBot);
+          ctx.strokeStyle = hexA(colLo, 0.85);
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([]);
+          ctx.stroke();
+        }
+        // 大刻度中軸虛線
+        ctx.beginPath();
+        let midStarted = false;
+        for (let i = 0; i < data.length; i++) {
+          const sz = data[i]?.flagship?.strikeZone;
+          if (!sz || !Number.isFinite(sz.mid)) { midStarted = false; continue; }
+          const x = getX(i), y = getMainY(sz.mid);
+          if (!midStarted) { ctx.moveTo(x, y); midStarted = true; } else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = hexA(colMid, 0.55);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 右緣大刻度上下邊界價位標籤
+        const lastSz = data[data.length - 1]?.flagship?.strikeZone;
+        if (lastSz && startedUp) {
+          const drawEdgeTag = (priceVal, prefix, color) => {
+            if (!Number.isFinite(priceVal)) return;
+            const py = getMainY(priceVal);
+            if (py < mainTop + 4 || py > mainTop + pricePlotH - 4) return;
+            const txt = `${prefix} ${fmtNum(priceVal, szDec)}`;
+            ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+            const tw = ctx.measureText(txt).width + 8;
+            const tx = padLeft + plotW - tw - 2;
+            ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
+            ctx.fillRect(tx, py - 8, tw, 15);
+            ctx.strokeStyle = hexA(color, 0.85);
+            ctx.lineWidth = 1;
+            ctx.strokeRect(tx + 0.5, py - 7.5, tw - 1, 14);
+            ctx.fillStyle = color;
+            ctx.textAlign = 'left';
+            ctx.fillText(txt, tx + 4, py + 3);
+          };
+          drawEdgeTag(lastSz.upper, '大上緣', colUp);
+          drawEdgeTag(lastSz.mid, '中軸', colMid);
+          drawEdgeTag(lastSz.lower, '大下緣', colLo);
+        }
+        ctx.restore();
+      }
+
+      // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線
+      if (fCfg.szShowStrikeBox !== false && szAn?.latestSetup) {
+        const st = szAn.latestSetup;
+        const isLongSt = st.side === 'long';
+        const sFullIdx = isLongSt ? st.b1Idx : st.s1Idx;
+        const eFullIdx = st.endIdx >= 0 ? st.endIdx : (szAn.totalBars - 1);
+        const relStart = Math.max(0, sFullIdx - startIdxMain);
+        const relEnd = Math.min(data.length - 1, eFullIdx - startIdxMain);
+        if (relEnd >= 0 && relStart <= data.length - 1 && relEnd >= relStart) {
+          const zCol = isLongSt ? colLong : colShort;
+          const x1 = getX(relStart);
+          const x2 = Math.min(padLeft + plotW - 2, Math.max(x1 + 36, getX(relEnd) + Math.max(12, stepX * 0.8)));
+          const yTop = getMainY(st.zoneTop);
+          const yBot = getMainY(st.zoneBot);
+          const boxY = Math.min(yTop, yBot);
+          const boxH = Math.max(8, Math.abs(yBot - yTop));
+
+          ctx.save();
+          // 打擊出手區半透明光框
+          ctx.fillStyle = hexA(zCol, 0.16);
+          ctx.fillRect(x1, boxY, x2 - x1, boxH);
+          ctx.strokeStyle = hexA(zCol, 0.9);
+          ctx.lineWidth = 1.35;
+          ctx.setLineDash([4, 2]);
+          ctx.strokeRect(x1 + 0.5, boxY + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, boxH - 1));
+
+          // 打擊區標題膠囊
+          const zLbl = `${isLongSt ? '多方打擊區' : '空方打擊區'} 1:${st.rr}`;
+          ctx.font = 'bold 10px "JetBrains Mono", monospace';
+          const zW = ctx.measureText(zLbl).width + 10;
+          const zLblY = isLongSt ? Math.max(mainTop + 2, boxY - 16) : Math.min(mainTop + pricePlotH - 16, boxY + boxH + 2);
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
+          ctx.fillRect(x1, zLblY, zW, 15);
+          ctx.strokeStyle = zCol;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x1 + 0.5, zLblY + 0.5, zW - 1, 14);
+          ctx.fillStyle = zCol;
+          ctx.textAlign = 'left';
+          ctx.fillText(zLbl, x1 + 5, zLblY + 11);
+
+          // SL 防守停損線（尖腳外緣）
+          const ySl = getMainY(st.sl);
+          if (ySl >= mainTop && ySl <= mainTop + pricePlotH) {
+            ctx.strokeStyle = '#fb7185';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x1, ySl);
+            ctx.lineTo(x2, ySl);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#fb7185';
+            ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(`SL ${fmtNum(st.sl, szDec)}`, x1 + 3, isLongSt ? (ySl + 10) : (ySl - 3));
+          }
+          ctx.restore();
+        }
+      }
+
+      // 3. B1/B2（破底翻／回測買）與 S1/S2（假突破／反彈空）標記
+      if (fCfg.szShowSignals !== false) {
+        ctx.save();
+        ctx.font = 'bold 9.5px "Noto Sans TC", "JetBrains Mono", sans-serif';
+        ctx.textAlign = 'center';
+        for (let i = 0; i < data.length; i++) {
+          const sz = data[i]?.flagship?.strikeZone;
+          if (!sz || !sz.sig) continue;
+          const x = getX(i);
+          if (sz.sig === 'B1' || sz.sig === 'B2') {
+            const y = Math.min(mainTop + pricePlotH - 12, getMainY(data[i].low) + 14);
+            const txt = sz.sig === 'B1' ? `▲B1破底翻` : `▲B2回測買`;
+            const tw = ctx.measureText(txt).width + 8;
+            ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
+            ctx.fillRect(x - tw / 2, y - 9, tw, 14);
+            ctx.strokeStyle = colLong;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x - tw / 2 + 0.5, y - 8.5, tw - 1, 13);
+            ctx.fillStyle = colLong;
+            ctx.fillText(txt, x, y + 1.5);
+          } else if (sz.sig === 'S1' || sz.sig === 'S2') {
+            const y = Math.max(mainTop + 14, getMainY(data[i].high) - 10);
+            const txt = sz.sig === 'S1' ? `▼S1假突破` : `▼S2反彈空`;
+            const tw = ctx.measureText(txt).width + 8;
+            ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
+            ctx.fillRect(x - tw / 2, y - 10, tw, 14);
+            ctx.strokeStyle = colShort;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x - tw / 2 + 0.5, y - 9.5, tw - 1, 13);
+            ctx.fillStyle = colShort;
+            ctx.fillText(txt, x, y + 0.5);
+          }
+        }
+        ctx.restore();
+      }
+
+      // 4. 狀態摘要小卡
+      if (fCfg.szShowHud !== false && szAn && Number.isFinite(szAn.upper) && Number.isFinite(szAn.lower)) {
+        ctx.save();
+        const posStr = szAn.posPct != null ? `位子 ${szAn.posPct}%` : '';
+        const act = szAn.latestSetup;
+        const actStr = act
+          ? `${act.side === 'long' ? '多打擊' : '空打擊'} SL:${fmtNum(act.sl, szDec)} TP2:${fmtNum(act.tp2, szDec)} (1:${act.rr})`
+          : '等待邊界尖腳破底翻／假突破';
+        const line1 = `大刻度邊界(${szAn.htfLabel}·${szAn.lookback}K) 上:${fmtNum(szAn.upper, szDec)} 中:${fmtNum(szAn.mid, szDec)} 下:${fmtNum(szAn.lower, szDec)} ${posStr}`;
+        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        const w1 = ctx.measureText(line1).width;
+        const w2 = ctx.measureText(actStr).width;
+        const cardW = Math.min(plotW - 16, Math.max(w1, w2) + 16);
+        const cardH = 34;
+        const cardX = padLeft + 8;
+        const cardY = mainTop + pricePlotH - cardH - 8;
+        ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
+        ctx.fillRect(cardX, cardY, cardW, cardH);
+        ctx.strokeStyle = hexA(colLo, 0.7);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(line1, cardX + 8, cardY + 13);
+        ctx.fillStyle = act ? (act.side === 'long' ? colLong : colShort) : '#94a3b8';
+        ctx.fillText(actStr, cardX + 8, cardY + 27);
+        ctx.restore();
+      }
+    }
+
     // 紀錄主圖座標換算資訊供十字游標與畫線工具共用（確保 0 偏移）
     const startIdxMain = Math.max(0, state.viewEndIndex - state.visibleCount);
     state.lastMainScale = { mode: 'kline', minP, maxP, mainTop, mainH: pricePlotH, padLeft, padRight, plotW, stepX, startIdx: startIdxMain, dataLen: data.length };
