@@ -2399,6 +2399,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
     _resp_cache_lock = threading.Lock()
     _hist_payload_cache: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
     _kline_m_bytes_cache: dict[tuple[str, str, int, bool], tuple[float, bytes]] = {}
+    _last_user_activity_ts: float = time.monotonic()
+
+    @classmethod
+    def _touch_user_activity(cls) -> None:
+        cls._last_user_activity_ts = time.monotonic()
+
+    @classmethod
+    def _reclaim_idle_memory(cls) -> None:
+        import gc
+        with cls._resp_cache_lock:
+            cls._hist_payload_cache.clear()
+            cls._kline_m_bytes_cache.clear()
+        if hasattr(cls, "_global_quotes_cache"):
+            cls._global_quotes_cache = {}
+        if hasattr(cls, "_special_quotes_cache"):
+            cls._special_quotes_cache = None
+        gc.collect()
 
     @classmethod
     def _get_fetch_lock(cls, code: str) -> threading.Lock:
@@ -2446,6 +2463,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:
+        self._touch_user_activity()
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/auth/auto_local":
             if not self._is_direct_localhost():
@@ -2744,12 +2762,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path in {"/healthz", "/api/health"}:
+            idle_sec = max(0, int(time.monotonic() - self._last_user_activity_ts))
             self._send_json({
                 "ok": True,
                 "mode": "local" if sys.platform == "win32" else "cloud",
                 "platform": sys.platform,
+                "idleSec": idle_sec,
             })
             return
+
+        self._touch_user_activity()
 
         if parsed.path == "/api/sector_money_flow":
             try:
@@ -3627,6 +3649,22 @@ def main() -> None:
             pass
 
     threading.Thread(target=_prewarm_caches, daemon=True).start()
+
+    def _idle_memory_reclaimer() -> None:
+        # 雲端環境閒置滿 60 分鐘無使用者連線時，自動釋放記憶體快取並 GC，降低休眠前 RAM 佔用
+        if sys.platform == "win32" and not os.environ.get("RENDER"):
+            return
+        reclaimed_for_idle = False
+        while not stop_event.wait(300.0):
+            idle_sec = time.monotonic() - BridgeHandler._last_user_activity_ts
+            if idle_sec >= 3600.0:
+                if not reclaimed_for_idle:
+                    BridgeHandler._reclaim_idle_memory()
+                    reclaimed_for_idle = True
+            else:
+                reclaimed_for_idle = False
+
+    threading.Thread(target=_idle_memory_reclaimer, daemon=True).start()
 
     BridgeHandler.store = store
     server = ThreadingHTTPServer((args.host, args.port), BridgeHandler)

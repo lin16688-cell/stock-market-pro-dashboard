@@ -102,9 +102,10 @@ async function _authFetchJson(path, options = {}) {
   if (tok && !headers.Authorization) {
     headers.Authorization = `Bearer ${tok}`;
   }
-  const maxAttempts = (isRemoteCloud && options.retryOnWake !== false) ? 2 : 1;
-  const timeoutMs = options.timeoutMs || (isRemoteCloud ? 30000 : 12000);
+  const maxAttempts = (isRemoteCloud && options.retryOnWake !== false) ? 4 : 1;
+  const timeoutMs = options.timeoutMs || (isRemoteCloud ? 20000 : 12000);
   let lastErr = null;
+  const errEl = document.getElementById('authLoginError');
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -118,7 +119,11 @@ async function _authFetchJson(path, options = {}) {
       });
       if ((resp.status === 502 || resp.status === 503 || resp.status === 504) && attempt < maxAttempts) {
         clearTimeout(tid);
-        await new Promise(r => setTimeout(r, 2500));
+        if (errEl && path.includes('/api/auth/')) {
+          errEl.textContent = `⚡ 雲端主機喚醒中，自動重連 (${attempt}/${maxAttempts - 1})…`;
+          errEl.classList.remove('hidden');
+        }
+        await new Promise(r => setTimeout(r, 1800));
         continue;
       }
       const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
@@ -127,7 +132,11 @@ async function _authFetchJson(path, options = {}) {
       lastErr = err;
       clearTimeout(tid);
       if (attempt < maxAttempts) {
-        await new Promise(r => setTimeout(r, 2500));
+        if (errEl && path.includes('/api/auth/')) {
+          errEl.textContent = `⚡ 雲端主機喚醒中，自動重連 (${attempt}/${maxAttempts - 1})…`;
+          errEl.classList.remove('hidden');
+        }
+        await new Promise(r => setTimeout(r, 1800));
         continue;
       }
       throw lastErr;

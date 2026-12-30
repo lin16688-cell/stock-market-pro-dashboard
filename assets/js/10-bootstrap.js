@@ -467,6 +467,54 @@ function initQuickStockJumpKeyboard() {
   });
 }
 
+function initCloudIdleSleepController() {
+  if (window.__IS_SPLIT_CHILD_PANE || window.__cloudIdleSleepBound) return;
+  window.__cloudIdleSleepBound = true;
+  const IDLE_SLEEP_MS = 60 * 60 * 1000; // 60 分鐘無互動進入雲端閒置休眠，節省免費額度與記憶體
+  let lastActiveTs = Date.now();
+
+  const isCloudBridge = () => String(state.bridgeUrl || '').includes('onrender.com');
+
+  const wakeFromIdleSleep = () => {
+    lastActiveTs = Date.now();
+    if (!state._cloudIdleSleeping) return;
+    state._cloudIdleSleeping = false;
+    const base = String(state.bridgeUrl || '').replace(/\/+$/, '');
+    if (base && isCloudBridge()) {
+      // 立即送出輕量 /healthz 快速喚醒雲端並恢復報價輪詢
+      fetch(`${base}/healthz`, { cache: 'no-store' }).catch(() => {});
+      if (typeof pollBridgeQuotesOnce === 'function') {
+        pollBridgeQuotesOnce(15000, true).then(() => {
+          if (typeof scheduleRemoteBridgePoll === 'function') scheduleRemoteBridgePoll();
+        }).catch(() => {
+          if (typeof scheduleRemoteBridgePoll === 'function') scheduleRemoteBridgePoll();
+        });
+      }
+      if (typeof updateDataSourceBadge === 'function') updateDataSourceBadge();
+    }
+  };
+
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(evtName => {
+    window.addEventListener(evtName, wakeFromIdleSleep, { passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') wakeFromIdleSleep();
+  });
+
+  setInterval(() => {
+    if (!isCloudBridge()) return;
+    if (!state._cloudIdleSleeping && (Date.now() - lastActiveTs) >= IDLE_SLEEP_MS) {
+      state._cloudIdleSleeping = true;
+      if (typeof _bridgePollTimer !== 'undefined' && _bridgePollTimer) {
+        clearTimeout(_bridgePollTimer);
+        _bridgePollTimer = null;
+      }
+      const txt = document.getElementById('dataSourceText');
+      if (txt) txt.textContent = '雲端閒置休眠(操作即喚醒)';
+    }
+  }, 60000);
+}
+
 async function bootstrapDashboardApp() {
   if (window.__dashboardBootstrapped) return;
   window.__dashboardBootstrapped = true;
@@ -537,6 +585,7 @@ async function bootstrapDashboardApp() {
   switchInstCardMode(state.instCardMode);
   if (typeof applyRbacPermissionsUI === 'function') applyRbacPermissionsUI();
   connectLiveBridge();
+  initCloudIdleSleepController();
   if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
   // 真實價量與字體縮放載入完成後再執行一次防重疊校正（避免開頁空白期誤判零碰撞）
   requestAnimationFrame(() => {

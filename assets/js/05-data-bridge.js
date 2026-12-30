@@ -2086,9 +2086,10 @@ async function pollBridgeQuotesOnce(timeoutMs = 3500, ensureLive = false) {
 function scheduleRemoteBridgePoll() {
   clearTimeout(_bridgePollTimer);
   if (!isRemoteBridgeUrl(state.bridgeUrl)) return;
+  if (state._cloudIdleSleeping) return;
   const intervalMs = state.bridgeStatus?.marketOpen ? 1500 : 5000;
   _bridgePollTimer = setTimeout(async () => {
-    if (!document.hidden) {
+    if (!document.hidden && !state._cloudIdleSleeping) {
       const ok = await pollBridgeQuotesOnce(3500, _remotePollFailCount > 0);
       if (!ok) {
         _remotePollFailCount++;
@@ -2098,7 +2099,7 @@ function scheduleRemoteBridgePoll() {
         }
       }
     }
-    scheduleRemoteBridgePoll();
+    if (!state._cloudIdleSleeping) scheduleRemoteBridgePoll();
   }, intervalMs);
 }
 

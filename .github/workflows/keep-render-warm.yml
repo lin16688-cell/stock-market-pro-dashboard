@@ -1,9 +1,10 @@
-name: Keep Render Cloud API Warm
+name: Keep Render Cloud API Warm (Market Hours)
 
 on:
   schedule:
-    # 每 8 分鐘輕量喚醒一次（低於 Render 免費方案 15 分鐘閒置休眠門檻，且單一服務每月 <= 744h 仍在 750h 免費額度內）
-    - cron: '*/8 * * * *'
+    # 僅於台股開盤交易時段（週一～週五 08:00～13:50 台灣時間 = UTC 00:00～05:50）每 10 分鐘保活
+    # 盤後、夜間與假日停止喚醒，讓 Render 閒置自動休眠以節省 750h 免費額度與記憶體空間
+    - cron: '*/10 0-5 * * 1-5'
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Ping Render /healthz
+      - name: Ping Render /healthz during market hours
         run: |
           URL="https://stock-market-pro-api.onrender.com/healthz"
           for i in 1 2; do
