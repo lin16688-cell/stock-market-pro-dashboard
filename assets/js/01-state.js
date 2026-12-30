@@ -309,6 +309,7 @@ const DEFAULT_CHART_TRADE_LAMP_CFG = () => ({
   screenerDotColor: '',          // 空值＝跟隨買點圓燈色 (buyBgColor)，亦可自訂獨立色
   screenerDotBlinkEnabled: true, // 智慧選股買點小圓點一閃一滅提醒開關
   screenerDotBlinkFreq: 1.2,     // 智慧選股買點小圓點閃／滅頻率（次/秒，0.3 ~ 5.0 Hz）
+  screenerDotSourcePane: 'primary', // 智慧選股買點小圓點跟隨視窗（單一視窗永遠以 primary 主視窗為主；多視窗可切換 primary / pane_2 / pane_3）
   minBuyScore: 60,
   maxSellScore: 50,
   size: 72,
@@ -362,6 +363,7 @@ function normalizeChartTradeLampCfg(raw) {
     screenerDotColor: /^#[0-9a-f]{6}$/i.test(String(s.screenerDotColor || '').trim()) ? String(s.screenerDotColor).trim() : '',
     screenerDotBlinkEnabled: s.screenerDotBlinkEnabled !== undefined ? Boolean(s.screenerDotBlinkEnabled) : def.screenerDotBlinkEnabled,
     screenerDotBlinkFreq: clamp(s.screenerDotBlinkFreq, 0.3, 5.0, def.screenerDotBlinkFreq, 1),
+    screenerDotSourcePane: String(s.screenerDotSourcePane || def.screenerDotSourcePane).trim() || 'primary',
     minBuyScore: clamp(s.minBuyScore, 0, 100, def.minBuyScore),
     maxSellScore: clamp(s.maxSellScore, 0, 100, def.maxSellScore),
     size: clamp(s.size, 36, 150, def.size),

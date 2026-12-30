@@ -4081,22 +4081,72 @@ async function selectBacktestStockAtDate(code, market, name, isGlobal, asOfDate)
   } catch (_e) {}
 }
 
+function getEffectiveScreenerDotSourcePane() {
+  const splitCfg = (typeof getSplitPaneCfg === 'function') ? getSplitPaneCfg() : null;
+  const panes = Array.isArray(splitCfg?.panes) && splitCfg.panes.length
+    ? splitCfg.panes
+    : [{ id: 'primary', isPrimary: true, label: '主視窗' }];
+  const isSplit = panes.length > 1;
+  const primaryTf = state.klineTimeframe || '1D';
+  if (!isSplit) {
+    return { id: 'primary', label: '主視窗', timeframe: primaryTf, isSplit: false, panes };
+  }
+  const lampCfg = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || {});
+  const prefId = String(lampCfg.screenerDotSourcePane || 'primary');
+  const matched = panes.find(p => p.id === prefId) || panes[0];
+  if (matched.isPrimary || matched.id === 'primary') {
+    return { id: 'primary', label: matched.label || '主視窗', timeframe: primaryTf, isSplit: true, panes };
+  }
+  const rtTf = state._splitPaneRuntimeState?.[matched.id]?.timeframe || matched.timeframe || primaryTf;
+  return { id: matched.id, label: matched.label || matched.id, timeframe: rtTf, isSplit: true, panes };
+}
+
+function setScreenerDotSourcePane(paneId) {
+  const nextId = String(paneId || 'primary').trim() || 'primary';
+  if (typeof getChartTradeLampCfg === 'function' && typeof saveChartTradeLampCfg === 'function') {
+    const cfg = getChartTradeLampCfg();
+    cfg.screenerDotSourcePane = nextId;
+    saveChartTradeLampCfg(cfg);
+  } else if (state.chartTradeLampCfg) {
+    state.chartTradeLampCfg.screenerDotSourcePane = nextId;
+  }
+  const srcPane = getEffectiveScreenerDotSourcePane();
+  renderSmartScreenerList();
+  if (typeof fastRefreshScreenerBuyDots === 'function') fastRefreshScreenerBuyDots(true);
+  if (typeof showActionToast === 'function') {
+    showActionToast(`最佳買點小圓點已切換跟隨：「${srcPane.label}」(${SCREENER_TF_LABELS[srcPane.timeframe] || srcPane.timeframe})`);
+  }
+}
+
 function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const cfg = lcOverride || (typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg);
   if (!cfg || cfg.enabled === false || cfg.showScreenerDot === false || cfg.showBuy === false) return '';
   const code = String(r?.code || '');
+  const srcPane = getEffectiveScreenerDotSourcePane();
   const rawResTf = state.screenerLastResult?.timeframe || state.klineTimeframe || '1D';
   const curMainTf = state.klineTimeframe || '1D';
-  const effResTf = rawResTf === 'follow' ? curMainTf : rawResTf;
+  const effResTf = srcPane.id === 'primary'
+    ? (rawResTf === 'follow' ? curMainTf : rawResTf)
+    : srcPane.timeframe;
   const isBt = Boolean(state.screenerLastResult?.backtestDate);
-  const liveDec = (!isBt && code && state._liveTradeDecisionByCode)
-    ? (state._liveTradeDecisionByCode[`${code}|${effResTf}`] || state._liveTradeDecisionByCode[`${code}|${curMainTf}`])
-    : null;
 
-  const key = String(liveDec?.key ?? r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '');
-  const score = Number(liveDec?.score ?? r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
-  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? r?.tradeAdviceScoreGrade ?? '');
-  const stratTag = String(liveDec?.strategyTag ?? r?.tradeAdviceStrategyTag ?? '');
+  let liveDec = null;
+  if (!isBt && code) {
+    if (srcPane.id === 'primary') {
+      if (state._liveTradeDecisionByCode) {
+        liveDec = state._liveTradeDecisionByCode[`${code}|${effResTf}`] || state._liveTradeDecisionByCode[`${code}|${curMainTf}`] || null;
+      }
+    } else if (state._liveTradeDecisionByPane?.[srcPane.id]) {
+      const pMap = state._liveTradeDecisionByPane[srcPane.id];
+      liveDec = pMap[`${code}|${effResTf}`] || Object.entries(pMap).find(([k]) => k.startsWith(`${code}|`))?.[1] || null;
+    }
+  }
+  const paneRowAdv = (!isBt && r?._paneTradeAdvice?.[srcPane.id]) ? r._paneTradeAdvice[srcPane.id] : null;
+
+  const key = String(liveDec?.key ?? paneRowAdv?.tradeAdviceKey ?? r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '');
+  const score = Number(liveDec?.score ?? paneRowAdv?.tradeAdviceScore ?? r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
+  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? paneRowAdv?.tradeAdviceScoreGrade ?? r?.tradeAdviceScoreGrade ?? '');
+  const stratTag = String(liveDec?.strategyTag ?? paneRowAdv?.tradeAdviceStrategyTag ?? r?.tradeAdviceStrategyTag ?? '');
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
   const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
   const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
@@ -4116,7 +4166,7 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const shadow = glowPct > 0.01
     ? `0 0 ${Math.round(4 + 6 * glowPct)}px ${dotCol}, 0 0 ${Math.round(2 + 4 * glowPct)}px ${borderCol}`
     : 'none';
-  const advLbl = { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || r?.tradeAdviceLabel || r?.tradeAdvice?.label || '';
+  const advLbl = { buy: '買進', rebound: '反彈', watch: '觀望' }[key] || paneRowAdv?.tradeAdviceLabel || r?.tradeAdviceLabel || r?.tradeAdvice?.label || '';
   // 僅當上方「投資建議」真正觸發「買進／反彈」條件時才啟用閃滅；「觀望」狀態不閃爍
   const isAdviceBuyOrRebound = (key === 'buy' || key === 'rebound');
   const dotBlinkOn = cfg.screenerDotBlinkEnabled !== false && isAdviceBuyOrRebound;
@@ -4125,8 +4175,9 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const dotBlinkStyle = dotBlinkOn
     ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
     : 'animation:none;';
-  const dotSig = `${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
-  const tip = `最佳買點亮燈符合（${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
+  const dotSig = `${srcPane.id}|${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
+  const paneHint = srcPane.isSplit ? `跟隨:${srcPane.label}(${SCREENER_TF_LABELS[effResTf] || effResTf}) · ` : '';
+  const tip = `最佳買點亮燈符合（${paneHint}${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
   return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" data-dot-sig="${dotSig}" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
 }
 
@@ -4507,6 +4558,10 @@ function renderSmartScreenerList() {
   const lampCfgSc = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : (state.chartTradeLampCfg || {});
   const scDotOn = lampCfgSc.enabled !== false && lampCfgSc.showScreenerDot !== false && lampCfgSc.showBuy !== false;
   const scDotCol = lampCfgSc.screenerDotColor || lampCfgSc.buyBgColor || '#dc2626';
+  const dotSrcPane = getEffectiveScreenerDotSourcePane();
+  const dotPaneSelHtml = dotSrcPane.isSplit
+    ? `<select onchange="setScreenerDotSourcePane(this.value)" title="選擇「最佳買點亮燈」小圓點要跟隨哪一個視窗（單一視窗時自動以主視窗為主）" class="bg-slate-900/95 text-sky-200 border-l border-current/25 px-1 py-0 text-[9.5px] font-mono cursor-pointer outline-none">${dotSrcPane.panes.map(p => `<option value="${p.id}" ${p.id === dotSrcPane.id ? 'selected' : ''}>${p.label || (p.isPrimary ? '主視窗' : p.id)}</option>`).join('')}</select>`
+    : '';
   const isFullRowTags = _screenerRowTagsMode === 'full';
   const headerBarHtml = `
     <div class="sticky top-0 z-10 -mx-1.5 flex flex-wrap items-center justify-between gap-1 px-2 py-1 text-[9.5px] font-mono text-slate-400 bg-[#0e131e] border-b border-terminal-border/90">
@@ -4521,6 +4576,7 @@ function renderSmartScreenerList() {
             <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:${scDotOn ? scDotCol : '#64748b'};${scDotOn ? `box-shadow:0 0 5px ${scDotCol};` : ''}"></span>
             <span>買燈:${scDotOn ? '開' : '關'}</span>
           </button>
+          ${dotPaneSelHtml}
           <button type="button" onclick="openChartTradeLampSettings()" title="調整最佳買點亮燈條件、門檻與小圓點顏色／大小" class="px-1 py-0 border-l border-current/25 hover:bg-slate-700/70 cursor-pointer">⚙</button>
         </span>
         <button type="button" onclick="toggleScreenerRowTagsMode()" title="切換個股列條件標籤：簡（只顯示3K型態、單屏可看更多檔）／全（展開全部條件膠囊）" class="px-1.5 py-0 rounded border cursor-pointer ${isFullRowTags ? 'bg-sky-500/20 border-sky-400/60 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-white'}">標籤:${isFullRowTags ? '全' : '簡'}</button>
@@ -4682,8 +4738,8 @@ function patchSmartScreenerRowPrices(codesSet = null) {
 let _screenerBuyDotRefreshTimer = null;
 let _screenerBuyDotRefreshInFlight = false;
 
-async function fastRefreshScreenerBuyDots() {
-  if (_screenerBuyDotRefreshInFlight || document.visibilityState !== 'visible') return;
+async function fastRefreshScreenerBuyDots(forceNow = false) {
+  if ((_screenerBuyDotRefreshInFlight && !forceNow) || document.visibilityState !== 'visible') return;
   if (state.instCardMode !== 'screener' || state.screenerScanning) return;
   const sc = state.smartScreener;
   if (!sc || sc.mode === 'invest_report') return;
@@ -4698,10 +4754,14 @@ async function fastRefreshScreenerBuyDots() {
     .map(r => ({ code: r.code, name: r.name || r.code, market: r.market || 'tse' }));
   if (!targets.length) return;
 
+  const srcPane = getEffectiveScreenerDotSourcePane();
+  const reqTf = sc.timeframe || '1D';
+  const effTf = srcPane.id === 'primary'
+    ? (reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf)
+    : srcPane.timeframe;
+
   _screenerBuyDotRefreshInFlight = true;
   try {
-    const reqTf = sc.timeframe || '1D';
-    const effTf = reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf;
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 8000);
     try {
@@ -4713,7 +4773,7 @@ async function fastRefreshScreenerBuyDots() {
           mode: 'custom',
           pool: 'watchlist',
           timeframe: effTf,
-          mainTimeframe: state.klineTimeframe || '1D',
+          mainTimeframe: effTf,
           conditions: [],
           matchLogic: 'AND',
           saveHistory: false,
@@ -4731,16 +4791,26 @@ async function fastRefreshScreenerBuyDots() {
       for (const r of res.items) {
         const fresh = byCode.get(String(r.code || ''));
         if (!fresh) continue;
-        r.tradeAdviceKey = fresh.tradeAdviceKey;
-        r.tradeAdviceLabel = fresh.tradeAdviceLabel;
-        r.tradeAdviceScore = fresh.tradeAdviceScore;
-        r.tradeAdviceScoreGrade = fresh.tradeAdviceScoreGrade;
-        r.tradeAdviceStrategyTag = fresh.tradeAdviceStrategyTag;
-        r.tradeAdviceTriggerTime = fresh.tradeAdviceTriggerTime;
-        r.tradeAdviceReason = fresh.tradeAdviceReason;
-        if (fresh.code !== state.currentStockId) {
-          syncScreenerDotForStock(r.code);
+        r._paneTradeAdvice = r._paneTradeAdvice || {};
+        r._paneTradeAdvice[srcPane.id] = {
+          tradeAdviceKey: fresh.tradeAdviceKey,
+          tradeAdviceLabel: fresh.tradeAdviceLabel,
+          tradeAdviceScore: fresh.tradeAdviceScore,
+          tradeAdviceScoreGrade: fresh.tradeAdviceScoreGrade,
+          tradeAdviceStrategyTag: fresh.tradeAdviceStrategyTag,
+          tradeAdviceTriggerTime: fresh.tradeAdviceTriggerTime,
+          tradeAdviceReason: fresh.tradeAdviceReason,
+        };
+        if (srcPane.id === 'primary') {
+          r.tradeAdviceKey = fresh.tradeAdviceKey;
+          r.tradeAdviceLabel = fresh.tradeAdviceLabel;
+          r.tradeAdviceScore = fresh.tradeAdviceScore;
+          r.tradeAdviceScoreGrade = fresh.tradeAdviceScoreGrade;
+          r.tradeAdviceStrategyTag = fresh.tradeAdviceStrategyTag;
+          r.tradeAdviceTriggerTime = fresh.tradeAdviceTriggerTime;
+          r.tradeAdviceReason = fresh.tradeAdviceReason;
         }
+        syncScreenerDotForStock(r.code);
       }
     } finally {
       clearTimeout(tid);

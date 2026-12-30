@@ -2,7 +2,7 @@
 
 const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
 const SPLIT_MAX_PANES = 4;
-const SPLIT_PANE_RUNTIME_VER = '20261223i';
+const SPLIT_PANE_RUNTIME_VER = '20261230a';
 const SPLIT_MSG_ORIGIN = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
   ? window.location.origin
   : '*';
@@ -649,6 +649,25 @@ if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
       _renderSplitChildPortalTooltip(msg);
       return;
     }
+    if (msg.type === 'SPLIT_CHILD_TRADE_DECISION' && msg.paneId && msg.stockId && msg.decision) {
+      const pId = String(msg.paneId);
+      const sId = String(msg.stockId);
+      const tf = String(msg.timeframe || '1D');
+      state._splitPaneRuntimeState = state._splitPaneRuntimeState || {};
+      const prevTf = state._splitPaneRuntimeState[pId]?.timeframe || '';
+      state._splitPaneRuntimeState[pId] = { stockId: sId, timeframe: tf, updatedAt: Date.now() };
+      state._liveTradeDecisionByPane = state._liveTradeDecisionByPane || {};
+      state._liveTradeDecisionByPane[pId] = state._liveTradeDecisionByPane[pId] || {};
+      state._liveTradeDecisionByPane[pId][`${sId}|${tf}`] = msg.decision;
+      const srcPane = (typeof getEffectiveScreenerDotSourcePane === 'function') ? getEffectiveScreenerDotSourcePane() : { id: 'primary' };
+      if (srcPane.id === pId) {
+        if (typeof syncScreenerDotForStock === 'function') syncScreenerDotForStock(sId);
+        if (prevTf && prevTf !== tf && typeof fastRefreshScreenerBuyDots === 'function') {
+          fastRefreshScreenerBuyDots(true);
+        }
+      }
+      return;
+    }
     if (msg.type !== 'SPLIT_CHILD_CROSSHAIR') return;
     const cfg = getSplitPaneCfg();
     if (cfg.panes.length <= 1 || !cfg.sync.crosshair) return;
@@ -735,6 +754,16 @@ function renderSplitPanesWorkspace() {
 
   // 同步子視窗 DOM（保留已存在的 iframe 避免閃爍重載，並清理已移除視窗之全視窗說明卡）
   const wantedChildIds = new Set(cfg.panes.filter(p => !p.isPrimary).map(p => p.id));
+  if (state._splitPaneRuntimeState) {
+    Object.keys(state._splitPaneRuntimeState).forEach(k => {
+      if (!wantedChildIds.has(k)) delete state._splitPaneRuntimeState[k];
+    });
+  }
+  if (state.instCardMode === 'screener' && state.screenerLastResult && typeof renderSmartScreenerList === 'function') {
+    setTimeout(() => {
+      if (state.instCardMode === 'screener' && state.screenerLastResult) renderSmartScreenerList();
+    }, 0);
+  }
   container.querySelectorAll('[data-split-child-pane]').forEach((node) => {
     if (!wantedChildIds.has(node.dataset.splitChildPane)) {
       _removeSplitChildPortalTooltip(node.dataset.splitChildPane);

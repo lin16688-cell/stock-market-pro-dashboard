@@ -5218,9 +5218,8 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   );
 
   if (state.currentStockId && state.klineLoadedStockId === state.currentStockId && fullIdx === arr.length - 1 && decRes) {
-    state._liveTradeDecisionByCode = state._liveTradeDecisionByCode || {};
     const tfKey = state.klineTimeframe || '1D';
-    state._liveTradeDecisionByCode[`${state.currentStockId}|${tfKey}`] = {
+    const livePayload = {
       key,
       score,
       scoreGradeLabel,
@@ -5228,8 +5227,23 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
       lampState,
       shouldBlink,
     };
-    if (typeof syncScreenerDotForStock === 'function') {
-      syncScreenerDotForStock(state.currentStockId);
+    if (typeof isSplitChildWindow === 'function' && isSplitChildWindow()) {
+      try {
+        const origin = (typeof SPLIT_MSG_ORIGIN !== 'undefined') ? SPLIT_MSG_ORIGIN : window.location.origin;
+        window.parent?.postMessage({
+          type: 'SPLIT_CHILD_TRADE_DECISION',
+          paneId: window.__SPLIT_PANE_ID || '',
+          stockId: state.currentStockId,
+          timeframe: tfKey,
+          decision: livePayload,
+        }, origin);
+      } catch (_e) {}
+    } else {
+      state._liveTradeDecisionByCode = state._liveTradeDecisionByCode || {};
+      state._liveTradeDecisionByCode[`${state.currentStockId}|${tfKey}`] = livePayload;
+      if (typeof syncScreenerDotForStock === 'function') {
+        syncScreenerDotForStock(state.currentStockId);
+      }
     }
   }
 
