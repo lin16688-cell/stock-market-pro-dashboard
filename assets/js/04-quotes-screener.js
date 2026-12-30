@@ -2451,6 +2451,12 @@ async function runSmartScreener(forceRun = true) {
         if (!data.backtestDate && typeof fastRefreshActiveRightPanelQuotes === 'function') {
           fastRefreshActiveRightPanelQuotes(true);
         }
+        if (!data.backtestDate && typeof fastRefreshScreenerBuyDots === 'function') {
+          const srcP = getEffectiveScreenerDotSourcePane();
+          if (srcP.timeframe && srcP.timeframe !== data.timeframe) {
+            fastRefreshScreenerBuyDots(true);
+          }
+        }
         if (data.backtestDate) {
           loadBacktestHistoryFromBridge();
         }
@@ -4123,30 +4129,29 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   if (!cfg || cfg.enabled === false || cfg.showScreenerDot === false || cfg.showBuy === false) return '';
   const code = String(r?.code || '');
   const srcPane = getEffectiveScreenerDotSourcePane();
-  const rawResTf = state.screenerLastResult?.timeframe || state.klineTimeframe || '1D';
-  const curMainTf = state.klineTimeframe || '1D';
-  const effResTf = srcPane.id === 'primary'
-    ? (rawResTf === 'follow' ? curMainTf : rawResTf)
-    : srcPane.timeframe;
+  const targetTf = srcPane.timeframe || state.klineTimeframe || '1D';
+  const rawResTf = state.screenerLastResult?.timeframe || '';
   const isBt = Boolean(state.screenerLastResult?.backtestDate);
 
   let liveDec = null;
   if (!isBt && code) {
     if (srcPane.id === 'primary') {
       if (state._liveTradeDecisionByCode) {
-        liveDec = state._liveTradeDecisionByCode[`${code}|${effResTf}`] || state._liveTradeDecisionByCode[`${code}|${curMainTf}`] || null;
+        liveDec = state._liveTradeDecisionByCode[`${code}|${targetTf}`] || null;
       }
     } else if (state._liveTradeDecisionByPane?.[srcPane.id]) {
       const pMap = state._liveTradeDecisionByPane[srcPane.id];
-      liveDec = pMap[`${code}|${effResTf}`] || Object.entries(pMap).find(([k]) => k.startsWith(`${code}|`))?.[1] || null;
+      liveDec = pMap[`${code}|${targetTf}`] || null;
     }
   }
-  const paneRowAdv = (!isBt && r?._paneTradeAdvice?.[srcPane.id]) ? r._paneTradeAdvice[srcPane.id] : null;
+  const rawPaneAdv = (!isBt && r?._paneTradeAdvice?.[srcPane.id]) ? r._paneTradeAdvice[srcPane.id] : null;
+  const paneRowAdv = (rawPaneAdv && (!rawPaneAdv.tf || rawPaneAdv.tf === targetTf)) ? rawPaneAdv : null;
+  const canUseScreenerFallback = isBt || !rawResTf || rawResTf === targetTf;
 
-  const key = String(liveDec?.key ?? paneRowAdv?.tradeAdviceKey ?? r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '');
-  const score = Number(liveDec?.score ?? paneRowAdv?.tradeAdviceScore ?? r?.tradeAdviceScore ?? r?.tradeAdvice?.score);
-  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? paneRowAdv?.tradeAdviceScoreGrade ?? r?.tradeAdviceScoreGrade ?? '');
-  const stratTag = String(liveDec?.strategyTag ?? paneRowAdv?.tradeAdviceStrategyTag ?? r?.tradeAdviceStrategyTag ?? '');
+  const key = String(liveDec?.key ?? paneRowAdv?.tradeAdviceKey ?? (canUseScreenerFallback ? (r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '') : ''));
+  const score = Number(liveDec?.score ?? paneRowAdv?.tradeAdviceScore ?? (canUseScreenerFallback ? (r?.tradeAdviceScore ?? r?.tradeAdvice?.score) : NaN));
+  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? paneRowAdv?.tradeAdviceScoreGrade ?? (canUseScreenerFallback ? (r?.tradeAdviceScoreGrade ?? '') : ''));
+  const stratTag = String(liveDec?.strategyTag ?? paneRowAdv?.tradeAdviceStrategyTag ?? (canUseScreenerFallback ? (r?.tradeAdviceStrategyTag ?? '') : ''));
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
   const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
   const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
@@ -4175,8 +4180,8 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const dotBlinkStyle = dotBlinkOn
     ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
     : 'animation:none;';
-  const dotSig = `${srcPane.id}|${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
-  const paneHint = srcPane.isSplit ? `跟隨:${srcPane.label}(${SCREENER_TF_LABELS[effResTf] || effResTf}) · ` : '';
+  const dotSig = `${srcPane.id}|${targetTf}|${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
+  const paneHint = `跟隨:${srcPane.label}(${SCREENER_TF_LABELS[targetTf] || targetTf}) · `;
   const tip = `最佳買點亮燈符合（${paneHint}${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
   return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" data-dot-sig="${dotSig}" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
 }
@@ -4755,10 +4760,7 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
   if (!targets.length) return;
 
   const srcPane = getEffectiveScreenerDotSourcePane();
-  const reqTf = sc.timeframe || '1D';
-  const effTf = srcPane.id === 'primary'
-    ? (reqTf === 'follow' ? (state.klineTimeframe || '1D') : reqTf)
-    : srcPane.timeframe;
+  const effTf = srcPane.timeframe || state.klineTimeframe || '1D';
 
   _screenerBuyDotRefreshInFlight = true;
   try {
@@ -4793,6 +4795,7 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
         if (!fresh) continue;
         r._paneTradeAdvice = r._paneTradeAdvice || {};
         r._paneTradeAdvice[srcPane.id] = {
+          tf: effTf,
           tradeAdviceKey: fresh.tradeAdviceKey,
           tradeAdviceLabel: fresh.tradeAdviceLabel,
           tradeAdviceScore: fresh.tradeAdviceScore,
@@ -4801,7 +4804,7 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
           tradeAdviceTriggerTime: fresh.tradeAdviceTriggerTime,
           tradeAdviceReason: fresh.tradeAdviceReason,
         };
-        if (srcPane.id === 'primary') {
+        if (srcPane.id === 'primary' && (!res.timeframe || res.timeframe === effTf)) {
           r.tradeAdviceKey = fresh.tradeAdviceKey;
           r.tradeAdviceLabel = fresh.tradeAdviceLabel;
           r.tradeAdviceScore = fresh.tradeAdviceScore;

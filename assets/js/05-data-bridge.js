@@ -1158,6 +1158,15 @@ async function setKlineTimeframe(tf) {
     typeof runSmartScreener === 'function'
   ) {
     runSmartScreener(false);
+  } else if (
+    state.instCardMode === 'screener' &&
+    state.screenerLastResult &&
+    !state.screenerLastResult.backtestDate &&
+    typeof getEffectiveScreenerDotSourcePane === 'function' &&
+    getEffectiveScreenerDotSourcePane().id === 'primary' &&
+    typeof fastRefreshScreenerBuyDots === 'function'
+  ) {
+    fastRefreshScreenerBuyDots(true);
   }
 }
 

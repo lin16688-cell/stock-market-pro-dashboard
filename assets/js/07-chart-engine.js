@@ -5217,32 +5217,62 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
     (key === 'buy' || key === 'rebound')
   );
 
-  if (state.currentStockId && state.klineLoadedStockId === state.currentStockId && fullIdx === arr.length - 1 && decRes) {
+  if (state.currentStockId && state.klineLoadedStockId === state.currentStockId && arr.length) {
     const tfKey = state.klineTimeframe || '1D';
-    const livePayload = {
-      key,
-      score,
-      scoreGradeLabel,
-      strategyTag: stratTag,
-      lampState,
-      shouldBlink,
-    };
-    if (typeof isSplitChildWindow === 'function' && isSplitChildWindow()) {
-      try {
-        const origin = (typeof SPLIT_MSG_ORIGIN !== 'undefined') ? SPLIT_MSG_ORIGIN : window.location.origin;
-        window.parent?.postMessage({
-          type: 'SPLIT_CHILD_TRADE_DECISION',
-          paneId: window.__SPLIT_PANE_ID || '',
-          stockId: state.currentStockId,
-          timeframe: tfKey,
-          decision: livePayload,
-        }, origin);
-      } catch (_e) {}
-    } else {
-      state._liveTradeDecisionByCode = state._liveTradeDecisionByCode || {};
-      state._liveTradeDecisionByCode[`${state.currentStockId}|${tfKey}`] = livePayload;
-      if (typeof syncScreenerDotForStock === 'function') {
-        syncScreenerDotForStock(state.currentStockId);
+    const lastIdx = arr.length - 1;
+    let liveDecRes = decRes;
+    let liveKey = key;
+    let liveScore = score;
+    let liveGrade = scoreGradeLabel;
+    let liveStrat = stratTag;
+    let liveLampState = lampState;
+    let liveBlink = shouldBlink;
+    if (fullIdx !== lastIdx && typeof computeTradeSignalDecisionAt === 'function') {
+      liveDecRes = computeTradeSignalDecisionAt(lastIdx);
+      if (liveDecRes) {
+        liveScore = Number(liveDecRes.score);
+        liveKey = liveDecRes.key || 'watch';
+        liveGrade = String(liveDecRes.scoreGradeLabel || '');
+        liveStrat = String(liveDecRes.strategyTag || '');
+        const lRedBlk = liveGrade === '多方觀察減碼' || liveGrade === '多方減碼';
+        const lStrBlk = liveStrat === '動能待正' || liveStrat === '濾網';
+        const lWatchBuy = !lStrBlk && allowWatchBuy && liveKey === 'watch' && Number.isFinite(liveScore) && liveScore >= minBuySc;
+        const lRebBuy = liveKey === 'rebound' && Number.isFinite(liveScore) && liveScore >= minBuySc;
+        liveLampState = 'idle';
+        if (!lRedBlk && !lStrBlk && cfg.showBuy !== false && (liveKey === 'buy' || lRebBuy || lWatchBuy || (liveDecRes.posInfo?.inPos && Number.isFinite(liveScore) && liveScore >= minBuySc))) {
+          if (Number.isFinite(liveScore) ? liveScore >= minBuySc : liveKey === 'buy') liveLampState = 'buy';
+        } else if (cfg.showSell !== false && (['sell', 'clear'].includes(liveKey) || liveDecRes.posInfo?.exited)) {
+          if (!Number.isFinite(liveScore) || liveScore <= maxSellSc || ['sell', 'clear'].includes(liveKey)) liveLampState = 'sell';
+        }
+        liveBlink = Boolean(blinkEnabled && isMinuteTf && liveLampState === 'buy' && (liveKey === 'buy' || liveKey === 'rebound'));
+      }
+    }
+    if (liveDecRes) {
+      const livePayload = {
+        key: liveKey,
+        score: liveScore,
+        scoreGradeLabel: liveGrade,
+        strategyTag: liveStrat,
+        lampState: liveLampState,
+        shouldBlink: liveBlink,
+      };
+      if (typeof isSplitChildWindow === 'function' && isSplitChildWindow()) {
+        try {
+          const origin = (typeof SPLIT_MSG_ORIGIN !== 'undefined') ? SPLIT_MSG_ORIGIN : window.location.origin;
+          window.parent?.postMessage({
+            type: 'SPLIT_CHILD_TRADE_DECISION',
+            paneId: window.__SPLIT_PANE_ID || '',
+            stockId: state.currentStockId,
+            timeframe: tfKey,
+            decision: livePayload,
+          }, origin);
+        } catch (_e) {}
+      } else {
+        state._liveTradeDecisionByCode = state._liveTradeDecisionByCode || {};
+        state._liveTradeDecisionByCode[`${state.currentStockId}|${tfKey}`] = livePayload;
+        if (typeof syncScreenerDotForStock === 'function') {
+          syncScreenerDotForStock(state.currentStockId);
+        }
       }
     }
   }
