@@ -5197,18 +5197,30 @@ def run_smart_screener(
 
         last = eval_bars[-1]
         lq = {} if backtest_date else (effective_quotes.get(code) or {})
+        last_day = str(last.get("date") or "")[:10]
+        lq_day = str(lq.get("date") or "")[:10]
+        lq_px = float(lq["price"]) if (lq.get("price") is not None and float(lq.get("price") or 0) > 0) else 0.0
+        lq_prev = float(lq["prevClose"]) if (lq.get("prevClose") is not None and float(lq.get("prevClose") or 0) > 0) else 0.0
         price = float(last["close"])
         open_p = float(last["open"])
+        # 非回測模式：若即時報價日期 >= K線最新日且有有效成交價，優先採用最新即時報價
+        if not backtest_date and lq_px > 0 and (not last_day or not lq_day or lq_day >= last_day):
+            price = lq_px
         prev_c = 0.0
         if is_minute_tf:
-            if lq.get("prevClose") and float(lq["prevClose"]) > 0:
-                prev_c = float(lq["prevClose"])
+            # 僅當即時報價與 K 線同交易日（或即時價已產生今日變動）才採用 lq.prevClose；
+            # 避免盤前 (如 08:49) 拿昨日 13:30 收盤價減去今日參考價(同為昨日收盤) 變成 0.00%
+            same_day_lq = bool(lq_prev > 0 and lq_day and last_day and lq_day == last_day)
+            live_moved_today = bool(lq_prev > 0 and lq_px > 0 and abs(lq_px - lq_prev) > 1e-6)
+            if same_day_lq or live_moved_today:
+                prev_c = lq_prev
             else:
-                last_day = str(last["date"])[:10]
                 for b_prev in reversed(eval_bars[:-1]):
-                    if str(b_prev["date"])[:10] != last_day:
+                    if str(b_prev.get("date") or "")[:10] != last_day:
                         prev_c = float(b_prev["close"])
                         break
+        elif not backtest_date and lq_prev > 0 and (not last_day or not lq_day or lq_day == last_day):
+            prev_c = lq_prev
         if prev_c <= 0:
             prev_c = float(last.get("prevClose") or (eval_bars[-2]["close"] if len(eval_bars) >= 2 else price))
         chg = price - prev_c

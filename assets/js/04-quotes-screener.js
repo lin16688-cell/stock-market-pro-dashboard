@@ -250,6 +250,7 @@ async function switchInstCardMode(mode) {
     if (mode === 'special') {
       badge.classList.add('hidden');
       await loadSpecialQuotes();
+      if (typeof fastRefreshActiveRightPanelQuotes === 'function') fastRefreshActiveRightPanelQuotes(true);
     } else if (isExtraQuoteMode) {
       badge.classList.add('hidden');
       await loadExtraQuotes(mode, false);
@@ -278,6 +279,7 @@ async function switchInstCardMode(mode) {
         }
       } else if (state.screenerLastResult) {
         renderSmartScreenerList();
+        if (typeof fastRefreshActiveRightPanelQuotes === 'function') fastRefreshActiveRightPanelQuotes(true);
       } else {
         await runSmartScreener(false);
       }
@@ -2445,6 +2447,9 @@ async function runSmartScreener(forceRun = true) {
           recordScreenerTradeAdviceLogs(data.items, data.timeframeLabel || effTfLbl, data.updatedAt || '');
         }
         renderSmartScreenerList();
+        if (!data.backtestDate && typeof fastRefreshActiveRightPanelQuotes === 'function') {
+          fastRefreshActiveRightPanelQuotes(true);
+        }
         if (data.backtestDate) {
           loadBacktestHistoryFromBridge();
         }
@@ -4580,7 +4585,7 @@ function renderSmartScreenerList() {
     }
 
     const liveQ = isGlobal ? state.globalQuotesMap[r.code] : state.liveQuotesMap[r.code];
-    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (isGlobal || liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (isGlobal || liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis' || liveQ.source === 'cnyes_live'));
     const dispPrice = hasFreshLiveQ ? liveQ.price : r.price;
     const dispPrev = (hasFreshLiveQ && liveQ.prevClose > 0)
       ? liveQ.prevClose
@@ -4618,6 +4623,75 @@ function renderSmartScreenerList() {
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+}
+
+let _rightPanelLiveQuoteTimer = null;
+let _rightPanelLiveQuoteInFlight = false;
+
+async function fastRefreshActiveRightPanelQuotes(forceNow = false) {
+  if (_rightPanelLiveQuoteInFlight || document.visibilityState !== 'visible') return;
+  const mode = state.instCardMode;
+  if (!['screener', 'special'].includes(mode)) return;
+  if (mode === 'screener' && (state.smartScreener?.mode === 'invest_report' || state.screenerLastResult?.backtestDate)) return;
+
+  let items = [];
+  if (mode === 'screener') {
+    items = (state.screenerLastResult?.items || []).filter(r => r && r.code && r.market !== 'global');
+  } else if (mode === 'special') {
+    items = (state.specialQuotesData?.[state.specialQuoteTab] || []).filter(r => r && r.code);
+  }
+  if (!items.length) return;
+
+  if (!_rightPanelLiveQuoteTimer) {
+    _rightPanelLiveQuoteTimer = setInterval(() => {
+      if (['screener', 'special'].includes(state.instCardMode) && document.visibilityState === 'visible') {
+        fastRefreshActiveRightPanelQuotes(false);
+      }
+    }, 3500);
+  }
+
+  _rightPanelLiveQuoteInFlight = true;
+  try {
+    const tokens = items.slice(0, 120).map(r => `${r.code}:${r.market || 'tse'}`);
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const resp = await fetch(
+        `${state.bridgeUrl}/api/xq_group_quotes?codes=${encodeURIComponent(tokens.join(','))}`,
+        { cache: 'no-store', signal: ctrl.signal }
+      );
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.ok || !data.quotes) return;
+      let changed = false;
+      for (const [code, q] of Object.entries(data.quotes)) {
+        if (!q || q.price == null) continue;
+        const prevQ = state.liveQuotesMap[code];
+        if (prevQ && prevQ.source === 'xq_dde' && q.source !== 'xq_dde' && state.bridgeStatus?.ddeConnected) {
+          continue;
+        }
+        if (
+          forceNow ||
+          !prevQ ||
+          prevQ.price !== q.price ||
+          prevQ.prevClose !== q.prevClose ||
+          prevQ.volume !== q.volume
+        ) {
+          changed = true;
+        }
+        state.liveQuotesMap[code] = q;
+      }
+      if (changed) {
+        if (state.instCardMode === 'screener') renderSmartScreenerList();
+        else if (state.instCardMode === 'special') renderSpecialQuotesBody();
+      }
+    } finally {
+      clearTimeout(tid);
+    }
+  } catch (_e) {
+  } finally {
+    _rightPanelLiveQuoteInFlight = false;
+  }
 }
 
 function renderGlobalQuoteList() {
@@ -5168,7 +5242,7 @@ function renderSpecialQuotesBody() {
   const isVolTab = state.specialQuoteTab === 'byVol' || state.specialQuoteTab === 'byGain' || state.specialQuoteTab === 'byLoss';
   listEl.innerHTML = rows.map(r => {
     const liveQ = state.liveQuotesMap[r.code];
-    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis' || liveQ.source === 'cnyes_live'));
     const dispPrice = hasFreshLiveQ ? Number(liveQ.price) : Number(r.price);
     const prevC = (hasFreshLiveQ && liveQ.prevClose > 0)
       ? Number(liveQ.prevClose)
@@ -5394,7 +5468,7 @@ function renderExtraQuotesBody(data) {
   const prevScrollTop = listEl.scrollTop;
   listEl.innerHTML = rows.map(r => {
     const liveQ = state.liveQuotesMap[r.code];
-    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis'));
+    const hasFreshLiveQ = Boolean(liveQ && liveQ.price != null && (liveQ.source === 'xq_dde' || liveQ.source === 'twse_mis' || liveQ.source === 'cnyes_live'));
     const dispPrice = hasFreshLiveQ ? Number(liveQ.price) : (r.price != null ? Number(r.price) : null);
     const prevC = (hasFreshLiveQ && liveQ.prevClose > 0)
       ? Number(liveQ.prevClose)
