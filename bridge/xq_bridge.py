@@ -519,7 +519,7 @@ class LiveQuoteStore:
             except Exception:
                 return 0
 
-        series = self.intraday[code]
+        series = self.intraday.setdefault(code, [])
         if series and _ord(now_hhmm) < _ord(series[-1]["time"]):
             target = next((b for b in reversed(series) if b["time"] == now_hhmm), None)
             if target is not None:
