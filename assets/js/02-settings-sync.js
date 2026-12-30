@@ -37,7 +37,6 @@ const PERSISTED_SETTING_KEYS = new Set([
   'stock_watchlist_v1',
   'stock_query_history_v1',
   'dashboard_ui_view_state_v1',
-  'custom_default_indicator_preset_v1',
   'dashboard_card_font_scales_v1',
   'dashboard_widget_layout_v1',
   'dashboard_header_free_pos_v1',
@@ -161,8 +160,9 @@ async function syncSettingsToCloudMirror(snapOverride = null) {
   } catch (_e) {}
 }
 
-function applyDefaultPresetSnapshotToStorage(preset) {
+function applyDefaultPresetSnapshotToStorage(preset, opts = {}) {
   if (!preset || typeof preset !== 'object') return false;
+  const { saveAsLocalCustom = false } = opts;
   const mobileGuard = isMobileViewportForLayoutSync();
   const putJson = (key, val) => {
     if (val === undefined || val === null) return;
@@ -201,7 +201,9 @@ function applyDefaultPresetSnapshotToStorage(preset) {
     if (preset.crosshairTooltipPos) _origStorageSetItem('crosshair_tooltip_pos_v1', JSON.stringify(preset.crosshairTooltipPos));
     else localStorage.removeItem('crosshair_tooltip_pos_v1');
   }
-  _origStorageSetItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+  if (saveAsLocalCustom) {
+    _origStorageSetItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
+  }
   if (Number(preset.savedAt) > 0) {
     _origStorageSetItem('applied_default_preset_ts_v1', String(Number(preset.savedAt)));
   }
@@ -496,11 +498,13 @@ function adjustAllCardFonts(delta) {
 }
 
 async function hydrateSettingsFromBridge() {
-  const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1');
-  let remotePreset = null;
+  const hasLocalCustomPreset = Boolean(localStorage.getItem('custom_default_indicator_preset_v1'));
+  const localEmpty = !localStorage.getItem('dashboard_ui_view_state_v1') && !localStorage.getItem('last_view_stock_v1') && !hasLocalCustomPreset;
   let hydratedFromBridge = false;
 
-  if (state.bridgeUrl) {
+  // 若本機已儲存自訂預設值（或已有本機設定），一律以本機設定為主，絕不自動被雲端或系統預設覆蓋；
+  // 僅在全新瀏覽器（本機無設定）時套用網頁最新預設值，或由使用者主動點擊「還原最新預設值」時才覆蓋
+  if (!hasLocalCustomPreset && state.bridgeUrl) {
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 4500);
@@ -514,26 +518,15 @@ async function hydrateSettingsFromBridge() {
         if (remoteSettings && typeof remoteSettings === 'object') {
           _lastHydratedRemoteSettings = { ...remoteSettings };
           _lastSyncedSettingsJson = JSON.stringify(remoteSettings);
-          if (typeof remoteSettings.custom_default_indicator_preset_v1 === 'string') {
-            try {
-              const parsed = JSON.parse(remoteSettings.custom_default_indicator_preset_v1);
-              if (parsed && typeof parsed === 'object' && Number(parsed.savedAt) > 0) {
-                remotePreset = parsed;
-              }
-            } catch (_e) {}
-          }
         }
         const localTs = Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0);
-        if (remoteSettings && typeof remoteSettings === 'object' && remoteTs > 0 && (localEmpty || remoteTs > localTs)) {
+        if (localEmpty && remoteSettings && typeof remoteSettings === 'object' && remoteTs > 0) {
           PERSISTED_SETTING_KEYS.forEach(k => {
             if (typeof remoteSettings[k] === 'string') {
               _origStorageSetItem(k, remoteSettings[k]);
             }
           });
           _origStorageSetItem('dashboard_settings_updated_at_v1', String(remoteTs));
-          if (remotePreset && Number(remotePreset.savedAt) > 0) {
-            _origStorageSetItem('applied_default_preset_ts_v1', String(Number(remotePreset.savedAt)));
-          }
           reloadStateFromLocalStorage();
           hydratedFromBridge = true;
         } else if (localTs > remoteTs && !isMobileViewportForLayoutSync()) {
@@ -545,46 +538,22 @@ async function hydrateSettingsFromBridge() {
     } catch (_e) {}
   }
 
-  // 檢查靜態預設檔 (./data/default_user_preset.json) 與遠端最新「新設定預設值」：
-  // 確保外部電腦／全新瀏覽器（即使連到雲端後端或舊快取）皆能自動套用最新儲存之預設介面
-  let staticPreset = null;
-  try {
-    const ctrl2 = new AbortController();
-    const tid2 = setTimeout(() => ctrl2.abort(), 3000);
-    const r2 = await fetch(`./data/default_user_preset.json?t=${Date.now()}`, { signal: ctrl2.signal, cache: 'no-store' });
-    clearTimeout(tid2);
-    if (r2.ok) {
-      const j2 = await r2.json();
-      if (j2 && typeof j2 === 'object' && Number(j2.savedAt) > 0) {
-        staticPreset = j2;
+  // 全新瀏覽器（本機尚無任何設定）時，自動套用網頁系統最新預設檔 (./data/default_user_preset.json)
+  if (localEmpty && !hydratedFromBridge) {
+    try {
+      const ctrl2 = new AbortController();
+      const tid2 = setTimeout(() => ctrl2.abort(), 3000);
+      const r2 = await fetch(`./data/default_user_preset.json?t=${Date.now()}`, { signal: ctrl2.signal, cache: 'no-store' });
+      clearTimeout(tid2);
+      if (r2.ok) {
+        const staticPreset = await r2.json();
+        if (staticPreset && typeof staticPreset === 'object' && Number(staticPreset.savedAt) > 0) {
+          applyDefaultPresetSnapshotToStorage(staticPreset, { saveAsLocalCustom: false });
+          _origStorageSetItem('dashboard_settings_updated_at_v1', String(Number(staticPreset.savedAt)));
+          reloadStateFromLocalStorage();
+        }
       }
-    }
-  } catch (_e) {}
-
-  let localPresetSavedAt = 0;
-  try {
-    const lp = JSON.parse(localStorage.getItem('custom_default_indicator_preset_v1') || 'null');
-    if (lp && typeof lp === 'object') localPresetSavedAt = Number(lp.savedAt || 0);
-  } catch (_e) {}
-  const lastAppliedTs = Math.max(
-    Number(localStorage.getItem('applied_default_preset_ts_v1') || 0),
-    localPresetSavedAt
-  );
-
-  let bestPreset = null;
-  if (remotePreset && staticPreset) {
-    bestPreset = Number(remotePreset.savedAt) >= Number(staticPreset.savedAt) ? remotePreset : staticPreset;
-  } else {
-    bestPreset = remotePreset || staticPreset;
-  }
-
-  if (bestPreset && Number(bestPreset.savedAt) > 0) {
-    const bestTs = Number(bestPreset.savedAt);
-    if (bestTs > lastAppliedTs || (localEmpty && !hydratedFromBridge)) {
-      applyDefaultPresetSnapshotToStorage(bestPreset);
-      _origStorageSetItem('dashboard_settings_updated_at_v1', String(Math.max(bestTs, Number(localStorage.getItem('dashboard_settings_updated_at_v1') || 0))));
-      reloadStateFromLocalStorage();
-    }
+    } catch (_e) {}
   }
 
   _settingsHydrated = true;
@@ -653,6 +622,7 @@ let _rehydrateInFlight = false;
 let _lastAppliedRemoteSettingsTs = 0;
 async function rehydrateSettingsIfNewer() {
   if (window.__IS_SPLIT_CHILD_PANE) return;
+  if (localStorage.getItem('custom_default_indicator_preset_v1')) return;
   if (!_settingsHydrated || !state.bridgeUrl || _rehydrateInFlight) return;
   if (_bridgeSyncTimer !== null || (Date.now() - _lastLocalEditTs) < 600) return;
   _rehydrateInFlight = true;

@@ -457,14 +457,14 @@
               <div id="resetPresetMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-[#0f131d] border border-terminal-border rounded-lg shadow-2xl z-50 py-1 text-xs">
                 <button type="button" onclick="resetAllIndicatorParams(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2">
                   <span>恢復預設參數</span>
-                  <span id="resetPresetTag" class="text-[10px] text-amber-400">出廠預設</span>
+                  <span id="resetPresetTag" class="text-[10px] text-amber-400">系統最新</span>
                 </button>
-                <button type="button" onclick="saveAsNewDefaultPreset(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-emerald-300 hover:bg-slate-800 font-medium">
+                <button type="button" onclick="saveAsNewDefaultPreset(); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-emerald-300 hover:bg-slate-800 font-medium" title="將目前指標與版面設定儲存為此電腦本機預設值">
                   ★ 新設定預設值
                 </button>
                 <div class="border-t border-terminal-border/70 my-1"></div>
-                <button type="button" onclick="resetAllIndicatorParams(true); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-[11px] text-slate-400 hover:text-white hover:bg-slate-800">
-                  還原出廠最初預設
+                <button type="button" onclick="resetAllIndicatorParams(true); toggleResetPresetMenu(false);" class="w-full px-3 py-1.5 text-left text-[11px] text-sky-300 hover:text-white hover:bg-slate-800" title="清除本機自訂預設，套用網頁系統最新版本之預設值">
+                  還原最新預設值
                 </button>
               </div>
             </div>
@@ -1566,8 +1566,8 @@
 
   <script src="./assets/js/00-dashboard-core.js?v=20261214a"></script>
   <script src="./assets/js/01-state.js?v=20261229d"></script>
-  <script src="./assets/js/02-settings-sync.js?v=20261227b"></script>
-  <script src="./assets/js/03-ui-controls.js?v=20261229c"></script>
+  <script src="./assets/js/02-settings-sync.js?v=20261230a"></script>
+  <script src="./assets/js/03-ui-controls.js?v=20261230a"></script>
   <script src="./assets/js/04-quotes-screener.js?v=20261230d"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261230a"></script>
   <script src="./assets/js/06-indicators.js?v=20261229b"></script>

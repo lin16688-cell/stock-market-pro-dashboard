@@ -1113,13 +1113,13 @@ function updateResetPresetMenuUI() {
   const tagEl = document.getElementById('resetPresetTag');
   const btnEl = document.getElementById('resetDefaultBtn');
   if (tagEl) {
-    tagEl.textContent = hasCustom ? '★已設自訂' : '出廠預設';
-    tagEl.className = hasCustom ? 'text-[10px] text-emerald-400 font-semibold' : 'text-[10px] text-slate-400';
+    tagEl.textContent = hasCustom ? '★本機預設' : '系統最新';
+    tagEl.className = hasCustom ? 'text-[10px] text-emerald-400 font-semibold' : 'text-[10px] text-sky-300';
   }
   if (btnEl) {
     btnEl.title = hasCustom
-      ? '還原為您設定的「新設定預設值」(含均線/主圖旗艦指標/副圖/版面)'
-      : '還原所有均線、主圖旗艦指標與副圖預設參數';
+      ? '還原為您儲存在本機的「新設定預設值」(含均線/主圖旗艦指標/副圖/版面)'
+      : '還原網頁系統最新版本預設參數';
   }
 }
 
@@ -1164,22 +1164,20 @@ function saveAsNewDefaultPreset() {
   };
   localStorage.setItem('custom_default_indicator_preset_v1', JSON.stringify(preset));
   localStorage.setItem('applied_default_preset_ts_v1', String(preset.savedAt));
-  // 立即套用當前裝置之防重疊排版並同步至 Bridge 與 24H 雲端後端，確保他台電腦／平板／手機開啟皆自動同步最新預設介面
+  // 僅儲存於本機瀏覽器為主，不覆寫雲端／他機設定；除非使用者主動執行「還原最新預設值」，否則永遠保留本機設定
   state.layoutRatios = cleanLayoutRatios;
   localStorage.setItem('dashboard_layout_ratios_v1', JSON.stringify(state.layoutRatios));
   if (typeof applyAllCardFontScales === 'function') applyAllCardFontScales();
   if (typeof applyLayoutRatios === 'function') applyLayoutRatios();
   if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();
-  if (typeof scheduleSyncSettingsToBridge === 'function') scheduleSyncSettingsToBridge(true);
-  if (typeof syncSettingsToCloudMirror === 'function') syncSettingsToCloudMirror();
   requestAnimationFrame(() => { if (typeof renderAllCharts === 'function') renderAllCharts(); });
   updateResetPresetMenuUI();
-  showActionToast('★ 已儲存新設定預設值並同步至本機與雲端！他台電腦開啟將自動套用此介面');
+  showActionToast('★ 已儲存「新設定預設值」至本機！除非執行「還原最新預設值」，否則維持本機設定');
 }
 
-function resetAllIndicatorParams(forceFactory = false) {
+async function resetAllIndicatorParams(forceLatestSystem = false) {
   let customPreset = null;
-  if (!forceFactory) {
+  if (!forceLatestSystem) {
     try {
       customPreset = JSON.parse(localStorage.getItem('custom_default_indicator_preset_v1') || 'null');
     } catch (_e) {}
@@ -1295,23 +1293,44 @@ function resetAllIndicatorParams(forceFactory = false) {
     if (customPreset.visibleBarsMap && typeof customPreset.visibleBarsMap === 'object') {
       localStorage.setItem('last_visible_bars_by_tf_v1', JSON.stringify(customPreset.visibleBarsMap));
     }
-    showActionToast('已套用您的預設參數並依目前設備自動防重疊編排');
+    showActionToast('已套用本機「新設定預設值」並依目前設備自動防重疊編排');
   } else {
-    if (forceFactory) {
+    if (forceLatestSystem) {
       localStorage.removeItem('custom_default_indicator_preset_v1');
-      localStorage.setItem('dashboard_settings_updated_at_v1', String(Date.now()));
-      scheduleSyncSettingsToBridge(false);
+      localStorage.removeItem('applied_default_preset_ts_v1');
     }
-    state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
-    state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
-    state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
-    state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
-    state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
-    state.headerFreeCoords = null;
-    localStorage.removeItem('dashboard_header_free_pos_v1');
-    localStorage.removeItem('dashboard_lock_btn_pos_v1');
-    if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
-    showActionToast(forceFactory ? '已還原出廠最初預設參數' : '已恢復預設參數');
+    // 抓取網頁系統最新版本之預設值 (./data/default_user_preset.json)；若無則回退程式內建最新預設
+    let latestWebPreset = null;
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3500);
+      const r = await fetch(`./data/default_user_preset.json?t=${Date.now()}`, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tid);
+      if (r.ok) {
+        const j = await r.json();
+        if (j && typeof j === 'object' && Array.isArray(j.maConfigs) && Array.isArray(j.subSlots)) {
+          latestWebPreset = j;
+        }
+      }
+    } catch (_e) {}
+
+    if (latestWebPreset && typeof applyDefaultPresetSnapshotToStorage === 'function' && typeof reloadStateFromLocalStorage === 'function') {
+      applyDefaultPresetSnapshotToStorage(latestWebPreset, { saveAsLocalCustom: false });
+      reloadStateFromLocalStorage();
+      const verTag = (typeof APP_VERSION_INFO !== 'undefined' && APP_VERSION_INFO?.current) ? ` (${APP_VERSION_INFO.current})` : '';
+      showActionToast(`已還原網頁系統「最新預設值」${verTag}`);
+    } else {
+      state.maConfigs = JSON.parse(JSON.stringify(DEFAULT_PARAMS.maConfigs));
+      state.subSlots = JSON.parse(JSON.stringify(DEFAULT_PARAMS.subSlots));
+      state.flagshipCfg = DEFAULT_FLAGSHIP_CFG();
+      state.tfConfigs = JSON.parse(JSON.stringify(DEFAULT_TF_CONFIGS));
+      state.layoutRatios = { leftPct: 66.7, rightHeights: [34, 33, 33], chartHeights: [0.50, 0.16, 0.17, 0.17] };
+      state.headerFreeCoords = null;
+      localStorage.removeItem('dashboard_header_free_pos_v1');
+      localStorage.removeItem('dashboard_lock_btn_pos_v1');
+      if (typeof applyLayoutLockBtnPos === 'function') applyLayoutLockBtnPos();
+      showActionToast(forceLatestSystem ? '已還原網頁系統最新預設參數' : '已恢復預設參數');
+    }
   }
   localStorage.setItem('ma_configs_v2', JSON.stringify(state.maConfigs));
   localStorage.setItem('subchart_slots_v3', JSON.stringify(state.subSlots));
