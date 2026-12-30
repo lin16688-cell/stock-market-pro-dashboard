@@ -2664,13 +2664,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, status=404)
 
     def _send_json_bytes(self, body: bytes, status: int = 200) -> None:
-        self.send_response(status)
-        self._send_cors_headers()
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -3112,8 +3115,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             if (now_tot_ck - (lh * 60 + lm)) > (interval_min + 2):
                                 should_cache_mk = False
                 if should_cache_mk:
+                    mk_max_entries = 12 if (sys.platform != "win32" or os.environ.get("RENDER")) else 48
                     with BridgeHandler._resp_cache_lock:
-                        if len(BridgeHandler._kline_m_bytes_cache) >= 48:
+                        while len(BridgeHandler._kline_m_bytes_cache) >= mk_max_entries:
                             oldest_k = min(BridgeHandler._kline_m_bytes_cache, key=lambda k: BridgeHandler._kline_m_bytes_cache[k][0])
                             BridgeHandler._kline_m_bytes_cache.pop(oldest_k, None)
                         BridgeHandler._kline_m_bytes_cache[mk_cache_key] = (time.monotonic(), body_bytes)
@@ -3479,8 +3483,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                                             pass
                                 if str(kd[-1].get("date", "")) >= expected_date:
                                     p_obj = _detect_and_heal_daily_gaps(p_obj, code, market, expected_date, is_fut, is_global)
+                                    hist_max_entries = 8 if (sys.platform != "win32" or os.environ.get("RENDER")) else 32
                                     with BridgeHandler._resp_cache_lock:
-                                        if len(BridgeHandler._hist_payload_cache) >= 32:
+                                        while len(BridgeHandler._hist_payload_cache) >= hist_max_entries:
                                             oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
                                             BridgeHandler._hist_payload_cache.pop(oldest_k, None)
                                         BridgeHandler._hist_payload_cache[mem_key] = (time.monotonic(), p_obj)
@@ -3514,8 +3519,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             payload["klineData"] = clean_kd
                     if payload.get("klineData"):
                         payload = _detect_and_heal_daily_gaps(payload, code, market, expected_date, is_fut, is_global)
+                        hist_max_entries = 8 if (sys.platform != "win32" or os.environ.get("RENDER")) else 32
                         with BridgeHandler._resp_cache_lock:
-                            if len(BridgeHandler._hist_payload_cache) >= 32:
+                            while len(BridgeHandler._hist_payload_cache) >= hist_max_entries:
                                 oldest_k = min(BridgeHandler._hist_payload_cache, key=lambda k: BridgeHandler._hist_payload_cache[k][0])
                                 BridgeHandler._hist_payload_cache.pop(oldest_k, None)
                             BridgeHandler._hist_payload_cache[mem_key] = (time.monotonic(), payload)
@@ -3597,6 +3603,9 @@ def main() -> None:
     poller.start()
 
     def _prewarm_caches() -> None:
+        # Render 免費雲端僅有 512MB RAM：停用開機全市場與期貨分K預熱，改為按需載入避免 OOM 重啟循環
+        if sys.platform != "win32" or os.environ.get("RENDER"):
+            return
         stop_event.wait(1.0)
         if stop_event.is_set():
             return

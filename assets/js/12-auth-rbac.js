@@ -96,26 +96,46 @@ function isDirectLocalPage() {
 async function _authFetchJson(path, options = {}) {
   const base = (state.bridgeUrl || '').replace(/\/+$/, '');
   if (!base) throw new Error('尚未連線至後端認證伺服器');
+  const isRemoteCloud = base.includes('onrender.com') || base.includes('trycloudflare.com');
   const tok = _getAuthState().token || getStoredAuthToken();
   const headers = { ...(options.headers || {}) };
   if (tok && !headers.Authorization) {
     headers.Authorization = `Bearer ${tok}`;
   }
-  const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), options.timeoutMs || 12000);
-  try {
-    const resp = await fetch(`${base}${path}`, {
-      method: options.method || 'GET',
-      headers,
-      body: options.body,
-      cache: 'no-store',
-      signal: ctrl.signal,
-    });
-    const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
-    return { status: resp.status, data };
-  } finally {
-    clearTimeout(tid);
+  const maxAttempts = (isRemoteCloud && options.retryOnWake !== false) ? 2 : 1;
+  const timeoutMs = options.timeoutMs || (isRemoteCloud ? 30000 : 12000);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(`${base}${path}`, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body,
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+      if ((resp.status === 502 || resp.status === 503 || resp.status === 504) && attempt < maxAttempts) {
+        clearTimeout(tid);
+        await new Promise(r => setTimeout(r, 2500));
+        continue;
+      }
+      const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+      return { status: resp.status, data };
+    } catch (err) {
+      lastErr = err;
+      clearTimeout(tid);
+      if (attempt < maxAttempts) {
+        await new Promise(r => setTimeout(r, 2500));
+        continue;
+      }
+      throw lastErr;
+    } finally {
+      clearTimeout(tid);
+    }
   }
+  throw lastErr || new Error('連線驗證失敗');
 }
 
 function showAuthLoginOverlay(errorMsg = '') {
