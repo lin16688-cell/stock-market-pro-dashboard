@@ -1420,7 +1420,17 @@ def _poll_dde_once(
         if not target_stocks:
             target_stocks = dde_eligible[:1]
     else:
-        target_stocks = dde_eligible
+        # 切片輪詢：每次必含目前主圖焦點股 (focus_code)，背景股僅輪詢 6 檔，避免 50+ 檔一次同步 DDE 阻塞焦點股 K 棒數秒
+        focus_items = [s for s in dde_eligible if s["code"] == store.focus_code][:1]
+        bg_items = [s for s in dde_eligible if s["code"] != store.focus_code]
+        bg_batch_size = 6
+        if len(bg_items) <= bg_batch_size:
+            target_stocks = focus_items + bg_items
+        else:
+            offset = int(getattr(store, "_dde_bg_offset", 0)) % len(bg_items)
+            sliced = [bg_items[(offset + i) % len(bg_items)] for i in range(bg_batch_size)]
+            setattr(store, "_dde_bg_offset", (offset + bg_batch_size) % len(bg_items))
+            target_stocks = focus_items + sliced
     if not target_stocks:
         target_stocks = dde_eligible[:3]
     for stock in target_stocks:
@@ -1711,13 +1721,14 @@ def _merge_today_live_bar(
             cny_res = fetch_cnyes_live_batch([(code, market)])
             if code in cny_res:
                 cands.append(cny_res[code])
-            fetched_q = _fetch_single_mis_quote(code, market)
-            if fetched_q is not None:
-                cands.append(fetched_q)
             else:
-                yf_res = fetch_yahoo_live_batch([(code, market)], require_today_date=trade_date, max_workers=2)
-                if code in yf_res:
-                    cands.append(yf_res[code])
+                fetched_q = _fetch_single_mis_quote(code, market)
+                if fetched_q is not None:
+                    cands.append(fetched_q)
+                else:
+                    yf_res = fetch_yahoo_live_batch([(code, market)], require_today_date=trade_date, max_workers=2)
+                    if code in yf_res:
+                        cands.append(yf_res[code])
 
     q = resolve_quote(code, market, cands, prev_valid=store_q)
     if q is not None and store_q is None:
@@ -1938,7 +1949,7 @@ def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None
         while not stop_event.is_set():
             is_open = _is_market_open_tw()
             now_iso = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds")
-            do_full = (time.monotonic() - last_full_ts) >= (2.5 if is_open else 6.0)
+            do_full = (time.monotonic() - last_full_ts) >= (1.5 if is_open else 6.0)
             ok, was_connected = _poll_dde_once(
                 dde_client, store, now_iso, was_connected, focus_only=not do_full
             )
@@ -1951,7 +1962,7 @@ def run_dde_worker(services: list[str], topic: str, interval_sec: float) -> None
             else:
                 sys.stdout.write(json.dumps({"type": "dde_miss"}, ensure_ascii=False) + "\n")
                 sys.stdout.flush()
-            sleep_sec = 0.25 if is_open else max(2.5, interval_sec)
+            sleep_sec = 0.15 if is_open else max(2.5, interval_sec)
             if store.focus_event.wait(timeout=sleep_sec):
                 store.focus_event.clear()
     finally:
@@ -2032,9 +2043,11 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                     if msg.get("type") == "dde_ok":
                         now_mono = time.monotonic()
                         last_dde_ok_ts = now_mono
+                        focus_changed = False
                         trade_changed = False
                         book_changed = False
                         with store.lock:
+                            cur_focus_code = store.focus_code
                             for code, q in msg.get("quotes", {}).items():
                                 prev_q = store.quotes.get(code)
                                 ok_q, _r, clean_q = ingest_live_quote(
@@ -2054,6 +2067,8 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                         or prev_q.get("date") != clean_q.get("date")
                                     ):
                                         trade_changed = True
+                                        if code == cur_focus_code:
+                                            focus_changed = True
                                     elif (
                                         prev_q.get("bid") != clean_q.get("bid")
                                         or prev_q.get("ask") != clean_q.get("ask")
@@ -2068,10 +2083,11 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                     store.status[k] = st[k]
                             if "updatedAt" in st:
                                 store.status["updatedAt"] = st["updatedAt"]
-                        # 價量成交異動採 >=0.35s 節流合併；僅買賣五檔微跳採 >=1.0s；無異動降為 2.0s 心跳，消除高頻期貨刷屏頻閃
+                        # 主圖焦點股價量異動採 >=0.12s 極速推送，其餘背景股 >=0.35s、五檔微跳 >=1.0s、心跳 2.0s
                         elapsed = now_mono - last_notify_ts
                         if (
-                            (trade_changed and elapsed >= 0.35)
+                            (focus_changed and elapsed >= 0.12)
+                            or (trade_changed and elapsed >= 0.35)
                             or (book_changed and elapsed >= 1.0)
                             or elapsed >= 2.0
                         ):
@@ -2774,9 +2790,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Invalid stock code"}, status=400)
                 return
             mk_cache_key = (code, market, interval_min, today_only)
+            mk_cache_ttl = 4.0 if is_market_open_tw() else 15.0
             with BridgeHandler._resp_cache_lock:
                 mk_hit = BridgeHandler._kline_m_bytes_cache.get(mk_cache_key)
-                if mk_hit and (time.monotonic() - mk_hit[0]) < 15.0:
+                if mk_hit and (time.monotonic() - mk_hit[0]) < mk_cache_ttl:
                     self._send_json_bytes(mk_hit[1])
                     return
             try:

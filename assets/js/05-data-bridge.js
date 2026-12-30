@@ -1475,7 +1475,7 @@ let _lastLiveRenderTs = 0;
 function scheduleLiveChartRedraw() {
   if (_liveRenderPending) return;
   const now = performance.now();
-  const minIntervalMs = 260;
+  const minIntervalMs = 100;
   const wait = Math.max(0, minIntervalMs - (now - _lastLiveRenderTs));
   _liveRenderPending = true;
   const flush = () => {
@@ -1485,6 +1485,10 @@ function scheduleLiveChartRedraw() {
       _lastLiveRenderTs = performance.now();
       updateHeaderAndSidePanels();
       renderMainFinancialChart();
+      if (state.instCardMode !== 'institutional') {
+        if (typeof renderRightIntradayChart === 'function') renderRightIntradayChart();
+        if (typeof renderRightTickTape === 'function') renderRightTickTape();
+      }
     });
   };
   if (wait > 16) {
@@ -1720,6 +1724,7 @@ function applyLiveQuote(quote) {
     } else if (state.klineData.length) {
       const last = state.klineData[state.klineData.length - 1];
       const wasAtEnd = state.viewEndIndex >= state.klineData.length;
+      let pushedNewBar = false;
       if (tf.endsWith('m')) {
         if (!inCashSession) {
           // 現貨收盤後 (13:30 之後) 不再產生假橫盤分 K 棒
@@ -1744,6 +1749,7 @@ function applyLiveQuote(quote) {
               prevClose: last.close,
               maValues: [null, null, null, null]
             });
+            pushedNewBar = true;
             if (wasAtEnd) state.viewEndIndex = state.klineData.length;
             updateChartTitleBadge();
             // 若新進分K與前一根跳空超過 1 個週期（例如短暫斷線或喚醒），立即自動背景補齊中間缺漏分K
@@ -1781,12 +1787,13 @@ function applyLiveQuote(quote) {
             prevClose: quote.prevClose || last.close,
             maValues: [null, null, null, null]
           });
+          pushedNewBar = true;
           if (wasAtEnd) state.viewEndIndex = state.klineData.length;
           updateChartTitleBadge();
         }
       }
       const nowTs = Date.now();
-      if (!state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 1200) {
+      if (pushedNewBar || !state._lastLiveIndTs || nowTs - state._lastLiveIndTs >= 450) {
         state._lastLiveIndTs = nowTs;
         const tailStart = Math.max(0, state.klineData.length - 400);
         computeSeriesIndicators(state.klineData.slice(tailStart), true);
