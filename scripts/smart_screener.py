@@ -1963,6 +1963,7 @@ def _eval_single_sub_type(
             "rsi_bull": v1 > 50.0 and v1 > v2,
             "rsi_oversold": v1 < 30.0,
             "rsi_overbought": v1 > 75.0,
+            "_rsi1_falling": bool(len(r1) >= 2 and r1[-1] < r1[-2]),
         }
 
     if sub_type == "tower":
@@ -2121,6 +2122,7 @@ def _eval_single_sub_type(
             "bbp_cond1_bull": c1,
             "bbp_exit_sell": p21,
             "bbp_cond2_bear": c2,
+            "_bbp_rsi_falling": bool(n >= 2 and r1_arr[-1] < r1_arr[-2]),
         }
 
     if sub_type == "rs_macd":
@@ -2263,6 +2265,7 @@ def _eval_single_sub_type(
             "rsmacd_bull": bool(cur_c & RS_MACD_BULL_SET),
             "rsmacd_super_buy": bool(both_c & RS_MACD_SUPER_BULL),
             "rsmacd_bear": bool(cur_c & RS_MACD_BEAR_SET),
+            "_rsmacd_rsi_falling": bool(r_s0 < r_s1),
         }
 
     if sub_type == "exceed_charge":
@@ -4874,8 +4877,17 @@ def _evaluate_trade_advice_signal(
     flags: dict[str, bool],
     active_mods: set[str],
     ai: dict[str, Any],
+    trade_badge_cfg: dict[str, Any] | None = None,
+    trade_score_cfg: dict[str, Any] | None = None,
+    taiex_above_ma60: bool | None = None,
 ) -> dict[str, Any]:
-    """Compute frontend-aligned「投資建議」trigger (買進/反彈/賣出/觀望/空手/出清)."""
+    """Compute frontend-aligned「投資建議」trigger (買進/反彈/賣出/觀望/空手/出清) + 減碼/策略濾網標記."""
+    sc_cfg = trade_score_cfg if isinstance(trade_score_cfg, dict) else {}
+    badge_cfg = trade_badge_cfg if isinstance(trade_badge_cfg, dict) else {}
+    cfg_fw = float(sc_cfg.get("flagshipWeight") if sc_cfg.get("flagshipWeight") is not None else 60.0)
+    cfg_sw = float(sc_cfg.get("subchartWeight") if sc_cfg.get("subchartWeight") is not None else 40.0)
+    t_buy = float(sc_cfg.get("tBuy") if sc_cfg.get("tBuy") is not None else 60.0)
+
     # 1. 計算 0~100 綜合評分 (對齊前端 60% 旗艦 + 40% 副圖)
     fl_pairs = [
         ("st", "st_bull", "st_bear"),
@@ -4913,7 +4925,7 @@ def _evaluate_trade_advice_signal(
                 sub_bear += 1
 
     if fl_tot > 0 and sub_tot > 0:
-        fl_w, sub_w = 60.0, 40.0
+        fl_w, sub_w = cfg_fw, cfg_sw
     elif fl_tot > 0:
         fl_w, sub_w = 100.0, 0.0
     elif sub_tot > 0:
@@ -5023,10 +5035,51 @@ def _evaluate_trade_advice_signal(
             key = "watch"
             reason = f"多空拉鋸觀望（評分 {score}）"
 
+    # 5. 對齊前端「黑K + 短RSI走弱 → 多方觀察減碼／多方減碼」與「S5/S2 動能待正／大盤季線濾網」
+    last_bar = bars[-1] if bars else {}
+    is_black_k = float(last_bar.get("close", 0.0) or 0.0) < float(last_bar.get("open", 0.0) or 0.0)
+    short_rsi_falling = (
+        (("rs_macd" in active_mods) and bool(flags.get("_rsmacd_rsi_falling")))
+        or (("rsi" in active_mods) and bool(flags.get("_rsi1_falling")))
+        or (("bbp_rsi" in active_mods) and bool(flags.get("_bbp_rsi_falling")))
+    )
+    black_k_sub_warn = bool(is_black_k and short_rsi_falling)
+    score_grade_label = ""
+    if score >= t_buy:
+        if black_k_sub_warn and ("tower" in active_mods and bool(flags.get("tower_green"))) and river_bear:
+            score_grade_label = "多方減碼"
+        elif black_k_sub_warn:
+            score_grade_label = "多方觀察減碼"
+
+    strat_mode = str(badge_cfg.get("strategyMode") or "standard")
+    en_ec_filter = badge_cfg.get("enableEcPosFilter", True) is not False
+    en_mkt_filter = badge_cfg.get("enableMarketFilter", True) is not False
+    strategy_tag = ""
+    if strat_mode == "swing_lock":
+        if en_ec_filter and not bool(flags.get("ec_mom_gt0", False)):
+            if key in ("buy", "rebound") or score >= t_buy:
+                strategy_tag = "動能待正"
+                if key in ("buy", "rebound"):
+                    key = "watch"
+                    reason = f"S5動能待正過濾（{reason}）"
+        elif en_mkt_filter and (taiex_above_ma60 is False) and score < 85:
+            if key in ("buy", "rebound"):
+                strategy_tag = "濾網"
+                key = "watch"
+                reason = f"大盤季線濾網過濾（{reason}）"
+    elif strat_mode == "conservative_split":
+        if en_mkt_filter and (taiex_above_ma60 is False) and score < 85:
+            if key in ("buy", "rebound"):
+                strategy_tag = "濾網"
+                key = "watch"
+                reason = f"大盤季線濾網過濾（{reason}）"
+
     return {
         "key": key,
         "label": _TRADE_ADVICE_LABELS.get(key, "觀望"),
         "score": score,
+        "scoreGradeLabel": score_grade_label,
+        "strategyTag": strategy_tag,
         "reason": reason,
         "pat3kName": pat_name,
     }
@@ -5088,6 +5141,8 @@ def run_smart_screener(
     flagship_cfg = req_body.get("flagshipCfg") or DEFAULT_FLAGSHIP_CFG
     ma_configs = req_body.get("maConfigs") or DEFAULT_MA_CONFIGS
     sub_slots = req_body.get("subSlots") or DEFAULT_SUB_SLOTS
+    trade_badge_cfg = req_body.get("tradeSignalBadgeCfg") or {}
+    trade_score_cfg = req_body.get("tradeScoreCfg") or {}
     custom_symbols = req_body.get("symbols") or []
 
     try:
@@ -5229,12 +5284,16 @@ def run_smart_screener(
         prev3_ret, ma20_bias, upper_sh = _calc_bar_momentum_context(short_bars)
         vol_r20 = _calc_vol_ratio_20(short_bars)
         taiex_above_20_sc: bool | None = None
+        taiex_above_60_sc: bool | None = None
         taiex_ref_bars = bars_by_code.get("TAIEX") or []
         if backtest_date and taiex_ref_bars:
             taiex_ref_bars = [b for b in taiex_ref_bars if str(b.get("date") or "")[:10] <= backtest_date]
         if len(taiex_ref_bars) >= 20:
             t_ma20_sc = sum(float(x["close"]) for x in taiex_ref_bars[-20:]) / 20.0
             taiex_above_20_sc = float(taiex_ref_bars[-1]["close"]) >= t_ma20_sc
+        if len(taiex_ref_bars) >= 60:
+            t_ma60_sc = sum(float(x["close"]) for x in taiex_ref_bars[-60:]) / 60.0
+            taiex_above_60_sc = float(taiex_ref_bars[-1]["close"]) >= t_ma60_sc
         ai = evaluate_ai_recommendation(
             flags,
             active_mods,
@@ -5249,7 +5308,15 @@ def run_smart_screener(
             taiex_above_ma20=taiex_above_20_sc,
             balanced_both=(mode == "realtime_ai" and realtime_dir == "both"),
         )
-        trade_advice = _evaluate_trade_advice_signal(short_bars, flags, active_mods, ai)
+        trade_advice = _evaluate_trade_advice_signal(
+            short_bars,
+            flags,
+            active_mods,
+            ai,
+            trade_badge_cfg=trade_badge_cfg,
+            trade_score_cfg=trade_score_cfg,
+            taiex_above_ma60=taiex_above_60_sc,
+        )
         if mode == "ai_buy":
             if ai["aiAction"] not in ("strong_buy", "buy"):
                 continue
@@ -5386,6 +5453,8 @@ def run_smart_screener(
             "tradeAdviceKey": trade_advice["key"],
             "tradeAdviceLabel": trade_advice["label"],
             "tradeAdviceScore": trade_advice["score"],
+            "tradeAdviceScoreGrade": trade_advice.get("scoreGradeLabel", ""),
+            "tradeAdviceStrategyTag": trade_advice.get("strategyTag", ""),
             "tradeAdviceReason": trade_advice["reason"],
             "tradeAdviceTriggerTime": trigger_dt_display,
             "pat3kName": trade_advice["pat3kName"],

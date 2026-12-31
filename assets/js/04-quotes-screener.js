@@ -2429,6 +2429,8 @@ async function runSmartScreener(forceRun = true) {
       flagshipCfg: state.flagshipCfg,
       maConfigs: state.maConfigs,
       subSlots: state.subSlots,
+      tradeSignalBadgeCfg: (typeof getTradeSignalBadgeCfg === 'function' ? getTradeSignalBadgeCfg() : state.tradeSignalBadgeCfg),
+      tradeScoreCfg: state.tradeScoreCfg,
       symbols,
     };
     const resp = await fetch(`${state.bridgeUrl}/api/smart_screener`, {
@@ -4150,18 +4152,24 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
 
   const key = String(liveDec?.key ?? paneRowAdv?.tradeAdviceKey ?? (canUseScreenerFallback ? (r?.tradeAdviceKey ?? r?.tradeAdvice?.key ?? '') : ''));
   const score = Number(liveDec?.score ?? paneRowAdv?.tradeAdviceScore ?? (canUseScreenerFallback ? (r?.tradeAdviceScore ?? r?.tradeAdvice?.score) : NaN));
-  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? paneRowAdv?.tradeAdviceScoreGrade ?? (canUseScreenerFallback ? (r?.tradeAdviceScoreGrade ?? '') : ''));
-  const stratTag = String(liveDec?.strategyTag ?? paneRowAdv?.tradeAdviceStrategyTag ?? (canUseScreenerFallback ? (r?.tradeAdviceStrategyTag ?? '') : ''));
+  const scoreGradeLabel = String(liveDec?.scoreGradeLabel ?? paneRowAdv?.tradeAdviceScoreGrade ?? (canUseScreenerFallback ? (r?.tradeAdviceScoreGrade ?? r?.tradeAdvice?.scoreGradeLabel ?? '') : ''));
+  const stratTag = String(liveDec?.strategyTag ?? paneRowAdv?.tradeAdviceStrategyTag ?? (canUseScreenerFallback ? (r?.tradeAdviceStrategyTag ?? r?.tradeAdvice?.strategyTag ?? '') : ''));
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
-  const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
-  const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
-  if (isReduceBlocked || isStrategyBlocked) return '';
 
-  const allowWatchBuy = cfg.includeWatchInBuy !== false;
-  const isWatchBuy = allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
-  const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
-  const isDirectBuy = key === 'buy' && (Number.isFinite(score) ? score >= minBuySc : true);
-  const isBestBuy = isDirectBuy || isReboundBuy || isWatchBuy;
+  // 若目標視窗已即時計算出精確的圓形霓虹亮燈狀態（liveDec.lampState），100% 直接以該視窗圓燈結果為準
+  let isBestBuy = false;
+  if (liveDec && typeof liveDec.lampState === 'string') {
+    isBestBuy = liveDec.lampState === 'buy';
+  } else {
+    const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
+    const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
+    if (isReduceBlocked || isStrategyBlocked) return '';
+    const allowWatchBuy = cfg.includeWatchInBuy !== false;
+    const isWatchBuy = allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
+    const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
+    const isDirectBuy = key === 'buy' && (Number.isFinite(score) ? score >= minBuySc : true);
+    isBestBuy = isDirectBuy || isReboundBuy || isWatchBuy;
+  }
   if (!isBestBuy) return '';
 
   const dotSize = Math.max(5, Math.min(14, Number(cfg.screenerDotSize) || 8));
@@ -4753,10 +4761,43 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
   const cfg = typeof getChartTradeLampCfg === 'function' ? getChartTradeLampCfg() : state.chartTradeLampCfg;
   if (cfg && (cfg.enabled === false || cfg.showScreenerDot === false)) return;
 
-  const targets = res.items
-    .filter(r => r && r.code && r.market !== 'global')
-    .slice(0, 30)
-    .map(r => ({ code: r.code, name: r.name || r.code, market: r.market || 'tse' }));
+  const byCodeItem = new Map(res.items.filter(r => r && r.code && r.market !== 'global').map(r => [String(r.code), r]));
+  const orderedCodes = [];
+  const seenCodes = new Set();
+  const listEl = document.getElementById('smartScreenerList');
+  if (listEl) {
+    const boxRect = listEl.getBoundingClientRect();
+    const slots = listEl.querySelectorAll('[data-screener-dot-slot]');
+    // 優先刷新目前畫面可視區內的個股，再補齊清單前段（確保依漲幅%/股號排序後仍即時更新）
+    const visCodes = [];
+    const topCodes = [];
+    slots.forEach(sl => {
+      const c = String(sl.getAttribute('data-screener-dot-slot') || '').trim();
+      if (!c || !byCodeItem.has(c)) return;
+      if (topCodes.length < 40) topCodes.push(c);
+      const rr = sl.getBoundingClientRect();
+      if (boxRect.height > 20 && rr.bottom >= boxRect.top - 80 && rr.top <= boxRect.bottom + 80) {
+        visCodes.push(c);
+      }
+    });
+    for (const c of [...visCodes, ...topCodes]) {
+      if (!seenCodes.has(c)) {
+        seenCodes.add(c);
+        orderedCodes.push(c);
+        if (orderedCodes.length >= 36) break;
+      }
+    }
+  }
+  if (!orderedCodes.length) {
+    for (const c of byCodeItem.keys()) {
+      orderedCodes.push(c);
+      if (orderedCodes.length >= 36) break;
+    }
+  }
+  const targets = orderedCodes.map(c => {
+    const r = byCodeItem.get(c);
+    return { code: r.code, name: r.name || r.code, market: r.market || 'tse' };
+  });
   if (!targets.length) return;
 
   const srcPane = getEffectiveScreenerDotSourcePane();
@@ -4783,6 +4824,8 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
           flagshipCfg: state.flagshipCfg,
           maConfigs: state.maConfigs,
           subSlots: state.subSlots,
+          tradeSignalBadgeCfg: (typeof getTradeSignalBadgeCfg === 'function' ? getTradeSignalBadgeCfg() : state.tradeSignalBadgeCfg),
+          tradeScoreCfg: state.tradeScoreCfg,
           symbols: targets,
         }),
       });
