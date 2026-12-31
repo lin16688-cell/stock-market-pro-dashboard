@@ -5630,16 +5630,31 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   const minBuySc = Number.isFinite(Number(cfg.minBuyScore)) ? Number(cfg.minBuyScore) : 60;
   const maxSellSc = Number.isFinite(Number(cfg.maxSellScore)) ? Number(cfg.maxSellScore) : 50;
 
+  const isKdBearishDownAt = (barArr, barIdx) => {
+    if (!Array.isArray(barArr) || barIdx < 1 || barIdx >= barArr.length) return false;
+    const slots = Array.isArray(state.subSlots) ? state.subSlots : [];
+    const kdSlotIdx = slots.findIndex(s => s && s.enabled !== false && s.type === 'kd_st_filter');
+    if (kdSlotIdx < 0) return false;
+    const curKd = barArr[barIdx]?.subData?.[kdSlotIdx];
+    const prevKd = barArr[barIdx - 1]?.subData?.[kdSlotIdx];
+    if (!curKd || !prevKd) return false;
+    const kNow = Number(curKd.k), dNow = Number(curKd.d);
+    const kPrev = Number(prevKd.k), dPrev = Number(prevKd.d);
+    if (![kNow, dNow, kPrev, dPrev].every(Number.isFinite)) return false;
+    return kNow < dNow && kNow < kPrev && dNow < dPrev;
+  };
+
   const scoreGradeLabel = String(decRes?.scoreGradeLabel || '');
   const stratTag = String(decRes?.strategyTag || '');
   const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
   const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
+  const isKdBearDown = isKdBearishDownAt(arr, fullIdx);
   const allowWatchBuy = cfg.includeWatchInBuy !== false;
-  const isWatchBuy = !isStrategyBlocked && allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
-  const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
+  const isWatchBuy = !isStrategyBlocked && !isKdBearDown && allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
+  const isReboundBuy = !isKdBearDown && key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
 
   let lampState = 'idle'; // 'buy' | 'sell' | 'idle'
-  if (!isReduceBlocked && !isStrategyBlocked && cfg.showBuy !== false && (key === 'buy' || isReboundBuy || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
+  if (!isReduceBlocked && !isStrategyBlocked && !isKdBearDown && cfg.showBuy !== false && (key === 'buy' || isReboundBuy || isWatchBuy || (decRes?.posInfo?.inPos && Number.isFinite(score) && score >= minBuySc))) {
     if (Number.isFinite(score) ? score >= minBuySc : key === 'buy') {
       lampState = 'buy';
     }
@@ -5667,6 +5682,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
     let liveScore = score;
     let liveGrade = scoreGradeLabel;
     let liveStrat = stratTag;
+    let liveKdBearDown = isKdBearDown;
     let liveLampState = lampState;
     let liveBlink = shouldBlink;
     if (fullIdx !== lastIdx && typeof computeTradeSignalDecisionAt === 'function') {
@@ -5676,12 +5692,13 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
         liveKey = liveDecRes.key || 'watch';
         liveGrade = String(liveDecRes.scoreGradeLabel || '');
         liveStrat = String(liveDecRes.strategyTag || '');
+        liveKdBearDown = isKdBearishDownAt(arr, lastIdx);
         const lRedBlk = liveGrade === '多方觀察減碼' || liveGrade === '多方減碼';
         const lStrBlk = liveStrat === '動能待正' || liveStrat === '濾網';
-        const lWatchBuy = !lStrBlk && allowWatchBuy && liveKey === 'watch' && Number.isFinite(liveScore) && liveScore >= minBuySc;
-        const lRebBuy = liveKey === 'rebound' && Number.isFinite(liveScore) && liveScore >= minBuySc;
+        const lWatchBuy = !lStrBlk && !liveKdBearDown && allowWatchBuy && liveKey === 'watch' && Number.isFinite(liveScore) && liveScore >= minBuySc;
+        const lRebBuy = !liveKdBearDown && liveKey === 'rebound' && Number.isFinite(liveScore) && liveScore >= minBuySc;
         liveLampState = 'idle';
-        if (!lRedBlk && !lStrBlk && cfg.showBuy !== false && (liveKey === 'buy' || lRebBuy || lWatchBuy || (liveDecRes.posInfo?.inPos && Number.isFinite(liveScore) && liveScore >= minBuySc))) {
+        if (!lRedBlk && !lStrBlk && !liveKdBearDown && cfg.showBuy !== false && (liveKey === 'buy' || lRebBuy || lWatchBuy || (liveDecRes.posInfo?.inPos && Number.isFinite(liveScore) && liveScore >= minBuySc))) {
           if (Number.isFinite(liveScore) ? liveScore >= minBuySc : liveKey === 'buy') liveLampState = 'buy';
         } else if (cfg.showSell !== false && (['sell', 'clear'].includes(liveKey) || liveDecRes.posInfo?.exited)) {
           if (!Number.isFinite(liveScore) || liveScore <= maxSellSc || ['sell', 'clear'].includes(liveKey)) liveLampState = 'sell';
@@ -5695,6 +5712,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
         score: liveScore,
         scoreGradeLabel: liveGrade,
         strategyTag: liveStrat,
+        kdBearDown: liveKdBearDown,
         lampState: liveLampState,
         shouldBlink: liveBlink,
       };
@@ -5831,7 +5849,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
     el.style.removeProperty('--lamp-blink-duration');
   }
 
-  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isStrategyBlocked ? `策略過濾(${stratTag})` : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機')));
+  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isKdBearDown ? '排除買進(KD空頭下彎·K<D且同步向下)' : (isStrategyBlocked ? `策略過濾(${stratTag})` : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機'))));
   const blinkHint = shouldBlink ? ` · ⚡ 分K「${key === 'rebound' ? '反彈' : '買進'}」閃爍提醒中 (${blinkFreq.toFixed(1)}次/秒)` : '';
   el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分${scoreGradeLabel ? `(${scoreGradeLabel})` : ''}${blinkHint} · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
 }

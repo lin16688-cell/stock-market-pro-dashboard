@@ -4185,7 +4185,8 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   } else {
     const isReduceBlocked = scoreGradeLabel === '多方觀察減碼' || scoreGradeLabel === '多方減碼';
     const isStrategyBlocked = stratTag === '動能待正' || stratTag === '濾網';
-    if (isReduceBlocked || isStrategyBlocked) return '';
+    const isKdBearDown = Boolean(liveDec?.kdBearDown ?? paneRowAdv?.tradeAdviceKdBearDown ?? (canUseScreenerFallback ? r?.tradeAdviceKdBearDown : false));
+    if (isReduceBlocked || isStrategyBlocked || isKdBearDown) return '';
     const allowWatchBuy = cfg.includeWatchInBuy !== false;
     const isWatchBuy = allowWatchBuy && key === 'watch' && Number.isFinite(score) && score >= minBuySc;
     const isReboundBuy = key === 'rebound' && Number.isFinite(score) && score >= minBuySc;
@@ -4866,6 +4867,7 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
           tradeAdviceScore: fresh.tradeAdviceScore,
           tradeAdviceScoreGrade: fresh.tradeAdviceScoreGrade,
           tradeAdviceStrategyTag: fresh.tradeAdviceStrategyTag,
+          tradeAdviceKdBearDown: Boolean(fresh.tradeAdviceKdBearDown),
           tradeAdviceTriggerTime: fresh.tradeAdviceTriggerTime,
           tradeAdviceReason: fresh.tradeAdviceReason,
         };
@@ -4875,6 +4877,7 @@ async function fastRefreshScreenerBuyDots(forceNow = false) {
           r.tradeAdviceScore = fresh.tradeAdviceScore;
           r.tradeAdviceScoreGrade = fresh.tradeAdviceScoreGrade;
           r.tradeAdviceStrategyTag = fresh.tradeAdviceStrategyTag;
+          r.tradeAdviceKdBearDown = Boolean(fresh.tradeAdviceKdBearDown);
           r.tradeAdviceTriggerTime = fresh.tradeAdviceTriggerTime;
           r.tradeAdviceReason = fresh.tradeAdviceReason;
         }

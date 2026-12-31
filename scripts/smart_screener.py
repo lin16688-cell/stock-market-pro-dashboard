@@ -2773,6 +2773,8 @@ def _eval_single_sub_type(
         prev_st_dir = 1
         prev_k = 50.0
         prev_d = 50.0
+        last_prev_k = 50.0
+        last_prev_d = 50.0
         last_k = 50.0
         last_d = 50.0
         last_trend = 0
@@ -2863,6 +2865,7 @@ def _eval_single_sub_type(
             else:
                 s_tag = 5 if (k_v > d_v) else 6
 
+            last_prev_k, last_prev_d = prev_k, prev_d
             last_k, last_d = k_v, d_v
             last_trend = t_state
             last_state_tag = s_tag
@@ -2871,6 +2874,7 @@ def _eval_single_sub_type(
             last_sell_sig = sell_sig
             prev_k, prev_d = k_v, d_v
 
+        kd_bear_down = bool(n_b >= 2 and last_k < last_d and last_k < last_prev_k and last_d < last_prev_d)
         if detail_out is not None:
             detail_out["kd_st_filter"] = {
                 "params": f"EMA{ema_len}/ST({atr_len},{atr_mult:g})/KD({kd_len},{k_len},{d_len})",
@@ -2881,6 +2885,7 @@ def _eval_single_sub_type(
                 "distATR": round(last_dist_atr, 2) if last_dist_atr < 900 else None,
                 "buySignal": last_buy_sig,
                 "sellSignal": last_sell_sig,
+                "kdBearDown": kd_bear_down,
             }
         return {
             "kdst_buy_signal": last_buy_sig,
@@ -2894,6 +2899,7 @@ def _eval_single_sub_type(
             "kdst_sell_signal": last_sell_sig,
             "kdst_state_bear": last_state_tag == 6,
             "kdst_trend_bear": last_trend == -1,
+            "_kdst_bear_down": kd_bear_down,
         }
 
     return {}
@@ -5797,6 +5803,7 @@ def run_smart_screener(
             "tradeAdviceScore": trade_advice["score"],
             "tradeAdviceScoreGrade": trade_advice.get("scoreGradeLabel", ""),
             "tradeAdviceStrategyTag": trade_advice.get("strategyTag", ""),
+            "tradeAdviceKdBearDown": bool("kd_st_filter" in active_mods and flags.get("_kdst_bear_down", False)),
             "tradeAdviceReason": trade_advice["reason"],
             "tradeAdviceTriggerTime": trigger_dt_display,
             "pat3kName": trade_advice["pat3kName"],
