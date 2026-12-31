@@ -6,13 +6,13 @@
     "sector": "上市 · 其他電子",
     "enName": "HON HAI · 鴻海精密工業",
     "pe": "13.6x",
-    "yieldRate": "3.18%",
+    "yieldRate": "3.19%",
     "pb": "1.60x",
     "marginLimit": 3518936,
-    "marginBalance": 41762,
-    "marginChange": 390,
-    "shortBalance": 552,
-    "shortChange": -65,
+    "marginBalance": 41696,
+    "marginChange": -66,
+    "shortBalance": 551,
+    "shortChange": -1,
     "quarters": [
       "24Q4",
       "25Q1",
@@ -54,7 +54,7 @@
       3.01
     ],
     "source": "TWSE / MOPS 公開資料",
-    "updatedAt": "2026-12-31T00:22:22+08:00"
+    "updatedAt": "2027-01-01T00:37:37+08:00"
   },
   "klineData": [
     {
@@ -4313,17 +4313,20 @@
       "volume": 16449,
       "amount": 3709094881,
       "prevClose": 229.0
+    },
+    {
+      "date": "2026/12/31",
+      "shortDate": "12/31",
+      "open": 224.0,
+      "high": 225.0,
+      "low": 222.5,
+      "close": 224.5,
+      "volume": 16913,
+      "amount": 3787257630,
+      "prevClose": 225.5
     }
   ],
   "inst40Data": [
-    {
-      "date": "11/04",
-      "fullDate": "2026/11/04",
-      "foreign": -16577,
-      "trust": 333,
-      "dealer": 2113,
-      "total": -14131
-    },
     {
       "date": "11/05",
       "fullDate": "2026/11/05",
@@ -4635,18 +4638,17 @@
       "trust": -718,
       "dealer": 527,
       "total": -3595
+    },
+    {
+      "date": "12/31",
+      "fullDate": "2026/12/31",
+      "foreign": 618,
+      "trust": -443,
+      "dealer": 483,
+      "total": 658
     }
   ],
   "margin20Data": [
-    {
-      "date": "12/02",
-      "fullDate": "2026/12/02",
-      "marginBal": 46372,
-      "marginChange": -354,
-      "marginLimit": 3518936,
-      "shortBal": 572,
-      "shortChange": -6
-    },
     {
       "date": "12/03",
       "fullDate": "2026/12/03",
@@ -4817,6 +4819,15 @@
       "marginLimit": 3518936,
       "shortBal": 552,
       "shortChange": -65
+    },
+    {
+      "date": "12/31",
+      "fullDate": "2026/12/31",
+      "marginBal": 41696,
+      "marginChange": -66,
+      "marginLimit": 3518936,
+      "shortBal": 551,
+      "shortChange": -1
     }
   ]
 }
