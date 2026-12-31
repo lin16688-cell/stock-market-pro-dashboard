@@ -5839,7 +5839,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
   el.style.height = `${sz}px`;
   el.style.backgroundColor = hexRgba(bgCol, lampState === 'idle' ? Math.min(bgOp, 0.55) : bgOp);
   el.style.backgroundImage = 'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0.08) 46%, rgba(0,0,0,0.22) 100%)';
-  el.style.backdropFilter = 'blur(8px) saturate(1.3)';
+  el.style.backdropFilter = 'none';
   el.style.color = textCol;
   el.style.borderWidth = `${bw}px`;
   el.style.borderStyle = 'solid';
