@@ -2164,34 +2164,115 @@ function renderMainFinancialChart() {
         ctx.restore();
       }
 
-      // 4. 狀態摘要小卡
-      if (fCfg.szShowHud !== false && szAn && Number.isFinite(szAn.upper) && Number.isFinite(szAn.lower)) {
-        ctx.save();
-        const posStr = szAn.posPct != null ? `位子 ${szAn.posPct}%` : '';
-        const act = szAn.latestSetup;
-        const actStr = act
-          ? `${act.side === 'long' ? '多方打擊區' : '空方打擊區'} ${fmtNum(act.zoneBot, szDec)}~${fmtNum(act.zoneTop, szDec)} SL:${fmtNum(act.sl, szDec)} TP2:${fmtNum(act.tp2, szDec)} (1:${act.rr})`
-          : '等待邊界尖腳破底翻／假突破';
-        const line1 = `大刻度邊界(${szAn.htfLabel}·${szAn.lookback}K) 上:${fmtNum(szAn.upper, szDec)} 中:${fmtNum(szAn.mid, szDec)} 下:${fmtNum(szAn.lower, szDec)} ${posStr}`;
-        ctx.font = `bold ${szFontPxAll}px ${szFontCssAll}`;
-        const w1 = ctx.measureText(line1).width;
-        const w2 = ctx.measureText(actStr).width;
-        const cardW = Math.min(plotW - 16, Math.max(w1, w2) + 16);
-        const lineH = Math.max(14, Math.round(szFontPxAll * 1.45));
-        const cardH = lineH * 2 + 8;
-        const cardX = padLeft + 8;
-        const cardY = mainTop + pricePlotH - cardH - 8;
-        ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
-        ctx.fillRect(cardX, cardY, cardW, cardH);
-        ctx.strokeStyle = hexA(colLo, 0.7);
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
-        ctx.textAlign = 'left';
-        ctx.fillStyle = szCustomTxtColAll || '#e2e8f0';
-        ctx.fillText(line1, cardX + 8, cardY + Math.round(lineH * 0.95));
-        ctx.fillStyle = szCustomTxtColAll || (act ? (act.side === 'long' ? colLong : colShort) : '#94a3b8');
-        ctx.fillText(actStr, cardX + 8, cardY + Math.round(lineH * 1.95));
-        ctx.restore();
+      // 4. 狀態摘要小卡（同步跟隨十字游標移動／固定 K 棒；顯示上線／中線／下線與多／空方打擊區，附 ▲/▼ 增減符號與自訂字形/顏色/大小）
+      if (fCfg.szShowHud !== false && szAn) {
+        const hudRelIdx = (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < data.length)
+          ? state.hoverIndex
+          : (data.length - 1);
+        const hudBar = data[hudRelIdx] || data[data.length - 1];
+        const hudFullIdx = szStartIdx + hudRelIdx;
+        const hudPrevBar = hudRelIdx > 0
+          ? data[hudRelIdx - 1]
+          : (hudFullIdx > 0 ? state.klineData?.[hudFullIdx - 1] : null);
+        const hudSz = hudBar?.flagship?.strikeZone || null;
+        const hudPrevSz = hudPrevBar?.flagship?.strikeZone || null;
+
+        if (hudSz && Number.isFinite(hudSz.upper) && Number.isFinite(hudSz.lower)) {
+          ctx.save();
+          ctx.font = `bold ${szFontPxAll}px ${szFontCssAll}`;
+          const deltaSeg = (curV, prevV) => {
+            if (!Number.isFinite(curV) || !Number.isFinite(prevV)) return null;
+            if (curV > prevV + 1e-9) return { text: '▲', color: '#ef4444' };
+            if (curV < prevV - 1e-9) return { text: '▼', color: '#10b981' };
+            return null;
+          };
+          const pushValSegs = (arrSegs, prefix, curV, prevV, color) => {
+            arrSegs.push({ text: `${prefix}${fmtNum(curV, szDec)}`, color: szCustomTxtColAll || color });
+            const ds = deltaSeg(curV, prevV);
+            if (ds) arrSegs.push(ds);
+          };
+
+          const hudPosPct = hudSz.upper > hudSz.lower
+            ? Math.round(((Number(hudBar.close) - hudSz.lower) / (hudSz.upper - hudSz.lower)) * 100)
+            : null;
+          const isCursorActive = state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < data.length;
+          const barTag = isCursorActive && hudBar?.date ? ` [${String(hudBar.date).slice(5)}]` : '';
+
+          const line1Segs = [
+            { text: `大刻度邊界(${szAn.htfLabel}·${szAn.lookback}K)${barTag} `, color: szCustomTxtColAll || '#e2e8f0' },
+          ];
+          pushValSegs(line1Segs, '上:', hudSz.upper, hudPrevSz?.upper, colUp);
+          line1Segs.push({ text: ' ', color: '#94a3b8' });
+          pushValSegs(line1Segs, '中:', hudSz.mid, hudPrevSz?.mid, colMid);
+          line1Segs.push({ text: ' ', color: '#94a3b8' });
+          pushValSegs(line1Segs, '下:', hudSz.lower, hudPrevSz?.lower, colLo);
+          if (hudPosPct !== null) {
+            line1Segs.push({ text: ` 位子${hudPosPct}%`, color: szCustomTxtColAll || '#cbd5e1' });
+          }
+
+          const line2Segs = [];
+          const al = hudSz.activeLong;
+          const pAl = hudPrevSz?.activeLong || null;
+          const as = hudSz.activeShort;
+          const pAs = hudPrevSz?.activeShort || null;
+          if (hudSz.sig) {
+            const sigTxt = { B1: '▲B1破底翻 ', B2: '▲B2回測買 ', S1: '▼S1假突破 ', S2: '▼S2反彈空 ' }[hudSz.sig] || '';
+            if (sigTxt) {
+              const sCol = (hudSz.sig === 'B1' || hudSz.sig === 'B2') ? colLong : colShort;
+              line2Segs.push({ text: sigTxt, color: szCustomTxtColAll || sCol });
+            }
+          }
+          if (al && Number.isFinite(al.zoneBot) && Number.isFinite(al.zoneTop)) {
+            line2Segs.push({ text: '多方打擊區 ', color: szCustomTxtColAll || colLong });
+            pushValSegs(line2Segs, '', al.zoneBot, pAl?.zoneBot, colLong);
+            line2Segs.push({ text: '~', color: szCustomTxtColAll || colLong });
+            pushValSegs(line2Segs, '', al.zoneTop, pAl?.zoneTop, colLong);
+            line2Segs.push({ text: ` SL:${fmtNum(al.sl, szDec)} TP2:${fmtNum(al.tp2, szDec)} (1:${al.rr})`, color: szCustomTxtColAll || colLong });
+          }
+          if (as && Number.isFinite(as.zoneBot) && Number.isFinite(as.zoneTop)) {
+            if (line2Segs.length) line2Segs.push({ text: ' ｜ ', color: '#64748b' });
+            line2Segs.push({ text: '空方打擊區 ', color: szCustomTxtColAll || colShort });
+            pushValSegs(line2Segs, '', as.zoneBot, pAs?.zoneBot, colShort);
+            line2Segs.push({ text: '~', color: szCustomTxtColAll || colShort });
+            pushValSegs(line2Segs, '', as.zoneTop, pAs?.zoneTop, colShort);
+            line2Segs.push({ text: ` SL:${fmtNum(as.sl, szDec)} TP2:${fmtNum(as.tp2, szDec)} (1:${as.rr})`, color: szCustomTxtColAll || colShort });
+          }
+          if (!al && !as) {
+            line2Segs.push({ text: '多/空方打擊區：待機中（等待邊界尖腳破底翻／假突破）', color: szCustomTxtColAll || '#94a3b8' });
+          }
+
+          const measureSegs = (segs) => segs.reduce((acc, s) => acc + ctx.measureText(s.text).width, 0);
+          const drawSegs = (segs, x0, y0, maxX) => {
+            let cx = x0;
+            ctx.textAlign = 'left';
+            for (const s of segs) {
+              const sw = ctx.measureText(s.text).width;
+              if (cx >= maxX) break;
+              ctx.fillStyle = s.color;
+              ctx.fillText(s.text, cx, y0);
+              cx += sw;
+            }
+          };
+
+          const w1 = measureSegs(line1Segs);
+          const w2 = measureSegs(line2Segs);
+          const cardW = Math.min(plotW - 16, Math.max(w1, w2) + 18);
+          const lineH = Math.max(14, Math.round(szFontPxAll * 1.45));
+          const cardH = lineH * 2 + 8;
+          const cardX = padLeft + 8;
+          const cardY = mainTop + pricePlotH - cardH - 8;
+          ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
+          ctx.fillRect(cardX, cardY, cardW, cardH);
+          ctx.strokeStyle = isCursorActive ? hexA('#38bdf8', 0.85) : hexA(colLo, 0.7);
+          ctx.lineWidth = isCursorActive ? 1.3 : 1;
+          ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
+          ctx.beginPath();
+          ctx.rect(cardX + 2, cardY + 2, cardW - 4, cardH - 4);
+          ctx.clip();
+          drawSegs(line1Segs, cardX + 8, cardY + Math.round(lineH * 0.95), cardX + cardW - 6);
+          drawSegs(line2Segs, cardX + 8, cardY + Math.round(lineH * 1.95), cardX + cardW - 6);
+          ctx.restore();
+        }
       }
     }
 
