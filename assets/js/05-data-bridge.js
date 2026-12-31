@@ -74,13 +74,16 @@ async function selectMarketStock(code, market, name) {
   }
   state.currentStockId = code;
   pushQueryHistory(code, market, name);
-  document.getElementById('marketSearchResults').classList.add('hidden');
-  document.getElementById('marketSearchInput').value = '';
+  document.getElementById('marketSearchResults')?.classList.add('hidden');
+  const searchInp2 = document.getElementById('marketSearchInput');
+  if (searchInp2) searchInp2.value = '';
+  // 若啟用多視窗「同步標的」，立即先行廣播給子視窗並行載入，免等主視窗載完才開始換股
+  if (typeof broadcastSplitSyncStock === 'function') broadcastSplitSyncStock(code, market, name);
   await loadStockData(code, market, name);
-  document.getElementById('timeSlider').value = 100;
+  const sliderEl = document.getElementById('timeSlider');
+  if (sliderEl) sliderEl.value = 100;
   updateHeaderAndSidePanels();
   renderAllCharts();
-  if (typeof broadcastSplitSyncStock === 'function') broadcastSplitSyncStock(code, market, name);
 }
 
 const CNYES_DIRECT_GLOBAL_MAP = {
@@ -639,7 +642,15 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
     }
   }
 
-  const cacheEntry = state.stockPayloadCache[stockId] || null;
+  let cacheEntry = state.stockPayloadCache[stockId] || null;
+  if ((!cacheEntry || !cacheEntry.payload) && window.__IS_SPLIT_CHILD_PANE) {
+    try {
+      const pEntry = window.parent?.state?.stockPayloadCache?.[stockId];
+      if (pEntry && pEntry.payload && (Date.now() - pEntry.ts) < 300000) {
+        cacheEntry = pEntry;
+      }
+    } catch (_e) {}
+  }
   // 盤中由 syncDailyBarWithLiveQuote 即時更新當日 K 棒，歷史快取可安全保留 5 分鐘避免切換個股重抓 1MB 歷史檔
   const cacheTtlMs = 300000;
   let payload = (cacheEntry && cacheEntry.payload && (Date.now() - cacheEntry.ts) < cacheTtlMs)
@@ -648,7 +659,10 @@ async function loadStockData(stockId, marketHint = '', nameHint = '') {
   const safeFile = stockId.replace(/\*/g, '_');
   const staticUrl = `./data/${safeFile}.json`;
   const bridgeHistUrl = `${state.bridgeUrl}/api/historical?code=${encodeURIComponent(stockId)}&market=${encodeURIComponent(market)}&name=${encodeURIComponent(name)}`;
-  const intradayPromise = refreshIntradayFromBridge(stockId, market, loadAbort.signal, reqSeq);
+  const needIntradayFetch = !window.__IS_SPLIT_CHILD_PANE || state.chartMode === 'intraday' || curTf.endsWith('m');
+  const intradayPromise = needIntradayFetch
+    ? refreshIntradayFromBridge(stockId, market, loadAbort.signal, reqSeq)
+    : Promise.resolve();
 
   if (!payload) {
     const pref = state.preferredDataSource || 'auto';

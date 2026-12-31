@@ -518,17 +518,48 @@ function initCloudIdleSleepController() {
 async function bootstrapDashboardApp() {
   if (window.__dashboardBootstrapped) return;
   window.__dashboardBootstrapped = true;
+  const isChildPane = Boolean(window.__IS_SPLIT_CHILD_PANE);
   if (typeof initSplitChildPaneRuntime === 'function') initSplitChildPaneRuntime();
-  await resolveSmartBridgeUrl();
-  if (typeof initDashboardAuthGate === 'function') {
-    await initDashboardAuthGate();
-  }
-  const initialTasks = state.bridgeReachable !== false
-    ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
-    : [hydrateSettingsFromBridge(), Promise.resolve(false)];
-  const [, initialQuoteOk] = await Promise.all(initialTasks);
-  if (!initialQuoteOk && typeof pollDirectCnyesQuoteFallback === 'function') {
-    await pollDirectCnyesQuoteFallback(state.currentStockId);
+
+  if (isChildPane) {
+    // 分割子視窗極速啟動：直接沿用父視窗已解析的 Bridge URL、權限狀態、市場目錄與即時報價，免除重複探測與背景輪詢搶佔 6 連線上限
+    let pState = null;
+    try { pState = window.parent?.state || null; } catch (_e) {}
+    const qBridge = new URLSearchParams(window.location.search).get('bridge');
+    if (qBridge) {
+      state.bridgeUrl = qBridge.replace(/\/+$/, '');
+      state.bridgeReachable = true;
+    } else if (pState?.bridgeUrl) {
+      state.bridgeUrl = pState.bridgeUrl;
+      state.bridgeReachable = pState.bridgeReachable !== false;
+    } else {
+      await resolveSmartBridgeUrl();
+    }
+    if (pState) {
+      if (pState.bridgeStatus) state.bridgeStatus = { ...pState.bridgeStatus };
+      if (pState.liveQuotesMap) state.liveQuotesMap = { ...pState.liveQuotesMap };
+      if (pState.globalQuotesMap) state.globalQuotesMap = { ...pState.globalQuotesMap };
+      if (Array.isArray(pState.stocksIndexList) && pState.stocksIndexList.length) {
+        state.stocksIndexList = pState.stocksIndexList;
+        state.stocksIndexSet = new Set(pState.stocksIndexList.map(s => s.code));
+      }
+      if (Array.isArray(pState.marketDirectory) && pState.marketDirectory.length) {
+        state.marketDirectory = pState.marketDirectory;
+        state.marketByCode = pState.marketByCode || {};
+      }
+    }
+  } else {
+    await resolveSmartBridgeUrl();
+    if (typeof initDashboardAuthGate === 'function') {
+      await initDashboardAuthGate();
+    }
+    const initialTasks = state.bridgeReachable !== false
+      ? [hydrateSettingsFromBridge(), pollBridgeQuotesOnce(4000, true)]
+      : [hydrateSettingsFromBridge(), Promise.resolve(false)];
+    const [, initialQuoteOk] = await Promise.all(initialTasks);
+    if (!initialQuoteOk && typeof pollDirectCnyesQuoteFallback === 'function') {
+      await pollDirectCnyesQuoteFallback(state.currentStockId);
+    }
   }
   applyLimitLampTheme();
   applyAllWidgetLayoutOrders();
@@ -571,7 +602,9 @@ async function bootstrapDashboardApp() {
   syncScreenerControlsUI();
   bindEvents();
   initQuickStockJumpKeyboard();
-  await loadStocksIndex();
+  if (!isChildPane || !state.marketDirectory?.length) {
+    await loadStocksIndex();
+  }
   await loadStockData(state.currentStockId);
   const minEnd = state.visibleCount;
   const maxEnd = state.klineData.length;
@@ -582,11 +615,18 @@ async function bootstrapDashboardApp() {
   updateHeaderAndSidePanels();
   switchChartMode(state.chartMode);
   renderAllCharts();
-  switchInstCardMode(state.instCardMode);
-  if (typeof applyRbacPermissionsUI === 'function') applyRbacPermissionsUI();
-  connectLiveBridge();
-  initCloudIdleSleepController();
-  if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+  if (!isChildPane) {
+    switchInstCardMode(state.instCardMode);
+    if (typeof applyRbacPermissionsUI === 'function') applyRbacPermissionsUI();
+    connectLiveBridge();
+    initCloudIdleSleepController();
+    if (typeof updateVersionInfoBadgeUI === 'function') updateVersionInfoBadgeUI();
+  } else {
+    try {
+      const origin = (typeof SPLIT_MSG_ORIGIN !== 'undefined') ? SPLIT_MSG_ORIGIN : window.location.origin;
+      window.parent?.postMessage({ type: 'SPLIT_CHILD_READY', paneId: window.__SPLIT_PANE_ID || 'child' }, origin);
+    } catch (_e) {}
+  }
   // 真實價量與字體縮放載入完成後再執行一次防重疊校正（避免開頁空白期誤判零碰撞）
   requestAnimationFrame(() => {
     if (typeof applyHeaderFreeCoords === 'function') applyHeaderFreeCoords();

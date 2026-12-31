@@ -2,7 +2,7 @@
 
 const SPLIT_PANE_CFG_KEY = 'chart_split_panes_cfg_v1';
 const SPLIT_MAX_PANES = 4;
-const SPLIT_PANE_RUNTIME_VER = '20261230a';
+const SPLIT_PANE_RUNTIME_VER = '20261231a';
 const SPLIT_MSG_ORIGIN = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
   ? window.location.origin
   : '*';
@@ -208,6 +208,7 @@ function _buildChildPaneUrl(pane) {
   const initTf = pane.timeframe || state.klineTimeframe || '1D';
   url.searchParams.set('initStock', initStock);
   url.searchParams.set('initTf', initTf);
+  if (state.bridgeUrl) url.searchParams.set('bridge', state.bridgeUrl);
   url.searchParams.set('_sv', SPLIT_PANE_RUNTIME_VER);
   return url.toString();
 }
@@ -295,7 +296,7 @@ function _notifyAllChildPanes(msg, excludePaneId = '') {
   document.querySelectorAll('#chartSplitContainer iframe[data-split-iframe]').forEach((ifr) => {
     if (excludePaneId && ifr.dataset.splitIframe === excludePaneId) return;
     try {
-      ifr.contentWindow?.postMessage(msg, window.location.origin);
+      ifr.contentWindow?.postMessage(msg, SPLIT_MSG_ORIGIN);
     } catch (_e) {}
   });
 }
@@ -315,6 +316,13 @@ function broadcastSplitSyncStock(code, market, name) {
   if (isSplitChildWindow()) return;
   const cfg = getSplitPaneCfg();
   if (cfg.panes.length <= 1 || !cfg.sync.stock) return;
+  state._splitPendingStockByPane = state._splitPendingStockByPane || {};
+  cfg.panes.forEach((p) => {
+    if (p.isPrimary) return;
+    state._splitPendingStockByPane[p.id] = { code, market: market || '', name: name || code };
+    const inp = document.querySelector(`#chartSplitContainer input[data-pane-stock-input="${p.id}"]`);
+    if (inp && inp.value !== code) inp.value = code;
+  });
   _notifyAllChildPanes({ type: 'SPLIT_SYNC_STOCK', code, market, name });
 }
 
@@ -643,6 +651,23 @@ if (typeof window !== 'undefined' && !window.__SPLIT_PARENT_CROSSHAIR_BOUND) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'SPLIT_CHILD_FOCUS' && msg.paneId) {
       setActiveSplitPane(String(msg.paneId), true);
+      return;
+    }
+    if (msg.type === 'SPLIT_CHILD_READY' && msg.paneId) {
+      const pId = String(msg.paneId);
+      const pending = state._splitPendingStockByPane?.[pId];
+      if (pending && pending.code) {
+        delete state._splitPendingStockByPane[pId];
+        const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${pId}"]`);
+        try {
+          ifr?.contentWindow?.postMessage({
+            type: 'SPLIT_SYNC_STOCK',
+            code: pending.code,
+            market: pending.market || '',
+            name: pending.name || pending.code,
+          }, SPLIT_MSG_ORIGIN);
+        } catch (_e) {}
+      }
       return;
     }
     if (msg.type === 'SPLIT_CHILD_TOOLTIP') {
@@ -1053,13 +1078,17 @@ function switchSplitChildStock(paneId, rawCode, market = '', name = '') {
   if (inp && inp.value !== code) inp.value = code;
   const ifr = document.querySelector(`#chartSplitContainer iframe[data-split-iframe="${paneId}"]`);
   const info = state.marketByCode?.[code] || {};
+  const payload = {
+    type: 'SPLIT_SYNC_STOCK',
+    code,
+    market: market || info.market || '',
+    name: name || info.name || code,
+  };
+  // 暫存待同步標的：若子視窗仍在初始化尚未註冊監聽器，待 SPLIT_CHILD_READY 後自動補發不漏單
+  state._splitPendingStockByPane = state._splitPendingStockByPane || {};
+  state._splitPendingStockByPane[paneId] = { code: payload.code, market: payload.market, name: payload.name };
   try {
-    ifr?.contentWindow?.postMessage({
-      type: 'SPLIT_SYNC_STOCK',
-      code,
-      market: market || info.market || '',
-      name: name || info.name || code,
-    }, SPLIT_MSG_ORIGIN);
+    ifr?.contentWindow?.postMessage(payload, SPLIT_MSG_ORIGIN);
   } catch (_e) {}
 }
 
@@ -1243,14 +1272,16 @@ function initSplitChildPaneRuntime() {
   window.addEventListener('focus', notifyFocus);
 
   window.addEventListener('message', (evt) => {
-    if (evt.origin !== window.location.origin) return;
+    if (SPLIT_MSG_ORIGIN !== '*' && evt.origin !== SPLIT_MSG_ORIGIN) return;
     const msg = evt.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'SPLIT_RESIZE') {
       if (typeof renderAllCharts === 'function') renderAllCharts();
     } else if (msg.type === 'SPLIT_SYNC_STOCK' && msg.code) {
-      if (msg.code !== state.currentStockId && typeof selectMarketStock === 'function') {
-        selectMarketStock(msg.code, msg.market || '', msg.name || '');
+      const nextCode = String(msg.code).trim();
+      if (!nextCode) return;
+      if ((nextCode !== state.currentStockId || state.klineLoadedStockId !== nextCode) && typeof selectMarketStock === 'function') {
+        selectMarketStock(nextCode, msg.market || '', msg.name || '');
       }
     } else if (msg.type === 'SPLIT_SYNC_TF' && msg.tf) {
       if (msg.tf !== state.klineTimeframe && typeof setKlineTimeframe === 'function') {
@@ -1271,4 +1302,11 @@ function initSplitChildPaneRuntime() {
       }
     }
   });
+
+  try {
+    window.parent?.postMessage({
+      type: 'SPLIT_CHILD_READY',
+      paneId: window.__SPLIT_PANE_ID || 'child',
+    }, SPLIT_MSG_ORIGIN);
+  } catch (_e) {}
 }

@@ -181,6 +181,7 @@ function renderInstCardWatchlist() {
 }
 
 async function switchInstCardMode(mode) {
+  if (window.__IS_SPLIT_CHILD_PANE) return;
   state.instCardMode = mode;
   localStorage.setItem('inst_card_mode_v1', mode);
   const instBody = document.getElementById('instModeBody');
