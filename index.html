@@ -34,7 +34,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261231a" />
+  <link rel="stylesheet" href="./assets/css/dashboard.css?v=20261231b" />
   <style>
     @keyframes chartTradeLampBlink {
       0%, 42% { opacity: 1; }
@@ -45,11 +45,10 @@
       animation: chartTradeLampBlink var(--lamp-blink-duration, 0.833s) ease-in-out infinite;
       will-change: opacity;
     }
-    .screener-buy-lamp-dot.screener-dot-blink {
-      animation: chartTradeLampBlink var(--dot-blink-duration, 0.833s) ease-in-out infinite;
+    body.screener-dots-off .screener-buy-lamp-dot.screener-dot-blink {
+      opacity: 0.16;
     }
-    body.screener-modal-open #chartNeonTradeLamp.chart-trade-lamp-blink,
-    body.screener-modal-open .screener-buy-lamp-dot.screener-dot-blink {
+    body.screener-modal-open #chartNeonTradeLamp.chart-trade-lamp-blink {
       animation-play-state: paused !important;
     }
     /* 分割子視窗精簡隔離模式：完全隱藏頂部重複 header 與右側三卡，使子視窗顯示內容與格式 100% 對齊主視窗 */
@@ -1566,7 +1565,7 @@
   <script src="./assets/js/01-state.js?v=20261231b"></script>
   <script src="./assets/js/02-settings-sync.js?v=20261230a"></script>
   <script src="./assets/js/03-ui-controls.js?v=20261231b"></script>
-  <script src="./assets/js/04-quotes-screener.js?v=20261231f"></script>
+  <script src="./assets/js/04-quotes-screener.js?v=20261231g"></script>
   <script src="./assets/js/05-data-bridge.js?v=20261231b"></script>
   <script src="./assets/js/06-indicators.js?v=20261231b"></script>
   <script src="./assets/js/07-chart-engine.js?v=20261231k"></script>

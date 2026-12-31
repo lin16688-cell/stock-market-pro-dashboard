@@ -753,8 +753,8 @@ body.main-chart-fullscreen #mainChartFsStockBadge {
   animation: chartTradeLampBlink var(--lamp-blink-duration, 0.833s) ease-in-out infinite;
   will-change: opacity;
 }
-.screener-buy-lamp-dot.screener-dot-blink {
-  animation: chartTradeLampBlink var(--dot-blink-duration, 0.833s) ease-in-out infinite;
+body.screener-dots-off .screener-buy-lamp-dot.screener-dot-blink {
+  opacity: 0.16;
 }
 
 /* ==================== 5 級權限隱藏與自動重新編排版面 ==================== */

@@ -4211,13 +4211,48 @@ function buildScreenerBestBuyDotHtml(r, lcOverride = null) {
   const dotBlinkOn = cfg.screenerDotBlinkEnabled !== false && isAdviceBuyOrRebound;
   const dotBlinkFreq = Math.max(0.3, Math.min(5.0, Number(cfg.screenerDotBlinkFreq) || 1.2));
   const dotBlinkDur = (1 / dotBlinkFreq).toFixed(3);
-  const dotBlinkStyle = dotBlinkOn
-    ? `--dot-blink-duration:${dotBlinkDur}s;animation:chartTradeLampBlink ${dotBlinkDur}s ease-in-out infinite;`
-    : 'animation:none;';
   const dotSig = `${srcPane.id}|${targetTf}|${key}|${dotBlinkOn ? dotBlinkDur : '0'}|${dotSize}|${dotCol}|${borderCol}|${Math.round(glowPct * 100)}`;
   const paneHint = `跟隨:${srcPane.label}(${SCREENER_TF_LABELS[targetTf] || targetTf}) · `;
   const tip = `最佳買點亮燈符合（${paneHint}${advLbl} · 評分 ${Number.isFinite(score) ? Math.round(score) : '-'} ≥ ${minBuySc}${dotBlinkOn ? ` · ⚡閃爍 ${dotBlinkFreq.toFixed(1)}次/秒` : ' · 恆亮(投資建議非買進/反彈不閃)'}）\n點上方「●買燈」可切換開關，點「⚙」可自訂顏色／大小／閃爍頻率／門檻`;
-  return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" data-dot-sig="${dotSig}" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};${dotBlinkStyle}"></span>`;
+  return `<span class="screener-buy-lamp-dot ${dotBlinkOn ? 'screener-dot-blink ' : ''}shrink-0" data-dot-sig="${dotSig}" title="${tip.replace(/"/g, '&quot;')}" style="display:inline-block;width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background-color:${dotCol};border:1px solid ${borderCol};box-shadow:${shadow};"></span>`;
+}
+
+let _screenerDotBlinkTimer = null;
+let _screenerDotBlinkFreqActive = 0;
+
+function syncScreenerDotBlinkTimer() {
+  const cfg = (typeof getChartTradeLampCfg === 'function') ? getChartTradeLampCfg() : state.chartTradeLampCfg;
+  const enabled = Boolean(
+    cfg &&
+    cfg.enabled !== false &&
+    cfg.showScreenerDot !== false &&
+    cfg.showBuy !== false &&
+    cfg.screenerDotBlinkEnabled !== false &&
+    state.instCardMode === 'screener'
+  );
+  const hasBlinkingDot = enabled && Boolean(document.querySelector('.screener-buy-lamp-dot.screener-dot-blink'));
+  if (!hasBlinkingDot) {
+    if (_screenerDotBlinkTimer) {
+      clearInterval(_screenerDotBlinkTimer);
+      _screenerDotBlinkTimer = null;
+      _screenerDotBlinkFreqActive = 0;
+    }
+    document.body?.classList.remove('screener-dots-off');
+    return;
+  }
+  const freq = Math.max(0.3, Math.min(5.0, Number(cfg.screenerDotBlinkFreq) || 1.2));
+  if (_screenerDotBlinkTimer && Math.abs(_screenerDotBlinkFreqActive - freq) < 0.01) return;
+  if (_screenerDotBlinkTimer) clearInterval(_screenerDotBlinkTimer);
+  _screenerDotBlinkFreqActive = freq;
+  const halfPeriodMs = Math.max(100, Math.round(500 / freq));
+  _screenerDotBlinkTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible' || document.body.classList.contains('screener-modal-open')) return;
+    if (state.instCardMode !== 'screener') {
+      syncScreenerDotBlinkTimer();
+      return;
+    }
+    document.body.classList.toggle('screener-dots-off');
+  }, halfPeriodMs);
 }
 
 function syncScreenerDotForStock(code) {
@@ -4242,12 +4277,14 @@ function syncScreenerDotForStock(code) {
     }
     sl.innerHTML = nextHtml;
   });
+  syncScreenerDotBlinkTimer();
 }
 
 function toggleScreenerBestBuyDot() {
   if (typeof getChartTradeLampCfg !== 'function' || typeof updateChartTradeLampField !== 'function') return;
   const cur = getChartTradeLampCfg();
   updateChartTradeLampField('showScreenerDot', cur.showScreenerDot === false);
+  syncScreenerDotBlinkTimer();
 }
 
 function renderSmartScreenerList() {
@@ -4735,6 +4772,7 @@ function renderSmartScreenerList() {
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+  syncScreenerDotBlinkTimer();
 }
 
 function patchSmartScreenerRowPrices(codesSet = null) {
@@ -5593,6 +5631,7 @@ function renderSpecialQuotesBody() {
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+  syncScreenerDotBlinkTimer();
 }
 
 // ============================================================================
@@ -5824,6 +5863,7 @@ function renderExtraQuotesBody(data) {
       </div>`;
   }).join('');
   listEl.scrollTop = prevScrollTop;
+  syncScreenerDotBlinkTimer();
 }
 // ============================================================================
 const TRADE_ADVICE_LOG_STORAGE_KEY = 'screener_trade_advice_log_v1';
