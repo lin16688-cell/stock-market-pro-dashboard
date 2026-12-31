@@ -4876,7 +4876,7 @@ function shouldFloatBestMaBadge() {
   return !window.__IS_SPLIT_CHILD_PANE && Boolean(document.getElementById('bestMaBadgeHome'));
 }
 
-function syncBestMaFloatingBadge(bm, dec, legendEl) {
+function syncBestMaFloatingBadge(bm, dec, legendEl, prevBm = null) {
   const el = getOrCreateBestMaFloatingBadge();
   const homeEl = !window.__IS_SPLIT_CHILD_PANE ? document.getElementById('bestMaBadgeHome') : null;
   if (!bm || !Number.isFinite(bm.val) || state.chartMode !== 'kline') {
@@ -4890,7 +4890,15 @@ function syncBestMaFloatingBadge(bm, dec, legendEl) {
   const st = getBestMaBadgeStyle();
   const lineCol = fCfg.colBestMa || '#fbbf24';
   const textCol = st.followLineColor ? lineCol : (st.textColor || lineCol);
-  const arrowBadge = bm.above ? ' ↑' : '';
+  const prevVal = prevBm && Number.isFinite(prevBm.val) ? prevBm.val : null;
+  let arrowBadge = '';
+  if (prevVal !== null) {
+    if (bm.val > prevVal + 1e-9) {
+      arrowBadge = ' <span style="color:#ef4444;font-style:normal;">▲</span>';
+    } else if (bm.val < prevVal - 1e-9) {
+      arrowBadge = ' <span style="color:#10b981;font-style:normal;">▼</span>';
+    }
+  }
   const isUnlocked = Boolean(state.layoutEditMode);
   const optLabel = Number(fCfg.bestMaOptMode) === 1 ? '勝率' : '報酬';
   const gearHtml = '<button type="button" data-layout-exempt="true" onclick="event.stopPropagation(); openBestMaBadgeStyleModal();" title="自訂「自動 最佳均線」字型／外框／大小／顏色" class="ml-0.5 px-1 py-0.2 rounded bg-white/10 hover:bg-white/25 text-[10px] leading-none font-normal cursor-pointer opacity-80 hover:opacity-100 shrink-0">⚙</button>';
@@ -5129,7 +5137,14 @@ function updateMainLegend(item) {
         if (maBox && maBox.innerHTML) maBox.innerHTML = '';
         state._lastMainLegendMaHtml = '';
       }
-      syncBestMaFloatingBadge(showBestMaBadge ? item.flagship.bestMa : null, dec, legendEl);
+      let prevBmForBadge = null;
+      if (showBestMaBadge && Array.isArray(state.klineData) && state.klineData.length >= 2) {
+        const curFullIdx = state.klineData.lastIndexOf(item);
+        if (curFullIdx > 0) {
+          prevBmForBadge = state.klineData[curFullIdx - 1]?.flagship?.bestMa || null;
+        }
+      }
+      syncBestMaFloatingBadge(showBestMaBadge ? item.flagship.bestMa : null, dec, legendEl, prevBmForBadge);
     }
   } else {
     syncBestMaFloatingBadge(null, 1, legendEl);
