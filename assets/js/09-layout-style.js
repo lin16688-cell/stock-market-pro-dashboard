@@ -2101,6 +2101,7 @@ function renderElementStyleSheet() {
     rules.push(`@media (min-width: 1024px) {\n${desktopBoxRules.join('\n')}\n}`);
   }
   tag.textContent = rules.join('\n');
+  if (typeof applySelectedStockRowStyle === 'function') applySelectedStockRowStyle();
 }
 
 function flushElementStyleSave() {
@@ -2536,7 +2537,247 @@ function initElementStyleContextMenu() {
     if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) closeElementStyleMenu();
   }, true);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeElementStyleMenu();
+    if (e.key === 'Escape') {
+      closeElementStyleMenu();
+      closeSelectedStockRowStyleModal();
+    }
   });
   window.addEventListener('resize', () => closeElementStyleMenu());
+}
+
+// ==================== 點擊選取個股「反色底色＋外框」自訂樣式（全報價與選股清單通用） ====================
+const SELECTED_STOCK_ROW_STYLE_KEY = 'selected_stock_row_style_v1';
+
+function getDefaultSelectedStockRowStyle() {
+  return {
+    bgColor: '#2962ff',       // 反色底色
+    bgOpacity: 25,            // 底色透明度 0~90 (%)
+    borderMode: 'left',       // 'all' 四邊外框 | 'left' 僅左框 | 'none' 無外框
+    borderColor: '#2962ff',   // 外框顏色
+    borderWidth: 2,           // 外框粗細 1~5 (px)
+    borderStyle: 'solid',     // 'solid' | 'dashed' | 'dotted' | 'double'
+    glowIntensity: 0,         // 外框光暈強度 0~100 (%)
+  };
+}
+
+function getSelectedStockRowStyle() {
+  const def = getDefaultSelectedStockRowStyle();
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(SELECTED_STOCK_ROW_STYLE_KEY) || 'null');
+  } catch (_e) {}
+  const s = (saved && typeof saved === 'object') ? saved : {};
+  const hex = (v, fb) => (/^#[0-9a-f]{6}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+  const clamp = (v, lo, hi, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+  };
+  return {
+    bgColor: hex(s.bgColor, def.bgColor),
+    bgOpacity: Math.round(clamp(s.bgOpacity, 0, 90, def.bgOpacity)),
+    borderMode: ['all', 'left', 'none'].includes(s.borderMode) ? s.borderMode : def.borderMode,
+    borderColor: hex(s.borderColor, def.borderColor),
+    borderWidth: Math.round(clamp(s.borderWidth, 1, 5, def.borderWidth)),
+    borderStyle: ['solid', 'dashed', 'dotted', 'double'].includes(s.borderStyle) ? s.borderStyle : def.borderStyle,
+    glowIntensity: Math.round(clamp(s.glowIntensity, 0, 100, def.glowIntensity)),
+  };
+}
+
+function _hexToRgbaRow(hex, alpha) {
+  const h = String(hex || '#2962ff').replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16) || 41;
+  const g = parseInt(h.slice(2, 4), 16) || 98;
+  const b = parseInt(h.slice(4, 6), 16) || 255;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+}
+
+function applySelectedStockRowStyle(cfgOverride = null) {
+  const c = cfgOverride ? { ...getDefaultSelectedStockRowStyle(), ...cfgOverride } : getSelectedStockRowStyle();
+  let tag = document.getElementById('selectedStockRowStyleTag');
+  if (!tag) {
+    tag = document.createElement('style');
+    tag.id = 'selectedStockRowStyleTag';
+    document.head.appendChild(tag);
+  }
+  const bgRgba = _hexToRgbaRow(c.bgColor, c.bgOpacity / 100);
+  let borderCss = 'border: none !important;';
+  if (c.borderMode === 'all') {
+    borderCss = `border: ${c.borderWidth}px ${c.borderStyle} ${c.borderColor} !important;`;
+  } else if (c.borderMode === 'left') {
+    borderCss = `border: none !important; border-left: ${c.borderWidth}px ${c.borderStyle} ${c.borderColor} !important;`;
+  }
+  const glowCss = c.glowIntensity > 0
+    ? `box-shadow: 0 0 ${Math.round(4 + (c.glowIntensity / 100) * 10)}px ${_hexToRgbaRow(c.borderColor, (c.glowIntensity / 100) * 0.65)}, inset 0 0 ${Math.round(2 + (c.glowIntensity / 100) * 6)}px ${_hexToRgbaRow(c.bgColor, (c.glowIntensity / 100) * 0.35)} !important;`
+    : 'box-shadow: none !important;';
+  const sel = '.bg-terminal-accent\\/25.border-l-2.border-terminal-accent, .stock-row-selected';
+  tag.textContent = `${sel} {\n  background-color: ${bgRgba} !important;\n  ${borderCss}\n  ${glowCss}\n  border-radius: 0.375rem !important;\n}`;
+}
+
+function saveSelectedStockRowStyle(nextCfg) {
+  const norm = { ...getDefaultSelectedStockRowStyle(), ...(nextCfg || {}) };
+  try { localStorage.setItem(SELECTED_STOCK_ROW_STYLE_KEY, JSON.stringify(norm)); } catch (_e) {}
+  applySelectedStockRowStyle(norm);
+}
+
+function closeSelectedStockRowStyleModal() {
+  document.getElementById('selectedStockRowStyleModal')?.classList.add('hidden');
+}
+
+function updateSelectedStockRowStyleField(field, val) {
+  const cur = getSelectedStockRowStyle();
+  if (['bgColor', 'borderColor', 'borderMode', 'borderStyle'].includes(field)) {
+    cur[field] = String(val);
+  } else {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return;
+    cur[field] = n;
+  }
+  saveSelectedStockRowStyle(cur);
+  renderSelectedStockRowStyleModalBody();
+}
+
+function applySelectedStockRowPreset(preset) {
+  const map = {
+    classic_blue: { bgColor: '#2962ff', bgOpacity: 25, borderMode: 'left', borderColor: '#2962ff', borderWidth: 2, borderStyle: 'solid', glowIntensity: 0 },
+    amber_box:    { bgColor: '#f59e0b', bgOpacity: 20, borderMode: 'all',  borderColor: '#fbbf24', borderWidth: 2, borderStyle: 'solid', glowIntensity: 40 },
+    red_box:      { bgColor: '#ef4444', bgOpacity: 22, borderMode: 'all',  borderColor: '#f87171', borderWidth: 2, borderStyle: 'solid', glowIntensity: 35 },
+    cyan_glow:    { bgColor: '#06b6d4', bgOpacity: 22, borderMode: 'all',  borderColor: '#22d3ee', borderWidth: 2, borderStyle: 'solid', glowIntensity: 45 },
+    emerald_box:  { bgColor: '#10b981', bgOpacity: 20, borderMode: 'all',  borderColor: '#34d399', borderWidth: 2, borderStyle: 'solid', glowIntensity: 35 },
+  };
+  const p = map[preset] || getDefaultSelectedStockRowStyle();
+  saveSelectedStockRowStyle(p);
+  renderSelectedStockRowStyleModalBody();
+}
+
+function resetSelectedStockRowStyle() {
+  try { localStorage.removeItem(SELECTED_STOCK_ROW_STYLE_KEY); } catch (_e) {}
+  applySelectedStockRowStyle();
+  renderSelectedStockRowStyleModalBody();
+  if (typeof showActionToast === 'function') showActionToast('已還原點擊個股反色＋外框預設樣式');
+}
+
+function renderSelectedStockRowStyleModalBody() {
+  const body = document.getElementById('selectedStockRowStyleModalBody');
+  if (!body) return;
+  const c = getSelectedStockRowStyle();
+  const bgSwatches = ['#2962ff', '#f59e0b', '#ef4444', '#10b981', '#a855f7', '#06b6d4'];
+  const bdSwatches = ['#2962ff', '#fbbf24', '#38bdf8', '#f43f5e', '#34d399', '#ffffff'];
+  const bgRgba = _hexToRgbaRow(c.bgColor, c.bgOpacity / 100);
+  const previewBorder = c.borderMode === 'all'
+    ? `border:${c.borderWidth}px ${c.borderStyle} ${c.borderColor};`
+    : (c.borderMode === 'left' ? `border-left:${c.borderWidth}px ${c.borderStyle} ${c.borderColor};` : 'border:none;');
+  const previewGlow = c.glowIntensity > 0
+    ? `box-shadow:0 0 ${Math.round(4 + (c.glowIntensity / 100) * 10)}px ${_hexToRgbaRow(c.borderColor, (c.glowIntensity / 100) * 0.65)};`
+    : '';
+  body.innerHTML = `
+    <div class="space-y-3">
+      <div class="bg-[#0b0e14] border border-terminal-border rounded-lg p-2.5 space-y-1.5">
+        <div class="text-[10px] text-slate-400">即時效果預覽（套用於智慧選股／XQ 報價組合／國際報價／特別報價／我的關注所有點擊列）</div>
+        <div class="py-1.5 px-2 rounded flex items-center justify-between text-xs font-mono" style="background-color:${bgRgba};${previewBorder}${previewGlow}">
+          <div class="flex items-center gap-1.5">
+            <span class="text-amber-300 font-bold text-[10px]">&gt;&gt;</span>
+            <span class="font-bold text-white">1303</span>
+            <span class="text-slate-200 font-sans">南亞</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-white font-semibold">181.50</span>
+            <span class="text-terminal-up font-bold">+3.15%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+        <span class="text-slate-400">快速主題：</span>
+        <button type="button" onclick="applySelectedStockRowPreset('classic_blue')" class="px-2 py-0.5 rounded bg-blue-600/25 border border-blue-400/60 text-blue-200 hover:bg-blue-600/40 cursor-pointer">經典藍</button>
+        <button type="button" onclick="applySelectedStockRowPreset('amber_box')" class="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/70 text-amber-200 hover:bg-amber-500/40 cursor-pointer">金框醒目</button>
+        <button type="button" onclick="applySelectedStockRowPreset('red_box')" class="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/70 text-rose-200 hover:bg-rose-500/40 cursor-pointer">紅框反色</button>
+        <button type="button" onclick="applySelectedStockRowPreset('cyan_glow')" class="px-2 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/70 text-cyan-200 hover:bg-cyan-500/40 cursor-pointer">青光聚焦</button>
+        <button type="button" onclick="applySelectedStockRowPreset('emerald_box')" class="px-2 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/70 text-emerald-200 hover:bg-emerald-500/40 cursor-pointer">翠綠框</button>
+      </div>
+
+      <div class="bg-slate-900/75 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-amber-300 font-semibold">反色底色設定</div>
+        <div class="flex items-center gap-2">
+          <span class="w-16 text-slate-300 shrink-0">底色</span>
+          <input type="color" value="${c.bgColor}" oninput="updateSelectedStockRowStyleField('bgColor', this.value)" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer">
+          <div class="flex items-center gap-1.5">
+            ${bgSwatches.map(col => `<button type="button" onclick="updateSelectedStockRowStyleField('bgColor', '${col}')" class="w-5 h-5 rounded border ${c.bgColor.toLowerCase() === col ? 'border-white scale-110' : 'border-slate-600'} cursor-pointer" style="background:${col}" title="${col}"></button>`).join('')}
+          </div>
+        </div>
+        <label class="flex items-center gap-2">
+          <span class="w-16 text-slate-300 shrink-0">底色濃度</span>
+          <input type="range" min="0" max="90" step="5" value="${c.bgOpacity}" oninput="updateSelectedStockRowStyleField('bgOpacity', this.value)" class="flex-1 accent-amber-400 cursor-pointer">
+          <span class="w-10 text-right font-mono text-amber-300">${c.bgOpacity}%</span>
+        </label>
+      </div>
+
+      <div class="bg-slate-900/75 border border-terminal-border rounded-lg p-2.5 space-y-2">
+        <div class="text-sky-300 font-semibold">外框樣式設定</div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex flex-col gap-0.5 text-slate-300">
+            <span>外框範圍</span>
+            <select onchange="updateSelectedStockRowStyleField('borderMode', this.value)" class="bg-terminal-panel border border-slate-600 rounded px-2 py-1 text-white cursor-pointer">
+              <option value="all" ${c.borderMode === 'all' ? 'selected' : ''}>四邊完整外框</option>
+              <option value="left" ${c.borderMode === 'left' ? 'selected' : ''}>僅左側粗條（預設）</option>
+              <option value="none" ${c.borderMode === 'none' ? 'selected' : ''}>無外框（純反色）</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5 text-slate-300">
+            <span>外框線型</span>
+            <select onchange="updateSelectedStockRowStyleField('borderStyle', this.value)" class="bg-terminal-panel border border-slate-600 rounded px-2 py-1 text-white cursor-pointer">
+              <option value="solid" ${c.borderStyle === 'solid' ? 'selected' : ''}>實線 (solid)</option>
+              <option value="dashed" ${c.borderStyle === 'dashed' ? 'selected' : ''}>虛線 (dashed)</option>
+              <option value="dotted" ${c.borderStyle === 'dotted' ? 'selected' : ''}>點線 (dotted)</option>
+              <option value="double" ${c.borderStyle === 'double' ? 'selected' : ''}>雙線 (double)</option>
+            </select>
+          </label>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-16 text-slate-300 shrink-0">外框顏色</span>
+          <input type="color" value="${c.borderColor}" oninput="updateSelectedStockRowStyleField('borderColor', this.value)" class="w-8 h-6 p-0 border border-slate-600 rounded bg-transparent cursor-pointer">
+          <div class="flex items-center gap-1.5">
+            ${bdSwatches.map(col => `<button type="button" onclick="updateSelectedStockRowStyleField('borderColor', '${col}')" class="w-5 h-5 rounded border ${c.borderColor.toLowerCase() === col ? 'border-white scale-110' : 'border-slate-600'} cursor-pointer" style="background:${col}" title="${col}"></button>`).join('')}
+          </div>
+        </div>
+        <label class="flex items-center gap-2">
+          <span class="w-16 text-slate-300 shrink-0">外框粗細</span>
+          <input type="range" min="1" max="5" step="1" value="${c.borderWidth}" oninput="updateSelectedStockRowStyleField('borderWidth', this.value)" class="flex-1 accent-sky-400 cursor-pointer">
+          <span class="w-10 text-right font-mono text-sky-300">${c.borderWidth}px</span>
+        </label>
+        <label class="flex items-center gap-2">
+          <span class="w-16 text-slate-300 shrink-0">外框光暈</span>
+          <input type="range" min="0" max="100" step="5" value="${c.glowIntensity}" oninput="updateSelectedStockRowStyleField('glowIntensity', this.value)" class="flex-1 accent-sky-400 cursor-pointer">
+          <span class="w-10 text-right font-mono text-sky-300">${c.glowIntensity}%</span>
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function openSelectedStockRowStyleModal() {
+  let modal = document.getElementById('selectedStockRowStyleModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'selectedStockRowStyleModal';
+    modal.setAttribute('data-layout-exempt', 'true');
+    modal.className = 'hidden fixed inset-0 z-[10060] bg-black/60 flex items-center justify-center p-3';
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeSelectedStockRowStyleModal();
+    });
+    modal.innerHTML = `
+      <div class="w-full max-w-[440px] rounded-xl bg-[#111520] border border-amber-400/55 shadow-2xl overflow-hidden text-xs font-sans">
+        <div class="px-3.5 py-2.5 bg-[#161b28] border-b border-terminal-border flex items-center justify-between">
+          <span class="font-bold text-amber-300">✨ 點擊個股「反色＋外框」自訂樣式</span>
+          <button type="button" onclick="closeSelectedStockRowStyleModal()" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">✕</button>
+        </div>
+        <div id="selectedStockRowStyleModalBody" class="p-3.5 max-h-[78vh] overflow-y-auto text-[11px]"></div>
+        <div class="px-3.5 py-2 border-t border-terminal-border bg-[#161b28] flex items-center justify-between gap-2 text-[11px]">
+          <button type="button" onclick="resetSelectedStockRowStyle()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 cursor-pointer">↺ 恢復預設</button>
+          <button type="button" onclick="closeSelectedStockRowStyleModal()" class="px-3.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer">完成</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+  }
+  renderSelectedStockRowStyleModalBody();
+  modal.classList.remove('hidden');
 }

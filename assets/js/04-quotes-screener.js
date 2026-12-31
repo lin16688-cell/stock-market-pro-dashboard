@@ -116,6 +116,9 @@ function openStockContextMenu(e, code, market = '', name = '') {
     <button type="button" onclick="closeStockContextMenu(); openElementStyleMenuFromLast();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 text-sky-300 transition-colors">
       <span>🎨 調整此處字／框樣式</span>
     </button>
+    <button type="button" onclick="closeStockContextMenu(); if(typeof openSelectedStockRowStyleModal==='function') openSelectedStockRowStyleModal();" class="w-full px-3 py-1.5 text-left hover:bg-slate-800 text-amber-300 transition-colors">
+      <span>✨ 點擊個股反色＋外框</span>
+    </button>
   `;
   state._lastCtxTarget = e.target;
   state._lastCtxPos = { x: e.clientX, y: e.clientY };
@@ -4616,6 +4619,7 @@ function renderSmartScreenerList() {
           <button type="button" onclick="openChartTradeLampSettings()" title="調整最佳買點亮燈條件、門檻與小圓點顏色／大小" class="px-1 py-0 border-l border-current/25 hover:bg-slate-700/70 cursor-pointer">⚙</button>
         </span>
         <button type="button" onclick="toggleScreenerRowTagsMode()" title="切換個股列條件標籤：簡（只顯示3K型態、單屏可看更多檔）／全（展開全部條件膠囊）" class="px-1.5 py-0 rounded border cursor-pointer ${isFullRowTags ? 'bg-sky-500/20 border-sky-400/60 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-white'}">標籤:${isFullRowTags ? '全' : '簡'}</button>
+        <button type="button" onclick="if(typeof openSelectedStockRowStyleModal==='function') openSelectedStockRowStyleModal()" title="自訂點擊選取個股的反色底色與外框樣式（全報價與選股清單通用）" class="px-1.5 py-0 rounded border border-amber-500/45 bg-amber-500/10 text-amber-200 hover:bg-amber-500/25 cursor-pointer">✨反色</button>
       </div>
       ${(showTradeAdviceCol && !isBt) ? '<span class="text-cyan-300/85 text-[9px]">雙擊看紀錄</span>' : `<span class="text-slate-500 text-[9px]">共 ${items.length} 檔</span>`}
     </div>`;
