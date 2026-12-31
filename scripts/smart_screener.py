@@ -2874,7 +2874,7 @@ def _eval_single_sub_type(
             last_sell_sig = sell_sig
             prev_k, prev_d = k_v, d_v
 
-        kd_bear_down = bool(n_b >= 2 and last_k < last_d and last_k < last_prev_k and last_d < last_prev_d)
+        kd_bear_down = bool(n_b >= 2 and ((last_k < last_d and last_k < last_prev_k and last_d < last_prev_d) or (last_k < 50.0)))
         if detail_out is not None:
             detail_out["kd_st_filter"] = {
                 "params": f"EMA{ema_len}/ST({atr_len},{atr_mult:g})/KD({kd_len},{k_len},{d_len})",

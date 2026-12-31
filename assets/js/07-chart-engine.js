@@ -5641,7 +5641,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
     const kNow = Number(curKd.k), dNow = Number(curKd.d);
     const kPrev = Number(prevKd.k), dPrev = Number(prevKd.d);
     if (![kNow, dNow, kPrev, dPrev].every(Number.isFinite)) return false;
-    return kNow < dNow && kNow < kPrev && dNow < dPrev;
+    return (kNow < dNow && kNow < kPrev && dNow < dPrev) || (kNow < 50);
   };
 
   const scoreGradeLabel = String(decRes?.scoreGradeLabel || '');
@@ -5849,7 +5849,7 @@ function updateChartNeonTradeLampUI(activeRelIdx = null, visibleData = null) {
     el.style.removeProperty('--lamp-blink-duration');
   }
 
-  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isKdBearDown ? '排除買進(KD空頭下彎·K<D且同步向下)' : (isStrategyBlocked ? `策略過濾(${stratTag})` : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機'))));
+  const stateName = lampState === 'buy' ? '最佳買點亮燈' : (lampState === 'sell' ? '最佳賣點亮燈' : (isKdBearDown ? '排除買進(KD空頭下彎·K<D同步向下或K<50)' : (isStrategyBlocked ? `策略過濾(${stratTag})` : (isReduceBlocked ? `排除買進(${scoreGradeLabel})` : '觀望待機'))));
   const blinkHint = shouldBlink ? ` · ⚡ 分K「${key === 'rebound' ? '反彈' : '買進'}」閃爍提醒中 (${blinkFreq.toFixed(1)}次/秒)` : '';
   el.title = `【${stateName}】綜合評分 ${Number.isFinite(score) ? Math.round(score) : '-'} 分${scoreGradeLabel ? `(${scoreGradeLabel})` : ''}${blinkHint} · ${decRes?.reason || ''}\n直接左鍵拖曳可自由移動於 K 線圖空白處 · 雙擊還原預設位置 · 右鍵或點 ⚙ 更改樣式`;
 }
