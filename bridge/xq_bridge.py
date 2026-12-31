@@ -2321,9 +2321,31 @@ def poll_dde_and_mis(store: LiveQuoteStore, stop_event: threading.Event, interva
                                         and str((store.quotes.get(s["code"]) or {}).get("date") or "") >= tw_today_pm
                                     )
                                 }
-                            if pm_codes:
+                                vis_pm_pairs = [
+                                    (s["code"], resolve_symbol_market(s["code"], s.get("market", "")))
+                                    for s in store.visible_stocks
+                                    if resolve_symbol_market(s["code"], s.get("market", "")) in {"tse", "otc"}
+                                    and s["code"] not in pm_codes
+                                    and not (
+                                        (store.quotes.get(s["code"]) or {}).get("source") == "xq_dde"
+                                        and str((store.quotes.get(s["code"]) or {}).get("date") or "") >= tw_today_pm
+                                    )
+                                ]
+                            if pm_codes or vis_pm_pairs:
                                 last_mis_ts = time.monotonic()
-                                _poll_mis_once(store, now_iso, only_missing_codes=pm_codes)
+                                if pm_codes:
+                                    _poll_mis_once(store, now_iso, only_missing_codes=pm_codes)
+                                if vis_pm_pairs:
+                                    try:
+                                        vis_mis = fetch_mis_batch_quotes(vis_pm_pairs[:40], chunk_size=20, max_workers=2)
+                                        if vis_mis:
+                                            with store.lock:
+                                                for vc, vq in vis_mis.items():
+                                                    if vq and vq.get("price") is not None:
+                                                        store.quotes[vc] = vq
+                                            store.notify()
+                                    except Exception:
+                                        pass
                     elif time.monotonic() - last_mis_ts >= 5.0:
                         with store.lock:
                             focus_q = store.quotes.get(cur_focus)
@@ -3320,12 +3342,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         self.store.set_visible_stocks(vis_items)
 
                 live_snap = self.store.snapshot().get("quotes", {})
+                in_premarket = is_premarket_tw_cash()
+                tw_today_pm = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y/%m/%d")
+                vis_code_set = {x["code"] for x in vis_items} if vis_raw and "vis_items" in locals() else set()
                 out_quotes: dict[str, dict[str, Any]] = {}
                 need_fut: list[str] = []
                 need_cnyes: list[tuple[str, str]] = []
                 for c, m in pairs:
                     lq = live_snap.get(c)
-                    if lq and lq.get("source") == "xq_dde" and lq.get("price") is not None:
+                    is_live_dde = bool(lq and lq.get("source") == "xq_dde" and lq.get("price") is not None and (not in_premarket or m in {"fut", "idx"} or str(lq.get("date") or "") >= tw_today_pm))
+                    is_live_pm_mis = bool(in_premarket and lq and lq.get("preMarket") and lq.get("source") == "twse_mis" and lq.get("price") is not None)
+                    if is_live_dde or is_live_pm_mis:
                         out_quotes[c] = lq
                     elif m == "fut":
                         need_fut.append(c)
@@ -3344,6 +3371,27 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     except Exception:
                         for c in need_fut:
                             need_cnyes.append((c, "fut"))
+
+                # 盤前試搓時段 (08:30~08:59)：鉅亨僅有昨日收盤價，改優先以官方 TWSE/TPEx MIS 取得真實盤前試搓價(pz)
+                if in_premarket and need_cnyes:
+                    pm_cash = [(c, m) for c, m in need_cnyes if m in {"tse", "otc"}]
+                    if vis_code_set:
+                        pm_cash.sort(key=lambda pair: (0 if pair[0] in vis_code_set else 1))
+                    pm_targets = pm_cash[:60]
+                    if pm_targets:
+                        try:
+                            pm_map = fetch_mis_batch_quotes(pm_targets, chunk_size=25, max_workers=3)
+                            if pm_map:
+                                out_quotes.update(pm_map)
+                                with self.store.lock:
+                                    for pm_c, pm_q in pm_map.items():
+                                        if pm_q and pm_q.get("price") is not None:
+                                            ex_q = self.store.quotes.get(pm_c)
+                                            if not (ex_q and ex_q.get("source") == "xq_dde" and str(ex_q.get("date") or "") >= tw_today_pm):
+                                                self.store.quotes[pm_c] = pm_q
+                        except Exception:
+                            pass
+                    need_cnyes = [(c, m) for c, m in need_cnyes if c not in out_quotes]
 
                 if need_cnyes:
                     try:
