@@ -1921,7 +1921,7 @@ function renderMainFinancialChart() {
     }
 
     // 模組八：大刻度邊界 × 破底翻打擊區（買跌不下去／賣漲不上去；獨立開關，完全不干擾現有指標）
-    if (fCfg?.enableSystem && fCfg?.enableStrikeZone && vis.strikeZone !== false && data.length) {
+    if (fCfg?.enableSystem && fCfg?.enableStrikeZone && data.length) {
       const szAn = state.strikeZoneAnalysis;
       const hexA = (hex, a) => (typeof hexToRgbaSafe === 'function' ? hexToRgbaSafe(hex, a) : hex);
       const colUp = fCfg.colSzUpper || '#ef4444';
@@ -1932,7 +1932,7 @@ function renderMainFinancialChart() {
       const szDec = typeof getPriceDecimals === 'function' ? getPriceDecimals(state.currentStockId, data[data.length - 1]?.close) : 2;
 
       // 1. 大刻度上下邊界帶與中軸線
-      if (fCfg.szShowBands !== false) {
+      if (fCfg.szShowBands !== false && showLayer('szBands')) {
         ctx.save();
         // 上邊界壓力帶填充（漲不上去區）
         ctx.beginPath();
@@ -2045,7 +2045,7 @@ function renderMainFinancialChart() {
 
       // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線（以 K 棒日期對齊可視區，徹底消除盤中切片重算造成索引偏移閃滅）
       const szStartIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
-      if (fCfg.szShowStrikeBox !== false && szAn?.latestSetup) {
+      if (fCfg.szShowStrikeBox !== false && showLayer('szStrikeBox') && szAn?.latestSetup) {
         const st = szAn.latestSetup;
         const isLongSt = st.side === 'long';
         const sDate = String(isLongSt ? (st.b1Date || '') : (st.s1Date || ''));
@@ -2128,7 +2128,7 @@ function renderMainFinancialChart() {
       }
 
       // 3. B1/B2（破底翻／回測買）與 S1/S2（假突破／反彈空）標記
-      if (fCfg.szShowSignals !== false) {
+      if (fCfg.szShowSignals !== false && showLayer('szSignals')) {
         ctx.save();
         const sigH = Math.max(14, Math.round(szFontPxAll + 4));
         ctx.font = `bold ${Math.max(8, szFontPxAll - 0.5)}px ${szFontCssAll}`;
@@ -2165,7 +2165,7 @@ function renderMainFinancialChart() {
       }
 
       // 4. 狀態摘要小卡（同步跟隨十字游標移動／固定 K 棒；顯示上線／中線／下線與多／空方打擊區，附 ▲/▼ 增減符號與自訂字形/顏色/大小）
-      if (fCfg.szShowHud !== false && szAn) {
+      if (fCfg.szShowHud !== false && showLayer('szHud') && szAn) {
         const hudRelIdx = (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < data.length)
           ? state.hoverIndex
           : (data.length - 1);

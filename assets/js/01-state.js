@@ -409,7 +409,10 @@ const DEFAULT_MAIN_CHART_VIS = () => ({
   visibleLow: true,   // 螢幕顯示區間最低價標示（可自由拖曳與開關）
   tradeLamp: true,    // 最佳買賣點亮燈提示（投資建議＋評分 買/賣圓形霓虹燈）
   kdStMain: true,     // KD/超級趨勢過濾 主圖疊加（EMA200／Supertrend／建議買賣標記）
-  strikeZone: true,   // 大刻度邊界×破底翻打擊區（買跌不下去／賣漲不上去）
+  szBands: true,      // 大刻度邊界：上下邊界帶、中軸線與右緣價位標籤
+  szStrikeBox: true,  // 大刻度邊界：多／空方打擊出手區方框與 SL 防守線
+  szSignals: true,    // 大刻度邊界：B1/B2 破底翻與 S1/S2 假突破標記
+  szHud: true,        // 大刻度邊界：左下狀態摘要小卡
 });
 
 function normalizeMainChartVis(raw) {

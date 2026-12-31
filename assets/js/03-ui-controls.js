@@ -1947,7 +1947,10 @@ const MAIN_CHART_VIS_GROUPS = [
       { key: 'visibleLow',  label: '區間最低價標示',          dot: '#10b981', isEnabled: () => true },
       { key: 'tradeLamp',   label: '最佳買賣點亮燈(買/賣圓燈)', dot: '#ff5252', isEnabled: () => state.chartTradeLampCfg?.enabled !== false },
       { key: 'kdStMain',    label: 'KD/超級趨勢過濾(主圖疊加)', dot: '#f59e0b', isEnabled: () => (state.subSlots || []).some(s => s && s.enabled !== false && s.type === 'kd_st_filter' && s.kdStShowMainOverlay !== false) },
-      { key: 'strikeZone',  label: '大刻度邊界×破底翻打擊區', dot: '#14b8a6', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone) },
+      { key: 'szBands',     label: '大刻度邊界（上下帶／中軸）', dot: '#14b8a6', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone && c.szShowBands !== false) },
+      { key: 'szStrikeBox', label: '大刻度邊界（多／空打擊區＋SL）', dot: '#f59e0b', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone && c.szShowStrikeBox !== false) },
+      { key: 'szSignals',   label: '大刻度邊界（B1/B2·S1/S2標記）', dot: '#a855f7', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone && c.szShowSignals !== false) },
+      { key: 'szHud',       label: '大刻度邊界（狀態摘要卡）', dot: '#38bdf8', isEnabled: (c) => Boolean(c.enableSystem && c.enableStrikeZone && c.szShowHud !== false) },
     ],
   },
 ];

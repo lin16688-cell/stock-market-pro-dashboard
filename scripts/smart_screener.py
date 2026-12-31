@@ -103,6 +103,10 @@ DEFAULT_FLAGSHIP_CFG: dict[str, Any] = {
     "bestMaStatMode": 750, "bestMaStartDate": 20200101, "bestMaEndDate": 20251231,
     "bestMaOptMode": 1, "bestMaFloor": 5, "bestMaCeiling": 240, "bestMaStep": 5,
     "bestMaMinGroups": 5, "bestMaMinTrades": 10, "bestMaKeepPct": 80, "bestMaWinGap": 5,
+    "enableStrikeZone": False,
+    "szLookback": 60, "szHtfMode": "current", "szDirection": "both",
+    "szWickRatio": 0.45, "szReclaimBars": 3, "szRequireVol": False,
+    "szVolMult": 1.2, "szMinRR": 2.0, "szBandAtrMult": 0.35,
 }
 
 DEFAULT_MA_CONFIGS: list[dict[str, Any]] = [
@@ -181,6 +185,15 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "bestma_plateau_bull": "高原穩定且站上最佳均線",
     "bestma_below": "股價小於最佳均線",
     "bestma_cross_dn": "近2K下穿最佳均線",
+    # 旗艦模組八 大刻度邊界 × 破底翻打擊區
+    "sz_b1_spring": "大刻度·B1破底翻買訊",
+    "sz_b2_retest": "大刻度·B2回測買點",
+    "sz_long_zone": "大刻度·多方打擊區生效",
+    "sz_near_lower": "大刻度·靠下緣支撐區(≤25%)",
+    "sz_s1_upthrust": "大刻度·S1假突破賣訊",
+    "sz_s2_retest": "大刻度·S2反彈空點",
+    "sz_short_zone": "大刻度·空方打擊區生效",
+    "sz_near_upper": "大刻度·靠上緣壓力區(≥75%)",
     # 均線 MA1~MA4
     "ma_bull_align": "均線多排且站上短均",
     "ma_golden_cross": "均線黃金交叉",
@@ -256,6 +269,7 @@ _BEAR_SCREENER_CONDITIONS: set[str] = {
     "wma_cond_bear", "wma_dist_bear", "river_bear", "river_sell_sig",
     "trend_4_strong_bear", "trend_3_bull_rev", "atr_bear",
     "bestma_below", "bestma_cross_dn", "ma_bear_align", "ma_death_cross",
+    "sz_s1_upthrust", "sz_s2_retest", "sz_short_zone", "sz_near_upper",
     "macd_bear", "macd_death", "tower_green", "tower_flip_green", "tower_take_profit",
     "bbp_exit_sell", "bbp_cond2_bear", "rsmacd_bear", "ec_high_win_sell", "ec_high_ret_exit",
     "kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear",
@@ -1810,6 +1824,260 @@ def compute_best_auto_ma_flags(
     return flags, meta
 
 
+def compute_strike_zone_flags(
+    bars: list[dict[str, Any]],
+    cfg_raw: dict[str, Any],
+    timeframe: str = "1D",
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    """Exact parity port of Flagship Module 8 (大刻度邊界 × 破底翻打擊區) for smart screener & reports."""
+    n = len(bars) if bars else 0
+    if n < 10:
+        return {}, {}
+    cfg = {**DEFAULT_FLAGSHIP_CFG, **(cfg_raw or {})}
+    lookback = max(20, min(500, int(cfg.get("szLookback") or 60)))
+    htf_mode = str(cfg.get("szHtfMode") or "current")
+    dir_mode = str(cfg.get("szDirection") or "both")
+    wick_ratio_min = max(0.20, min(0.80, float(cfg.get("szWickRatio") if cfg.get("szWickRatio") is not None else 0.45)))
+    reclaim_max = max(1, min(6, int(cfg.get("szReclaimBars") or 3)))
+    req_vol = bool(cfg.get("szRequireVol", False))
+    vol_mult = max(0.5, min(5.0, float(cfg.get("szVolMult") if cfg.get("szVolMult") is not None else 1.2)))
+    min_rr = max(0.5, min(10.0, float(cfg.get("szMinRR") if cfg.get("szMinRR") is not None else 2.0)))
+    band_atr_mult = max(0.10, min(1.5, float(cfg.get("szBandAtrMult") if cfg.get("szBandAtrMult") is not None else 0.35)))
+
+    tf = str(timeframe or "1D")
+    eff_htf = htf_mode
+    if htf_mode == "auto_htf":
+        if tf in ("1m", "3m", "5m"):
+            eff_htf = "1D"
+        elif tf in ("10m", "15m", "30m", "60m"):
+            eff_htf = "1D"
+        elif tf == "1D":
+            eff_htf = "1W"
+        elif tf == "1W":
+            eff_htf = "1M"
+        else:
+            eff_htf = "current"
+
+    # 計算 ATR(14) 與 VMA(20)
+    atr_arr = [0.0] * n
+    vma_arr = [0.0] * n
+    atr_sum = 0.0
+    v_sum = 0.0
+    for i in range(n):
+        h = float(bars[i].get("high", bars[i]["close"]))
+        l = float(bars[i].get("low", bars[i]["close"]))
+        pc = float(bars[i - 1]["close"]) if i > 0 else float(bars[i]["close"])
+        tr = max(0.0, h - l) if i == 0 else max(h - l, abs(h - pc), abs(l - pc))
+        if i < 14:
+            atr_sum += tr
+            atr_arr[i] = atr_sum / (i + 1)
+        else:
+            atr_arr[i] = (atr_arr[i - 1] * 13.0 + tr) / 14.0
+        v = float(bars[i].get("volume") or 0.0)
+        v_sum += v
+        if i >= 20:
+            v_sum -= float(bars[i - 20].get("volume") or 0.0)
+        vma_arr[i] = v_sum / min(i + 1, 20)
+
+    # 大刻度上下邊界（本週期或跨大一級週期）
+    upper_arr = [None] * n
+    lower_arr = [None] * n
+    htf_label = tf
+    if eff_htf in ("1W", "1M") and not tf.endswith("m"):
+        htf_bars = _aggregate_weekly(bars) if eff_htf == "1W" else _aggregate_monthly(bars)
+        htf_label = eff_htf
+        h_n = len(htf_bars)
+        htf_bounds: list[tuple[str, float, float]] = []
+        for j in range(h_n):
+            ws = max(0, j - lookback + 1)
+            hi = max(float(htf_bars[k]["high"]) for k in range(ws, j + 1))
+            lo = min(float(htf_bars[k]["low"]) for k in range(ws, j + 1))
+            key_d = str(htf_bars[j]["date"])[:10] if eff_htf == "1W" else str(htf_bars[j]["date"])[:7]
+            htf_bounds.append((key_d, hi, lo))
+        ptr = 0
+        for i in range(n):
+            d_k = str(bars[i]["date"])[:10] if eff_htf == "1W" else str(bars[i]["date"])[:7]
+            while ptr + 1 < len(htf_bounds) and htf_bounds[ptr + 1][0] <= d_k:
+                ptr += 1
+            if htf_bounds:
+                upper_arr[i] = htf_bounds[ptr][1]
+                lower_arr[i] = htf_bounds[ptr][2]
+    else:
+        for i in range(n):
+            ws = max(0, i - lookback + 1)
+            upper_arr[i] = max(float(bars[k].get("high", bars[k]["close"])) for k in range(ws, i + 1))
+            lower_arr[i] = min(float(bars[k].get("low", bars[k]["close"])) for k in range(ws, i + 1))
+
+    active_long: dict[str, Any] | None = None
+    active_short: dict[str, Any] | None = None
+    recent_low_break: dict[str, Any] | None = None
+    recent_high_break: dict[str, Any] | None = None
+    sig_history: list[str] = [""] * n
+
+    for i in range(n):
+        up = upper_arr[i]
+        lo = lower_arr[i]
+        if up is None or lo is None or up <= lo:
+            continue
+        b = bars[i]
+        o = float(b.get("open", b["close"]))
+        h = float(b.get("high", max(o, b["close"])))
+        l = float(b.get("low", min(o, b["close"])))
+        c = float(b["close"])
+        v = float(b.get("volume") or 0.0)
+        mid = (up + lo) * 0.5
+        cur_atr = max(atr_arr[i], c * 0.002)
+        band_w = min((up - lo) * 0.25, cur_atr * band_atr_mult)
+        lower_zone_top = lo + band_w
+        upper_zone_bot = up - band_w
+        rng = max(1e-9, h - l)
+        lower_wick_ratio = (min(o, c) - l) / rng
+        upper_wick_ratio = (h - max(o, c)) / rng
+        vol_ok = (not req_vol) or (vma_arr[i] <= 0) or (v >= vma_arr[i] * vol_mult)
+
+        sig = ""
+        if active_long is not None:
+            if c < active_long["sl"] or h >= active_long["tp2"] or (i - active_long["b1Idx"]) > 25:
+                active_long = None
+            elif (not active_long["b2Fired"]) and i > active_long["b1Idx"] and (i - active_long["b1Idx"]) <= 8:
+                if l <= active_long["zoneTop"] and l > active_long["springLow"] and c > active_long["zoneBot"] and c > o:
+                    active_long["b2Fired"] = True
+                    sig = "B2"
+
+        if active_short is not None:
+            if c > active_short["sl"] or l <= active_short["tp2"] or (i - active_short["s1Idx"]) > 25:
+                active_short = None
+            elif (not active_short["s2Fired"]) and i > active_short["s1Idx"] and (i - active_short["s1Idx"]) <= 8 and not sig:
+                if h >= active_short["zoneBot"] and h < active_short["upthrustHigh"] and c < active_short["zoneTop"] and c < o:
+                    active_short["s2Fired"] = True
+                    sig = "S2"
+
+        if dir_mode != "short":
+            pierced_low = l < lo
+            if pierced_low:
+                if recent_low_break is None or (i - recent_low_break["idx"]) > reclaim_max:
+                    recent_low_break = {"idx": i, "low": l, "high": h, "refLower": lo, "volOk": vol_ok}
+                else:
+                    if l < recent_low_break["low"]:
+                        recent_low_break["low"] = l
+                    recent_low_break["volOk"] = recent_low_break["volOk"] or vol_ok
+            single_spring = pierced_low and c > lo and lower_wick_ratio >= wick_ratio_min and vol_ok
+            multi_spring = bool(
+                recent_low_break
+                and i > recent_low_break["idx"]
+                and (i - recent_low_break["idx"]) <= reclaim_max
+                and c > recent_low_break["refLower"]
+                and c > o
+                and c >= (recent_low_break["low"] + (recent_low_break["high"] - recent_low_break["low"]) * 0.5)
+                and (vol_ok or recent_low_break["volOk"])
+            )
+            if (single_spring or multi_spring) and (active_long is None or (i - active_long["b1Idx"]) >= 4):
+                spring_low = l if single_spring else min(l, recent_low_break["low"])
+                sl = spring_low - cur_atr * 0.2
+                zone_bot = lo
+                zone_top = min(mid, c + cur_atr * 0.5)
+                tp1 = mid
+                tp2 = upper_zone_bot
+                rr = (tp2 - c) / max(1e-6, c - sl)
+                if rr >= min_rr:
+                    active_long = {
+                        "side": "long", "b1Idx": i, "springLow": spring_low, "sl": sl,
+                        "zoneBot": zone_bot, "zoneTop": zone_top, "tp1": tp1, "tp2": tp2,
+                        "rr": round(rr, 2), "b2Fired": False,
+                    }
+                    sig = "B1"
+                    recent_low_break = None
+            if recent_low_break and (i - recent_low_break["idx"]) > reclaim_max:
+                recent_low_break = None
+
+        if dir_mode != "long":
+            pierced_high = h > up
+            if pierced_high:
+                if recent_high_break is None or (i - recent_high_break["idx"]) > reclaim_max:
+                    recent_high_break = {"idx": i, "high": h, "low": l, "refUpper": up, "volOk": vol_ok}
+                else:
+                    if h > recent_high_break["high"]:
+                        recent_high_break["high"] = h
+                    recent_high_break["volOk"] = recent_high_break["volOk"] or vol_ok
+            single_up = pierced_high and c < up and upper_wick_ratio >= wick_ratio_min and vol_ok
+            multi_up = bool(
+                recent_high_break
+                and i > recent_high_break["idx"]
+                and (i - recent_high_break["idx"]) <= reclaim_max
+                and c < recent_high_break["refUpper"]
+                and c < o
+                and c <= (recent_high_break["high"] - (recent_high_break["high"] - recent_high_break["low"]) * 0.5)
+                and (vol_ok or recent_high_break["volOk"])
+            )
+            if (single_up or multi_up) and (active_short is None or (i - active_short["s1Idx"]) >= 4):
+                up_high = h if single_up else max(h, recent_high_break["high"])
+                sl = up_high + cur_atr * 0.2
+                zone_top = up
+                zone_bot = max(mid, c - cur_atr * 0.5)
+                tp1 = mid
+                tp2 = lower_zone_top
+                rr = (c - tp2) / max(1e-6, sl - c)
+                if rr >= min_rr:
+                    active_short = {
+                        "side": "short", "s1Idx": i, "upthrustHigh": up_high, "sl": sl,
+                        "zoneBot": zone_bot, "zoneTop": zone_top, "tp1": tp1, "tp2": tp2,
+                        "rr": round(rr, 2), "s2Fired": False,
+                    }
+                    if not sig:
+                        sig = "S1"
+                    recent_high_break = None
+            if recent_high_break and (i - recent_high_break["idx"]) > reclaim_max:
+                recent_high_break = None
+
+        sig_history[i] = sig
+
+    last_up = upper_arr[-1]
+    last_lo = lower_arr[-1]
+    if last_up is None or last_lo is None or last_up <= last_lo:
+        return {}, {}
+    last_c = float(bars[-1]["close"])
+    last_mid = (last_up + last_lo) * 0.5
+    pos_pct = round(((last_c - last_lo) / (last_up - last_lo)) * 100.0)
+    recent_sigs = set(sig_history[-2:])
+    cur_sig = sig_history[-1]
+    b1_on = "B1" in recent_sigs
+    b2_on = "B2" in recent_sigs
+    s1_on = "S1" in recent_sigs
+    s2_on = "S2" in recent_sigs
+    long_zone_on = active_long is not None
+    short_zone_on = active_short is not None
+
+    flags = {
+        "sz_b1_spring": b1_on,
+        "sz_b2_retest": b2_on,
+        "sz_long_zone": long_zone_on,
+        "sz_near_lower": pos_pct <= 25,
+        "sz_s1_upthrust": s1_on,
+        "sz_s2_retest": s2_on,
+        "sz_short_zone": short_zone_on,
+        "sz_near_upper": pos_pct >= 75,
+        "_sz_bull_score": bool(b1_on or b2_on or (long_zone_on and not short_zone_on)),
+        "_sz_bear_score": bool(s1_on or s2_on or (short_zone_on and not long_zone_on)),
+    }
+    act = active_long if (active_long and (not active_short or active_long["b1Idx"] >= active_short["s1Idx"])) else active_short
+    meta = {
+        "szHtfLabel": htf_label,
+        "szLookback": lookback,
+        "szUpper": round(last_up, 2),
+        "szMid": round(last_mid, 2),
+        "szLower": round(last_lo, 2),
+        "szPosPct": pos_pct,
+        "szSig": cur_sig,
+        "szSide": act["side"] if act else "",
+        "szZoneBot": round(act["zoneBot"], 2) if act else None,
+        "szZoneTop": round(act["zoneTop"], 2) if act else None,
+        "szSL": round(act["sl"], 2) if act else None,
+        "szTP2": round(act["tp2"], 2) if act else None,
+        "szRR": act["rr"] if act else None,
+    }
+    return flags, meta
+
+
 def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]]) -> dict[str, bool]:
     n = len(bars)
     if n < 3:
@@ -2644,9 +2912,12 @@ def _get_active_modules(
     sub_slots: list[dict[str, Any]],
     only_active: bool,
 ) -> tuple[set[str], list[str]]:
+    sz_enabled = bool(flagship_cfg.get("enableSystem", True) and flagship_cfg.get("enableStrikeZone", False))
     if not only_active:
         all_mods = {"st", "kdj", "step", "us", "wma", "river", "trend", "atr", "bestma", "ma", "vol", "macd", "rsi", "tower", "bbp_rsi", "rs_macd", "exceed_charge", "kd_st_filter"}
-        return all_mods, ["全主圖旗艦 + 均線 + 全副圖"]
+        if sz_enabled:
+            all_mods.add("strike_zone")
+        return all_mods, ["全主圖旗艦 + 均線 + 全副圖" + (" + 大刻度打擊區" if sz_enabled else "")]
 
     mods: set[str] = set()
     labels: list[str] = []
@@ -2676,6 +2947,9 @@ def _get_active_modules(
         if flagship_cfg.get("enableBestAutoMA", True):
             mods.add("bestma")
             labels.append("最佳均線")
+        if flagship_cfg.get("enableStrikeZone", False):
+            mods.add("strike_zone")
+            labels.append("大刻度打擊區")
     if sum(1 for m in (ma_configs or []) if m.get("enabled")) >= 2:
         mods.add("ma")
         labels.append("主圖均線")
@@ -2777,6 +3051,23 @@ def evaluate_ai_recommendation(
         "剛跌破最佳MA" if flags.get("bestma_cross_dn") else "低於最佳MA",
         flags.get("bestma_cross_up", False) or flags.get("bestma_plateau_bull", False),
         flags.get("bestma_cross_dn", False),
+    )
+    sz_bull_tag = (
+        "大刻度B1破底翻" if flags.get("sz_b1_spring")
+        else ("大刻度B2回測買" if flags.get("sz_b2_retest") else "多方打擊區")
+    )
+    sz_bear_tag = (
+        "大刻度S1假突破" if flags.get("sz_s1_upthrust")
+        else ("大刻度S2反彈空" if flags.get("sz_s2_retest") else "空方打擊區")
+    )
+    _add(
+        "strike_zone", 14.0,
+        bool(flags.get("_sz_bull_score", False)),
+        bool(flags.get("_sz_bear_score", False)),
+        sz_bull_tag,
+        sz_bear_tag,
+        bool(flags.get("sz_b1_spring") or flags.get("sz_b2_retest")),
+        bool(flags.get("sz_s1_upthrust") or flags.get("sz_s2_retest")),
     )
     _add("ma", 10.0, flags.get("ma_bull_align", False) or flags.get("ma_golden_cross", False), flags.get("ma_bear_align", False) or flags.get("ma_death_cross", False), "均線金叉" if flags.get("ma_golden_cross") else "均線多排", "均線死叉" if flags.get("ma_death_cross") else "均線空排", flags.get("ma_golden_cross", False), flags.get("ma_death_cross", False))
     _add("vol", 6.0, flags.get("vol_expand", False) and (flags.get("st_bull") or flags.get("river_bull")), flags.get("vol_expand", False) and (flags.get("st_bear") or flags.get("river_bear")), "放量攻擊", "放量下殺")
@@ -3639,6 +3930,10 @@ def analyze_market_index_detail(
     flags.update(compute_flagship_flags(short_bars, flagship_cfg, detail_out=fs_detail))
     bma_flags, bma_meta = compute_best_auto_ma_flags(bars, flagship_cfg)
     flags.update(bma_flags)
+    sz_meta: dict[str, Any] = {}
+    if bool(flagship_cfg.get("enableSystem", True) and flagship_cfg.get("enableStrikeZone", False)):
+        sz_flags, sz_meta = compute_strike_zone_flags(short_bars, flagship_cfg, timeframe=effective_tf)
+        flags.update(sz_flags)
     flags.update(compute_ma_flags(short_bars, ma_configs))
     flags.update(compute_subcharts_flags(short_bars, sub_slots, detail_out=sub_detail))
 
@@ -3891,6 +4186,29 @@ def analyze_market_index_detail(
             "tone": atr_tone,
         },
     ]
+    if sz_meta:
+        sz_sig = sz_meta.get("szSig") or ""
+        sz_side = sz_meta.get("szSide") or ""
+        if sz_sig in ("B1", "B2"):
+            sz_st, sz_tn = (f"▲{sz_sig}破底翻買訊" if sz_sig == "B1" else "▲B2回測買點"), "bull"
+        elif sz_sig in ("S1", "S2"):
+            sz_st, sz_tn = (f"▼{sz_sig}假突破賣訊" if sz_sig == "S1" else "▼S2反彈空點"), "bear"
+        elif sz_side == "long":
+            sz_st, sz_tn = f"多方打擊區 (1:{sz_meta.get('szRR')})", "bull"
+        elif sz_side == "short":
+            sz_st, sz_tn = f"空方打擊區 (1:{sz_meta.get('szRR')})", "bear"
+        else:
+            sz_st, sz_tn = f"邊界觀察 (位子 {sz_meta.get('szPosPct', 50)}%)", "neutral"
+        sz_dtl = f"上 {sz_meta.get('szUpper'):,.1f} · 中 {sz_meta.get('szMid'):,.1f} · 下 {sz_meta.get('szLower'):,.1f}"
+        if sz_side and sz_meta.get("szSL") is not None:
+            sz_dtl += f" · SL {sz_meta.get('szSL'):,.1f}"
+        flagship_items.append({
+            "key": "strike_zone",
+            "name": "大刻度邊界×打擊區",
+            "status": sz_st,
+            "detail": sz_dtl,
+            "tone": sz_tn,
+        })
 
     # --- Subchart Diagnostic Items (all 6) ---
     enabled_sub_types = {
@@ -4484,6 +4802,7 @@ def run_investment_report(
     # 2. AI 掃描台股池並產生不重複「多方 30 檔」與「空方 30 檔」
     active_mods, active_mod_labels = _get_active_modules(flagship_cfg, ma_configs, sub_slots, ai_only_active)
     need_bestma = "bestma" in active_mods
+    need_strike_zone = ("strike_zone" in active_mods) or any(c.startswith("sz_") for c in conditions)
     evaluated: list[dict[str, Any]] = []
     up_cnt = down_cnt = flat_cnt = 0
     bullish_cnt = bearish_cnt = neutral_cnt = 0
@@ -4500,6 +4819,9 @@ def run_investment_report(
         if need_bestma:
             bma_flags, bma_meta = compute_best_auto_ma_flags(bars[-750:] if len(bars) > 750 else bars, flagship_cfg)
             flags.update(bma_flags)
+        if need_strike_zone:
+            sz_flags_ir, _ = compute_strike_zone_flags(short_bars, flagship_cfg, timeframe=effective_tf)
+            flags.update(sz_flags_ir)
         flags.update(compute_ma_flags(short_bars, ma_configs))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
@@ -4897,6 +5219,7 @@ def _evaluate_trade_advice_signal(
         ("river", "river_bull", "river_bear"),
         ("atr", "atr_bull", "atr_bear"),
         ("bestma", "bestma_above", "bestma_below"),
+        ("strike_zone", "_sz_bull_score", "_sz_bear_score"),
     ]
     sub_pairs = [
         ("tower", "tower_red", "tower_green"),
@@ -5205,6 +5528,7 @@ def run_smart_screener(
                 bars_by_code[c] = b_list
 
     need_bestma = ("bestma" in active_mods) or (mode == "realtime_ai") or any(c.startswith("bestma_") for c in conditions)
+    need_strike_zone = ("strike_zone" in active_mods) or any(c.startswith("sz_") for c in conditions)
     matched_items: list[dict[str, Any]] = []
     max_gap_days = 35 if effective_tf in ("1W", "1M") else 7
     scanned_valid = 0
@@ -5241,6 +5565,9 @@ def run_smart_screener(
         if need_bestma:
             bma_flags, bma_meta = compute_best_auto_ma_flags(eval_bars[-750:] if len(eval_bars) > 750 else eval_bars, flagship_cfg)
             flags.update(bma_flags)
+        if need_strike_zone:
+            sz_flags_sc, _ = compute_strike_zone_flags(short_bars, flagship_cfg, timeframe=effective_tf)
+            flags.update(sz_flags_sc)
         flags.update(compute_ma_flags(short_bars, ma_configs))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
@@ -5509,6 +5836,9 @@ def run_smart_screener(
             if need_bestma:
                 hb_flags, _hb_meta = compute_best_auto_ma_flags(eval_hb[-750:] if len(eval_hb) > 750 else eval_hb, flagship_cfg)
                 h_flags.update(hb_flags)
+            if need_strike_zone:
+                hsz_flags, _hsz_meta = compute_strike_zone_flags(short_hb, flagship_cfg, timeframe=effective_mtf_tf)
+                h_flags.update(hsz_flags)
             h_flags.update(compute_ma_flags(short_hb, ma_configs))
             h_flags.update(compute_subcharts_flags(short_hb, sub_slots))
 

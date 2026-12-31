@@ -705,6 +705,21 @@ const SCREENER_CONDITION_GROUPS = [
     ],
   },
   {
+    id: 'strike_zone', title: '旗艦模組八 · 大刻度邊界×破底翻打擊區', category: 'flagship',
+    isActive: (f) => Boolean(f.enableSystem && f.enableStrikeZone),
+    paramText: (f) => `${f.szLookback ?? 60}K · ${{ current: '本週期', auto_htf: '跨大一級', '1D': '日K', '1W': '週K', '1M': '月K' }[f.szHtfMode || 'current'] || '本週期'} · R:R≥${f.szMinRR ?? 2}`,
+    items: [
+      { key: 'sz_b1_spring', label: '▲B1 破底翻買訊 (近2K尖腳收回)', tone: 'bull' },
+      { key: 'sz_b2_retest', label: '▲B2 回測買點 (多方打擊區確認)', tone: 'bull' },
+      { key: 'sz_long_zone', label: '多方打擊區生效中 (守SL偏多)', tone: 'bull' },
+      { key: 'sz_near_lower', label: '接近大下緣支撐區 (位子 ≤ 25%)', tone: 'bull' },
+      { key: 'sz_s1_upthrust', label: '▼S1 假突破賣訊 (近2K尖頭跌回)', tone: 'bear' },
+      { key: 'sz_s2_retest', label: '▼S2 反彈空點 (空方打擊區確認)', tone: 'bear' },
+      { key: 'sz_short_zone', label: '空方打擊區生效中 (守SL偏空)', tone: 'bear' },
+      { key: 'sz_near_upper', label: '接近大上緣壓力區 (位子 ≥ 75%)', tone: 'bear' },
+    ],
+  },
+  {
     id: 'ma', title: '主圖均線 · MA1 ~ MA4 均線排列', category: 'sub',
     isActive: (_f, ma) => ma.filter(m => m.enabled).length >= 2,
     paramText: (_f, ma) => {
