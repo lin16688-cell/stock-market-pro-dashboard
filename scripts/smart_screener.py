@@ -264,6 +264,7 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "kdst_state_buy_or_rebound": "KD超趨·狀態4買進(多買進/盤反彈)",
     "kdst_state4_first_k_gt_d": "KD超趨·狀態4首日成立且K>D",
     "kdst_state5_buy_rebound_oversold": "KD超趨·狀態5買進(多買進/盤反彈/空跌深反彈)",
+    "kdst_state6_first_k_gt_d": "KD超趨·狀態6買進首日成立且K>D",
     "kdst_trend_bull": "KD超趨·趨勢=多",
     "kdst_k_gt_d": "KD超趨·K>D",
     "kdst_state_oversold_rebound": "KD超趨·趨勢=反彈(空/跌深反彈)",
@@ -2783,6 +2784,8 @@ def _eval_single_sub_type(
         last_state_tag = 0
         prev_state4 = False
         cur_state4 = False
+        prev_state5 = False
+        cur_state5 = False
         last_dist_atr = 999.0
         last_buy_sig = False
         last_sell_sig = False
@@ -2871,6 +2874,8 @@ def _eval_single_sub_type(
 
             prev_state4 = cur_state4
             cur_state4 = bool((t_state == 1 and s_tag == 1) or (t_state == 0 and s_tag == 3))
+            prev_state5 = cur_state5
+            cur_state5 = bool(cur_state4 or (t_state == -1 and s_tag == 5))
             last_prev_k, last_prev_d = prev_k, prev_d
             last_k, last_d = k_v, d_v
             last_trend = t_state
@@ -2901,6 +2906,7 @@ def _eval_single_sub_type(
             "kdst_state_buy_or_rebound": ((last_trend == 1 and last_state_tag == 1) or (last_trend == 0 and last_state_tag == 3)),
             "kdst_state4_first_k_gt_d": bool(n_b >= 2 and (not prev_state4) and cur_state4 and (last_k > last_d)),
             "kdst_state5_buy_rebound_oversold": ((last_trend == 1 and last_state_tag == 1) or (last_trend == 0 and last_state_tag == 3) or (last_trend == -1 and last_state_tag == 5)),
+            "kdst_state6_first_k_gt_d": bool(n_b >= 2 and (not prev_state5) and cur_state5 and (last_k > last_d)),
             "kdst_trend_bull": last_trend == 1,
             "kdst_k_gt_d": last_k > last_d,
             "kdst_state_oversold_rebound": (last_trend == -1 and last_state_tag == 5),
