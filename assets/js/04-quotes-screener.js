@@ -869,6 +869,7 @@ const SCREENER_CONDITION_GROUPS = [
       { key: 'kdst_state_pullback_bull', label: '狀態2 · 多回檔 (多頭趨勢整理)', tone: 'bull' },
       { key: 'kdst_state_rebound', label: '狀態3 · 反彈 (盤整KD同步揚)', tone: 'bull' },
       { key: 'kdst_state_buy_or_rebound', label: '狀態4 · 買進 (趨勢=多+狀態:買進 或 趨勢=盤+狀態:反彈)', tone: 'bull' },
+      { key: 'kdst_state4_first_k_gt_d', label: '狀態4首日成立且 K > D (昨不成立、今成立且 K > D)', tone: 'bull' },
       { key: 'kdst_trend_bull', label: '趨勢=多 (非橫盤＋實體>EMA＋ST多)', tone: 'bull' },
       { key: 'kdst_k_gt_d', label: 'K > D (KD多方)', tone: 'bull' },
       { key: 'kdst_state_oversold_rebound', label: '趨勢=反彈 (趨勢=空 / 狀態=跌深反彈)', tone: 'bull' },
