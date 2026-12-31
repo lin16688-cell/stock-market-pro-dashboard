@@ -1643,9 +1643,11 @@ function updateFlagshipCfg(key, val, isLiveInput = false) {
     'bestMaShowLine', 'bestMaShowUpArrow', 'bestMaShowLongIn', 'bestMaShowLongOut',
     'bestMaShowShortIn', 'bestMaShowShortOut', 'bestMaShowHud',
     'szShowBands', 'szShowStrikeBox', 'szShowSignals', 'szShowHud',
+    'szFontFamily', 'szFontSize', 'szFontColor',
   ].includes(key);
   notifyIndicatorSettingsChanged({ recalc: !isStyleOnlyKey, skipScreener: isLiveInput || isStyleOnlyKey });
-  if (!isLiveInput && state.flagshipDrawerOpen && (String(key).startsWith('bestMa') || key === 'szRequireVol') && !isStyleOnlyKey) {
+  if (typeof refreshCrosshairTooltipNow === 'function') refreshCrosshairTooltipNow();
+  if (!isLiveInput && state.flagshipDrawerOpen && (String(key).startsWith('bestMa') || key === 'szRequireVol' || key === 'szFontColor') && (!isStyleOnlyKey || key === 'szFontColor')) {
     renderFlagshipDrawerUI();
   }
 }
@@ -1889,6 +1891,15 @@ function renderFlagshipDrawerUI() {
           ${col('colSzMid', '中軸線')}
           ${col('colSzLongZone', '多方打擊區')}
           ${col('colSzShortZone', '空方打擊區')}
+          <span class="text-slate-600">|</span>
+          <span class="text-teal-200/90 font-semibold">字形:</span>
+          ${strSel('szFontFamily', '', [['mono', '等寬'], ['sans', '黑體'], ['serif', '明體']])}
+          ${num('szFontSize', '字大', 1, 'w-12')}
+          <label class="inline-flex items-center gap-0.5 cursor-pointer text-[10px] text-slate-400" title="大刻度邊界標示與查價文字顏色（未設定時自動跟隨各線／打擊區色）">
+            <span>字色</span>
+            <input type="color" value="${c.szFontColor || '#e2e8f0'}" oninput="updateFlagshipCfg('szFontColor', this.value, true)" onchange="updateFlagshipCfg('szFontColor', this.value, false)" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer">
+          </label>
+          ${c.szFontColor ? `<button type="button" onclick="updateFlagshipCfg('szFontColor', '', false)" class="px-1.5 py-0.2 rounded bg-slate-800 hover:bg-slate-700 text-[9.5px] text-slate-300 border border-slate-600 cursor-pointer" title="還原自動跟隨各線／打擊區配色">自動</button>` : '<span class="text-[9.5px] text-slate-500">自動</span>'}
         </div>
       </div>
     </div>

@@ -2787,11 +2787,11 @@ function buildFlagshipStatusData(item, prevItem, dec) {
   let bullCnt = 0;
   let bearCnt = 0;
   let neutralCnt = 0;
-  const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200', adviceText = '', adviceCls = 'text-slate-300', dir = 0) => {
+  const pushRow = (name, dotColor, statusText, textCls = 'text-slate-200', adviceText = '', adviceCls = 'text-slate-300', dir = 0, rowStyle = '') => {
     if (dir > 0) { bullScore += dir; bullCnt++; }
     else if (dir < 0) { bearScore += Math.abs(dir); bearCnt++; }
     else { neutralCnt++; }
-    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls, adviceText, adviceCls });
+    rows.push({ name, dotColor: dotColor || '#94a3b8', statusText, textCls, adviceText, adviceCls, rowStyle });
   };
 
   // 模組一：SuperTrend
@@ -3136,6 +3136,88 @@ function buildFlagshipStatusData(item, prevItem, dec) {
     }
   }
 
+  // 模組八：大刻度邊界 × 破底翻打擊區（同步十字游標移動／固定顯示：上線值／中線值／下線值／多空方打擊區 + ▲/▼ 增減符號 + 自訂字形/顏色/大小）
+  if (fCfg.enableStrikeZone) {
+    const sz = fl.strikeZone;
+    const pSz = pFl?.strikeZone || null;
+    const szFs = Math.max(8, Math.min(20, Number(fCfg.szFontSize) || 10));
+    const szFam = fCfg.szFontFamily === 'sans'
+      ? '"Noto Sans TC", "Inter", system-ui, sans-serif'
+      : (fCfg.szFontFamily === 'serif'
+        ? '"Noto Serif TC", Georgia, serif'
+        : '"JetBrains Mono", ui-monospace, monospace');
+    const customCol = String(fCfg.szFontColor || '').trim();
+    const colUp = customCol || fCfg.colSzUpper || '#ef4444';
+    const colMid = customCol || fCfg.colSzMid || '#94a3b8';
+    const colLo = customCol || fCfg.colSzLower || '#14b8a6';
+    const colLong = customCol || fCfg.colSzLongZone || '#f59e0b';
+    const colShort = customCol || fCfg.colSzShortZone || '#a855f7';
+    const rowStyle = `font-family:${szFam};font-size:${szFs}px;${customCol ? `color:${customCol};` : ''}`;
+
+    if (sz && Number.isFinite(sz.upper) && Number.isFinite(sz.lower)) {
+      const upStr = `<span style="color:${colUp}">上:${fmtNum(sz.upper, dec)}${fmtDeltaTri(sz.upper, pSz?.upper)}</span>`;
+      const midStr = `<span style="color:${colMid}">中:${fmtNum(sz.mid, dec)}${fmtDeltaTri(sz.mid, pSz?.mid)}</span>`;
+      const loStr = `<span style="color:${colLo}">下:${fmtNum(sz.lower, dec)}${fmtDeltaTri(sz.lower, pSz?.lower)}</span>`;
+      const parts = [upStr, midStr, loStr];
+
+      const al = sz.activeLong;
+      const pAl = pSz?.activeLong || null;
+      const as = sz.activeShort;
+      const pAs = pSz?.activeShort || null;
+      if (al && Number.isFinite(al.zoneBot) && Number.isFinite(al.zoneTop)) {
+        parts.push(`<span style="color:${colLong};font-weight:700">多方打擊區 ${fmtNum(al.zoneBot, dec)}${fmtDeltaTri(al.zoneBot, pAl?.zoneBot)}~${fmtNum(al.zoneTop, dec)}${fmtDeltaTri(al.zoneTop, pAl?.zoneTop)} (SL:${fmtNum(al.sl, dec)} 1:${al.rr})</span>`);
+      }
+      if (as && Number.isFinite(as.zoneBot) && Number.isFinite(as.zoneTop)) {
+        parts.push(`<span style="color:${colShort};font-weight:700">空方打擊區 ${fmtNum(as.zoneBot, dec)}${fmtDeltaTri(as.zoneBot, pAs?.zoneBot)}~${fmtNum(as.zoneTop, dec)}${fmtDeltaTri(as.zoneTop, pAs?.zoneTop)} (SL:${fmtNum(as.sl, dec)} 1:${as.rr})</span>`);
+      }
+      if (!al && !as) {
+        parts.push('<span class="text-slate-400">打擊區:待機中</span>');
+      }
+
+      let szDot = colLo;
+      let szAdv = '';
+      let szAdvCls = 'text-slate-300';
+      let szDir = 0;
+      const posPct = sz.upper > sz.lower ? Math.round(((item.close - sz.lower) / (sz.upper - sz.lower)) * 100) : 50;
+      if (sz.sig === 'B1' || sz.sig === 'B2') {
+        szDot = colLong;
+        const sigLbl = sz.sig === 'B1' ? '▲B1破底翻' : '▲B2回測買';
+        parts.unshift(`<span style="color:${colLong};font-weight:700">${sigLbl}</span>`);
+        szAdv = `${sigLbl} 觸發多方打擊區（1:${sz.rr ?? al?.rr ?? '-'}），守 SL ${fmtNum(sz.sl ?? al?.sl, dec)} 偏多操作`;
+        szAdvCls = 'text-amber-200';
+        szDir = 2;
+      } else if (sz.sig === 'S1' || sz.sig === 'S2') {
+        szDot = colShort;
+        const sigLbl = sz.sig === 'S1' ? '▼S1假突破' : '▼S2反彈空';
+        parts.unshift(`<span style="color:${colShort};font-weight:700">${sigLbl}</span>`);
+        szAdv = `${sigLbl} 觸發空方打擊區（1:${sz.rr ?? as?.rr ?? '-'}），守 SL ${fmtNum(sz.sl ?? as?.sl, dec)} 逢高調節/偏空`;
+        szAdvCls = 'text-purple-200';
+        szDir = -2;
+      } else if (al && !as) {
+        szDot = colLong;
+        szAdv = `多方打擊區生效中（區間位子 ${posPct}%），守穩 SL ${fmtNum(al.sl, dec)} 看向中軸 ${fmtNum(al.tp1, dec)} / 上緣 ${fmtNum(al.tp2, dec)}`;
+        szAdvCls = 'text-amber-200';
+        szDir = 1;
+      } else if (as && !al) {
+        szDot = colShort;
+        szAdv = `空方打擊區生效中（區間位子 ${posPct}%），未過 SL ${fmtNum(as.sl, dec)} 前偏向逢壓減碼／看向下緣 ${fmtNum(as.tp2, dec)}`;
+        szAdvCls = 'text-purple-200';
+        szDir = -1;
+      } else {
+        szDot = posPct <= 25 ? colLo : (posPct >= 75 ? colUp : colMid);
+        szAdv = posPct <= 25
+          ? `接近大下緣支撐區（位子 ${posPct}%），靜待尖腳破底翻 B1/B2 出現`
+          : (posPct >= 75
+            ? `接近大上緣壓力區（位子 ${posPct}%），留意尖頭假突破 S1/S2 賣訊`
+            : `位處大刻度中段（位子 ${posPct}%），耐心等待靠上下邊界再出手`);
+        szDir = 0;
+      }
+      pushRow('大刻度邊界', szDot, parts.join(' · '), customCol ? '' : 'text-slate-200', szAdv, szAdvCls, szDir, rowStyle);
+    } else {
+      pushRow('大刻度邊界', '#64748b', '暖身K棒不足', 'text-slate-400', '大刻度回看K棒數不足，尚無法畫出上下邊界', 'text-slate-400', 0, rowStyle);
+    }
+  }
+
   if (!rows.length) {
     return {
       ...emptyStats,
@@ -3191,12 +3273,12 @@ function buildFlagshipStatusData(item, prevItem, dec) {
       </div>
       <div class="px-1.5 py-1 rounded bg-slate-900/75 border border-slate-800/90 ${summaryAdviceCls} text-[9.5px] leading-tight">綜合分析：${summaryAdvice}</div>
       ${rows.map(r => `
-        <div class="space-y-0.5">
+        <div class="space-y-0.5" ${r.rowStyle ? `style="${r.rowStyle}"` : ''}>
           <div class="flex items-start justify-between gap-2">
             <span class="inline-flex items-center gap-1 text-slate-300 shrink-0"><i class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${r.dotColor}"></i>${r.name}</span>
             <span class="${r.textCls} text-right break-words">${r.statusText}</span>
           </div>
-          ${r.adviceText ? `<div class="${r.adviceCls} text-[9.5px] pl-2.5 leading-tight">建議：${r.adviceText}</div>` : ''}
+          ${r.adviceText ? `<div class="${r.adviceCls} text-[0.92em] pl-2.5 leading-tight">建議：${r.adviceText}</div>` : ''}
         </div>
       `).join('')}
     </div>

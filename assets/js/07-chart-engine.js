@@ -1999,7 +1999,14 @@ function renderMainFinancialChart() {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // 右緣大刻度上下邊界價位標籤
+        // 右緣大刻度上下邊界價位標籤（套用模組八自訂字形／大小／文字色）
+        const szFontPx = Math.max(8, Math.min(20, Number(fCfg.szFontSize) || 10));
+        const szFontCss = fCfg.szFontFamily === 'sans'
+          ? '"Noto Sans TC", "Inter", sans-serif'
+          : (fCfg.szFontFamily === 'serif'
+            ? '"Noto Serif TC", Georgia, serif'
+            : '"JetBrains Mono", monospace');
+        const szCustomTxtCol = String(fCfg.szFontColor || '').trim();
         const lastSz = data[data.length - 1]?.flagship?.strikeZone;
         if (lastSz && startedUp) {
           const drawEdgeTag = (priceVal, prefix, color) => {
@@ -2007,17 +2014,18 @@ function renderMainFinancialChart() {
             const py = getMainY(priceVal);
             if (py < mainTop + 4 || py > mainTop + pricePlotH - 4) return;
             const txt = `${prefix} ${fmtNum(priceVal, szDec)}`;
-            ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+            const tagH = Math.max(14, Math.round(szFontPx + 5));
+            ctx.font = `bold ${szFontPx}px ${szFontCss}`;
             const tw = ctx.measureText(txt).width + 8;
             const tx = padLeft + plotW - tw - 2;
             ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
-            ctx.fillRect(tx, py - 8, tw, 15);
+            ctx.fillRect(tx, py - tagH / 2, tw, tagH);
             ctx.strokeStyle = hexA(color, 0.85);
             ctx.lineWidth = 1;
-            ctx.strokeRect(tx + 0.5, py - 7.5, tw - 1, 14);
-            ctx.fillStyle = color;
+            ctx.strokeRect(tx + 0.5, py - tagH / 2 + 0.5, tw - 1, tagH - 1);
+            ctx.fillStyle = szCustomTxtCol || color;
             ctx.textAlign = 'left';
-            ctx.fillText(txt, tx + 4, py + 3);
+            ctx.fillText(txt, tx + 4, py + Math.round(szFontPx * 0.34));
           };
           drawEdgeTag(lastSz.upper, '大上緣', colUp);
           drawEdgeTag(lastSz.mid, '中軸', colMid);
@@ -2025,6 +2033,15 @@ function renderMainFinancialChart() {
         }
         ctx.restore();
       }
+
+      // 模組八共用字形設定
+      const szFontPxAll = Math.max(8, Math.min(20, Number(fCfg.szFontSize) || 10));
+      const szFontCssAll = fCfg.szFontFamily === 'sans'
+        ? '"Noto Sans TC", "Inter", sans-serif'
+        : (fCfg.szFontFamily === 'serif'
+          ? '"Noto Serif TC", Georgia, serif'
+          : '"JetBrains Mono", monospace');
+      const szCustomTxtColAll = String(fCfg.szFontColor || '').trim();
 
       // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線（以 K 棒日期對齊可視區，徹底消除盤中切片重算造成索引偏移閃滅）
       const szStartIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
@@ -2077,18 +2094,19 @@ function renderMainFinancialChart() {
 
           // 打擊區標題膠囊
           const zLbl = `${isLongSt ? '多方打擊區' : '空方打擊區'} 1:${st.rr}`;
-          ctx.font = 'bold 10px "JetBrains Mono", monospace';
+          const zCapH = Math.max(15, Math.round(szFontPxAll + 5));
+          ctx.font = `bold ${szFontPxAll}px ${szFontCssAll}`;
           const zW = ctx.measureText(zLbl).width + 10;
-          const zLblY = isLongSt ? Math.max(mainTop + 2, boxY - 16) : Math.min(mainTop + pricePlotH - 16, boxY + boxH + 2);
+          const zLblY = isLongSt ? Math.max(mainTop + 2, boxY - zCapH - 1) : Math.min(mainTop + pricePlotH - zCapH - 1, boxY + boxH + 2);
           ctx.setLineDash([]);
           ctx.fillStyle = 'rgba(11, 14, 20, 0.92)';
-          ctx.fillRect(x1, zLblY, zW, 15);
+          ctx.fillRect(x1, zLblY, zW, zCapH);
           ctx.strokeStyle = zCol;
           ctx.lineWidth = 1;
-          ctx.strokeRect(x1 + 0.5, zLblY + 0.5, zW - 1, 14);
-          ctx.fillStyle = zCol;
+          ctx.strokeRect(x1 + 0.5, zLblY + 0.5, zW - 1, zCapH - 1);
+          ctx.fillStyle = szCustomTxtColAll || zCol;
           ctx.textAlign = 'left';
-          ctx.fillText(zLbl, x1 + 5, zLblY + 11);
+          ctx.fillText(zLbl, x1 + 5, zLblY + Math.round(zCapH * 0.74));
 
           // SL 防守停損線（尖腳外緣）
           const ySl = getMainY(st.sl);
@@ -2101,9 +2119,9 @@ function renderMainFinancialChart() {
             ctx.lineTo(x2, ySl);
             ctx.stroke();
             ctx.setLineDash([]);
-            ctx.fillStyle = '#fb7185';
-            ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
-            ctx.fillText(`SL ${fmtNum(st.sl, szDec)}`, x1 + 3, isLongSt ? (ySl + 10) : (ySl - 3));
+            ctx.fillStyle = szCustomTxtColAll || '#fb7185';
+            ctx.font = `bold ${Math.max(8, szFontPxAll - 0.5)}px ${szFontCssAll}`;
+            ctx.fillText(`SL ${fmtNum(st.sl, szDec)}`, x1 + 3, isLongSt ? (ySl + szFontPxAll + 1) : (ySl - 3));
           }
           ctx.restore();
         }
@@ -2112,34 +2130,35 @@ function renderMainFinancialChart() {
       // 3. B1/B2（破底翻／回測買）與 S1/S2（假突破／反彈空）標記
       if (fCfg.szShowSignals !== false) {
         ctx.save();
-        ctx.font = 'bold 9.5px "Noto Sans TC", "JetBrains Mono", sans-serif';
+        const sigH = Math.max(14, Math.round(szFontPxAll + 4));
+        ctx.font = `bold ${Math.max(8, szFontPxAll - 0.5)}px ${szFontCssAll}`;
         ctx.textAlign = 'center';
         for (let i = 0; i < data.length; i++) {
           const sz = data[i]?.flagship?.strikeZone;
           if (!sz || !sz.sig) continue;
           const x = getX(i);
           if (sz.sig === 'B1' || sz.sig === 'B2') {
-            const y = Math.min(mainTop + pricePlotH - 12, getMainY(data[i].low) + 14);
+            const y = Math.min(mainTop + pricePlotH - sigH, getMainY(data[i].low) + sigH);
             const txt = sz.sig === 'B1' ? `▲B1破底翻` : `▲B2回測買`;
             const tw = ctx.measureText(txt).width + 8;
             ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
-            ctx.fillRect(x - tw / 2, y - 9, tw, 14);
+            ctx.fillRect(x - tw / 2, y - sigH * 0.65, tw, sigH);
             ctx.strokeStyle = colLong;
             ctx.lineWidth = 1;
-            ctx.strokeRect(x - tw / 2 + 0.5, y - 8.5, tw - 1, 13);
-            ctx.fillStyle = colLong;
-            ctx.fillText(txt, x, y + 1.5);
+            ctx.strokeRect(x - tw / 2 + 0.5, y - sigH * 0.65 + 0.5, tw - 1, sigH - 1);
+            ctx.fillStyle = szCustomTxtColAll || colLong;
+            ctx.fillText(txt, x, y + Math.round(szFontPxAll * 0.12));
           } else if (sz.sig === 'S1' || sz.sig === 'S2') {
-            const y = Math.max(mainTop + 14, getMainY(data[i].high) - 10);
+            const y = Math.max(mainTop + sigH, getMainY(data[i].high) - Math.round(sigH * 0.7));
             const txt = sz.sig === 'S1' ? `▼S1假突破` : `▼S2反彈空`;
             const tw = ctx.measureText(txt).width + 8;
             ctx.fillStyle = 'rgba(11, 14, 20, 0.90)';
-            ctx.fillRect(x - tw / 2, y - 10, tw, 14);
+            ctx.fillRect(x - tw / 2, y - sigH * 0.7, tw, sigH);
             ctx.strokeStyle = colShort;
             ctx.lineWidth = 1;
-            ctx.strokeRect(x - tw / 2 + 0.5, y - 9.5, tw - 1, 13);
-            ctx.fillStyle = colShort;
-            ctx.fillText(txt, x, y + 0.5);
+            ctx.strokeRect(x - tw / 2 + 0.5, y - sigH * 0.7 + 0.5, tw - 1, sigH - 1);
+            ctx.fillStyle = szCustomTxtColAll || colShort;
+            ctx.fillText(txt, x, y + Math.round(szFontPxAll * 0.05));
           }
         }
         ctx.restore();
@@ -2151,14 +2170,15 @@ function renderMainFinancialChart() {
         const posStr = szAn.posPct != null ? `位子 ${szAn.posPct}%` : '';
         const act = szAn.latestSetup;
         const actStr = act
-          ? `${act.side === 'long' ? '多打擊' : '空打擊'} SL:${fmtNum(act.sl, szDec)} TP2:${fmtNum(act.tp2, szDec)} (1:${act.rr})`
+          ? `${act.side === 'long' ? '多方打擊區' : '空方打擊區'} ${fmtNum(act.zoneBot, szDec)}~${fmtNum(act.zoneTop, szDec)} SL:${fmtNum(act.sl, szDec)} TP2:${fmtNum(act.tp2, szDec)} (1:${act.rr})`
           : '等待邊界尖腳破底翻／假突破';
         const line1 = `大刻度邊界(${szAn.htfLabel}·${szAn.lookback}K) 上:${fmtNum(szAn.upper, szDec)} 中:${fmtNum(szAn.mid, szDec)} 下:${fmtNum(szAn.lower, szDec)} ${posStr}`;
-        ctx.font = 'bold 10px "JetBrains Mono", "Noto Sans TC", monospace';
+        ctx.font = `bold ${szFontPxAll}px ${szFontCssAll}`;
         const w1 = ctx.measureText(line1).width;
         const w2 = ctx.measureText(actStr).width;
         const cardW = Math.min(plotW - 16, Math.max(w1, w2) + 16);
-        const cardH = 34;
+        const lineH = Math.max(14, Math.round(szFontPxAll * 1.45));
+        const cardH = lineH * 2 + 8;
         const cardX = padLeft + 8;
         const cardY = mainTop + pricePlotH - cardH - 8;
         ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
@@ -2167,10 +2187,10 @@ function renderMainFinancialChart() {
         ctx.lineWidth = 1;
         ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText(line1, cardX + 8, cardY + 13);
-        ctx.fillStyle = act ? (act.side === 'long' ? colLong : colShort) : '#94a3b8';
-        ctx.fillText(actStr, cardX + 8, cardY + 27);
+        ctx.fillStyle = szCustomTxtColAll || '#e2e8f0';
+        ctx.fillText(line1, cardX + 8, cardY + Math.round(lineH * 0.95));
+        ctx.fillStyle = szCustomTxtColAll || (act ? (act.side === 'long' ? colLong : colShort) : '#94a3b8');
+        ctx.fillText(actStr, cardX + 8, cardY + Math.round(lineH * 1.95));
         ctx.restore();
       }
     }

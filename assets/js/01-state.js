@@ -537,6 +537,9 @@ const DEFAULT_FLAGSHIP_CFG = () => ({
   colSzMid: '#94a3b8',          // 大刻度中軸線
   colSzLongZone: '#f59e0b',     // 多方打擊出手區與買點色
   colSzShortZone: '#a855f7',    // 空方打擊出手區與賣點色
+  szFontFamily: 'mono',         // 'mono' | 'sans' | 'serif'（大刻度邊界標示與查價字型）
+  szFontSize: 10,               // 8 ~ 20 px（大刻度邊界標示與查價字體大小）
+  szFontColor: '',              // 空值＝自動跟隨各線／打擊區配色；指定色碼＝統一文字色
   // 價格標註框自訂拖曳位置 ({ resist, kHigh, kLow, mtfBuy, mtfT1, mtfT2 } -> { rx, ry })
   levelTagPos: {},
   // 「自動 最佳均線」浮動標籤全頁自訂位置 ({ rx, ry } 為視窗比例 0~1；null 表示停靠於圖例列預設位置)

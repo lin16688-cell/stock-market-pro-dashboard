@@ -919,6 +919,22 @@ function computeStrikeZoneFlow(arr, cfg) {
       sl: sigSetup ? sigSetup.sl : null,
       tp1: sigSetup ? sigSetup.tp1 : null,
       tp2: sigSetup ? sigSetup.tp2 : null,
+      activeLong: activeLong ? {
+        zoneBot: activeLong.zoneBot,
+        zoneTop: activeLong.zoneTop,
+        sl: activeLong.sl,
+        tp1: activeLong.tp1,
+        tp2: activeLong.tp2,
+        rr: activeLong.rr,
+      } : null,
+      activeShort: activeShort ? {
+        zoneBot: activeShort.zoneBot,
+        zoneTop: activeShort.zoneTop,
+        sl: activeShort.sl,
+        tp1: activeShort.tp1,
+        tp2: activeShort.tp2,
+        rr: activeShort.rr,
+      } : null,
     };
   }
 
