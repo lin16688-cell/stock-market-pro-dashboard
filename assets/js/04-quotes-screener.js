@@ -880,6 +880,17 @@ const SCREENER_CONDITION_GROUPS = [
       { key: 'kdst_trend_bear', label: '趨勢空 (非橫盤＋實體<EMA＋ST空)', tone: 'bear' },
     ],
   },
+  {
+    id: 'anti_chase', title: '🛡 防追高過熱濾網（位階與漲幅風控）', category: 'sub',
+    isActive: () => true,
+    paramText: () => '3日≤10% · 20MA乖離≤12% · 排除爆量長紅',
+    items: [
+      { key: 'anti_chase_combo', label: '★ 防追高綜合濾網（前3日≤10% 且 20MA乖離≤12% 且 非高檔爆量長紅）', tone: 'neutral' },
+      { key: 'anti_chase_prev3_le10', label: '前3日累計漲幅 ≤ 10%（避開短線連噴）', tone: 'neutral' },
+      { key: 'anti_chase_ma20_le12', label: '20MA 月線乖離 ≤ 12%（緊貼月線低位階）', tone: 'neutral' },
+      { key: 'anti_chase_no_climax_vol', label: '排除高檔爆量長紅（非當日≥5%且量≥1.8倍20日均量）', tone: 'neutral' },
+    ],
+  },
 ];
 
 const SCREENER_COND_LABEL_MAP = (() => {

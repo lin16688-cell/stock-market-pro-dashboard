@@ -271,6 +271,11 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "kdst_sell_signal": "KD超趨·建議賣",
     "kdst_state_bear": "KD超趨·狀態6空",
     "kdst_trend_bear": "KD超趨·趨勢空",
+    # 防追高過熱濾網（位階與漲幅風控）
+    "anti_chase_combo": "防追高·綜合濾網(3日≤10%且乖離≤12%且無爆量長紅)",
+    "anti_chase_prev3_le10": "防追高·前3日漲幅≤10%",
+    "anti_chase_ma20_le12": "防追高·20MA乖離≤12%",
+    "anti_chase_no_climax_vol": "防追高·排除高檔爆量長紅",
 }
 
 _BEAR_SCREENER_CONDITIONS: set[str] = {
@@ -289,6 +294,7 @@ _NEUTRAL_SCREENER_CONDITIONS: set[str] = {
     "trend_7_entangle", "vol_expand", "vol_shrink",
     "rsi_oversold", "rsi_overbought",
     "ec_sqz_release", "ec_sqz_high", "ec_sqz_any",
+    "anti_chase_combo", "anti_chase_prev3_le10", "anti_chase_ma20_le12", "anti_chase_no_climax_vol",
 }
 
 
@@ -2152,6 +2158,33 @@ def compute_ma_flags(bars: list[dict[str, Any]], ma_configs: list[dict[str, Any]
         "ma_golden_cross": golden,
         "ma_bear_align": bear_align,
         "ma_death_cross": death,
+    }
+
+
+def compute_anti_chase_flags(bars: list[dict[str, Any]]) -> dict[str, bool]:
+    """Evaluate anti-chasing / overheat risk-control filters on the latest bar."""
+    if not bars or len(bars) < 2:
+        return {
+            "anti_chase_combo": False,
+            "anti_chase_prev3_le10": False,
+            "anti_chase_ma20_le12": False,
+            "anti_chase_no_climax_vol": False,
+        }
+    prev3_ret, ma20_bias, _upper_sh = _calc_bar_momentum_context(bars)
+    vol_r20 = _calc_vol_ratio_20(bars)
+    last = bars[-1]
+    c_val = float(last.get("close") or 0.0)
+    prev_c = float(bars[-2].get("close") or last.get("open") or c_val)
+    day_pct = ((c_val - prev_c) / prev_c * 100.0) if prev_c > 0 else 0.0
+
+    ok_prev3 = prev3_ret <= 10.0
+    ok_ma20 = ma20_bias <= 12.0
+    ok_no_climax = not (day_pct >= 5.0 and vol_r20 >= 1.8)
+    return {
+        "anti_chase_combo": bool(ok_prev3 and ok_ma20 and ok_no_climax),
+        "anti_chase_prev3_le10": bool(ok_prev3),
+        "anti_chase_ma20_le12": bool(ok_ma20),
+        "anti_chase_no_climax_vol": bool(ok_no_climax),
     }
 
 
@@ -4858,6 +4891,7 @@ def run_investment_report(
             sz_flags_ir, _ = compute_strike_zone_flags(short_bars, flagship_cfg, timeframe=effective_tf)
             flags.update(sz_flags_ir)
         flags.update(compute_ma_flags(short_bars, ma_configs))
+        flags.update(compute_anti_chase_flags(short_bars))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
         last = bars[-1]
@@ -5604,6 +5638,7 @@ def run_smart_screener(
             sz_flags_sc, _ = compute_strike_zone_flags(short_bars, flagship_cfg, timeframe=effective_tf)
             flags.update(sz_flags_sc)
         flags.update(compute_ma_flags(short_bars, ma_configs))
+        flags.update(compute_anti_chase_flags(short_bars))
         flags.update(compute_subcharts_flags(short_bars, sub_slots))
 
         cond_matched = [SCREENER_CONDITION_LABELS[c] for c in conditions if flags.get(c, False)]
@@ -5876,6 +5911,7 @@ def run_smart_screener(
                 hsz_flags, _hsz_meta = compute_strike_zone_flags(short_hb, flagship_cfg, timeframe=effective_mtf_tf)
                 h_flags.update(hsz_flags)
             h_flags.update(compute_ma_flags(short_hb, ma_configs))
+            h_flags.update(compute_anti_chase_flags(short_hb))
             h_flags.update(compute_subcharts_flags(short_hb, sub_slots))
 
             h_cond_matched = [SCREENER_CONDITION_LABELS[c] for c in conditions if h_flags.get(c, False)]
