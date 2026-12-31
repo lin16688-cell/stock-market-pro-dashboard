@@ -190,10 +190,16 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "sz_b2_retest": "大刻度·B2回測買點",
     "sz_long_zone": "大刻度·多方打擊區生效",
     "sz_near_lower": "大刻度·靠下緣支撐區(≤25%)",
+    "sz_price_ge_upper": "大刻度·股價≥上邊界",
+    "sz_upper_gt_prev": "大刻度·上邊界>前上邊界高點",
+    "sz_price_mid_to_upper": "大刻度·股價位於中軸～上邊界",
     "sz_s1_upthrust": "大刻度·S1假突破賣訊",
     "sz_s2_retest": "大刻度·S2反彈空點",
     "sz_short_zone": "大刻度·空方打擊區生效",
     "sz_near_upper": "大刻度·靠上緣壓力區(≥75%)",
+    "sz_price_le_lower": "大刻度·股價≤下邊界",
+    "sz_lower_lt_prev": "大刻度·下邊界<前下邊界低點",
+    "sz_price_mid_to_lower": "大刻度·股價位於下邊界～中軸",
     # 均線 MA1~MA4
     "ma_bull_align": "均線多排且站上短均",
     "ma_golden_cross": "均線黃金交叉",
@@ -270,6 +276,7 @@ _BEAR_SCREENER_CONDITIONS: set[str] = {
     "trend_4_strong_bear", "trend_3_bull_rev", "atr_bear",
     "bestma_below", "bestma_cross_dn", "ma_bear_align", "ma_death_cross",
     "sz_s1_upthrust", "sz_s2_retest", "sz_short_zone", "sz_near_upper",
+    "sz_price_le_lower", "sz_lower_lt_prev", "sz_price_mid_to_lower",
     "macd_bear", "macd_death", "tower_green", "tower_flip_green", "tower_take_profit",
     "bbp_exit_sell", "bbp_cond2_bear", "rsmacd_bear", "ec_high_win_sell", "ec_high_ret_exit",
     "kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear",
@@ -2035,6 +2042,8 @@ def compute_strike_zone_flags(
     last_lo = lower_arr[-1]
     if last_up is None or last_lo is None or last_up <= last_lo:
         return {}, {}
+    prev_up = upper_arr[-2] if n >= 2 else None
+    prev_lo = lower_arr[-2] if n >= 2 else None
     last_c = float(bars[-1]["close"])
     last_mid = (last_up + last_lo) * 0.5
     pos_pct = round(((last_c - last_lo) / (last_up - last_lo)) * 100.0)
@@ -2052,10 +2061,16 @@ def compute_strike_zone_flags(
         "sz_b2_retest": b2_on,
         "sz_long_zone": long_zone_on,
         "sz_near_lower": pos_pct <= 25,
+        "sz_price_ge_upper": last_c >= last_up - 1e-9,
+        "sz_upper_gt_prev": bool(prev_up is not None and last_up > prev_up + 1e-9),
+        "sz_price_mid_to_upper": bool(last_mid - 1e-9 <= last_c <= last_up + 1e-9),
         "sz_s1_upthrust": s1_on,
         "sz_s2_retest": s2_on,
         "sz_short_zone": short_zone_on,
         "sz_near_upper": pos_pct >= 75,
+        "sz_price_le_lower": last_c <= last_lo + 1e-9,
+        "sz_lower_lt_prev": bool(prev_lo is not None and last_lo < prev_lo - 1e-9),
+        "sz_price_mid_to_lower": bool(last_lo - 1e-9 <= last_c <= last_mid + 1e-9),
         "_sz_bull_score": bool(b1_on or b2_on or (long_zone_on and not short_zone_on)),
         "_sz_bear_score": bool(s1_on or s2_on or (short_zone_on and not long_zone_on)),
     }
