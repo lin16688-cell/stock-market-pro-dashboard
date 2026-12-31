@@ -4662,6 +4662,9 @@ function getDefaultBestMaBadgeStyle() {
     minWidth: 160,            // 80 ~ 420 px
     padX: 10,                 // 4 ~ 36 px
     padY: 3,                  // 1 ~ 20 px
+    arrowSize: 12,            // 8 ~ 32 px（漲跌三角形 ▲／▼ 大小）
+    arrowUpColor: '#ef4444',  // 漲（向上三角形 ▲）顏色
+    arrowDownColor: '#10b981',// 跌（向下三角形 ▼）顏色
   };
 }
 
@@ -4697,7 +4700,7 @@ function updateBestMaBadgeStyleField(field, val) {
   const st = getBestMaBadgeStyle();
   if (field === 'followLineColor') {
     st.followLineColor = Boolean(val);
-  } else if (['fontFamily', 'shape', 'borderStyle', 'textColor', 'bgColor', 'borderColor'].includes(field)) {
+  } else if (['fontFamily', 'shape', 'borderStyle', 'textColor', 'bgColor', 'borderColor', 'arrowUpColor', 'arrowDownColor'].includes(field)) {
     st[field] = String(val);
     if (field === 'textColor') st.followLineColor = false;
   } else if (field === 'bgOpacity') {
@@ -4715,6 +4718,7 @@ function updateBestMaBadgeStyleField(field, val) {
       minWidth: [80, 420],
       padX: [4, 36],
       padY: [1, 20],
+      arrowSize: [8, 32],
     }[field] || [0, 999];
     if (field === 'customWidth') {
       st.customWidth = n <= 0 ? 0 : Math.max(80, Math.min(480, n));
@@ -4855,6 +4859,24 @@ function renderBestMaBadgeStyleModalBody() {
             <span>背景底色</span>
           </label>
         </div>
+        <div class="pt-2 border-t border-terminal-border/60 space-y-1.5">
+          <div class="text-sky-300 font-semibold text-[11px]">漲跌三角形（▲／▼）大小與顏色</div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-200">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="color" value="${st.arrowUpColor || '#ef4444'}" oninput="updateBestMaBadgeStyleField('arrowUpColor', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+              <span>漲 <b style="color:${st.arrowUpColor || '#ef4444'}">▲</b> 顏色</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="color" value="${st.arrowDownColor || '#10b981'}" oninput="updateBestMaBadgeStyleField('arrowDownColor', this.value)" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer">
+              <span>跌 <b style="color:${st.arrowDownColor || '#10b981'}">▼</b> 顏色</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 font-mono">
+              <span class="text-slate-300">大小</span>
+              <input type="range" min="8" max="32" step="1" value="${Number(st.arrowSize) || 12}" oninput="updateBestMaBadgeStyleField('arrowSize', this.value)" class="w-20 accent-sky-400 cursor-pointer">
+              <span class="text-sky-300 w-8 text-right">${Number(st.arrowSize) || 12}px</span>
+            </label>
+          </div>
+        </div>
         <div class="text-[10px] text-slate-400 pt-1 border-t border-terminal-border/60">
           目前位置：${pos ? `自訂固定 (${pos.px ?? Math.round(pos.rx * 100) + '%'}, ${pos.py ?? Math.round(pos.ry * 100) + '%'})` : '圖例列預設位置'} · 右鍵點擊標籤或點 ⚙ 隨時開啟此設定
         </div>
@@ -4891,12 +4913,15 @@ function syncBestMaFloatingBadge(bm, dec, legendEl, prevBm = null) {
   const lineCol = fCfg.colBestMa || '#fbbf24';
   const textCol = st.followLineColor ? lineCol : (st.textColor || lineCol);
   const prevVal = prevBm && Number.isFinite(prevBm.val) ? prevBm.val : null;
+  const arrowSz = Math.max(8, Math.min(32, Number(st.arrowSize) || 12));
+  const arrowUpCol = st.arrowUpColor || '#ef4444';
+  const arrowDnCol = st.arrowDownColor || '#10b981';
   let arrowBadge = '';
   if (prevVal !== null) {
     if (bm.val > prevVal + 1e-9) {
-      arrowBadge = ' <span style="color:#ef4444;font-style:normal;">▲</span>';
+      arrowBadge = ` <span style="color:${arrowUpCol};font-size:${arrowSz}px;line-height:1;font-style:normal;vertical-align:middle;">▲</span>`;
     } else if (bm.val < prevVal - 1e-9) {
-      arrowBadge = ' <span style="color:#10b981;font-style:normal;">▼</span>';
+      arrowBadge = ` <span style="color:${arrowDnCol};font-size:${arrowSz}px;line-height:1;font-style:normal;vertical-align:middle;">▼</span>`;
     }
   }
   const isUnlocked = Boolean(state.layoutEditMode);
