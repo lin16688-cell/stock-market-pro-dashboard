@@ -1999,7 +1999,7 @@ function renderMainFinancialChart() {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // 右側價格軸大刻度上下邊界與中軸價位標籤（改置於右側 Y 軸價位欄，徹底避免遮擋 K 棒與主圖指標，並自動垂直避讓防重疊）
+        // 右側價格軸大刻度上下邊界與中軸價位標籤（改置於右側 Y 軸價位欄，徹底避免遮擋 K 棒與主圖指標，並穩定防閃爍＋自動垂直避讓）
         const szFontPx = Math.max(8, Math.min(20, Number(fCfg.szFontSize) || 10));
         const szFontCss = fCfg.szFontFamily === 'sans'
           ? '"Noto Sans TC", "Inter", sans-serif'
@@ -2009,22 +2009,22 @@ function renderMainFinancialChart() {
         const szCustomTxtCol = String(fCfg.szFontColor || '').trim();
         const lastSz = data[data.length - 1]?.flagship?.strikeZone;
         if (lastSz && startedUp) {
-          const axisX = padLeft + plotW + 1;
-          const axisW = Math.max(44, padRight - 2);
-          const minTagY = mainTop + 9;
-          const maxTagY = mainTop + pricePlotH - 9;
+          const axisX = Math.round(padLeft + plotW + 1);
+          const axisW = Math.max(44, Math.round(padRight - 2));
+          const baseTagH = Math.max(14, Math.min(20, Math.round(szFontPx + 4)));
+          const minTagY = Math.round(mainTop + baseTagH / 2 + 1);
+          const maxTagY = Math.round(mainTop + pricePlotH - baseTagH / 2 - 1);
           const rawTags = [
             { price: lastSz.upper, shortPrefix: '上', color: colUp },
             { price: lastSz.mid, shortPrefix: '中', color: colMid },
             { price: lastSz.lower, shortPrefix: '下', color: colLo },
           ].filter(t => Number.isFinite(t.price)).map(t => {
-            const rawY = getMainY(t.price);
+            const rawY = Math.round(getMainY(t.price));
             return { ...t, rawY, drawY: rawY };
-          }).filter(t => t.rawY >= mainTop - 2 && t.rawY <= mainTop + pricePlotH + 2);
+          });
 
-          // 依垂直座標由上而下排序並做最小間距避讓，確保上／中／下三枚軸標籤絕不互疊
+          // 依垂直座標由上而下排序並做最小間距避讓（始終鎖定在可視 Y 軸範圍內，不因邊緣 1px 跳動而閃滅）
           rawTags.sort((a, b) => a.rawY - b.rawY);
-          const baseTagH = Math.max(14, Math.min(20, Math.round(szFontPx + 4)));
           const minGap = baseTagH + 2;
           for (let i = 0; i < rawTags.length; i++) {
             rawTags[i].drawY = Math.max(minTagY, Math.min(maxTagY, rawTags[i].rawY));
@@ -2041,58 +2041,57 @@ function renderMainFinancialChart() {
             }
           }
 
-          const lastBarX = getX(data.length - 1);
+          // 三枚軸標籤統一採用一致的小數位與字級（以最寬字串決定一次，避免盤中數字微跳造成字級來回切換閃頻）
+          const maxTextW = axisW - 8;
+          const formatModes = [
+            (p, pf) => `${pf} ${fmtNum(p, szDec)}`,
+            (p, pf) => `${pf} ${Math.abs(p) >= 1000 ? Number(p).toFixed(szDec > 1 ? 1 : szDec) : Number(p).toFixed(szDec)}`,
+            (p, pf) => `${pf}${Math.abs(p) >= 1000 ? Number(p).toFixed(szDec > 1 ? 1 : szDec) : Number(p).toFixed(szDec)}`,
+          ];
+          let chosenModeIdx = formatModes.length - 1;
+          let chosenFontPx = Math.min(szFontPx, 11);
+          let fittedAll = false;
+          for (let mIdx = 0; mIdx < formatModes.length; mIdx++) {
+            ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
+            const maxW = rawTags.reduce((mx, t) => Math.max(mx, ctx.measureText(formatModes[mIdx](t.price, t.shortPrefix)).width), 0);
+            if (maxW <= maxTextW) {
+              chosenModeIdx = mIdx;
+              fittedAll = true;
+              break;
+            }
+          }
+          if (!fittedAll) {
+            while (chosenFontPx > 7.5) {
+              chosenFontPx -= 0.5;
+              ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
+              const maxW = rawTags.reduce((mx, t) => Math.max(mx, ctx.measureText(formatModes[chosenModeIdx](t.price, t.shortPrefix)).width), 0);
+              if (maxW <= maxTextW) break;
+            }
+          }
+
+          const lastBarX = Math.round(getX(data.length - 1));
+          const pillX = axisX + 3;
+          const pillW = Math.max(38, axisW - 4);
           rawTags.forEach((t) => {
             const py = t.rawY;
-            const dy = t.drawY;
+            const dy = Math.round(t.drawY);
+            const inMainY = py >= mainTop && py <= mainTop + pricePlotH;
             // 細虛線自最後一根 K 棒延伸至右框線，引導視線對應至右側 Y 軸價位膠囊
-            if (lastBarX < padLeft + plotW - 1) {
+            if (inMainY && lastBarX < padLeft + plotW - 1) {
               ctx.save();
               ctx.strokeStyle = hexA(t.color, 0.55);
               ctx.lineWidth = 1;
               ctx.setLineDash([2, 2]);
               ctx.beginPath();
-              ctx.moveTo(lastBarX, py);
-              ctx.lineTo(padLeft + plotW, py);
-              if (Math.abs(dy - py) > 1.5) ctx.lineTo(axisX + 2, dy);
+              ctx.moveTo(lastBarX, py + 0.5);
+              ctx.lineTo(padLeft + plotW, py + 0.5);
+              if (Math.abs(dy - py) > 1.5) ctx.lineTo(axisX + 2, dy + 0.5);
               ctx.stroke();
               ctx.restore();
             }
 
-            // 自動依右側 Y 軸寬度選擇最精準且不截斷的格式與字級
-            const priceFull = fmtNum(t.price, szDec);
-            const priceCompact = Math.abs(t.price) >= 1000
-              ? Number(t.price).toFixed(szDec > 1 ? 1 : szDec)
-              : Number(t.price).toFixed(szDec);
-            const candidates = [
-              `${t.shortPrefix} ${priceFull}`,
-              `${t.shortPrefix} ${priceCompact}`,
-              `${t.shortPrefix}${priceCompact}`,
-            ];
-            let chosenTxt = candidates[candidates.length - 1];
-            let chosenFontPx = Math.min(szFontPx, 11);
-            const maxTextW = axisW - 8;
-            let fitted = false;
-            for (const cand of candidates) {
-              ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
-              if (ctx.measureText(cand).width <= maxTextW) {
-                chosenTxt = cand;
-                fitted = true;
-                break;
-              }
-            }
-            if (!fitted) {
-              while (chosenFontPx > 7.5) {
-                chosenFontPx -= 0.5;
-                ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
-                if (ctx.measureText(chosenTxt).width <= maxTextW) break;
-              }
-            }
-
-            const tagH = baseTagH;
-            const pillX = axisX + 3;
-            const pillW = Math.max(38, axisW - 4);
-            const pillY = dy - tagH / 2;
+            const chosenTxt = formatModes[chosenModeIdx](t.price, t.shortPrefix);
+            const pillY = Math.round(dy - baseTagH / 2);
 
             // 左側小三角指針（指向對應水平價位線）
             ctx.beginPath();
@@ -2103,14 +2102,14 @@ function renderMainFinancialChart() {
             ctx.fillStyle = t.color;
             ctx.fill();
 
-            // 右側 Y 軸高對比圓角膠囊底框
+            // 右側 Y 軸高對比膠囊底框（整數像素對齊消除反鋸齒微閃）
             ctx.fillStyle = 'rgba(11, 14, 20, 0.96)';
-            ctx.fillRect(pillX, pillY, pillW, tagH);
+            ctx.fillRect(pillX, pillY, pillW, baseTagH);
             ctx.fillStyle = hexA(t.color, 0.18);
-            ctx.fillRect(pillX, pillY, pillW, tagH);
+            ctx.fillRect(pillX, pillY, pillW, baseTagH);
             ctx.strokeStyle = hexA(t.color, 0.92);
             ctx.lineWidth = 1;
-            ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, tagH - 1);
+            ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, baseTagH - 1);
 
             ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
             ctx.fillStyle = szCustomTxtCol || t.color;

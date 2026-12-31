@@ -1498,7 +1498,7 @@ let _lastLiveRenderTs = 0;
 function scheduleLiveChartRedraw() {
   if (_liveRenderPending) return;
   const now = performance.now();
-  const minIntervalMs = 100;
+  const minIntervalMs = 180;
   const wait = Math.max(0, minIntervalMs - (now - _lastLiveRenderTs));
   _liveRenderPending = true;
   const flush = () => {
@@ -1506,12 +1506,9 @@ function scheduleLiveChartRedraw() {
     requestAnimationFrame(() => {
       _liveRenderPending = false;
       _lastLiveRenderTs = performance.now();
+      // updateHeaderAndSidePanels() 內部已同步呼叫 renderRightIntradayChart() 與 renderRightTickTape()，避免重複清空重繪造成右側閃頻
       updateHeaderAndSidePanels();
       renderMainFinancialChart();
-      if (state.instCardMode !== 'institutional') {
-        if (typeof renderRightIntradayChart === 'function') renderRightIntradayChart();
-        if (typeof renderRightTickTape === 'function') renderRightTickTape();
-      }
     });
   };
   if (wait > 16) {
