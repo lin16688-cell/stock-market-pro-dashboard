@@ -753,6 +753,7 @@ function computeStrikeZoneFlow(arr, cfg) {
     if (activeLong) {
       if (c < activeLong.sl || h >= activeLong.tp2 || (i - activeLong.b1Idx) > 25) {
         activeLong.endIdx = i;
+        activeLong.endDate = b.date;
         activeLong.status = c < activeLong.sl ? 'stopped' : (h >= activeLong.tp2 ? 'hit_tp2' : 'expired');
         activeLong = null;
       } else if (!activeLong.b2Fired && i > activeLong.b1Idx && (i - activeLong.b1Idx) <= 8) {
@@ -767,6 +768,7 @@ function computeStrikeZoneFlow(arr, cfg) {
     if (activeShort) {
       if (c > activeShort.sl || l <= activeShort.tp2 || (i - activeShort.s1Idx) > 25) {
         activeShort.endIdx = i;
+        activeShort.endDate = b.date;
         activeShort.status = c > activeShort.sl ? 'stopped' : (l <= activeShort.tp2 ? 'hit_tp2' : 'expired');
         activeShort = null;
       } else if (!activeShort.s2Fired && i > activeShort.s1Idx && (i - activeShort.s1Idx) <= 8 && !sig) {
@@ -826,9 +828,10 @@ function computeStrikeZoneFlow(arr, cfg) {
             b2Fired: false,
             b2Idx: -1,
             endIdx: -1,
+            endDate: null,
             status: 'active',
           };
-          if (activeLong) activeLong.endIdx = i;
+          if (activeLong) { activeLong.endIdx = i; activeLong.endDate = b.date; }
           activeLong = st;
           latestLongSetup = st;
           setups.push(st);
@@ -887,9 +890,10 @@ function computeStrikeZoneFlow(arr, cfg) {
             s2Fired: false,
             s2Idx: -1,
             endIdx: -1,
+            endDate: null,
             status: 'active',
           };
-          if (activeShort) activeShort.endIdx = i;
+          if (activeShort) { activeShort.endIdx = i; activeShort.endDate = b.date; }
           activeShort = st;
           latestShortSetup = st;
           setups.push(st);

@@ -2026,16 +2026,38 @@ function renderMainFinancialChart() {
         ctx.restore();
       }
 
-      // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線
+      // 2. 打擊出手區方框 + SL 停損線 + TP1/TP2 目標線（以 K 棒日期對齊可視區，徹底消除盤中切片重算造成索引偏移閃滅）
       const szStartIdx = Math.max(0, state.viewEndIndex - state.visibleCount);
       if (fCfg.szShowStrikeBox !== false && szAn?.latestSetup) {
         const st = szAn.latestSetup;
         const isLongSt = st.side === 'long';
-        const sFullIdx = isLongSt ? st.b1Idx : st.s1Idx;
-        const eFullIdx = st.endIdx >= 0 ? st.endIdx : (szAn.totalBars - 1);
-        const relStart = Math.max(0, sFullIdx - szStartIdx);
-        const relEnd = Math.min(data.length - 1, eFullIdx - szStartIdx);
-        if (relEnd >= 0 && relStart <= data.length - 1 && relEnd >= relStart) {
+        const sDate = String(isLongSt ? (st.b1Date || '') : (st.s1Date || ''));
+        const eDate = st.endDate ? String(st.endDate) : '';
+        const visFirstDate = String(data[0]?.date || '');
+        const visLastDate = String(data[data.length - 1]?.date || '');
+        let relStart = -1;
+        let relEnd = -1;
+        if (sDate) {
+          if (sDate <= visFirstDate) {
+            relStart = 0;
+          } else if (sDate <= visLastDate) {
+            relStart = data.findIndex(d => String(d?.date || '') >= sDate);
+          }
+          if (!eDate || eDate >= visLastDate) {
+            relEnd = data.length - 1;
+          } else if (eDate >= visFirstDate) {
+            for (let k = data.length - 1; k >= 0; k--) {
+              if (String(data[k]?.date || '') <= eDate) { relEnd = k; break; }
+            }
+          }
+        } else {
+          const fullOffset = Math.max(0, (state.klineData?.length || 0) - (szAn.totalBars || 0));
+          const sFullIdx = (isLongSt ? st.b1Idx : st.s1Idx) + fullOffset;
+          const eFullIdx = (st.endIdx >= 0 ? st.endIdx : (szAn.totalBars - 1)) + fullOffset;
+          relStart = Math.max(0, sFullIdx - szStartIdx);
+          relEnd = Math.min(data.length - 1, eFullIdx - szStartIdx);
+        }
+        if (relStart >= 0 && relEnd >= 0 && relStart <= data.length - 1 && relEnd >= relStart) {
           const zCol = isLongSt ? colLong : colShort;
           const x1 = getX(relStart);
           const x2 = Math.min(padLeft + plotW - 2, Math.max(x1 + 36, getX(relEnd) + Math.max(12, stepX * 0.8)));
