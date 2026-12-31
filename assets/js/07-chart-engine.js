@@ -1999,7 +1999,7 @@ function renderMainFinancialChart() {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // 右緣大刻度上下邊界價位標籤（套用模組八自訂字形／大小／文字色）
+        // 右側價格軸大刻度上下邊界與中軸價位標籤（改置於右側 Y 軸價位欄，徹底避免遮擋 K 棒與主圖指標，並自動垂直避讓防重疊）
         const szFontPx = Math.max(8, Math.min(20, Number(fCfg.szFontSize) || 10));
         const szFontCss = fCfg.szFontFamily === 'sans'
           ? '"Noto Sans TC", "Inter", sans-serif'
@@ -2009,27 +2009,114 @@ function renderMainFinancialChart() {
         const szCustomTxtCol = String(fCfg.szFontColor || '').trim();
         const lastSz = data[data.length - 1]?.flagship?.strikeZone;
         if (lastSz && startedUp) {
-          const drawEdgeTag = (priceVal, prefix, color) => {
-            if (!Number.isFinite(priceVal)) return;
-            const py = getMainY(priceVal);
-            if (py < mainTop + 4 || py > mainTop + pricePlotH - 4) return;
-            const txt = `${prefix} ${fmtNum(priceVal, szDec)}`;
-            const tagH = Math.max(14, Math.round(szFontPx + 5));
-            ctx.font = `bold ${szFontPx}px ${szFontCss}`;
-            const tw = ctx.measureText(txt).width + 8;
-            const tx = padLeft + plotW - tw - 2;
-            ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
-            ctx.fillRect(tx, py - tagH / 2, tw, tagH);
-            ctx.strokeStyle = hexA(color, 0.85);
+          const axisX = padLeft + plotW + 1;
+          const axisW = Math.max(44, padRight - 2);
+          const minTagY = mainTop + 9;
+          const maxTagY = mainTop + pricePlotH - 9;
+          const rawTags = [
+            { price: lastSz.upper, shortPrefix: '上', color: colUp },
+            { price: lastSz.mid, shortPrefix: '中', color: colMid },
+            { price: lastSz.lower, shortPrefix: '下', color: colLo },
+          ].filter(t => Number.isFinite(t.price)).map(t => {
+            const rawY = getMainY(t.price);
+            return { ...t, rawY, drawY: rawY };
+          }).filter(t => t.rawY >= mainTop - 2 && t.rawY <= mainTop + pricePlotH + 2);
+
+          // 依垂直座標由上而下排序並做最小間距避讓，確保上／中／下三枚軸標籤絕不互疊
+          rawTags.sort((a, b) => a.rawY - b.rawY);
+          const baseTagH = Math.max(14, Math.min(20, Math.round(szFontPx + 4)));
+          const minGap = baseTagH + 2;
+          for (let i = 0; i < rawTags.length; i++) {
+            rawTags[i].drawY = Math.max(minTagY, Math.min(maxTagY, rawTags[i].rawY));
+            if (i > 0 && rawTags[i].drawY < rawTags[i - 1].drawY + minGap) {
+              rawTags[i].drawY = rawTags[i - 1].drawY + minGap;
+            }
+          }
+          if (rawTags.length && rawTags[rawTags.length - 1].drawY > maxTagY) {
+            rawTags[rawTags.length - 1].drawY = maxTagY;
+            for (let i = rawTags.length - 2; i >= 0; i--) {
+              if (rawTags[i].drawY > rawTags[i + 1].drawY - minGap) {
+                rawTags[i].drawY = Math.max(minTagY, rawTags[i + 1].drawY - minGap);
+              }
+            }
+          }
+
+          const lastBarX = getX(data.length - 1);
+          rawTags.forEach((t) => {
+            const py = t.rawY;
+            const dy = t.drawY;
+            // 細虛線自最後一根 K 棒延伸至右框線，引導視線對應至右側 Y 軸價位膠囊
+            if (lastBarX < padLeft + plotW - 1) {
+              ctx.save();
+              ctx.strokeStyle = hexA(t.color, 0.55);
+              ctx.lineWidth = 1;
+              ctx.setLineDash([2, 2]);
+              ctx.beginPath();
+              ctx.moveTo(lastBarX, py);
+              ctx.lineTo(padLeft + plotW, py);
+              if (Math.abs(dy - py) > 1.5) ctx.lineTo(axisX + 2, dy);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 自動依右側 Y 軸寬度選擇最精準且不截斷的格式與字級
+            const priceFull = fmtNum(t.price, szDec);
+            const priceCompact = Math.abs(t.price) >= 1000
+              ? Number(t.price).toFixed(szDec > 1 ? 1 : szDec)
+              : Number(t.price).toFixed(szDec);
+            const candidates = [
+              `${t.shortPrefix} ${priceFull}`,
+              `${t.shortPrefix} ${priceCompact}`,
+              `${t.shortPrefix}${priceCompact}`,
+            ];
+            let chosenTxt = candidates[candidates.length - 1];
+            let chosenFontPx = Math.min(szFontPx, 11);
+            const maxTextW = axisW - 8;
+            let fitted = false;
+            for (const cand of candidates) {
+              ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
+              if (ctx.measureText(cand).width <= maxTextW) {
+                chosenTxt = cand;
+                fitted = true;
+                break;
+              }
+            }
+            if (!fitted) {
+              while (chosenFontPx > 7.5) {
+                chosenFontPx -= 0.5;
+                ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
+                if (ctx.measureText(chosenTxt).width <= maxTextW) break;
+              }
+            }
+
+            const tagH = baseTagH;
+            const pillX = axisX + 3;
+            const pillW = Math.max(38, axisW - 4);
+            const pillY = dy - tagH / 2;
+
+            // 左側小三角指針（指向對應水平價位線）
+            ctx.beginPath();
+            ctx.moveTo(axisX, dy);
+            ctx.lineTo(pillX, dy - 3.5);
+            ctx.lineTo(pillX, dy + 3.5);
+            ctx.closePath();
+            ctx.fillStyle = t.color;
+            ctx.fill();
+
+            // 右側 Y 軸高對比圓角膠囊底框
+            ctx.fillStyle = 'rgba(11, 14, 20, 0.96)';
+            ctx.fillRect(pillX, pillY, pillW, tagH);
+            ctx.fillStyle = hexA(t.color, 0.18);
+            ctx.fillRect(pillX, pillY, pillW, tagH);
+            ctx.strokeStyle = hexA(t.color, 0.92);
             ctx.lineWidth = 1;
-            ctx.strokeRect(tx + 0.5, py - tagH / 2 + 0.5, tw - 1, tagH - 1);
-            ctx.fillStyle = szCustomTxtCol || color;
+            ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, tagH - 1);
+
+            ctx.font = `bold ${chosenFontPx}px ${szFontCss}`;
+            ctx.fillStyle = szCustomTxtCol || t.color;
             ctx.textAlign = 'left';
-            ctx.fillText(txt, tx + 4, py + Math.round(szFontPx * 0.34));
-          };
-          drawEdgeTag(lastSz.upper, '大上緣', colUp);
-          drawEdgeTag(lastSz.mid, '中軸', colMid);
-          drawEdgeTag(lastSz.lower, '大下緣', colLo);
+            ctx.fillText(chosenTxt, pillX + 3, dy + Math.round(chosenFontPx * 0.35));
+          });
         }
         ctx.restore();
       }
