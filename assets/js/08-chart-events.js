@@ -3530,7 +3530,11 @@ function buildSubchartsStatusData(item, prevItem, dec) {
         pushSub(label, slot.kdStKColor || '#facc15', '暖身資料不足', 'text-slate-400', '等待完整週期計算', 'text-slate-400', 0);
         return;
       }
-      const kdTxt = `K ${sd.k.toFixed(1)}${fmtDeltaTri(sd.k, pSd?.k)} · D ${sd.d.toFixed(1)}${fmtDeltaTri(sd.d, pSd?.d)}`;
+      const kdDiffVal = Number.isFinite(sd.kdDiff) ? sd.kdDiff : (sd.k - sd.d);
+      const pKdDiffVal = Number.isFinite(pSd?.kdDiff) ? pSd.kdDiff : (pSd?.k != null && pSd?.d != null ? pSd.k - pSd.d : null);
+      const kdAvgVal = Number.isFinite(sd.kdAvg) ? sd.kdAvg : ((sd.k + sd.d) * 0.5);
+      const pKdAvgVal = Number.isFinite(pSd?.kdAvg) ? pSd.kdAvg : (pSd?.k != null && pSd?.d != null ? (pSd.k + pSd.d) * 0.5 : null);
+      const kdTxt = `K ${sd.k.toFixed(1)}${fmtDeltaTri(sd.k, pSd?.k)} · D ${sd.d.toFixed(1)}${fmtDeltaTri(sd.d, pSd?.d)} · K-D ${kdDiffVal >= 0 ? '+' : ''}${kdDiffVal.toFixed(1)}${fmtDeltaTri(kdDiffVal, pKdDiffVal)} · KD均 ${kdAvgVal.toFixed(1)}${fmtDeltaTri(kdAvgVal, pKdAvgVal)}`;
       const distTxt = Number.isFinite(sd.distATR) && sd.distATR < 900 ? ` · 乖離 ${sd.distATR.toFixed(2)}ATR` : '';
       const trendTxt = sd.trendState === 1 ? '趨勢=多' : (sd.trendState === -1 ? '趨勢=空' : '趨勢=盤');
       if (sd.buySignal) {

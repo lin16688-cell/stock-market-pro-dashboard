@@ -670,6 +670,8 @@ function renderSubSlotsUI() {
           </div>
           <div class="flex items-center gap-1.5 flex-wrap text-slate-300">
             ${kChk('kdStShowKD', 'K/D線', 'accent-yellow-400')}
+            ${kChk('kdStShowKdDiff', 'K-D柱(獨立軸)', 'accent-rose-400')}
+            ${kChk('kdStShowKdAvg', 'KD平均', 'accent-fuchsia-400')}
             ${kChk('kdStShowOBOS', '80/20線', 'accent-slate-400')}
             ${kChk('kdStShowSignals', '建議買賣', 'accent-rose-400')}
             ${kChk('kdStShowTrendStrip', '趨勢條', 'accent-emerald-400')}
@@ -682,6 +684,9 @@ function renderSubSlotsUI() {
               <div class="flex items-center gap-1 flex-wrap">
                 ${kLineCtrl('K值', 'kdStKColor', '#facc15', 'kdStKWidth', 1.5, 'kdStKStyle', 'solid')}
                 ${kLineCtrl('D值', 'kdStDColor', '#38bdf8', 'kdStDWidth', 1.4, 'kdStDStyle', 'solid')}
+                ${kLineCtrl('KD平均', 'kdStKdAvgColor', '#e879f9', 'kdStKdAvgWidth', 1.3, 'kdStKdAvgStyle', 'dashed')}
+                ${kCol('kdStKdDiffPosColor', 'K-D正柱', '#ef4444')}
+                ${kCol('kdStKdDiffNegColor', 'K-D負柱', '#10b981')}
                 ${kLineCtrl('80/20', 'kdStObosColor', '#64748b', 'kdStObosWidth', 1.0, 'kdStObosStyle', 'dashed')}
                 ${kLineCtrl('主圖EMA', 'kdStEmaColor', '#f59e0b', 'kdStEmaWidth', 1.5, 'kdStEmaStyle', 'solid')}
                 ${kLineCtrl('主圖ST', 'kdStStUpColor', '#22c55e', 'kdStStWidth', 1.5, 'kdStStStyle', 'dashed')}

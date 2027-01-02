@@ -2584,6 +2584,8 @@ function computeKdStFilterSeries(arr, slot, sIdx) {
       rsv,
       k: kVal,
       d: dVal,
+      kdDiff: kVal - dVal,
+      kdAvg: (kVal + dVal) * 0.5,
       goldCross,
       deadCross,
       crossCount,

@@ -4111,24 +4111,72 @@ function renderMainFinancialChart() {
       });
     }
 
-    // 3. K值 (Plot1) & D值 (Plot2) 折線
+    // 2.5. K-D 動能柱狀圖（獨立對稱座標軸：正值紅色多頭動能、負值綠色空頭動能）
+    if (slot.kdStShowKdDiff !== false) {
+      let maxAbsDiff = 5;
+      data.forEach((d) => {
+        const sd = d.subData?.[sIdx];
+        const v = sd ? (Number.isFinite(sd.kdDiff) ? sd.kdDiff : (Number.isFinite(sd.k) && Number.isFinite(sd.d) ? sd.k - sd.d : null)) : null;
+        if (v !== null && Number.isFinite(v)) maxAbsDiff = Math.max(maxAbsDiff, Math.abs(v));
+      });
+      maxAbsDiff *= 1.15;
+      const diffMidY = innerTop + innerH * 0.5;
+      const getDiffY = (v) => diffMidY - (v / maxAbsDiff) * (innerH * 0.46);
+      const barW = Math.max(1.5, Math.min(10, stepX * 0.62));
+      const posCol = slot.kdStKdDiffPosColor || '#ef4444';
+      const negCol = slot.kdStKdDiffNegColor || '#10b981';
+
+      ctx.save();
+      // 獨立座標軸左側微標示（+max / 0 / -max，與右側 80/50/20 主軸區隔不重疊）
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.font = `${Math.max(8, customFontPx - 2)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`+${maxAbsDiff.toFixed(0)}`, padLeft + 3, innerTop + 8);
+      ctx.fillText('0', padLeft + 3, diffMidY + 3);
+      ctx.fillText(`-${maxAbsDiff.toFixed(0)}`, padLeft + 3, innerTop + innerH - 2);
+
+      // 繪製柱狀圖（半透明鋪底，確保 K / D / KD平均折線置頂清晰）
+      ctx.globalAlpha = 0.46;
+      data.forEach((d, i) => {
+        const sd = d.subData?.[sIdx];
+        const v = sd ? (Number.isFinite(sd.kdDiff) ? sd.kdDiff : (Number.isFinite(sd.k) && Number.isFinite(sd.d) ? sd.k - sd.d : null)) : null;
+        if (v === null || !Number.isFinite(v)) return;
+        const x = getX(i);
+        const yVal = getDiffY(v);
+        const topY = Math.min(diffMidY, yVal);
+        const hBar = Math.max(1, Math.abs(yVal - diffMidY));
+        ctx.fillStyle = v >= 0 ? posCol : negCol;
+        ctx.fillRect(x - barW / 2, topY, barW, hBar);
+      });
+      ctx.restore();
+    }
+
+    // 3. K值 (Plot1)、D值 (Plot2) 與 KD平均 (K+D)/2 折線
+    const drawKdLine = (getter, color, width, style) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(0.5, Math.min(5, Number(width) || 1.4));
+      applyDash(style || 'solid');
+      ctx.beginPath();
+      let started = false;
+      data.forEach((d, i) => {
+        const v = getter(d.subData?.[sIdx]);
+        if (v == null || !Number.isFinite(v)) { started = false; return; }
+        const x = getX(i), y = getY(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (slot.kdStShowKdAvg !== false) {
+      drawKdLine(
+        sd => (sd ? (Number.isFinite(sd.kdAvg) ? sd.kdAvg : (Number.isFinite(sd.k) && Number.isFinite(sd.d) ? (sd.k + sd.d) * 0.5 : null)) : null),
+        slot.kdStKdAvgColor || '#e879f9',
+        slot.kdStKdAvgWidth ?? 1.3,
+        slot.kdStKdAvgStyle || 'dashed'
+      );
+    }
     if (slot.kdStShowKD !== false) {
-      const drawKdLine = (getter, color, width, style) => {
-        ctx.save();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(0.5, Math.min(5, Number(width) || 1.4));
-        applyDash(style || 'solid');
-        ctx.beginPath();
-        let started = false;
-        data.forEach((d, i) => {
-          const v = getter(d.subData?.[sIdx]);
-          if (v == null || !Number.isFinite(v)) { started = false; return; }
-          const x = getX(i), y = getY(v);
-          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        ctx.restore();
-      };
       drawKdLine(sd => sd?.k, slot.kdStKColor || '#facc15', slot.kdStKWidth ?? 1.5, slot.kdStKStyle || 'solid');
       drawKdLine(sd => sd?.d, slot.kdStDColor || '#38bdf8', slot.kdStDWidth ?? 1.4, slot.kdStDStyle || 'solid');
     }
@@ -4166,13 +4214,33 @@ function renderMainFinancialChart() {
       5: slot.kdStState5Color || '#38bdf8',
       6: slot.kdStState6Color || '#10b981',
     };
+    const actKdDiff = Number.isFinite(actSd.kdDiff) ? actSd.kdDiff : (Number.isFinite(actSd.k) && Number.isFinite(actSd.d) ? actSd.k - actSd.d : null);
+    const prevKdDiff = Number.isFinite(prevSd.kdDiff) ? prevSd.kdDiff : (Number.isFinite(prevSd.k) && Number.isFinite(prevSd.d) ? prevSd.k - prevSd.d : null);
+    const actKdAvg = Number.isFinite(actSd.kdAvg) ? actSd.kdAvg : (Number.isFinite(actSd.k) && Number.isFinite(actSd.d) ? (actSd.k + actSd.d) * 0.5 : null);
+    const prevKdAvg = Number.isFinite(prevSd.kdAvg) ? prevSd.kdAvg : (Number.isFinite(prevSd.k) && Number.isFinite(prevSd.d) ? (prevSd.k + prevSd.d) * 0.5 : null);
     const segs = [
       { text: `K:${actSd.k != null ? actSd.k.toFixed(1) : '-'}`, color: slot.kdStKColor || '#facc15', arrow: diffArrow(actSd.k, prevSd.k) },
       { text: `D:${actSd.d != null ? actSd.d.toFixed(1) : '-'}`, color: slot.kdStDColor || '#38bdf8', arrow: diffArrow(actSd.d, prevSd.d) },
+    ];
+    if (slot.kdStShowKdDiff !== false) {
+      segs.push({
+        text: `K-D:${actKdDiff != null ? (actKdDiff >= 0 ? '+' : '') + actKdDiff.toFixed(1) : '-'}`,
+        color: actKdDiff != null && actKdDiff < 0 ? (slot.kdStKdDiffNegColor || '#10b981') : (slot.kdStKdDiffPosColor || '#ef4444'),
+        arrow: diffArrow(actKdDiff, prevKdDiff),
+      });
+    }
+    if (slot.kdStShowKdAvg !== false) {
+      segs.push({
+        text: `KD均:${actKdAvg != null ? actKdAvg.toFixed(1) : '-'}`,
+        color: slot.kdStKdAvgColor || '#e879f9',
+        arrow: diffArrow(actKdAvg, prevKdAvg),
+      });
+    }
+    segs.push(
       { text: trendTxt, color: trendCol },
       { text: `狀態:${stNames[actSd.stateTag] || '-'}`, color: stCols[actSd.stateTag] || '#94a3b8' },
       { text: `ST乖離:${actSd.distATR != null && actSd.distATR < 900 ? actSd.distATR.toFixed(2) + 'ATR' : '-'}`, color: (actSd.distATR ?? 99) <= (Number(slot.kdStMaxDistATR) || 2.5) ? '#cbd5e1' : '#f59e0b' },
-    ];
+    );
     if (actSd.buySignal) segs.push({ text: '▲建議買', color: slot.kdStBuyColor || '#ef4444' });
     if (actSd.sellSignal) segs.push({ text: '▼建議賣', color: slot.kdStSellColor || '#10b981' });
 
