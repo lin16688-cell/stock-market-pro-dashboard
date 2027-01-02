@@ -267,6 +267,7 @@ SCREENER_CONDITION_LABELS: dict[str, str] = {
     "kdst_state6_first_k_gt_d": "KD超趨·狀態6買進首日成立且K>D",
     "kdst_trend_bull": "KD超趨·趨勢=多",
     "kdst_k_gt_d": "KD超趨·K>D",
+    "kdst_kdavg_gt48_up_diff_pos": "KD超趨·KD均>48且上揚且K-D>0",
     "kdst_state_oversold_rebound": "KD超趨·趨勢=反彈(空/跌深反彈)",
     "kdst_sell_signal": "KD超趨·建議賣",
     "kdst_state_bear": "KD超趨·狀態6空",
@@ -2919,11 +2920,17 @@ def _eval_single_sub_type(
             prev_k, prev_d = k_v, d_v
 
         kd_bear_down = bool(n_b >= 2 and ((last_k < last_d and last_k < last_prev_k and last_d < last_prev_d) or (last_k < 50.0)))
+        cur_kd_diff = last_k - last_d
+        cur_kd_avg = (last_k + last_d) * 0.5
+        prev_kd_avg = (last_prev_k + last_prev_d) * 0.5
+        kdavg_gt48_up_diff_pos = bool(n_b >= 2 and cur_kd_avg > 48.0 and cur_kd_avg > prev_kd_avg and cur_kd_diff > 0.0)
         if detail_out is not None:
             detail_out["kd_st_filter"] = {
                 "params": f"EMA{ema_len}/ST({atr_len},{atr_mult:g})/KD({kd_len},{k_len},{d_len})",
                 "k": round(last_k, 1),
                 "d": round(last_d, 1),
+                "kdDiff": round(cur_kd_diff, 1),
+                "kdAvg": round(cur_kd_avg, 1),
                 "trendState": last_trend,
                 "stateTag": last_state_tag,
                 "distATR": round(last_dist_atr, 2) if last_dist_atr < 900 else None,
@@ -2942,6 +2949,7 @@ def _eval_single_sub_type(
             "kdst_state6_first_k_gt_d": bool(n_b >= 2 and (not prev_state5) and cur_state5 and (last_k > last_d)),
             "kdst_trend_bull": last_trend == 1,
             "kdst_k_gt_d": last_k > last_d,
+            "kdst_kdavg_gt48_up_diff_pos": kdavg_gt48_up_diff_pos,
             "kdst_state_oversold_rebound": (last_trend == -1 and last_state_tag == 5),
             "kdst_sell_signal": last_sell_sig,
             "kdst_state_bear": last_state_tag == 6,
