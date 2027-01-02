@@ -3534,25 +3534,35 @@ function buildSubchartsStatusData(item, prevItem, dec) {
       const pKdDiffVal = Number.isFinite(pSd?.kdDiff) ? pSd.kdDiff : (pSd?.k != null && pSd?.d != null ? pSd.k - pSd.d : null);
       const kdAvgVal = Number.isFinite(sd.kdAvg) ? sd.kdAvg : ((sd.k + sd.d) * 0.5);
       const pKdAvgVal = Number.isFinite(pSd?.kdAvg) ? pSd.kdAvg : (pSd?.k != null && pSd?.d != null ? (pSd.k + pSd.d) * 0.5 : null);
+      const useKdMomentum = slot.kdStShowKdDiff !== false || slot.kdStShowKdAvg !== false;
+      const isKdAvgBull = Boolean(useKdMomentum && pKdAvgVal !== null && kdAvgVal > 48 && kdAvgVal > pKdAvgVal && kdDiffVal > 0);
+      const isKdAvgBear = Boolean(useKdMomentum && pKdAvgVal !== null && kdAvgVal < 50 && kdAvgVal < pKdAvgVal && kdDiffVal < 0);
+      const momBadge = isKdAvgBull ? ' · ★KD均>48上揚正動能' : (isKdAvgBear ? ' · KD均下彎負動能' : '');
       const kdTxt = `K ${sd.k.toFixed(1)}${fmtDeltaTri(sd.k, pSd?.k)} · D ${sd.d.toFixed(1)}${fmtDeltaTri(sd.d, pSd?.d)} · K-D ${kdDiffVal >= 0 ? '+' : ''}${kdDiffVal.toFixed(1)}${fmtDeltaTri(kdDiffVal, pKdDiffVal)} · KD均 ${kdAvgVal.toFixed(1)}${fmtDeltaTri(kdAvgVal, pKdAvgVal)}`;
       const distTxt = Number.isFinite(sd.distATR) && sd.distATR < 900 ? ` · 乖離 ${sd.distATR.toFixed(2)}ATR` : '';
       const trendTxt = sd.trendState === 1 ? '趨勢=多' : (sd.trendState === -1 ? '趨勢=空' : '趨勢=盤');
       if (sd.buySignal) {
-        pushSub(label, slot.kdStBuyColor || '#ef4444', `▲建議買 · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', 'EMA趨勢多＋Supertrend翻多＋KD黃金交叉紅K且乖離可控，高勝率順勢買點', 'text-rose-200', 2);
+        pushSub(label, slot.kdStBuyColor || '#ef4444', `▲建議買${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', 'EMA趨勢多＋Supertrend翻多＋KD黃金交叉紅K且乖離可控，高勝率順勢買點', 'text-rose-200', 2);
       } else if (sd.sellSignal) {
-        pushSub(label, slot.kdStSellColor || '#10b981', `▼建議賣 · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', 'EMA趨勢空＋Supertrend翻空＋KD死亡交叉黑K，宜減碼出清或偏空避險', 'text-emerald-200', -2);
+        pushSub(label, slot.kdStSellColor || '#10b981', `▼建議賣${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', 'EMA趨勢空＋Supertrend翻空＋KD死亡交叉黑K，宜減碼出清或偏空避險', 'text-emerald-200', -2);
       } else if (sd.stateTag === 1) {
-        pushSub(label, slot.kdStState1Color || '#ef4444', `買進(1) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', '多方趨勢延續且KD偏強，順勢偏多續抱或拉回布局', 'text-rose-200', 2);
+        pushSub(label, slot.kdStState1Color || '#ef4444', `買進(1)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-up font-semibold', isKdAvgBull ? '多方趨勢延續＋KD均>48上揚且K-D正動能，順勢偏多續抱或拉回布局' : '多方趨勢延續且KD偏強，順勢偏多續抱或拉回布局', 'text-rose-200', 2);
       } else if (sd.stateTag === 2) {
-        pushSub(label, slot.kdStState2Color || '#fb923c', `多回檔(2) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-orange-300 font-semibold', '多頭架構中短線回檔整理，觀察守穩EMA與ST再伺機低接', 'text-orange-200', 1);
+        const dir2 = isKdAvgBull ? 2 : (isKdAvgBear ? 0 : 1);
+        pushSub(label, slot.kdStState2Color || '#fb923c', `多回檔(2)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, isKdAvgBull ? 'text-rose-300 font-semibold' : 'text-orange-300 font-semibold', isKdAvgBull ? '多頭回檔中KD均>48翻揚且K-D翻正，留意回檔結束轉強買點' : (isKdAvgBear ? '多頭回檔中KD均下彎且K-D為負，先觀望待止穩再接' : '多頭架構中短線回檔整理，觀察守穩EMA與ST再伺機低接'), isKdAvgBull ? 'text-rose-200' : 'text-orange-200', dir2);
       } else if (sd.stateTag === 3) {
-        pushSub(label, slot.kdStState3Color || '#facc15', `反彈(3) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-yellow-300 font-semibold', '盤整區KD同步上揚展開反彈，短線操作留意壓力', 'text-yellow-200', 1);
+        const dir3 = isKdAvgBull ? 2 : (isKdAvgBear ? 0 : 1);
+        pushSub(label, slot.kdStState3Color || '#facc15', `反彈(3)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, isKdAvgBull ? 'text-rose-300 font-semibold' : 'text-yellow-300 font-semibold', isKdAvgBull ? '盤整區KD均>48同步上揚且K-D正動能，短線轉強可偏多操作' : '盤整區KD同步上揚展開反彈，短線操作留意壓力', isKdAvgBull ? 'text-rose-200' : 'text-yellow-200', dir3);
       } else if (sd.stateTag === 4) {
-        pushSub(label, slot.kdStState4Color || '#94a3b8', `回檔(4) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-slate-300', '橫盤震盪整理回檔，建議觀望待明確突破方向', 'text-slate-300', 0);
+        const dir4 = isKdAvgBull ? 1 : (isKdAvgBear ? -1 : 0);
+        const cls4 = isKdAvgBull ? 'text-rose-300 font-semibold' : (isKdAvgBear ? 'text-emerald-300' : 'text-slate-300');
+        const adv4 = isKdAvgBull ? '橫盤中KD均>48翻揚且K-D為正，短線動能偏多可觀察突破' : (isKdAvgBear ? '橫盤中KD均<50下彎且K-D為負，短線偏弱保守觀望' : '橫盤震盪整理回檔，建議觀望待明確突破方向');
+        pushSub(label, isKdAvgBull ? (slot.kdStKdDiffPosColor || '#ef4444') : (isKdAvgBear ? (slot.kdStKdDiffNegColor || '#10b981') : (slot.kdStState4Color || '#94a3b8')), `回檔(4)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, cls4, adv4, isKdAvgBull ? 'text-rose-200' : (isKdAvgBear ? 'text-emerald-200' : 'text-slate-300'), dir4);
       } else if (sd.stateTag === 5) {
-        pushSub(label, slot.kdStState5Color || '#38bdf8', `跌深反彈(5) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-sky-300 font-semibold', '空頭趨勢中的跌深反彈，未站回EMA前宜逢高調節勿追高', 'text-sky-200', -1);
+        const dir5 = isKdAvgBull ? 0 : (isKdAvgBear ? -2 : -1);
+        pushSub(label, slot.kdStState5Color || '#38bdf8', `跌深反彈(5)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-sky-300 font-semibold', isKdAvgBull ? '空頭跌深反彈且KD均>48轉強、K-D正動能，反彈力道增強但仍留意EMA壓力' : '空頭趨勢中的跌深反彈，未站回EMA前宜逢高調節勿追高', 'text-sky-200', dir5);
       } else {
-        pushSub(label, slot.kdStState6Color || '#10b981', `空(6) · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', '空頭趨勢且KD偏弱，嚴控風險保守空手觀望', 'text-emerald-200', -2);
+        pushSub(label, slot.kdStState6Color || '#10b981', `空(6)${momBadge} · ${trendTxt} · ${kdTxt}${distTxt}`, 'text-terminal-down font-semibold', '空頭趨勢且KD偏弱，嚴控風險保守空手觀望', 'text-emerald-200', -2);
       }
     }
   });

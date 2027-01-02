@@ -2924,6 +2924,9 @@ def _eval_single_sub_type(
         cur_kd_avg = (last_k + last_d) * 0.5
         prev_kd_avg = (last_prev_k + last_prev_d) * 0.5
         kdavg_gt48_up_diff_pos = bool(n_b >= 2 and cur_kd_avg > 48.0 and cur_kd_avg > prev_kd_avg and cur_kd_diff > 0.0)
+        kdavg_bear_down = bool(n_b >= 2 and cur_kd_avg < 50.0 and cur_kd_avg < prev_kd_avg and cur_kd_diff < 0.0)
+        kdst_bull_score = bool(last_buy_sig or (last_trend == 1 and last_state_tag == 1) or (last_trend == 0 and last_state_tag == 3) or kdavg_gt48_up_diff_pos)
+        kdst_bear_score = bool((not kdst_bull_score) and (last_sell_sig or last_trend == -1 or last_state_tag == 6 or kdavg_bear_down))
         if detail_out is not None:
             detail_out["kd_st_filter"] = {
                 "params": f"EMA{ema_len}/ST({atr_len},{atr_mult:g})/KD({kd_len},{k_len},{d_len})",
@@ -2955,6 +2958,9 @@ def _eval_single_sub_type(
             "kdst_state_bear": last_state_tag == 6,
             "kdst_trend_bear": last_trend == -1,
             "_kdst_bear_down": kd_bear_down,
+            "_kdst_kdavg_bear_down": kdavg_bear_down,
+            "_kdst_bull_score": kdst_bull_score,
+            "_kdst_bear_score": kdst_bear_score,
         }
 
     return {}
@@ -3186,13 +3192,18 @@ def evaluate_ai_recommendation(
     _add("exceed_charge", 14.0, ec_bull_on, ec_bear_on, ec_bull_tag, ec_bear_tag, ec_bull_fresh, ec_bear_on)
     kdst_bull_tag = (
         "KD超趨·建議買" if flags.get("kdst_buy_signal")
+        else ("KD超趨·KD均>48上揚正動能" if flags.get("kdst_kdavg_gt48_up_diff_pos")
         else ("KD超趨·買進" if flags.get("kdst_state_buy")
-        else ("KD超趨·多回檔" if flags.get("kdst_state_pullback_bull") else "KD超趨·趨勢多"))
+        else ("KD超趨·多回檔" if flags.get("kdst_state_pullback_bull") else "KD超趨·趨勢多")))
     )
-    kdst_bear_tag = "KD超趨·建議賣" if flags.get("kdst_sell_signal") else "KD超趨·趨勢空"
-    kdst_bull_on = any(flags.get(k, False) for k in ("kdst_buy_signal", "kdst_state_buy", "kdst_trend_bull"))
-    kdst_bear_on = any(flags.get(k, False) for k in ("kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear"))
-    _add("kd_st_filter", 14.0, kdst_bull_on, kdst_bear_on, kdst_bull_tag, kdst_bear_tag, flags.get("kdst_buy_signal", False), flags.get("kdst_sell_signal", False))
+    kdst_bear_tag = (
+        "KD超趨·建議賣" if flags.get("kdst_sell_signal")
+        else ("KD超趨·KD均下彎負動能" if flags.get("_kdst_kdavg_bear_down") else "KD超趨·趨勢空")
+    )
+    kdst_bull_on = any(flags.get(k, False) for k in ("kdst_buy_signal", "kdst_state_buy", "kdst_trend_bull", "kdst_kdavg_gt48_up_diff_pos"))
+    kdst_bear_on = (not kdst_bull_on) and any(flags.get(k, False) for k in ("kdst_sell_signal", "kdst_state_bear", "kdst_trend_bear", "_kdst_kdavg_bear_down"))
+    kdst_bull_bonus = bool(flags.get("kdst_buy_signal") or (flags.get("kdst_kdavg_gt48_up_diff_pos") and (flags.get("kdst_state_buy") or flags.get("kdst_trend_bull"))))
+    _add("kd_st_filter", 14.0, kdst_bull_on, kdst_bear_on, kdst_bull_tag, kdst_bear_tag, kdst_bull_bonus, flags.get("kdst_sell_signal", False))
 
     tech_bull_cnt = len(bull_tags)
     tech_bear_cnt = len(bear_tags)
@@ -5303,7 +5314,7 @@ def _evaluate_trade_advice_signal(
         ("bbp_rsi", "bbp_sync_bull", "bbp_exit_sell"),
         ("rs_macd", "rsmacd_bull", "rsmacd_bear"),
         ("exceed_charge", "ec_strong_bull_mom", "ec_high_ret_exit"),
-        ("kd_st_filter", "kdst_state_buy_or_rebound", "kdst_trend_bear"),
+        ("kd_st_filter", "_kdst_bull_score", "_kdst_bear_score"),
         ("macd", "macd_bull", "macd_bear"),
         ("rsi", "rsi_bull", "rsi_overbought"),
     ]
